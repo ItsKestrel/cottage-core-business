@@ -128,7 +128,7 @@ describe('keepalive', () => {
 		await res;
 		expect(resolve).toHaveBeenCalled();
 		expect(seen(session.id).lastSeenAt).toBeGreaterThan(old);
-		expect(keepalive({} as never).status).toBe(204);
+		expect((await keepalive({} as never)).status).toBe(204);
 	});
 
 	it('a helper may use it', async () => {
@@ -149,4 +149,19 @@ describe('keepalive', () => {
 		expect(row.lockedAt).not.toBeNull();
 		expect(row.lastSeenAt).toBe(old);
 	});
+});
+
+it('a locked session whose user has no PIN is signed out and sent to /login', async () => {
+	const noPin = await createUser(db, {
+		username: 'kim',
+		displayName: 'Kim',
+		password: 'helperpass2',
+		role: 'helper'
+	});
+	const { token, session } = createSession(db, noPin.id, { userAgent: '', now: Date.now() });
+	lockSession(db, session.id, Date.now());
+	const { res, jar } = call('/unlock', token);
+	expect(await res.catch((e) => e)).toMatchObject({ status: 303, location: '/login' });
+	expect(jar.has('session')).toBe(false);
+	expect(db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeUndefined();
 });
