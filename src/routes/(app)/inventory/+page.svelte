@@ -1,0 +1,198 @@
+<script lang="ts">
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const tabs = [
+		{ kind: null, label: 'All' },
+		{ kind: 'ingredient', label: 'Ingredients' },
+		{ kind: 'packaging', label: 'Packaging' },
+		{ kind: 'supply', label: 'Supplies' }
+	];
+	const tabHref = (kind: string | null) => {
+		const p = new URLSearchParams();
+		if (data.q) p.set('q', data.q);
+		if (kind) p.set('kind', kind);
+		const s = p.toString();
+		return s ? `?${s}` : '/inventory';
+	};
+</script>
+
+<svelte:head><title>Inventory</title></svelte:head>
+
+<div class="head">
+	<h1>Inventory</h1>
+	<nav class="actions" aria-label="Inventory actions">
+		<a class="btn primary" href="/inventory/new">Add item</a>
+		<a class="btn" href="/inventory/count">Count</a>
+		<a class="btn" href="/inventory/shopping">Shopping list</a>
+		<a class="btn" href="/inventory/import">Import</a>
+	</nav>
+</div>
+
+<form method="get" class="search" role="search">
+	{#if data.kind}<input type="hidden" name="kind" value={data.kind} />{/if}
+	<input
+		type="search"
+		name="q"
+		value={data.q}
+		placeholder="Search name or category"
+		aria-label="Search items"
+	/>
+	<button type="submit">Search</button>
+</form>
+
+<nav class="tabs" aria-label="Item kind">
+	{#each tabs as t (t.label)}
+		<a href={tabHref(t.kind)} aria-current={data.kind === t.kind ? 'page' : undefined}>{t.label}</a>
+	{/each}
+</nav>
+
+{#if !data.hasAny}
+	<p>
+		No items yet. Add your first ingredient or import your cost list.
+		<br />
+		<a href="/inventory/new">Add item</a> · <a href="/inventory/import">Import</a>
+	</p>
+{:else if data.items.length === 0}
+	<p>No items match.</p>
+{:else}
+	<ul class="items">
+		{#each data.items as item (item.id)}
+			<li class="card">
+				<div class="top">
+					<a class="name" href="/inventory/{item.id}">{item.name}</a>
+					{#if item.isLow}<span class="badge low">Low</span>{/if}
+					{#if item.isNegative}<span class="badge neg">Negative</span>{/if}
+				</div>
+				{#if item.category}<div class="dim">{item.category}</div>{/if}
+				<dl>
+					<div>
+						<dt>On hand</dt>
+						<dd>{item.onHandText}</dd>
+					</div>
+					<div>
+						<dt>Minimum</dt>
+						<dd>{item.minimumText ?? '-'}</dd>
+					</div>
+					<div>
+						<dt>Cost</dt>
+						<dd>{item.costText}</dd>
+					</div>
+				</dl>
+			</li>
+		{/each}
+	</ul>
+{/if}
+
+<style>
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 1rem;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		text-decoration: none;
+		color: var(--text);
+		font-weight: 600;
+	}
+	.btn.primary {
+		background: var(--accent);
+		color: var(--accent-text);
+		border-color: var(--accent);
+	}
+	.search {
+		display: flex;
+		gap: 0.5rem;
+		margin: 1rem 0 0.5rem;
+	}
+	.search input[type='search'] {
+		flex: 1;
+		min-width: 0;
+	}
+	.tabs {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+		margin-bottom: 1rem;
+	}
+	.tabs a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 0.9rem;
+		border-radius: 6px;
+		text-decoration: none;
+		color: var(--text);
+	}
+	.tabs a[aria-current='page'] {
+		background: var(--accent-soft);
+		font-weight: 600;
+	}
+	.items {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 0.75rem;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+	}
+	.card {
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		padding: 0.75rem 1rem;
+		background: var(--surface-alt);
+		min-width: 0;
+	}
+	.top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.name {
+		font-weight: 700;
+		font-size: 1.1rem;
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		overflow-wrap: anywhere;
+	}
+	.dim {
+		color: var(--text-dim);
+	}
+	.badge {
+		font-size: 0.8rem;
+		font-weight: 700;
+		padding: 0.1rem 0.5rem;
+		border-radius: 999px;
+		border: 1px solid var(--warn);
+		color: var(--warn);
+	}
+	dl {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.5rem;
+		margin: 0.5rem 0 0;
+	}
+	dt {
+		color: var(--text-dim);
+		font-size: 0.85rem;
+	}
+	dd {
+		margin: 0;
+	}
+</style>
