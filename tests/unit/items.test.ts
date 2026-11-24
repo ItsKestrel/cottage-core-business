@@ -169,3 +169,11 @@ it('rejects an unknown display unit without throwing a TypeError', () => {
 		'displayUnit'
 	);
 });
+
+it('rejects an unknown package unit', () => {
+	const d = openDb(':memory:');
+	const a = createItem(d, flour);
+	expect(fieldsOf(() => addPackage(d, a.id, { size: 1, unit: 'bogus' as never }))).toHaveProperty(
+		'unit'
+	);
+});
