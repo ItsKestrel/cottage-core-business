@@ -63,7 +63,7 @@
 	{#if form?.fields?.autoLockMinutes}<p role="alert">{form.fields.autoLockMinutes}</p>{/if}
 
 	<label>
-		Cost uses the average of the last [ ] purchases
+		Purchases averaged for cost
 		<input
 			name="costWindow"
 			type="number"
@@ -73,6 +73,7 @@
 			required
 			value={Number.isNaN(s.costWindow) ? '' : (s.costWindow ?? 3)}
 		/>
+		<small>Cost uses the average of your last N purchases (1–10).</small>
 	</label>
 	{#if form?.fields?.costWindow}<p role="alert">{form.fields.costWindow}</p>{/if}
 

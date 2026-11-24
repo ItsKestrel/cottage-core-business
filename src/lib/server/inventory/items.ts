@@ -125,7 +125,9 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 	let minimumBase: number | null = null;
 	if (!errors.dimension && !errors.gramsPerMl && !errors.gramsPerEach) {
 		const units = { dimension: input.dimension, gramsPerMl, gramsPerEach };
-		if (!UNITS[input.displayUnit] || !unitsFor(units).includes(input.displayUnit)) {
+		if (!Object.hasOwn(UNITS, input.displayUnit)) {
+			errors.displayUnit = 'Choose a unit';
+		} else if (!unitsFor(units).includes(input.displayUnit)) {
 			try {
 				toBase(1, input.displayUnit, units);
 			} catch (e) {
@@ -246,7 +248,7 @@ export function addPackage(
 	if (!(typeof input.size === 'number' && Number.isFinite(input.size) && input.size > 0))
 		errors.size = 'Size must be greater than 0';
 	let sizeBase = 0;
-	if (!UNITS[input.unit]) errors.unit = 'Choose a unit';
+	if (!Object.hasOwn(UNITS, input.unit)) errors.unit = 'Choose a unit';
 	else {
 		try {
 			sizeBase = toBase(input.size, input.unit, item);

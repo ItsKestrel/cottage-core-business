@@ -162,3 +162,10 @@ describe('settings costWindow', () => {
 		expect(fieldsOf(() => updateSettings(d, { costWindow: 11 }))).toHaveProperty('costWindow');
 	});
 });
+
+it('rejects an unknown display unit without throwing a TypeError', () => {
+	const d = openDb(':memory:');
+	expect(fieldsOf(() => createItem(d, { ...flour, displayUnit: 'bogus' as never }))).toHaveProperty(
+		'displayUnit'
+	);
+});
