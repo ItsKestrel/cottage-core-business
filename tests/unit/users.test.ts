@@ -1,0 +1,119 @@
+import { openDb } from '../../src/lib/server/db';
+import { sessions } from '../../src/lib/server/db/schema';
+import { ValidationError } from '../../src/lib/server/errors';
+import { getSettings } from '../../src/lib/server/settings';
+import {
+	authenticate,
+	createOwner,
+	createUser,
+	disableUser,
+	getUser,
+	isValidPin,
+	listUsers,
+	setPin
+} from '../../src/lib/server/users';
+
+const owner = {
+	username: '  Quinn ',
+	displayName: 'Quinn',
+	password: 'password123',
+	pin: '1234',
+	businessName: 'Quinn Bakes',
+	currency: 'USD',
+	timezone: 'America/Chicago'
+};
+
+it('createOwner normalizes username and writes settings', async () => {
+	const d = openDb(':memory:');
+	const u = await createOwner(d, owner);
+	expect(u.username).toBe('quinn');
+	expect(u.role).toBe('owner');
+	expect(u.hasPin).toBe(true);
+	expect(u).not.toHaveProperty('passwordHash');
+	expect(getSettings(d)).toMatchObject({ businessName: 'Quinn Bakes', currency: 'USD' });
+});
+
+it('second createOwner rejects', async () => {
+	const d = openDb(':memory:');
+	await createOwner(d, owner);
+	await expect(createOwner(d, owner)).rejects.toMatchObject({
+		fields: { setup: expect.any(String) }
+	});
+});
+
+it('failed owner creation leaves no settings row', async () => {
+	const d = openDb(':memory:');
+	await expect(createOwner(d, { ...owner, pin: 'abc' })).rejects.toBeInstanceOf(ValidationError);
+	await expect(createOwner(d, { ...owner, currency: 'ZZ' })).rejects.toBeInstanceOf(
+		ValidationError
+	);
+	expect(getSettings(d)).toBeNull();
+	expect(listUsers(d)).toEqual([]);
+});
+
+it('authenticate', async () => {
+	const d = openDb(':memory:');
+	const u = await createOwner(d, owner);
+	expect(await authenticate(d, 'QUINN', 'password123')).toEqual(u);
+	expect(await authenticate(d, 'quinn', 'wrong')).toBeNull();
+	expect(await authenticate(d, 'nobody', 'password123')).toBeNull();
+});
+
+it('createUser rejects duplicate username', async () => {
+	const d = openDb(':memory:');
+	await createOwner(d, owner);
+	await expect(
+		createUser(d, { username: 'Quinn', displayName: 'X', password: 'password123', role: 'helper' })
+	).rejects.toMatchObject({ fields: { username: expect.any(String) } });
+});
+
+it('isValidPin', () => {
+	expect(isValidPin('1234')).toBe(true);
+	expect(isValidPin('123456')).toBe(true);
+	for (const p of ['123', '1234567', '12a4']) expect(isValidPin(p)).toBe(false);
+});
+
+it('setPin validates', async () => {
+	const d = openDb(':memory:');
+	const u = await createOwner(d, owner);
+	await expect(setPin(d, u.id, '12')).rejects.toBeInstanceOf(ValidationError);
+});
+
+it('cannot disable the last owner', async () => {
+	const d = openDb(':memory:');
+	const u = await createOwner(d, owner);
+	expect(() => disableUser(d, u.id)).toThrow(ValidationError);
+	try {
+		disableUser(d, u.id);
+	} catch (e) {
+		expect((e as ValidationError).fields.user).toBeDefined();
+	}
+});
+
+it('disabling a helper blocks login and deletes sessions', async () => {
+	const d = openDb(':memory:');
+	await createOwner(d, owner);
+	const h = await createUser(d, {
+		username: 'helper',
+		displayName: 'Helper',
+		password: 'password123',
+		role: 'helper'
+	});
+	expect(h.hasPin).toBe(false);
+	d.insert(sessions)
+		.values({
+			id: 's1',
+			userId: h.id,
+			deviceLabel: 'd',
+			userAgent: 'ua',
+			createdAt: 1,
+			lastSeenAt: 1,
+			expiresAt: 2
+		})
+		.run();
+	disableUser(d, h.id);
+	expect(await authenticate(d, 'helper', 'password123')).toBeNull();
+	expect(d.select().from(sessions).all()).toEqual([]);
+	expect(getUser(d, h.id)?.disabled).toBe(true);
+	expect(listUsers(d)).toHaveLength(2);
+});

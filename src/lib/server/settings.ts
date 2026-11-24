@@ -67,9 +67,10 @@ function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings
 }
 
 export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
-	const clean = Object.fromEntries(
-		Object.entries(patch).filter(([, v]) => v !== undefined)
-	) as Partial<Settings>;
+	const clean: Partial<Settings> = {};
+	for (const k of ['businessName', 'currency', 'timezone', 'autoLockMinutes'] as const) {
+		if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
+	}
 	const current = getSettings(db);
 	const merged = validate({ autoLockMinutes: 5, ...current, ...clean }, clean);
 	const row = { id: 1, ...merged, updatedAt: Date.now() };

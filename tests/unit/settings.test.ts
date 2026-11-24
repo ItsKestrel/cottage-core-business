@@ -39,3 +39,15 @@ it.each([
 		expect((e as ValidationError).fields).toHaveProperty(field);
 	}
 });
+
+it('updateSettings ignores unknown keys', () => {
+	const d = db();
+	const s = updateSettings(d, {
+		businessName: 'X',
+		currency: 'USD',
+		timezone: 'UTC',
+		id: 7
+	} as any);
+	expect(s).toEqual({ businessName: 'X', currency: 'USD', timezone: 'UTC', autoLockMinutes: 5 });
+	expect(getSettings(d)).toEqual(s);
+});

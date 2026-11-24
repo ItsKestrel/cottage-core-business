@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import {
+	hashSecret,
+	isValidPassword,
+	isValidPin,
+	isValidUsername,
+	normalizeUsername,
+	verifySecret
+} from './auth/password';
+import type { AppDb } from './db';
+import { sessions, users } from './db/schema';
+import { ValidationError } from './errors';
+import { updateSettings } from './settings';
+
+export { isValidPin };
+
+export type User = {
+	id: string;
+	username: string;
+	displayName: string;
+	role: 'owner' | 'helper';
+	hasPin: boolean;
+	disabled: boolean;
+};
+
+type Row = typeof users.$inferSelect;
+
+function toUser(r: Row): User {
+	return {
+		id: r.id,
+		username: r.username,
+		displayName: r.displayName,
+		role: r.role,
+		hasPin: r.pinHash !== null,
+		disabled: r.disabledAt !== null
+	};
+}
+
+function checkUserFields(
+	errors: Record<string, string>,
+	username: string,
+	displayName: string,
+	password: string
+) {
+	if (!isValidUsername(username))
+		errors.username = 'Username must be 3 to 32 characters: letters, numbers, . _ -';
+	if (displayName.trim().length < 1 || displayName.trim().length > 60)
+		errors.displayName = 'Display name must be 1 to 60 characters';
+	if (!isValidPassword(password)) errors.password = 'Password must be at least 8 characters';
+}
+
+const PIN_ERROR = 'PIN must be 4 to 6 digits';
+const usernameTaken = (db: AppDb, username: string) =>
+	!!db.select({ id: users.id }).from(users).where(eq(users.username, username)).get();
+
+export async function createOwner(
+	db: AppDb,
+	input: {
+		username: string;
+		displayName: string;
+		password: string;
+		pin: string;
+		businessName: string;
+		currency: string;
+		timezone: string;
+	}
+): Promise<User> {
+	if (db.select({ id: users.id }).from(users).get())
+		throw new ValidationError({ setup: 'Setup is already complete' });
+	const errors: Record<string, string> = {};
+	checkUserFields(errors, input.username, input.displayName, input.password);
+	if (!isValidPin(input.pin)) errors.pin = PIN_ERROR;
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+
+	const [passwordHash, pinHash] = await Promise.all([
+		hashSecret(input.password),
+		hashSecret(input.pin)
+	]);
+	const row = {
+		id: randomUUID(),
+		username: normalizeUsername(input.username),
+		displayName: input.displayName.trim(),
+		role: 'owner' as const,
+		passwordHash,
+		pinHash,
+		createdAt: Date.now()
+	};
+	// better-sqlite3 transactions are synchronous: all hashing happens above.
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		if (t.select({ id: users.id }).from(users).get())
+			throw new ValidationError({ setup: 'Setup is already complete' });
+		updateSettings(t, {
+			businessName: input.businessName,
+			currency: input.currency,
+			timezone: input.timezone
+		});
+		return toUser(t.insert(users).values(row).returning().get());
+	});
+}
+
+export async function createUser(
+	db: AppDb,
+	input: { username: string; displayName: string; password: string; role: 'owner' | 'helper' }
+): Promise<User> {
+	const errors: Record<string, string> = {};
+	checkUserFields(errors, input.username, input.displayName, input.password);
+	const username = normalizeUsername(input.username);
+	if (!errors.username && usernameTaken(db, username))
+		errors.username = 'Username is already taken';
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+
+	const passwordHash = await hashSecret(input.password);
+	if (usernameTaken(db, username))
+		throw new ValidationError({ username: 'Username is already taken' });
+	const row = db
+		.insert(users)
+		.values({
+			id: randomUUID(),
+			username,
+			displayName: input.displayName.trim(),
+			role: input.role,
+			passwordHash,
+			createdAt: Date.now()
+		})
+		.returning()
+		.get();
+	return toUser(row);
+}
+
+let dummyHash: Promise<string> | undefined;
+
+export async function authenticate(
+	db: AppDb,
+	username: string,
+	password: string
+): Promise<User | null> {
+	const row = db
+		.select()
+		.from(users)
+		.where(eq(users.username, normalizeUsername(username)))
+		.get();
+	// Always verify against some hash so timing doesn't reveal unknown usernames.
+	dummyHash ??= hashSecret('dummy-password-for-timing');
+	const ok = await verifySecret(row ? row.passwordHash : await dummyHash, password);
+	if (!row || row.disabledAt !== null || !ok) return null;
+	return toUser(row);
+}
+
+function requireUser(db: AppDb, userId: string) {
+	if (!getUser(db, userId)) throw new ValidationError({ user: 'User not found' });
+}
+
+export async function setPin(db: AppDb, userId: string, pin: string): Promise<void> {
+	if (!isValidPin(pin)) throw new ValidationError({ pin: PIN_ERROR });
+	requireUser(db, userId);
+	const pinHash = await hashSecret(pin);
+	db.update(users).set({ pinHash }).where(eq(users.id, userId)).run();
+}
+
+export async function setPassword(db: AppDb, userId: string, password: string): Promise<void> {
+	if (!isValidPassword(password))
+		throw new ValidationError({ password: 'Password must be at least 8 characters' });
+	requireUser(db, userId);
+	const passwordHash = await hashSecret(password);
+	db.update(users).set({ passwordHash }).where(eq(users.id, userId)).run();
+}
+
+export function disableUser(db: AppDb, userId: string): void {
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const target = t.select().from(users).where(eq(users.id, userId)).get();
+		if (!target) throw new ValidationError({ user: 'User not found' });
+		if (target.role === 'owner' && target.disabledAt === null) {
+			const others = t
+				.select({ n: sql<number>`count(*)` })
+				.from(users)
+				.where(
+					and(eq(users.role, 'owner'), isNull(users.disabledAt), sql`${users.id} <> ${userId}`)
+				)
+				.get();
+			if (!others || others.n === 0)
+				throw new ValidationError({ user: 'Cannot disable the last owner' });
+		}
+		t.update(users).set({ disabledAt: Date.now() }).where(eq(users.id, userId)).run();
+		t.delete(sessions).where(eq(sessions.userId, userId)).run();
+	});
+}
+
+export function listUsers(db: AppDb): User[] {
+	return db.select().from(users).orderBy(users.createdAt).all().map(toUser);
+}
+
+export function getUser(db: AppDb, id: string): User | null {
+	const r = db.select().from(users).where(eq(users.id, id)).get();
+	return r ? toUser(r) : null;
+}
