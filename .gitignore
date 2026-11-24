@@ -27,4 +27,4 @@ test-results
 
 # App
 .superpowers/
-data/
+/data/
