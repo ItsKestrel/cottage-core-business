@@ -152,7 +152,7 @@ describe('item detail', () => {
 		expect(d.edit.gramsPerCup).toBe('125');
 		const by = Object.fromEntries(d.costPerUnit.map((c: any) => [c.unit, c.text]));
 		expect(by.cup).toBe('$0.22 / cup');
-		expect(by.g).toBe('$0.00 / g');
+		expect(by.g).toBe('$0.0018 / g');
 		expect(by.lb).toBe('$0.80 / lb');
 	});
 
@@ -172,5 +172,35 @@ describe('item detail', () => {
 		const row = db.select().from(stockMovements).get()!;
 		expect(row.occurredAt).toBe(Date.UTC(2026, 0, 15, 17));
 		expect((await opening({ date: '2026-02-30' })).data.fields).toHaveProperty('occurredAt');
+	});
+
+	it('rejects a bad density without saving anything', async () => {
+		await act('save', saveValues({ gramsPerCup: '125' }));
+		const r = await act('save', saveValues({ name: 'Renamed', gramsPerCup: 'abc', minimum: '5' }));
+		expect(r.status).toBe(400);
+		expect(r.data.fields).toHaveProperty('gramsPerCup');
+		const item = getItem(db, itemId)!;
+		expect(item.name).toBe('Sugar');
+		expect(item.minimumBase).toBeNull();
+		expect(item.gramsPerMl).not.toBeNull();
+	});
+
+	it('will not void a movement or archive a package of another item', async () => {
+		const other = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		}).id;
+		await act('opening', { qty: '1', unit: 'lb', cost: '1' }, other);
+		await act('addPackage', { size: '5', unit: 'lb', label: '' }, other);
+		const od = await page('', other);
+		const v = await act('void', { id: od.movements[0].id, reason: 'x' });
+		expect(v.status).toBe(400);
+		expect(v.data.fields).toHaveProperty('id');
+		const a = await act('archivePackage', { id: od.packages[0].id });
+		expect(a.status).toBe(400);
+		expect((await page('', other)).movements).toHaveLength(1);
+		expect((await page('', other)).packages).toHaveLength(1);
 	});
 });

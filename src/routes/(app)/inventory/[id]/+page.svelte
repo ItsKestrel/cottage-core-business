@@ -29,7 +29,8 @@
 	}
 	const unitLabel = $derived(UNITS[editUnit as UnitId]?.label ?? 'unit');
 
-	let costUnit = $state('');
+	// svelte-ignore state_referenced_locally
+	let costUnit = $state<string>(data.item.displayUnit);
 	const costShown = $derived(
 		data.costPerUnit.find((c) => c.unit === costUnit)?.text ?? data.item.costText
 	);
@@ -53,7 +54,6 @@
 	<label>
 		Cost per
 		<select bind:value={costUnit}>
-			<option value="">{data.item.unitLabel}</option>
 			{#each data.costPerUnit as c (c.unit)}
 				<option value={c.unit}>{c.label}</option>
 			{/each}

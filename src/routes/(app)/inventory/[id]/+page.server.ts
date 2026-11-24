@@ -26,7 +26,7 @@ import {
 } from '../../../../lib/server/inventory/ledger';
 import { itemView } from '../../../../lib/server/inventory/present';
 import { businessDate, localNoonUtc } from '../../../../lib/dates';
-import { formatMoney } from '../../../../lib/money';
+import { formatUnitPrice } from '../../../../lib/money';
 import {
 	UNITS,
 	UnitConversionError,
@@ -62,8 +62,8 @@ const dateText = (ms: number, timeZone: string) =>
 
 /** Cost in cents per one `unit` of the item, rounded only for display. */
 function perUnitText(centsPerBase: number, unit: UnitId, item: Item, currency: string) {
-	const cents = Math.round(centsPerBase * toBase(1, unit, item));
-	return `${formatMoney(cents, currency, LOCALE)} / ${UNITS[unit].label}`;
+	const cents = centsPerBase * toBase(1, unit, item);
+	return `${formatUnitPrice(cents, currency, LOCALE)} / ${UNITS[unit].label}`;
 }
 
 export const load: PageServerLoad = ({ params, url }) => {
@@ -203,13 +203,9 @@ export const actions: Actions = {
 			minimum: num(str(data, 'minimum')),
 			costWindow: num(str(data, 'costWindow'))
 		};
-		try {
-			updateItem(getDb(), params.id, input);
-		} catch (e) {
-			if (e instanceof ValidationError) throw new ValidationError({ ...e.fields, ...errors });
-			throw e;
-		}
+		// Fail before writing anything when the form-level checks found problems.
 		if (Object.keys(errors).length) throw new ValidationError(errors);
+		updateItem(getDb(), params.id, input);
 	}),
 
 	archive: handler('archive', ({ params }) => {
@@ -229,8 +225,11 @@ export const actions: Actions = {
 		});
 	}),
 
-	archivePackage: handler('archivePackage', (_ctx, data) => {
-		archivePackage(getDb(), str(data, 'id'));
+	archivePackage: handler('archivePackage', ({ params }, data) => {
+		const id = str(data, 'id');
+		if (!listPackages(getDb(), params.id).some((p) => p.id === id))
+			throw new ValidationError({ id: 'Not found' });
+		archivePackage(getDb(), id);
 	}),
 
 	opening: handler('opening', ({ params, locals }, data, item) => {
@@ -274,7 +273,10 @@ export const actions: Actions = {
 		});
 	}),
 
-	void: handler('void', (_ctx, data) => {
-		voidMovement(getDb(), str(data, 'id'), str(data, 'reason'), Date.now());
+	void: handler('void', ({ params }, data) => {
+		const id = str(data, 'id');
+		if (!listMovements(getDb(), params.id, { includeVoided: true }).some((m) => m.id === id))
+			throw new ValidationError({ id: 'Not found' });
+		voidMovement(getDb(), id, str(data, 'reason'), Date.now());
 	})
 };

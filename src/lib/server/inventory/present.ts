@@ -1,5 +1,5 @@
 import { UNITS, fromBase, formatQty, toBase, type UnitId } from '../../units';
-import { formatMoney } from '../../money';
+import { formatUnitPrice } from '../../money';
 import type { Item, ItemKind } from './items';
 
 export type ItemView = {
@@ -32,7 +32,7 @@ export function itemView(item: Item, currency: string): ItemView {
 		unitLabel: label,
 		onHandText: qty(item.onHandBase),
 		minimumText: item.minimumBase === null ? null : qty(item.minimumBase),
-		costText: `${formatMoney(Math.round(item.avgCostCentsPerBase * toBase(1, unit, item)), currency, LOCALE)} / ${label}`,
+		costText: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
 		isLow: item.isLow,
 		isNegative: item.onHandBase < 0,
 		archived: item.archived
