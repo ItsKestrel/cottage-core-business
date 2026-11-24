@@ -3,19 +3,35 @@
 
 	let form: HTMLFormElement;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let lastActivity = Date.now();
 
-	function reset() {
+	function arm() {
 		clearTimeout(timer);
-		timer = setTimeout(() => form.submit(), minutes * 60_000);
+		const remaining = minutes * 60_000 - (Date.now() - lastActivity);
+		if (remaining <= 0) form.submit();
+		else timer = setTimeout(() => form.submit(), remaining);
+	}
+
+	function activity() {
+		lastActivity = Date.now();
+		arm();
+	}
+
+	// Visibility changes are not activity: on wake, lock if the idle time already passed.
+	function visibility() {
+		if (document.visibilityState === 'visible') arm();
 	}
 
 	$effect(() => {
-		reset();
-		const events = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'visibilitychange'];
-		for (const e of events) window.addEventListener(e, reset, { passive: true, capture: true });
+		lastActivity = Date.now();
+		arm();
+		const events = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
+		for (const e of events) window.addEventListener(e, activity, { passive: true, capture: true });
+		document.addEventListener('visibilitychange', visibility);
 		return () => {
 			clearTimeout(timer);
-			for (const e of events) window.removeEventListener(e, reset, { capture: true });
+			for (const e of events) window.removeEventListener(e, activity, { capture: true });
+			document.removeEventListener('visibilitychange', visibility);
 		};
 	});
 </script>

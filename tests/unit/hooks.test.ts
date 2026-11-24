@@ -54,13 +54,11 @@ beforeEach(async () => {
 	await setPin(db, helperId, '5678');
 });
 
-it('locked owner requesting / gets 303 to /unlock with no-store', async () => {
+it('locked owner requesting / is redirected (303) to /unlock', async () => {
 	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 	lockSession(db, session.id, Date.now());
-	const res = await call('/', token).res;
-	expect(res.status).toBe(303);
-	expect(res.headers.get('location')).toBe('/unlock');
-	expect(res.headers.get('cache-control')).toBe('no-store');
+	const thrown = await call('/', token).res.catch((e) => e);
+	expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
 });
 
 it('helper requesting /settings gets 403 with no-store', async () => {
@@ -71,7 +69,16 @@ it('helper requesting /settings gets 403 with no-store', async () => {
 	expect(res.headers.get('cache-control')).toBe('no-store');
 });
 
-it('invalid token cookie is cleared', async () => {
+// Proves the hook deletes the cookie on the event and throws a real redirect, which
+// SvelteKit's respond.js turns into a response carrying the cookie changes.
+it('invalid token on / clears the cookie and redirects to /login', async () => {
+	const { res, jar } = call('/', 'garbage');
+	const thrown = await res.catch((e) => e);
+	expect(thrown).toMatchObject({ status: 303, location: '/login' });
+	expect(jar.has('session')).toBe(false);
+});
+
+it('invalid token cookie is cleared even when the request is allowed', async () => {
 	const { res, jar } = call('/login', 'garbage');
 	await res;
 	expect(jar.has('session')).toBe(false);

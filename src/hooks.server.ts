@@ -1,3 +1,4 @@
+import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { decideAccess } from './lib/server/auth/access';
 import { clearSessionCookie } from './lib/server/auth/cookies';
@@ -26,11 +27,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 		user: found ? { role: found.user.role, hasPin: found.user.hasPin } : null,
 		locked: found?.session.locked ?? false
 	});
-	const headers: Record<string, string> = found ? { 'Cache-Control': 'no-store' } : {};
-	if (access.kind === 'redirect')
-		return new Response(null, { status: 303, headers: { ...headers, Location: access.to } });
+	// Throw (not return) so SvelteKit writes cookie changes and turns redirects into
+	// action_json_redirect for enhanced form posts. A 303 is not cacheable, so no-store
+	// is not needed here (setHeaders only applies to resolved responses).
+	if (access.kind === 'redirect') redirect(303, access.to);
 	if (access.kind === 'forbidden')
-		return new Response('Not allowed for this account', { status: 403, headers });
+		return new Response('Not allowed for this account', {
+			status: 403,
+			headers: { 'Cache-Control': 'no-store' }
+		});
 
 	const response = await resolve(event);
 	if (found) response.headers.set('Cache-Control', 'no-store');
