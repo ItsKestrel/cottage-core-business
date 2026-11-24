@@ -1,5 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, lockSession } from '../../src/lib/server/auth/session';
+import { eq } from 'drizzle-orm';
+import { sessions } from '../../src/lib/server/db/schema';
 import { createOwner, createUser, setPin } from '../../src/lib/server/users';
 
 let db: AppDb;
@@ -12,20 +14,24 @@ import { handle } from '../../src/hooks.server';
 
 function call(path: string, token?: string) {
 	const jar = new Map<string, string>();
+	const opts = new Map<string, any>();
 	if (token) jar.set('session', token);
 	const event = {
 		url: new URL(`http://localhost${path}`),
 		request: new Request(`http://localhost${path}`),
 		cookies: {
 			get: (k: string) => jar.get(k),
-			set: (k: string, v: string) => void jar.set(k, v),
+			set: (k: string, v: string, o?: unknown) => {
+				jar.set(k, v);
+				opts.set(k, o);
+			},
 			delete: (k: string) => void jar.delete(k)
 		},
 		locals: {}
 	};
 	const resolve = vi.fn(async () => new Response('ok'));
 	const res = (handle as any)({ event, resolve }) as Promise<Response>;
-	return { res, jar, resolve };
+	return { res, jar, resolve, opts };
 }
 
 let ownerId: string;
@@ -82,4 +88,29 @@ it('invalid token cookie is cleared even when the request is allowed', async () 
 	const { res, jar } = call('/login', 'garbage');
 	await res;
 	expect(jar.has('session')).toBe(false);
+});
+
+it('renewing a near-expiry session re-sets the cookie with the new expiry', async () => {
+	const DAY = 24 * 60 * 60_000;
+	const { token, session } = createSession(db, ownerId, {
+		userAgent: '',
+		now: Date.now() - 20 * DAY
+	});
+	db.update(sessions).set({ lastSeenAt: Date.now() }).where(eq(sessions.id, session.id)).run();
+	const before = Date.now();
+	const { res, jar, opts } = call('/', token);
+	await res;
+	expect(jar.get('session')).toBe(token);
+	const expires = opts.get('session').expires as Date;
+	expect(expires.getTime()).toBeGreaterThan(before + 29 * DAY);
+	expect(expires.getTime()).toBe(
+		db.select().from(sessions).where(eq(sessions.id, session.id)).get()!.expiresAt
+	);
+});
+
+it('a fresh session does not get its cookie re-sent', async () => {
+	const { token } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+	const { res, opts } = call('/', token);
+	await res;
+	expect(opts.has('session')).toBe(false);
 });

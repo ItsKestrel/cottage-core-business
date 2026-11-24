@@ -95,7 +95,7 @@ export function validateSessionToken(
 	db: AppDb,
 	token: string,
 	opts: { now: number; autoLockMinutes: number }
-): { session: SessionInfo; user: User } | null {
+): { session: SessionInfo; user: User; renewed: boolean } | null {
 	const { now } = opts;
 	const id = hashToken(token);
 	const row = db.select().from(sessions).where(eq(sessions.id, id)).get();
@@ -108,7 +108,7 @@ export function validateSessionToken(
 	if (!user || user.disabled) return null;
 
 	// A locked session stays locked: no activity update, no expiry extension.
-	if (row.lockedAt !== null) return { session: toInfo(row), user };
+	if (row.lockedAt !== null) return { session: toInfo(row), user, renewed: false };
 
 	if (now - row.lastSeenAt > opts.autoLockMinutes * 60_000) {
 		const locked = db
@@ -117,7 +117,7 @@ export function validateSessionToken(
 			.where(eq(sessions.id, id))
 			.returning()
 			.get();
-		return { session: toInfo(locked), user };
+		return { session: toInfo(locked), user, renewed: false };
 	}
 
 	const patch: Partial<Row> = {};
@@ -126,9 +126,9 @@ export function validateSessionToken(
 	if (row.expiresAt - now < RENEW_WITHIN_MS) patch.expiresAt = now + SESSION_TTL_MS;
 	if (Object.keys(patch).length) {
 		const updated = db.update(sessions).set(patch).where(eq(sessions.id, id)).returning().get();
-		return { session: toInfo(updated), user };
+		return { session: toInfo(updated), user, renewed: patch.expiresAt !== undefined };
 	}
-	return { session: toInfo(row), user };
+	return { session: toInfo(row), user, renewed: false };
 }
 
 export function lockSession(db: AppDb, id: string, now: number): void {

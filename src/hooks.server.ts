@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { decideAccess } from './lib/server/auth/access';
-import { clearSessionCookie } from './lib/server/auth/cookies';
+import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
 import { SESSION_COOKIE, validateSessionToken } from './lib/server/auth/session';
 import { getDb } from './lib/server/db';
 import { getSettings, hasOwner } from './lib/server/settings';
@@ -17,6 +17,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			})
 		: null;
 	if (token && !found) clearSessionCookie(event.cookies);
+	// Sliding renewal: the browser's cookie must carry the extended expiry too.
+	if (token && found?.renewed)
+		setSessionCookie(event.cookies, event.url, token, found.session.expiresAt);
 	event.locals.user = found?.user ?? null;
 	event.locals.session = found?.session ?? null;
 
