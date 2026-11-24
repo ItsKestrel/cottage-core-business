@@ -2,6 +2,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, packages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
+import { recomputeItem } from './ledger';
 import {
 	UNITS,
 	UnitConversionError,
@@ -185,7 +186,10 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 				dimension: "Measured-by can't change after stock has been recorded"
 			});
 	}
-	db.update(items).set(values).where(eq(items.id, id)).run();
+	db.transaction((tx) => {
+		tx.update(items).set(values).where(eq(items.id, id)).run();
+		if (values.costWindow !== current.costWindow) recomputeItem(tx as unknown as AppDb, id);
+	});
 	return getItem(db, id)!;
 }
 

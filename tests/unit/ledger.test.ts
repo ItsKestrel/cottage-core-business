@@ -1,0 +1,346 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { ValidationError } from '../../src/lib/server/errors';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createItem, getItem, updateItem } from '../../src/lib/server/inventory/items';
+import {
+	listMovements,
+	overrideAverageCost,
+	recomputeAll,
+	recordCount,
+	recordOpening,
+	replayLedger,
+	voidMovement,
+	type LedgerEntry
+} from '../../src/lib/server/inventory/ledger';
+
+let seq = 0;
+function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEntry {
+	seq++;
+	return {
+		id: `e${String(seq).padStart(3, '0')}`,
+		qtyBase: 0,
+		unitCostCents: null,
+		occurredAt: seq,
+		createdAt: seq,
+		...over
+	};
+}
+const open = (qty: number, cost: number, over: Partial<LedgerEntry> = {}) =>
+	entry({ type: 'opening', qtyBase: qty, unitCostCents: cost, ...over });
+const adj = (qty: number) => entry({ type: 'adjustment', qtyBase: qty });
+const ovr = (cost: number) => entry({ type: 'cost_override', unitCostCents: cost });
+
+describe('replayLedger', () => {
+	it('tracks on-hand and keeps avg through adjustments', () => {
+		const s = replayLedger([open(1000, 0.2), adj(-400)], 3);
+		expect(s.onHandBase).toBe(600);
+		expect(s.avgCostCentsPerBase).toBe(0.2);
+	});
+
+	it('weights each purchase equally', () => {
+		const entries = [open(1000, 0.2), adj(-400), open(400, 0.5)];
+		const s3 = replayLedger(entries, 3);
+		expect(s3.onHandBase).toBe(1000);
+		expect(s3.avgCostCentsPerBase).toBeCloseTo(0.35);
+		expect(replayLedger(entries, 1).avgCostCentsPerBase).toBe(0.5);
+	});
+
+	it('uses the last N purchases, newest first in costBasis', () => {
+		const es = [open(1, 0.2), open(1, 0.5), open(1, 0.6), open(1, 0.7)];
+		const s = replayLedger(es, 3);
+		expect(s.avgCostCentsPerBase).toBeCloseTo(0.6);
+		expect(s.costBasis.map((e) => e.unitCostCents)).toEqual([0.7, 0.6, 0.5]);
+	});
+
+	it('counts a cost override as the newest purchase', () => {
+		const a = open(1, 0.2);
+		const o = ovr(0.25);
+		expect(replayLedger([a, o], 3).avgCostCentsPerBase).toBeCloseTo(0.225);
+		expect(replayLedger([a, o, open(1, 0.5)], 3).avgCostCentsPerBase).toBeCloseTo(0.95 / 3);
+	});
+
+	it('gives 0 with no purchases', () => {
+		const s = replayLedger([adj(5)], 3);
+		expect(s.avgCostCentsPerBase).toBe(0);
+		expect(s.costBasis).toEqual([]);
+		expect(replayLedger([], 3).onHandBase).toBe(0);
+	});
+
+	it('is order independent and sorts by occurredAt first', () => {
+		const a = open(1, 0.2);
+		const b = open(1, 0.5);
+		const c = open(1, 0.9);
+		expect(replayLedger([c, a, b], 1)).toEqual(replayLedger([a, b, c], 1));
+		const early = open(1, 0.1, { occurredAt: 0, createdAt: 99 });
+		const s = replayLedger([a, b, early], 1);
+		expect(s.avgCostCentsPerBase).toBe(0.5);
+		expect(replayLedger([early, a, b], 3).costBasis.at(-1)).toBe(early);
+	});
+
+	it('breaks ties by createdAt then id', () => {
+		const a = open(1, 0.1, { occurredAt: 5, createdAt: 5, id: 'b' });
+		const b = open(1, 0.9, { occurredAt: 5, createdAt: 5, id: 'a' });
+		expect(replayLedger([a, b], 1).avgCostCentsPerBase).toBe(0.1);
+	});
+});
+
+let db: AppDb;
+let flourId: string;
+let sugarId: string;
+const mk = (name: string) =>
+	createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'g' }).id;
+const T = 1_700_000_000_000;
+const day = 86_400_000;
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	flourId = mk('Flour');
+	sugarId = mk('Sugar');
+});
+
+describe('ledger writes', () => {
+	it('recordOpening updates the cache', () => {
+		const m = recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 1000,
+			unitCostCents: 0.2,
+			occurredAt: T,
+			userId: null
+		});
+		expect(m.type).toBe('opening');
+		const item = getItem(db, flourId)!;
+		expect(item.onHandBase).toBe(1000);
+		expect(item.avgCostCentsPerBase).toBe(0.2);
+	});
+
+	it('validates opening input', () => {
+		const bad = (qtyBase: number, unitCostCents: number) => () =>
+			recordOpening(db, { itemId: flourId, qtyBase, unitCostCents, occurredAt: T, userId: null });
+		expect(bad(0, 1)).toThrow(ValidationError);
+		expect(bad(1, -1)).toThrow(ValidationError);
+		expect(() =>
+			recordOpening(db, {
+				itemId: 'nope',
+				qtyBase: 1,
+				unitCostCents: 1,
+				occurredAt: T,
+				userId: null
+			})
+		).toThrow(ValidationError);
+	});
+
+	it('voiding recomputes and requires a reason', () => {
+		const first = recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 1000,
+			unitCostCents: 0.2,
+			occurredAt: T,
+			userId: null
+		});
+		recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 400,
+			unitCostCents: 0.5,
+			occurredAt: T + day,
+			userId: null
+		});
+		expect(() => voidMovement(db, first.id, '  ', T)).toThrow(ValidationError);
+		try {
+			voidMovement(db, first.id, '', T);
+		} catch (e) {
+			expect((e as ValidationError).fields.reason).toBeTruthy();
+		}
+		voidMovement(db, first.id, 'typo', T + 1);
+		const item = getItem(db, flourId)!;
+		expect(item.onHandBase).toBe(400);
+		expect(item.avgCostCentsPerBase).toBe(0.5);
+		voidMovement(db, first.id, 'again', T + 2);
+		expect(
+			listMovements(db, flourId, { includeVoided: true }).find((m) => m.id === first.id)
+		).toMatchObject({ voided: true, voidReason: 'typo' });
+	});
+
+	it('listMovements hides voided rows and sorts newest first', () => {
+		const a = recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 1,
+			unitCostCents: 1,
+			occurredAt: T,
+			userId: null
+		});
+		const b = recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 1,
+			unitCostCents: 1,
+			occurredAt: T + day,
+			userId: null
+		});
+		expect(listMovements(db, flourId).map((m) => m.id)).toEqual([b.id, a.id]);
+		voidMovement(db, b.id, 'oops', T);
+		expect(listMovements(db, flourId).map((m) => m.id)).toEqual([a.id]);
+		expect(listMovements(db, flourId, { includeVoided: true })).toHaveLength(2);
+	});
+
+	describe('counts', () => {
+		const seed = (qty: number) =>
+			recordOpening(db, {
+				itemId: flourId,
+				qtyBase: qty,
+				unitCostCents: 0.2,
+				occurredAt: T,
+				userId: null
+			});
+
+		it('inserts nothing when actual equals expected', () => {
+			seed(600);
+			const r = recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 600, reason: 'count' }]
+			});
+			expect(r.adjusted).toBe(0);
+			expect(listMovements(db, flourId)).toHaveLength(1);
+		});
+
+		it('adjusts down to zero', () => {
+			seed(600);
+			const r = recordCount(db, {
+				occurredAt: T + day,
+				userId: 'u1',
+				counts: [{ itemId: flourId, actualBase: 0, reason: 'spilled' }]
+			});
+			expect(r.adjusted).toBe(1);
+			const m = listMovements(db, flourId)[0];
+			expect(m).toMatchObject({
+				type: 'adjustment',
+				qtyBase: -600,
+				unitCostCents: null,
+				note: 'spilled',
+				createdBy: 'u1'
+			});
+			expect(getItem(db, flourId)!.onHandBase).toBe(0);
+		});
+
+		it('adjusts up from negative stock', () => {
+			seed(100);
+			recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: -100, reason: 'x' }]
+			});
+			recordCount(db, {
+				occurredAt: T + 2 * day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 50, reason: 'found' }]
+			});
+			expect(listMovements(db, flourId)[0].qtyBase).toBe(150);
+			expect(getItem(db, flourId)!.onHandBase).toBe(50);
+		});
+
+		it('uses on-hand as of the count date', () => {
+			seed(1000);
+			recordOpening(db, {
+				itemId: flourId,
+				qtyBase: 500,
+				unitCostCents: 0.2,
+				occurredAt: T + 10 * day,
+				userId: null
+			});
+			recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 900, reason: 'backdated' }]
+			});
+			expect(listMovements(db, flourId).find((m) => m.type === 'adjustment')!.qtyBase).toBe(-100);
+			expect(getItem(db, flourId)!.onHandBase).toBe(1400);
+		});
+
+		it('is atomic and requires a reason when adjusting', () => {
+			seed(100);
+			expect(() =>
+				recordCount(db, {
+					occurredAt: T + day,
+					userId: null,
+					counts: [
+						{ itemId: flourId, actualBase: 50, reason: 'ok' },
+						{ itemId: flourId, actualBase: 10, reason: '' }
+					]
+				})
+			).toThrow(ValidationError);
+			expect(listMovements(db, flourId)).toHaveLength(1);
+			expect(getItem(db, flourId)!.onHandBase).toBe(100);
+		});
+	});
+
+	it('cost override replays in date order and matches replayLedger', () => {
+		recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 100,
+			unitCostCents: 0.2,
+			occurredAt: T + 2 * day,
+			userId: null
+		});
+		overrideAverageCost(db, {
+			itemId: flourId,
+			unitCostCents: 0.9,
+			occurredAt: T,
+			userId: null
+		});
+		const item = getItem(db, flourId)!;
+		const expected = replayLedger(listMovements(db, flourId), 3);
+		expect(item.avgCostCentsPerBase).toBeCloseTo(expected.avgCostCentsPerBase);
+		expect(item.avgCostCentsPerBase).toBeCloseTo(0.55);
+		expect(item.onHandBase).toBe(100);
+		// a later override is the newest purchase
+		overrideAverageCost(db, {
+			itemId: flourId,
+			unitCostCents: 0.4,
+			occurredAt: T + 5 * day,
+			userId: null
+		});
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBeCloseTo(1.5 / 3);
+	});
+});
+
+describe('window', () => {
+	const seedThree = (id: string) => {
+		[0.2, 0.5, 0.9].forEach((c, i) =>
+			recordOpening(db, {
+				itemId: id,
+				qtyBase: 10,
+				unitCostCents: c,
+				occurredAt: T + i * day,
+				userId: null
+			})
+		);
+	};
+	const base = {
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'g'
+	} as const;
+
+	it('item costWindow overrides the business setting and clearing restores it', () => {
+		seedThree(flourId);
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
+		updateItem(db, flourId, { ...base, name: 'Flour', costWindow: 1 });
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0.9);
+		updateItem(db, flourId, { ...base, name: 'Flour', costWindow: null });
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
+	});
+
+	it('business costWindow change plus recomputeAll updates every item', () => {
+		seedThree(flourId);
+		seedThree(sugarId);
+		updateSettings(db, {
+			businessName: 'Test',
+			currency: 'USD',
+			timezone: 'UTC',
+			autoLockMinutes: 5,
+			costWindow: 1
+		});
+		recomputeAll(db);
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0.9);
+		expect(getItem(db, sugarId)!.avgCostCentsPerBase).toBe(0.9);
+	});
+});

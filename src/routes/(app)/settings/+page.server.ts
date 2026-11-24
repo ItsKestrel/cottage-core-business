@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { getDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
+import { recomputeAll } from '../../../lib/server/inventory/ledger';
 import { getSettings, updateSettings } from '../../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -27,7 +28,10 @@ export const actions: Actions = {
 			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window)
 		};
 		try {
-			updateSettings(getDb(), values);
+			const db = getDb();
+			const before = getSettings(db)?.costWindow;
+			const after = updateSettings(db, values).costWindow;
+			if (before !== after) recomputeAll(db);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;

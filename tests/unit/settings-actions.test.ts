@@ -230,3 +230,29 @@ describe('devices', () => {
 		expect(data.sessions[0]).toMatchObject({ current: true, lastActive: 'just now' });
 	});
 });
+
+describe('settings cost window recompute', () => {
+	it('recomputes item caches when the business costWindow changes', async () => {
+		const { createItem, getItem } = await import('../../src/lib/server/inventory/items');
+		const { recordOpening } = await import('../../src/lib/server/inventory/ledger');
+		const item = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		});
+		[0.2, 0.9].forEach((c, i) =>
+			recordOpening(db, {
+				itemId: item.id,
+				qtyBase: 10,
+				unitCostCents: c,
+				occurredAt: 1000 + i,
+				userId: null
+			})
+		);
+		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBeCloseTo(0.55);
+		const r = await saveSettings({ costWindow: '1' });
+		expect(r.result.success).toBe(true);
+		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBe(0.9);
+	});
+});
