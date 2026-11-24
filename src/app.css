@@ -82,3 +82,16 @@ button {
 [role='alert'] {
 	color: var(--warn);
 }
+
+/* Print: hide the app shell navigation so pages such as the shopping list print cleanly. */
+@media print {
+	.shell .sidebar,
+	.shell .tabbar,
+	.shell .topbar {
+		display: none !important;
+	}
+	.shell .content {
+		padding: 0 !important;
+		max-width: none !important;
+	}
+}

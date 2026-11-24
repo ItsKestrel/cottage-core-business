@@ -29,6 +29,17 @@
 	</div>
 </div>
 
+{#if !data.hasItems}
+	<section class="box start">
+		<h2>Get started</h2>
+		<p class="dim">Add what you keep in stock so Home can tell you when to shop.</p>
+		<div class="links">
+			<a href="/inventory/new">Add your ingredients</a>
+			<a href="/inventory/import">Import your cost list</a>
+		</div>
+	</section>
+{/if}
+
 <div class="grid">
 	<section class="box">
 		<h2>Orders due</h2>
@@ -36,7 +47,16 @@
 	</section>
 	<section class="box">
 		<h2>Running low</h2>
-		<p class="dim">Nothing running low</p>
+		{#if data.runningLowCount > 0}
+			<ul class="low">
+				{#each data.runningLow as l (l.id)}
+					<li>{l.name}: {l.onHandText} (min {l.minimumText})</li>
+				{/each}
+			</ul>
+			<a class="more" href="/inventory/shopping">View shopping list</a>
+		{:else}
+			<p class="dim">Nothing running low</p>
+		{/if}
 	</section>
 	<section class="box">
 		<h2>Ready to sell</h2>
@@ -97,6 +117,24 @@
 	.big {
 		font-size: 1.25rem;
 		font-weight: 700;
+	}
+	.low {
+		margin: 0 0 0.25rem;
+		padding-left: 1.1rem;
+	}
+	.more,
+	.links a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
+	.links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 1rem;
+	}
+	.start {
+		margin-bottom: 0.75rem;
 	}
 	.dim,
 	p {
