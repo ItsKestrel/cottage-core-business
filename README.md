@@ -1,56 +1,48 @@
-# sv
+# Cottage Food Business App
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A small app you run on your own computer to manage your home baking business. Your data stays on your own machine.
 
-## Creating a project
+## Quick start
 
-If you're seeing this, you've probably already done this step. Congrats!
+1. Install [Docker](https://docs.docker.com/get-docker/) on the computer that will run the app (your "server").
+2. In this folder, run:
 
-```sh
-# create a new project
-npx sv create my-app
+   ```
+   docker compose up -d
+   ```
+
+3. On the server itself, open <http://localhost:3000> in a browser and follow the setup page.
+
+To stop it, run `docker compose down`. Your data is kept.
+
+## Where your data lives
+
+Everything is stored in a Docker volume named `cottage-data`, mounted at `/data` inside the app. To copy it to a backup folder:
+
+```
+docker compose cp app:/data ./backup
 ```
 
-To recreate this project with the same configuration:
+Never run `docker compose down -v` on a real install. The `-v` deletes your data.
 
-```sh
-# recreate this project
-npx sv@1.7.1 create --template minimal --types ts --add prettier vitest="usages:unit" playwright="demo:no" --no-install .
+## Opening the app from other devices
+
+`ORIGIN` must exactly match the address you type in the browser, for example `http://192.168.1.50:3000`. Create a file named `.env` next to `docker-compose.yml`:
+
+```
+ORIGIN=http://192.168.1.50:3000
 ```
 
-## Adding features
+Then run `docker compose up -d` again.
 
-Add features to your project with `sv add`:
+Over plain `http://` (not HTTPS) on a network address, sign-in cookies are refused unless you also add:
 
-```sh
-npx sv add
+```
+ALLOW_INSECURE_HTTP=true
 ```
 
-For example, to add Tailwind CSS:
+Only do this on a trusted home network. Do not use it on the internet.
 
-```sh
-npx sv add tailwindcss
-```
+## HTTPS with Tailscale
 
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+Coming in stage 7.

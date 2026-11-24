@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - '3000:3000'
+    volumes:
+      - cottage-data:/data
+    environment:
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+      ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
+    restart: unless-stopped
+
+volumes:
+  cottage-data:
