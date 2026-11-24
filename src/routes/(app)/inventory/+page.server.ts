@@ -13,5 +13,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const k = url.searchParams.get('kind');
 	const kind = KINDS.find((x) => x === k);
 	const items = listItems(db, { kind, search: q }).map((i) => itemView(i, currency));
-	return { items, q, kind: kind ?? null, hasAny: items.length > 0 || !!q || !!kind };
+	const m = /^(\d+),(\d+)$/.exec(url.searchParams.get('imported') ?? '');
+	const imported = m ? `Imported: ${m[1]} new, ${m[2]} updated.` : null;
+	return { items, q, kind: kind ?? null, hasAny: items.length > 0 || !!q || !!kind, imported };
 };

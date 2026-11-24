@@ -1,0 +1,108 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { PageProps } from './$types';
+
+	let { form }: PageProps = $props();
+
+	const preview = $derived(form?.lines ? form : null);
+	const fieldError = $derived(form?.fields?.file);
+	const label = { new: 'New', update: 'Update', error: 'Error' } as const;
+</script>
+
+<svelte:head><title>Import cost list</title></svelte:head>
+
+<h1>Import cost list</h1>
+
+{#if preview?.totals && !preview.headerError}
+	<p>
+		<strong>{preview.totals.new}</strong> new, <strong>{preview.totals.update}</strong> updated,
+		<strong>{preview.totals.error}</strong> with errors (skipped). Nothing is saved until you confirm.
+	</p>
+	<div class="scroll">
+		<table>
+			<thead>
+				<tr><th>Row</th><th>Status</th><th>Name</th><th>Package</th><th>Cost</th></tr>
+			</thead>
+			<tbody>
+				{#each preview.lines as l (l.row)}
+					<tr>
+						<td>{l.row}</td>
+						<td>
+							<span class="badge {l.status}">{label[l.status]}</span>
+							{#each l.errors as e (e)}<div class="err">{e}</div>{/each}
+						</td>
+						<td>{l.name}</td>
+						<td>{l.packageSize} {l.unit}</td>
+						<td>{(l.costCents / 100).toFixed(2)}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<form method="post" action="?/confirm" use:enhance>
+		<input type="hidden" name="csv" value={preview.csv} />
+		<button type="submit" disabled={preview.totals.new + preview.totals.update === 0}>
+			Import {preview.totals.new + preview.totals.update} items
+		</button>
+		<a href="/inventory/import">Start over</a>
+	</form>
+{:else}
+	{#if preview?.headerError}<p role="alert">{preview.headerError}</p>{/if}
+	<section>
+		<p>
+			Use a CSV exported from Excel or Google Sheets. Required columns: <code>name</code>,
+			<code>package size</code>, <code>unit</code>, <code>cost</code>. Optional:
+			<code>category</code>, <code>kind</code>, <code>on hand</code>, <code>minimum</code>.
+		</p>
+		<pre>name,package size,unit,cost
+"Flour, all-purpose",5,lb,4.99</pre>
+	</section>
+	<form method="post" action="?/preview" enctype="multipart/form-data" use:enhance>
+		<label>
+			CSV file
+			<input type="file" name="file" accept=".csv,text/csv" />
+		</label>
+		<label>
+			Or paste it here
+			<textarea name="csv" rows="8"></textarea>
+		</label>
+		{#if fieldError}<p role="alert">{fieldError}</p>{/if}
+		<button type="submit">Preview</button>
+		<a href="/inventory">Cancel</a>
+	</form>
+{/if}
+
+<style>
+	.scroll {
+		overflow-x: auto;
+	}
+	table {
+		border-collapse: collapse;
+		width: 100%;
+	}
+	th,
+	td {
+		text-align: left;
+		padding: 0.4rem 0.6rem;
+		border-bottom: 1px solid var(--border);
+		vertical-align: top;
+	}
+	.badge {
+		font-size: 0.8rem;
+		font-weight: 700;
+		padding: 0.1rem 0.5rem;
+		border-radius: 999px;
+		border: 1px solid var(--border);
+	}
+	.badge.error,
+	.err {
+		color: var(--warn);
+	}
+	pre {
+		overflow-x: auto;
+	}
+	button,
+	a {
+		min-height: 44px;
+	}
+</style>

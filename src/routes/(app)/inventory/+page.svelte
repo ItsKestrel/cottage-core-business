@@ -30,6 +30,8 @@
 	</nav>
 </div>
 
+{#if data.imported}<p role="status">{data.imported}</p>{/if}
+
 <form method="get" class="search" role="search">
 	{#if data.kind}<input type="hidden" name="kind" value={data.kind} />{/if}
 	<input

@@ -54,6 +54,8 @@ describe('units', () => {
 		expect(parseUnit('T')).toBe('tbsp');
 		expect(parseUnit('t')).toBe('tsp');
 		expect(parseUnit('Fl Oz')).toBe('floz');
+		expect(parseUnit('fl. oz')).toBe('floz');
+		expect(parseUnit('Fl.Oz')).toBe('floz');
 		expect(parseUnit('bushel')).toBeNull();
 	});
 

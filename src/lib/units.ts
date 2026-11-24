@@ -125,7 +125,10 @@ const ALIAS_MAP = new Map<string, UnitId>(
 export function parseUnit(text: string): UnitId | null {
 	const cleaned = text.trim().replace(/\.$/, '').trim();
 	if (cleaned === 'T') return 'tbsp';
-	return ALIAS_MAP.get(cleaned.toLowerCase().replace(/\s+/g, ' ')) ?? null;
+	// A period inside ("fl. oz", "Fl.Oz") counts as a space.
+	return (
+		ALIAS_MAP.get(cleaned.toLowerCase().replace(/\./g, ' ').replace(/\s+/g, ' ').trim()) ?? null
+	);
 }
 
 export function formatQty(n: number): string {
