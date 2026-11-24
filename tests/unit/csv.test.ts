@@ -1,7 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { applyImport, parseCsv, previewImport } from '../../src/lib/server/inventory/csv';
 import { createItem, listItems, listPackages, getItem } from '../../src/lib/server/inventory/items';
-import { listMovements } from '../../src/lib/server/inventory/ledger';
+import { listMovements, recordOpening } from '../../src/lib/server/inventory/ledger';
 
 let db: AppDb;
 beforeEach(() => {
@@ -72,7 +72,68 @@ describe('previewImport', () => {
 	});
 });
 
+describe('previewImport number handling', () => {
+	const head = 'name,package size,unit,cost,on hand,minimum\n';
+	const one = (row: string) => previewImport(db, head + row).lines[0];
+
+	it('rejects decimal commas but accepts thousands groups', () => {
+		const a = one('Honey,1,lb,"4,99",,');
+		expect(a.status).toBe('error');
+		expect(a.errors.join()).toMatch(/Use a dot for decimals, e\.g\. 4\.99/);
+		expect(one('Honey,1,lb,"1,299.00",,')).toMatchObject({ status: 'new', costCents: 129900 });
+		const b = one('Honey,"1,5",lb,3,,');
+		expect(b.status).toBe('error');
+		expect(b.errors.join()).toMatch(/Use a dot for decimals/);
+	});
+
+	it('rejects absurdly large numbers', () => {
+		const l = one(`Honey,${'9'.repeat(400)},lb,3,,`);
+		expect(l.status).toBe('error');
+		expect(l.packageSize).toBeNull();
+		expect(one(`Honey,1,lb,${'9'.repeat(400)},,`).status).toBe('error');
+		expect(one(`Honey,1,lb,1,${'9'.repeat(400)},`).status).toBe('error');
+	});
+
+	it('says negatives must be 0 or more and leaves unparsed cells blank', () => {
+		const l = one('Honey,x,bushel,y,-1,-2');
+		expect(l.errors).toContain('On hand must be 0 or more');
+		expect(l.errors).toContain('Minimum must be 0 or more');
+		expect([l.packageSize, l.costCents, l.unit]).toEqual([null, null, null]);
+	});
+
+	it('flags an unclosed quote instead of swallowing the file', () => {
+		const { lines } = previewImport(
+			db,
+			'name,package size,unit,cost\nFlour,1,lb,1\n"Bad,1,lb,1\nx,1,lb,1'
+		);
+		expect(lines[0].status).toBe('new');
+		expect(lines[1].status).toBe('error');
+		expect(lines[1].errors).toContain('Unclosed quote starting on row 3');
+	});
+});
+
 describe('applyImport', () => {
+	it('sets on hand (not adds) for an existing item', () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		});
+		const now = Date.now();
+		recordOpening(db, {
+			itemId: flour.id,
+			qtyBase: 10 * 453.59237,
+			unitCostCents: 0.2,
+			occurredAt: now - 5000,
+			userId: null
+		});
+		applyImport(db, 'name,package size,unit,cost,on hand\nFlour,5,lb,5.00,20', null, now);
+		const after = getItem(db, flour.id)!;
+		expect(after.onHandBase).toBeCloseTo(20 * 453.59237, 6);
+		expect(after.avgCostCentsPerBase).toBeCloseTo((0.2 + 100 / 453.59237) / 2, 6);
+	});
+
 	it('imports valid rows, then re-imports as an update', () => {
 		const now = Date.now();
 		expect(applyImport(db, FILE, null, now)).toEqual({ created: 2, updated: 0, skipped: 3 });
@@ -91,7 +152,9 @@ describe('applyImport', () => {
 		expect(again).toEqual({ created: 0, updated: 1, skipped: 0 });
 		expect(listPackages(db, flour.id)).toHaveLength(1);
 		const after = getItem(db, flour.id)!;
-		const opening = listMovements(db, flour.id).find((m) => m.type === 'opening')!;
+		const opening = listMovements(db, flour.id)
+			.filter((m) => m.type === 'cost_override')
+			.find((m) => m.unitCostCents! * 453.59237 > 110)!;
 		expect(opening.unitCostCents! * 453.59237).toBeCloseTo(120, 6);
 		expect(after.onHandBase).toBeCloseTo(20 * 453.59237, 6);
 		expect((after.avgCostCentsPerBase * 453.59237) / 100).toBeCloseTo(1.099, 3);

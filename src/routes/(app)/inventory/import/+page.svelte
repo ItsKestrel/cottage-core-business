@@ -21,7 +21,11 @@
 	<div class="scroll">
 		<table>
 			<thead>
-				<tr><th>Row</th><th>Status</th><th>Name</th><th>Package</th><th>Cost</th></tr>
+				<tr>
+					<th>Row</th><th>Status</th><th>Name</th><th>Package</th><th>Cost</th><th>On hand</th><th>
+						Minimum
+					</th>
+				</tr>
 			</thead>
 			<tbody>
 				{#each preview.lines as l (l.row)}
@@ -32,8 +36,10 @@
 							{#each l.errors as e (e)}<div class="err">{e}</div>{/each}
 						</td>
 						<td>{l.name}</td>
-						<td>{l.packageSize} {l.unit}</td>
-						<td>{(l.costCents / 100).toFixed(2)}</td>
+						<td>{l.packageText}</td>
+						<td>{l.costText}</td>
+						<td>{l.onHandText}</td>
+						<td>{l.minimumText}</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -47,6 +53,7 @@
 		<a href="/inventory/import">Start over</a>
 	</form>
 {:else}
+	{#if form?.message}<p role="alert">{form.message}</p>{/if}
 	{#if preview?.headerError}<p role="alert">{preview.headerError}</p>{/if}
 	<section>
 		<p>

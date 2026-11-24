@@ -2,22 +2,28 @@ import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { applyImport, previewImport, MAX_CSV_BYTES } from '../../../../lib/server/inventory/csv';
 import { str } from '../../../../lib/server/inventory/form';
+import { ValidationError } from '../../../../lib/server/errors';
+import { getSettings } from '../../../../lib/server/settings';
+import { formatUnitPrice } from '../../../../lib/money';
+import { UNITS, formatQty } from '../../../../lib/units';
 import type { Actions } from './$types';
+
+const SIZE_ERROR = 'File is too large (256 KB maximum)';
+const EMPTY_ERROR = 'Choose a CSV file or paste its contents';
 
 /** CSV text from the uploaded file, or the pasted text when no file was chosen. */
 async function readCsv(data: FormData): Promise<{ csv: string; error?: string }> {
 	const file = data.get('file');
 	let csv = '';
 	if (file instanceof File && file.size > 0) {
-		if (file.size > MAX_CSV_BYTES) return { csv: '', error: 'File is too large (1 MB maximum)' };
+		if (file.size > MAX_CSV_BYTES) return { csv: '', error: SIZE_ERROR };
 		csv = await file.text();
 	} else {
 		const pasted = data.get('csv');
 		csv = typeof pasted === 'string' ? pasted : '';
 	}
-	if (csv.trim() === '') return { csv: '', error: 'Choose a CSV file or paste its contents' };
-	if (new TextEncoder().encode(csv).length > MAX_CSV_BYTES)
-		return { csv: '', error: 'File is too large (1 MB maximum)' };
+	if (csv.trim() === '') return { csv: '', error: EMPTY_ERROR };
+	if (new TextEncoder().encode(csv).length > MAX_CSV_BYTES) return { csv: '', error: SIZE_ERROR };
 	return { csv };
 }
 
@@ -31,18 +37,34 @@ export const actions: Actions = {
 			update: lines.filter((l) => l.status === 'update').length,
 			error: lines.filter((l) => l.status === 'error').length
 		};
-		return { action: 'preview', csv, lines, headerError, totals };
+		const currency = getSettings(getDb())?.currency ?? 'USD';
+		const rows = lines.map((l) => ({
+			...l,
+			packageText:
+				l.packageSize !== null && l.unit
+					? `${formatQty(l.packageSize)} ${UNITS[l.unit].label}`
+					: '',
+			costText: l.costCents === null ? '' : formatUnitPrice(l.costCents, currency),
+			onHandText: l.onHand === null ? '' : formatQty(l.onHand),
+			minimumText: l.minimum === null ? '' : formatQty(l.minimum)
+		}));
+		return { action: 'preview', csv, lines: rows, headerError, totals };
 	},
 
 	confirm: async ({ request, locals }) => {
 		const data = await request.formData();
-		const csv = str(data, 'csv') === '' ? '' : (data.get('csv') as string);
-		if (csv.trim() === '' || new TextEncoder().encode(csv).length > MAX_CSV_BYTES)
-			return fail(400, {
-				action: 'preview',
-				fields: { file: 'Choose a CSV file or paste its contents' }
-			});
-		const { created, updated } = applyImport(getDb(), csv, locals.user?.id ?? null, Date.now());
-		redirect(303, `/inventory?imported=${created},${updated}`);
+		const raw = data.get('csv');
+		const csv = typeof raw === 'string' ? raw : '';
+		if (csv.trim() === '') return fail(400, { action: 'preview', fields: { file: EMPTY_ERROR } });
+		if (new TextEncoder().encode(csv).length > MAX_CSV_BYTES)
+			return fail(400, { action: 'preview', fields: { file: SIZE_ERROR } });
+		let result;
+		try {
+			result = applyImport(getDb(), csv, locals.user?.id ?? null, Date.now());
+		} catch (e) {
+			if (!(e instanceof ValidationError)) throw e;
+			return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });
+		}
+		redirect(303, `/inventory?imported=${result.created},${result.updated}`);
 	}
 };
