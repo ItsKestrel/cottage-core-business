@@ -62,6 +62,20 @@
 	</label>
 	{#if form?.fields?.autoLockMinutes}<p role="alert">{form.fields.autoLockMinutes}</p>{/if}
 
+	<label>
+		Cost uses the average of the last [ ] purchases
+		<input
+			name="costWindow"
+			type="number"
+			min="1"
+			max="10"
+			inputmode="numeric"
+			required
+			value={Number.isNaN(s.costWindow) ? '' : (s.costWindow ?? 3)}
+		/>
+	</label>
+	{#if form?.fields?.costWindow}<p role="alert">{form.fields.costWindow}</p>{/if}
+
 	<button type="submit">Save</button>
 </form>
 

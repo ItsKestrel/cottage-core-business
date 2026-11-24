@@ -1,0 +1,284 @@
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { items, packages, stockMovements } from '../db/schema';
+import { ValidationError } from '../errors';
+import {
+	UNITS,
+	UnitConversionError,
+	formatQty,
+	toBase,
+	unitsFor,
+	type Dimension,
+	type UnitId
+} from '../../units';
+
+export type ItemKind = 'ingredient' | 'packaging' | 'supply';
+
+export type Item = {
+	id: string;
+	name: string;
+	kind: ItemKind;
+	category: string | null;
+	dimension: Dimension;
+	displayUnit: UnitId;
+	gramsPerMl: number | null;
+	gramsPerEach: number | null;
+	minimumBase: number | null;
+	onHandBase: number;
+	avgCostCentsPerBase: number;
+	isLow: boolean;
+	archived: boolean;
+};
+
+export type ItemInput = {
+	name: string;
+	kind: ItemKind;
+	category?: string | null;
+	dimension: Dimension;
+	displayUnit: UnitId;
+	gramsPerMl?: number | null;
+	gramsPerEach?: number | null;
+	minimum?: number | null;
+	costWindow?: number | null;
+};
+
+export type Package = {
+	id: string;
+	itemId: string;
+	label: string;
+	sizeBase: number;
+	archived: boolean;
+};
+
+const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
+const DIMENSIONS: Dimension[] = ['mass', 'volume', 'count'];
+
+export function nameKey(name: string): string {
+	return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+type Row = typeof items.$inferSelect;
+
+function toItem(r: Row): Item {
+	return {
+		id: r.id,
+		name: r.name,
+		kind: r.kind,
+		category: r.category,
+		dimension: r.dimension,
+		displayUnit: r.displayUnit as UnitId,
+		gramsPerMl: r.gramsPerMl,
+		gramsPerEach: r.gramsPerEach,
+		minimumBase: r.minimumBase,
+		onHandBase: r.onHandBase,
+		avgCostCentsPerBase: r.avgCostCentsPerBase,
+		isLow: r.minimumBase !== null && r.onHandBase < r.minimumBase,
+		archived: r.archivedAt !== null
+	};
+}
+
+const positiveOrNull = (v: number | null | undefined) =>
+	v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v) && v > 0);
+
+/** Validates input and returns the row values to store (without id/timestamps). */
+function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
+	const errors: Record<string, string> = {};
+
+	const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
+	if (name.length < 1 || name.length > 80) errors.name = 'Name must be 1 to 80 characters';
+	else {
+		const dupe = db
+			.select({ id: items.id })
+			.from(items)
+			.where(eq(items.nameKey, nameKey(name)))
+			.get();
+		if (dupe && dupe.id !== existingId) errors.name = 'An item with this name already exists';
+	}
+
+	if (!KINDS.includes(input.kind)) errors.kind = 'Choose ingredient, packaging or supply';
+	if (!DIMENSIONS.includes(input.dimension)) errors.dimension = 'Choose how this item is measured';
+
+	const gramsPerMl = input.gramsPerMl ?? null;
+	const gramsPerEach = input.gramsPerEach ?? null;
+	if (!positiveOrNull(gramsPerMl)) errors.gramsPerMl = 'Must be greater than 0';
+	if (!positiveOrNull(gramsPerEach)) errors.gramsPerEach = 'Must be greater than 0';
+
+	const minimum = input.minimum ?? null;
+	if (
+		minimum !== null &&
+		!(typeof minimum === 'number' && Number.isFinite(minimum) && minimum >= 0)
+	)
+		errors.minimum = 'Minimum must be 0 or more';
+
+	const costWindow = input.costWindow ?? null;
+	if (
+		costWindow !== null &&
+		!(
+			typeof costWindow === 'number' &&
+			Number.isInteger(costWindow) &&
+			costWindow >= 1 &&
+			costWindow <= 10
+		)
+	)
+		errors.costWindow = 'Cost window must be a whole number from 1 to 10';
+
+	let minimumBase: number | null = null;
+	if (!errors.dimension && !errors.gramsPerMl && !errors.gramsPerEach) {
+		const units = { dimension: input.dimension, gramsPerMl, gramsPerEach };
+		if (!UNITS[input.displayUnit] || !unitsFor(units).includes(input.displayUnit)) {
+			try {
+				toBase(1, input.displayUnit, units);
+			} catch (e) {
+				if (!(e instanceof UnitConversionError)) throw e;
+				errors.displayUnit = e.message;
+			}
+			errors.displayUnit ??= 'Choose a unit that fits how this item is measured';
+		} else if (minimum !== null && !errors.minimum) {
+			minimumBase = toBase(minimum, input.displayUnit, units);
+		}
+	}
+
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	const category = input.category?.trim() || null;
+	return {
+		name,
+		nameKey: nameKey(name),
+		kind: input.kind,
+		category,
+		dimension: input.dimension,
+		displayUnit: input.displayUnit,
+		gramsPerMl,
+		gramsPerEach,
+		minimumBase,
+		costWindow
+	};
+}
+
+export function getItem(db: AppDb, id: string): Item | null {
+	const row = db.select().from(items).where(eq(items.id, id)).get();
+	return row ? toItem(row) : null;
+}
+
+export function createItem(db: AppDb, input: ItemInput): Item {
+	const values = prepare(db, input, null);
+	const id = crypto.randomUUID();
+	db.insert(items)
+		.values({ id, ...values, createdAt: Date.now() })
+		.run();
+	return getItem(db, id)!;
+}
+
+export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
+	const current = db.select().from(items).where(eq(items.id, id)).get();
+	if (!current) throw new ValidationError({ item: 'Item not found' });
+	const values = prepare(db, input, id);
+	if (values.dimension !== current.dimension) {
+		const used = db
+			.select({ id: stockMovements.id })
+			.from(stockMovements)
+			.where(eq(stockMovements.itemId, id))
+			.get();
+		if (used)
+			throw new ValidationError({
+				dimension: "Measured-by can't change after stock has been recorded"
+			});
+	}
+	db.update(items).set(values).where(eq(items.id, id)).run();
+	return getItem(db, id)!;
+}
+
+export function listItems(
+	db: AppDb,
+	opts: { kind?: ItemKind; search?: string; includeArchived?: boolean } = {}
+): Item[] {
+	const conds = [];
+	if (opts.kind) conds.push(eq(items.kind, opts.kind));
+	if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
+	let list = db
+		.select()
+		.from(items)
+		.where(conds.length ? and(...conds) : undefined)
+		.all()
+		.map(toItem);
+	const q = opts.search?.trim().toLowerCase();
+	if (q) {
+		list = list.filter(
+			(i) => i.name.toLowerCase().includes(q) || (i.category ?? '').toLowerCase().includes(q)
+		);
+	}
+	return list.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
+}
+
+export function listCategories(db: AppDb): string[] {
+	const rows = db.selectDistinct({ category: items.category }).from(items).all();
+	return rows
+		.map((r) => r.category)
+		.filter((c): c is string => !!c)
+		.sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+export function archiveItem(db: AppDb, id: string): void {
+	db.update(items).set({ archivedAt: Date.now() }).where(eq(items.id, id)).run();
+}
+
+export function restoreItem(db: AppDb, id: string): void {
+	db.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
+}
+
+function toPackage(r: typeof packages.$inferSelect): Package {
+	return {
+		id: r.id,
+		itemId: r.itemId,
+		label: r.label,
+		sizeBase: r.sizeBase,
+		archived: r.archivedAt !== null
+	};
+}
+
+export function addPackage(
+	db: AppDb,
+	itemId: string,
+	input: { size: number; unit: UnitId; label?: string }
+): Package {
+	const item = db.select().from(items).where(eq(items.id, itemId)).get();
+	if (!item) throw new ValidationError({ item: 'Item not found' });
+	const errors: Record<string, string> = {};
+	if (!(typeof input.size === 'number' && Number.isFinite(input.size) && input.size > 0))
+		errors.size = 'Size must be greater than 0';
+	let sizeBase = 0;
+	if (!UNITS[input.unit]) errors.unit = 'Choose a unit';
+	else {
+		try {
+			sizeBase = toBase(input.size, input.unit, item);
+		} catch (e) {
+			if (!(e instanceof UnitConversionError)) throw e;
+			errors.unit = e.message;
+		}
+	}
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	const id = crypto.randomUUID();
+	const label = input.label?.trim() || `${formatQty(input.size)} ${UNITS[input.unit].label}`;
+	db.insert(packages).values({ id, itemId, label, sizeBase, createdAt: Date.now() }).run();
+	return toPackage(db.select().from(packages).where(eq(packages.id, id)).get()!);
+}
+
+export function listPackages(
+	db: AppDb,
+	itemId: string,
+	opts: { includeArchived?: boolean } = {}
+): Package[] {
+	const where = opts.includeArchived
+		? eq(packages.itemId, itemId)
+		: and(eq(packages.itemId, itemId), isNull(packages.archivedAt));
+	return db
+		.select()
+		.from(packages)
+		.where(where)
+		.orderBy(asc(packages.sizeBase))
+		.all()
+		.map(toPackage);
+}
+
+export function archivePackage(db: AppDb, id: string): void {
+	db.update(packages).set({ archivedAt: Date.now() }).where(eq(packages.id, id)).run();
+}

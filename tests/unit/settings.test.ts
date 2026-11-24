@@ -19,7 +19,8 @@ it('updateSettings creates row with autoLock default 5', () => {
 		businessName: 'Quinn Bakes',
 		currency: 'USD',
 		timezone: 'America/Chicago',
-		autoLockMinutes: 5
+		autoLockMinutes: 5,
+		costWindow: 3
 	});
 });
 it.each([
@@ -48,6 +49,12 @@ it('updateSettings ignores unknown keys', () => {
 		timezone: 'UTC',
 		id: 7
 	} as any);
-	expect(s).toEqual({ businessName: 'X', currency: 'USD', timezone: 'UTC', autoLockMinutes: 5 });
+	expect(s).toEqual({
+		businessName: 'X',
+		currency: 'USD',
+		timezone: 'UTC',
+		autoLockMinutes: 5,
+		costWindow: 3
+	});
 	expect(getSettings(d)).toEqual(s);
 });

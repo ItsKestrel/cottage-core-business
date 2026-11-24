@@ -18,11 +18,13 @@ export const actions: Actions = {
 	default: async ({ request }) => {
 		const data = await request.formData();
 		const minutes = str(data, 'autoLockMinutes').trim();
+		const window = str(data, 'costWindow').trim();
 		const values = {
 			businessName: str(data, 'businessName'),
 			currency: str(data, 'currency').trim().toUpperCase(),
 			timezone: str(data, 'timezone'),
-			autoLockMinutes: minutes === '' ? NaN : Number(minutes)
+			autoLockMinutes: minutes === '' ? NaN : Number(minutes),
+			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window)
 		};
 		try {
 			updateSettings(getDb(), values);
