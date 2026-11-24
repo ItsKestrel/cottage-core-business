@@ -11,7 +11,7 @@ import {
 import type { AppDb } from './db';
 import { sessions, users } from './db/schema';
 import { ValidationError } from './errors';
-import { updateSettings } from './settings';
+import { checkSettings, updateSettings } from './settings';
 
 export { isValidPin };
 
@@ -71,6 +71,16 @@ export async function createOwner(
 	const errors: Record<string, string> = {};
 	checkUserFields(errors, input.username, input.displayName, input.password);
 	if (!isValidPin(input.pin)) errors.pin = PIN_ERROR;
+	try {
+		checkSettings({
+			businessName: input.businessName,
+			currency: input.currency,
+			timezone: input.timezone
+		});
+	} catch (e) {
+		if (!(e instanceof ValidationError)) throw e;
+		Object.assign(errors, e.fields);
+	}
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 
 	const [passwordHash, pinHash] = await Promise.all([

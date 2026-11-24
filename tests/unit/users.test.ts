@@ -117,3 +117,10 @@ it('disabling a helper blocks login and deletes sessions', async () => {
 	expect(getUser(d, h.id)?.disabled).toBe(true);
 	expect(listUsers(d)).toHaveLength(2);
 });
+
+it('createOwner reports user and settings errors together', async () => {
+	const d = openDb(':memory:');
+	await expect(createOwner(d, { ...owner, pin: '12', currency: 'XX' })).rejects.toMatchObject({
+		fields: { pin: expect.any(String), currency: expect.any(String) }
+	});
+});

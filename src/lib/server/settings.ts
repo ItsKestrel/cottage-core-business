@@ -66,6 +66,11 @@ function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings
 	return merged as Settings;
 }
 
+/** Throws ValidationError if the patch (applied over defaults) is invalid. */
+export function checkSettings(patch: Partial<Settings>): void {
+	validate({ autoLockMinutes: 5, ...patch }, patch);
+}
+
 export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
 	const clean: Partial<Settings> = {};
 	for (const k of ['businessName', 'currency', 'timezone', 'autoLockMinutes'] as const) {
