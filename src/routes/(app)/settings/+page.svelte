@@ -16,7 +16,14 @@
 
 <h1>Settings</h1>
 
-<form method="post" use:enhance>
+<!-- An edit form: keep the saved values on screen instead of resetting the fields
+     (their reset defaults are empty) after a successful save. -->
+<form
+	method="post"
+	use:enhance={() =>
+		({ update }) =>
+			update({ reset: false })}
+>
 	{#if form?.success}<p role="status">Saved.</p>{/if}
 
 	<label>

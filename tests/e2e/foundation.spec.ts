@@ -169,3 +169,33 @@ test('idle lock fires after the configured minutes', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 });
+
+test('saving settings keeps every field filled in', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	// Open Settings from the sidebar, the way a person does (client-side navigation).
+	await page.locator('aside.sidebar').getByRole('link', { name: 'Settings' }).click();
+	await expect(page).toHaveURL(/\/settings$/);
+	await page.getByLabel('Auto-lock after (minutes)').fill('7');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+
+	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
+	await expect(page.getByLabel('Currency')).toHaveValue('USD');
+	await expect(page.getByLabel('Time zone')).not.toHaveValue('');
+	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+
+	// Saving a second time without changes must also keep every field.
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
+	await expect(page.getByLabel('Currency')).toHaveValue('USD');
+	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+
+	// The saved values also survive a reload.
+	await page.reload();
+	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
+	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+
+	await page.getByLabel('Auto-lock after (minutes)').fill('5');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+});
