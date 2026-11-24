@@ -169,12 +169,28 @@ export async function setPin(db: AppDb, userId: string, pin: string): Promise<vo
 	db.update(users).set({ pinHash }).where(eq(users.id, userId)).run();
 }
 
-export async function setPassword(db: AppDb, userId: string, password: string): Promise<void> {
+/** Sets a new password and signs the user out everywhere, except `keepSessionId` (the caller's own). */
+export async function setPassword(
+	db: AppDb,
+	userId: string,
+	password: string,
+	opts: { keepSessionId?: string } = {}
+): Promise<void> {
 	if (!isValidPassword(password))
 		throw new ValidationError({ password: 'Password must be at least 8 characters' });
 	requireUser(db, userId);
 	const passwordHash = await hashSecret(password);
-	db.update(users).set({ passwordHash }).where(eq(users.id, userId)).run();
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		t.update(users).set({ passwordHash }).where(eq(users.id, userId)).run();
+		t.delete(sessions)
+			.where(
+				opts.keepSessionId
+					? and(eq(sessions.userId, userId), sql`${sessions.id} <> ${opts.keepSessionId}`)
+					: eq(sessions.userId, userId)
+			)
+			.run();
+	});
 }
 
 export function disableUser(db: AppDb, userId: string): void {

@@ -124,7 +124,8 @@ describe('users', () => {
 	it('resetPassword changes the password', async () => {
 		const { result } = await outcome(
 			(userActions.resetPassword as unknown as Fn)({
-				request: form({ userId: ownerId, password: 'newpassword1' })
+				request: form({ userId: ownerId, password: 'newpassword1' }),
+				locals: { session: null }
 			})
 		);
 		expect(result).toMatchObject({ success: true });
@@ -133,7 +134,62 @@ describe('users', () => {
 	});
 });
 
+describe('resetPassword sessions', () => {
+	const reset = (userId: string, currentId: string | null) =>
+		outcome(
+			(userActions.resetPassword as unknown as Fn)({
+				request: form({ userId, password: 'newpassword1' }),
+				locals: { session: currentId ? { id: currentId } : null }
+			})
+		);
+	const opts = () => ({ now: Date.now(), autoLockMinutes: 5 });
+
+	it("signs out the target user's devices but not the caller's", async () => {
+		const { createUser } = await import('../../src/lib/server/users');
+		const helper = await createUser(db, {
+			username: 'sam',
+			displayName: 'Sam',
+			password: 'helperpass1',
+			role: 'helper'
+		});
+		const h1 = createSession(db, helper.id, { userAgent: 'A', now: Date.now() });
+		const h2 = createSession(db, helper.id, { userAgent: 'B', now: Date.now() });
+		const mine = createSession(db, ownerId, { userAgent: 'C', now: Date.now() });
+		await reset(helper.id, mine.session.id);
+		expect(validateSessionToken(db, h1.token, opts())).toBeNull();
+		expect(validateSessionToken(db, h2.token, opts())).toBeNull();
+		expect(validateSessionToken(db, mine.token, opts())).not.toBeNull();
+	});
+	it("keeps the caller's current session when resetting their own password", async () => {
+		const mine = createSession(db, ownerId, { userAgent: 'C', now: Date.now() });
+		const other = createSession(db, ownerId, { userAgent: 'D', now: Date.now() });
+		await reset(ownerId, mine.session.id);
+		expect(validateSessionToken(db, mine.token, opts())).not.toBeNull();
+		expect(validateSessionToken(db, other.token, opts())).toBeNull();
+	});
+});
+
 describe('devices', () => {
+	it('signOut with an empty sessionId returns success false, not a 400', async () => {
+		const { result } = await outcome(
+			(deviceActions.signOut as unknown as Fn)({
+				request: form({ sessionId: '' }),
+				locals: { session: null },
+				cookies: { delete: vi.fn() }
+			})
+		);
+		expect(result).toEqual({ success: false });
+	});
+	it('signOut with a missing sessionId returns success false', async () => {
+		const { result } = await outcome(
+			(deviceActions.signOut as unknown as Fn)({
+				request: form({}),
+				locals: { session: null },
+				cookies: { delete: vi.fn() }
+			})
+		);
+		expect(result).toEqual({ success: false });
+	});
 	it('signing out another session invalidates only that one', async () => {
 		const a = createSession(db, ownerId, { userAgent: 'A', now: Date.now() });
 		const b = createSession(db, ownerId, { userAgent: 'B', now: Date.now() });

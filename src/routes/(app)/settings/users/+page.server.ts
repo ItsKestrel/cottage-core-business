@@ -27,11 +27,13 @@ export const actions: Actions = {
 		}
 		return { success: true };
 	},
-	resetPassword: async ({ request }) => {
+	resetPassword: async ({ request, locals }) => {
 		const data = await request.formData();
 		const userId = str(data, 'userId');
 		try {
-			await setPassword(getDb(), userId, str(data, 'password'));
+			await setPassword(getDb(), userId, str(data, 'password'), {
+				keepSessionId: locals.session?.id
+			});
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, userId });
 			throw e;
