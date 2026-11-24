@@ -1,6 +1,6 @@
-import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { decideAccess } from './lib/server/auth/access';
+import { clearSessionCookie } from './lib/server/auth/cookies';
 import { SESSION_COOKIE, validateSessionToken } from './lib/server/auth/session';
 import { getDb } from './lib/server/db';
 import { getSettings, hasOwner } from './lib/server/settings';
@@ -15,6 +15,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 				autoLockMinutes: getSettings(db)?.autoLockMinutes ?? 5
 			})
 		: null;
+	if (token && !found) clearSessionCookie(event.cookies);
 	event.locals.user = found?.user ?? null;
 	event.locals.session = found?.session ?? null;
 
@@ -25,9 +26,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		user: found ? { role: found.user.role, hasPin: found.user.hasPin } : null,
 		locked: found?.session.locked ?? false
 	});
-	if (access.kind === 'redirect') redirect(303, access.to);
+	const headers: Record<string, string> = found ? { 'Cache-Control': 'no-store' } : {};
+	if (access.kind === 'redirect')
+		return new Response(null, { status: 303, headers: { ...headers, Location: access.to } });
 	if (access.kind === 'forbidden')
-		return new Response('Not allowed for this account', { status: 403 });
+		return new Response('Not allowed for this account', { status: 403, headers });
 
 	const response = await resolve(event);
 	if (found) response.headers.set('Cache-Control', 'no-store');

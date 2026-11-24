@@ -168,6 +168,15 @@ export async function unlockWithPin(
 	return 'wrong';
 }
 
+export function pinAttemptsRemaining(db: AppDb, id: string): number {
+	const row = db
+		.select({ n: sessions.failedPinAttempts })
+		.from(sessions)
+		.where(eq(sessions.id, id))
+		.get();
+	return Math.max(0, MAX_PIN_ATTEMPTS - (row?.n ?? 0));
+}
+
 export function invalidateSession(db: AppDb, id: string): void {
 	db.delete(sessions).where(eq(sessions.id, id)).run();
 }
