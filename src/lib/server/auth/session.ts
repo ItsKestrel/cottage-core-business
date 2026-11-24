@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { sessions, users } from '../db/schema';
 import { getUser, type User } from '../users';
@@ -182,12 +182,14 @@ export function invalidateSession(db: AppDb, id: string): void {
 }
 
 export function listSessions(
-	db: AppDb
+	db: AppDb,
+	now: number = Date.now()
 ): (SessionInfo & { username: string; displayName: string })[] {
 	return db
 		.select({ s: sessions, username: users.username, displayName: users.displayName })
 		.from(sessions)
 		.innerJoin(users, eq(sessions.userId, users.id))
+		.where(and(gt(sessions.expiresAt, now), isNull(users.disabledAt)))
 		.orderBy(desc(sessions.lastSeenAt))
 		.all()
 		.map((r) => ({ ...toInfo(r.s), username: r.username, displayName: r.displayName }));

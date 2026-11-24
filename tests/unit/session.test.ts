@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { openDb } from '../../src/lib/server/db';
-import { sessions } from '../../src/lib/server/db/schema';
+import { sessions, users } from '../../src/lib/server/db/schema';
 import { LoginRateLimiter } from '../../src/lib/server/auth/rate-limit';
 import {
 	createSession,
@@ -131,9 +131,27 @@ it('disabling the user invalidates the token', async () => {
 it('listSessions returns newest lastSeenAt first with user names', async () => {
 	const { db, user } = await setup();
 	createSession(db, user.id, { userAgent: 'x', now: T0 + 5000 });
-	const list = listSessions(db);
+	const list = listSessions(db, T0 + 6000);
 	expect(list.map((s) => s.deviceLabel)).toEqual(['Unknown device', 'Chrome on Windows']);
 	expect(list[0]).toMatchObject({ username: 'quinn', displayName: 'Quinn' });
+});
+
+it('listSessions excludes expired sessions and sessions of disabled users', async () => {
+	const { db, user } = await setup();
+	const helper = await createUser(db, {
+		username: 'sam',
+		displayName: 'Sam',
+		password: 'helperpass1',
+		role: 'helper'
+	});
+	const gone = createSession(db, helper.id, { userAgent: 'x', now: T0 });
+	// Disabled by direct write so its session row survives (disableUser would delete it).
+	db.update(users).set({ disabledAt: T0 }).where(eq(users.id, helper.id)).run();
+	const now = T0 + 31 * DAY;
+	const fresh = createSession(db, user.id, { userAgent: UA, now });
+	const ids = listSessions(db, now).map((s) => s.id);
+	expect(ids).toEqual([fresh.session.id]);
+	expect(ids).not.toContain(gone.session.id);
 });
 
 it('rate limiter blocks after 5 failures, expires, and resets', () => {
