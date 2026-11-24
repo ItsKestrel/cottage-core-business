@@ -86,7 +86,16 @@
 	</label>
 	{#if form?.fields?.cost}<p role="alert">{form.fields.cost}</p>{/if}
 
-	<details open={!!(v?.category || v?.gramsPerCup || v?.gramsPerEach)}>
+	<details
+		open={!!(
+			v?.category ||
+			v?.gramsPerCup ||
+			v?.gramsPerEach ||
+			form?.fields?.displayUnit ||
+			form?.fields?.gramsPerCup ||
+			form?.fields?.gramsPerEach
+		)}
+	>
 		<summary>More options</summary>
 		<label>
 			Category

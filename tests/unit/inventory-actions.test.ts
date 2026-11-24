@@ -100,6 +100,15 @@ describe('add item', () => {
 		expect(r3.status).toBe(400);
 		expect(listItems(db)).toHaveLength(0);
 	});
+	it('keeps sub-cent per-unit cost precision', async () => {
+		await create({ displayUnit: 'g', onHand: '1000', cost: '0.004', minimum: '' });
+		expect(listItems(db)[0].avgCostCentsPerBase).toBeCloseTo(0.4);
+	});
+	it('accepts a cost of 0', async () => {
+		const { redirect } = await create({ cost: '0' });
+		expect(redirect!.status).toBe(303);
+		expect(listItems(db)[0].avgCostCentsPerBase).toBe(0);
+	});
 	it('creates with only the required fields', async () => {
 		const { redirect } = await create({ onHand: '', cost: '', minimum: '' });
 		expect(redirect!.status).toBe(303);

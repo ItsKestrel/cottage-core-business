@@ -84,7 +84,7 @@ export const actions: Actions = {
 				if (onHand !== null && cost !== null) {
 					let perBase: number;
 					try {
-						perBase = Math.round(cost * 100) / toBase(1, item.displayUnit, item);
+						perBase = (cost * 100) / toBase(1, item.displayUnit, item);
 					} catch (e) {
 						if (!(e instanceof UnitConversionError)) throw e;
 						throw new ValidationError({ displayUnit: e.message });
