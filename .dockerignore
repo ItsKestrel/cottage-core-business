@@ -1,0 +1,11 @@
+node_modules
+build
+.svelte-kit
+data
+.superpowers
+.claude
+.vscode
+test-results
+.git
+docs
+.env*

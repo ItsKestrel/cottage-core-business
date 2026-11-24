@@ -1,0 +1,204 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { sessions, users } from '../db/schema';
+import { getUser, type User } from '../users';
+import { verifySecret } from './password';
+
+export const SESSION_COOKIE = 'session';
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+export const RENEW_WITHIN_MS = 15 * 24 * 60 * 60_000;
+export const LAST_SEEN_WRITE_MS = 60_000;
+export const MAX_PIN_ATTEMPTS = 5;
+
+export type SessionInfo = {
+	id: string;
+	userId: string;
+	deviceLabel: string;
+	createdAt: number;
+	lastSeenAt: number;
+	expiresAt: number;
+	locked: boolean;
+};
+
+type Row = typeof sessions.$inferSelect;
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+function toInfo(r: Row): SessionInfo {
+	return {
+		id: r.id,
+		userId: r.userId,
+		deviceLabel: r.deviceLabel,
+		createdAt: r.createdAt,
+		lastSeenAt: r.lastSeenAt,
+		expiresAt: r.expiresAt,
+		locked: r.lockedAt !== null
+	};
+}
+
+export function deviceLabel(userAgent: string): string {
+	const ua = userAgent ?? '';
+	const browser = /Edg(e|A|iOS)?\//.test(ua)
+		? 'Edge'
+		: /OPR\/|Opera/.test(ua)
+			? 'Opera'
+			: /Firefox\/|FxiOS\//.test(ua)
+				? 'Firefox'
+				: /Chrome\/|CriOS\//.test(ua)
+					? 'Chrome'
+					: /Safari\//.test(ua)
+						? 'Safari'
+						: null;
+	const os = /iPhone/.test(ua)
+		? 'iPhone'
+		: /iPad/.test(ua)
+			? 'iPad'
+			: /Android/.test(ua)
+				? 'Android'
+				: /Windows/.test(ua)
+					? 'Windows'
+					: /Macintosh|Mac OS X/.test(ua)
+						? 'Mac'
+						: /CrOS/.test(ua)
+							? 'ChromeOS'
+							: /Linux/.test(ua)
+								? 'Linux'
+								: null;
+	if (browser && os) return `${browser} on ${os}`;
+	return browser ?? os ?? 'Unknown device';
+}
+
+export function createSession(
+	db: AppDb,
+	userId: string,
+	opts: { userAgent: string; now: number }
+): { token: string; session: SessionInfo } {
+	const token = randomBytes(32).toString('base64url');
+	const row = db
+		.insert(sessions)
+		.values({
+			id: hashToken(token),
+			userId,
+			deviceLabel: deviceLabel(opts.userAgent),
+			userAgent: opts.userAgent.slice(0, 500),
+			createdAt: opts.now,
+			lastSeenAt: opts.now,
+			expiresAt: opts.now + SESSION_TTL_MS
+		})
+		.returning()
+		.get();
+	return { token, session: toInfo(row) };
+}
+
+export function validateSessionToken(
+	db: AppDb,
+	token: string,
+	opts: { now: number; autoLockMinutes: number }
+): { session: SessionInfo; user: User; renewed: boolean } | null {
+	const { now } = opts;
+	const id = hashToken(token);
+	const row = db.select().from(sessions).where(eq(sessions.id, id)).get();
+	if (!row) return null;
+	if (row.expiresAt <= now) {
+		db.delete(sessions).where(eq(sessions.id, id)).run();
+		return null;
+	}
+	const user = getUser(db, row.userId);
+	if (!user || user.disabled) return null;
+
+	// A locked session stays locked: no activity update, no expiry extension.
+	if (row.lockedAt !== null) return { session: toInfo(row), user, renewed: false };
+
+	if (now - row.lastSeenAt > opts.autoLockMinutes * 60_000) {
+		const locked = db
+			.update(sessions)
+			.set({ lockedAt: now })
+			.where(eq(sessions.id, id))
+			.returning()
+			.get();
+		return { session: toInfo(locked), user, renewed: false };
+	}
+
+	const patch: Partial<Row> = {};
+	if (now - row.lastSeenAt > Math.min(LAST_SEEN_WRITE_MS, (opts.autoLockMinutes * 60_000) / 2))
+		patch.lastSeenAt = now;
+	if (row.expiresAt - now < RENEW_WITHIN_MS) patch.expiresAt = now + SESSION_TTL_MS;
+	if (Object.keys(patch).length) {
+		const updated = db.update(sessions).set(patch).where(eq(sessions.id, id)).returning().get();
+		return { session: toInfo(updated), user, renewed: patch.expiresAt !== undefined };
+	}
+	return { session: toInfo(row), user, renewed: false };
+}
+
+/** Records client activity. Never touches a locked session. */
+export function touchSession(db: AppDb, id: string, now: number): void {
+	db.update(sessions)
+		.set({ lastSeenAt: now })
+		.where(and(eq(sessions.id, id), isNull(sessions.lockedAt)))
+		.run();
+}
+
+export function lockSession(db: AppDb, id: string, now: number): void {
+	db.update(sessions).set({ lockedAt: now }).where(eq(sessions.id, id)).run();
+}
+
+export async function unlockWithPin(
+	db: AppDb,
+	id: string,
+	pin: string,
+	now: number
+): Promise<'unlocked' | 'wrong' | 'signed_out'> {
+	const row = db.select().from(sessions).where(eq(sessions.id, id)).get();
+	if (!row) return 'signed_out';
+	const u = db.select({ pinHash: users.pinHash }).from(users).where(eq(users.id, row.userId)).get();
+	if (!u || !u.pinHash) {
+		db.delete(sessions).where(eq(sessions.id, id)).run();
+		return 'signed_out';
+	}
+
+	if (await verifySecret(u.pinHash, pin)) {
+		db.update(sessions)
+			.set({ lockedAt: null, failedPinAttempts: 0, lastSeenAt: now })
+			.where(eq(sessions.id, id))
+			.run();
+		return 'unlocked';
+	}
+	// Re-read the counter after the async verify so concurrent attempts all count.
+	const current = db.select().from(sessions).where(eq(sessions.id, id)).get();
+	if (!current) return 'signed_out';
+	const attempts = current.failedPinAttempts + 1;
+	if (attempts >= MAX_PIN_ATTEMPTS) {
+		db.delete(sessions).where(eq(sessions.id, id)).run();
+		return 'signed_out';
+	}
+	db.update(sessions).set({ failedPinAttempts: attempts }).where(eq(sessions.id, id)).run();
+	return 'wrong';
+}
+
+export function pinAttemptsRemaining(db: AppDb, id: string): number {
+	const row = db
+		.select({ n: sessions.failedPinAttempts })
+		.from(sessions)
+		.where(eq(sessions.id, id))
+		.get();
+	return Math.max(0, MAX_PIN_ATTEMPTS - (row?.n ?? 0));
+}
+
+export function invalidateSession(db: AppDb, id: string): void {
+	db.delete(sessions).where(eq(sessions.id, id)).run();
+}
+
+export function listSessions(
+	db: AppDb,
+	now: number = Date.now()
+): (SessionInfo & { username: string; displayName: string })[] {
+	return db
+		.select({ s: sessions, username: users.username, displayName: users.displayName })
+		.from(sessions)
+		.innerJoin(users, eq(sessions.userId, users.id))
+		.where(and(gt(sessions.expiresAt, now), isNull(users.disabledAt)))
+		.orderBy(desc(sessions.lastSeenAt))
+		.all()
+		.map((r) => ({ ...toInfo(r.s), username: r.username, displayName: r.displayName }));
+}

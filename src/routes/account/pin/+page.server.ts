@@ -1,0 +1,46 @@
+import { fail, redirect } from '@sveltejs/kit';
+import { normalizeUsername } from '../../../lib/server/auth/password';
+import { loginLimiter } from '../../../lib/server/auth/rate-limit';
+import { getDb } from '../../../lib/server/db';
+import { ValidationError } from '../../../lib/server/errors';
+import { authenticate, isValidPin, setPin } from '../../../lib/server/users';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = ({ locals }) => ({ hasPin: locals.user?.hasPin ?? false });
+
+const str = (data: FormData, key: string) => {
+	const v = data.get(key);
+	return typeof v === 'string' ? v : '';
+};
+
+export const actions: Actions = {
+	default: async ({ request, locals, getClientAddress }) => {
+		const user = locals.user;
+		if (!user) redirect(303, '/login');
+		const data = await request.formData();
+		const pin = str(data, 'pin');
+		if (!isValidPin(pin)) return fail(400, { message: 'PIN must be 4 to 6 digits' });
+		if (pin !== str(data, 'confirm')) return fail(400, { message: 'PINs do not match' });
+		const db = getDb();
+		if (user.hasPin) {
+			// Shares the sign-in limiter: this form checks the password too.
+			const key = `${normalizeUsername(user.username)}|${getClientAddress()}`;
+			const now = Date.now();
+			if (loginLimiter.isBlocked(key, now))
+				return fail(429, { message: 'Too many attempts. Try again in 15 minutes.' });
+			// Record first so concurrent attempts are counted; reset on success.
+			loginLimiter.recordFailure(key, now);
+			if (!(await authenticate(db, user.username, str(data, 'password')))) {
+				return fail(400, { message: 'Wrong password' });
+			}
+			loginLimiter.reset(key);
+		}
+		try {
+			await setPin(db, user.id, pin);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { message: Object.values(e.fields)[0] });
+			throw e;
+		}
+		redirect(303, user.role === 'owner' ? '/' : '/sell');
+	}
+};

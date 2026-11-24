@@ -1,0 +1,84 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import type { AppDb } from './db';
+import { settings, users } from './db/schema';
+import { ValidationError } from './errors';
+
+export type Settings = {
+	businessName: string;
+	currency: string;
+	timezone: string;
+	autoLockMinutes: number;
+};
+
+export function getSettings(db: AppDb): Settings | null {
+	const row = db.select().from(settings).where(eq(settings.id, 1)).get();
+	if (!row) return null;
+	const { businessName, currency, timezone, autoLockMinutes } = row;
+	return { businessName, currency, timezone, autoLockMinutes };
+}
+
+export function hasOwner(db: AppDb): boolean {
+	return !!db
+		.select({ id: users.id })
+		.from(users)
+		.where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
+		.get();
+}
+
+function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings {
+	const errors: Record<string, string> = {};
+	const present = (k: keyof Settings) => patch[k] !== undefined || merged[k] === undefined;
+
+	if (present('businessName')) {
+		const name = typeof merged.businessName === 'string' ? merged.businessName.trim() : '';
+		if (name.length < 1 || name.length > 80)
+			errors.businessName = 'Business name must be 1 to 80 characters';
+		else merged.businessName = name;
+	}
+	if (present('currency')) {
+		let ok = typeof merged.currency === 'string' && /^[A-Z]{3}$/.test(merged.currency);
+		if (ok) {
+			try {
+				new Intl.NumberFormat('en', { style: 'currency', currency: merged.currency });
+			} catch {
+				ok = false;
+			}
+		}
+		if (!ok) errors.currency = 'Currency must be a valid 3-letter ISO 4217 code';
+	}
+	if (present('timezone')) {
+		let ok = typeof merged.timezone === 'string' && merged.timezone.length > 0;
+		if (ok) {
+			try {
+				new Intl.DateTimeFormat('en', { timeZone: merged.timezone });
+			} catch {
+				ok = false;
+			}
+		}
+		if (!ok) errors.timezone = 'Timezone must be a valid IANA timezone';
+	}
+	if (present('autoLockMinutes')) {
+		const m = merged.autoLockMinutes;
+		if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > 60)
+			errors.autoLockMinutes = 'Auto-lock must be a whole number of minutes from 1 to 60';
+	}
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	return merged as Settings;
+}
+
+/** Throws ValidationError if the patch (applied over defaults) is invalid. */
+export function checkSettings(patch: Partial<Settings>): void {
+	validate({ autoLockMinutes: 5, ...patch }, patch);
+}
+
+export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
+	const clean: Partial<Settings> = {};
+	for (const k of ['businessName', 'currency', 'timezone', 'autoLockMinutes'] as const) {
+		if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
+	}
+	const current = getSettings(db);
+	const merged = validate({ autoLockMinutes: 5, ...current, ...clean }, clean);
+	const row = { id: 1, ...merged, updatedAt: Date.now() };
+	db.insert(settings).values(row).onConflictDoUpdate({ target: settings.id, set: row }).run();
+	return merged;
+}

@@ -1,0 +1,51 @@
+import { redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { decideAccess } from './lib/server/auth/access';
+import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
+import { SESSION_COOKIE, invalidateSession, validateSessionToken } from './lib/server/auth/session';
+import { getDb } from './lib/server/db';
+import { getSettings, hasOwner } from './lib/server/settings';
+
+export const handle: Handle = async ({ event, resolve }) => {
+	const db = getDb();
+	const now = Date.now();
+	const token = event.cookies.get(SESSION_COOKIE);
+	let found = token
+		? validateSessionToken(db, token, {
+				now,
+				autoLockMinutes: getSettings(db)?.autoLockMinutes ?? 5
+			})
+		: null;
+	// A locked session with no PIN could never be unlocked: sign it out instead.
+	if (token && found?.session.locked && !found.user.hasPin) {
+		invalidateSession(db, found.session.id);
+		found = null;
+	}
+	if (token && !found) clearSessionCookie(event.cookies);
+	// Sliding renewal: the browser's cookie must carry the extended expiry too.
+	if (token && found?.renewed)
+		setSessionCookie(event.cookies, event.url, token, found.session.expiresAt);
+	event.locals.user = found?.user ?? null;
+	event.locals.session = found?.session ?? null;
+
+	const access = decideAccess({
+		path: event.url.pathname,
+		method: event.request.method,
+		hasOwner: hasOwner(db),
+		user: found ? { role: found.user.role, hasPin: found.user.hasPin } : null,
+		locked: found?.session.locked ?? false
+	});
+	// Throw (not return) so SvelteKit writes cookie changes and turns redirects into
+	// action_json_redirect for enhanced form posts. A 303 is not cacheable, so no-store
+	// is not needed here (setHeaders only applies to resolved responses).
+	if (access.kind === 'redirect') redirect(303, access.to);
+	if (access.kind === 'forbidden')
+		return new Response('Not allowed for this account', {
+			status: 403,
+			headers: { 'Cache-Control': 'no-store' }
+		});
+
+	const response = await resolve(event);
+	if (found) response.headers.set('Cache-Control', 'no-store');
+	return response;
+};

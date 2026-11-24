@@ -1,0 +1,171 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page: Page, username: string, password: string) {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+}
+
+test('first run: setup creates the owner and lands on Home', async ({ page }) => {
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/setup$/);
+	await page.getByLabel('Business name').fill('Test Bakery');
+	await page.getByLabel('Your name').fill('Owner');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByLabel('PIN (4 to 6 digits)').fill('1234');
+	await page.getByRole('button', { name: 'Create account' }).click();
+
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.locator('text=Test Bakery >> visible=true').first()).toBeVisible();
+	for (const name of ['New sale', 'Add expense', 'Record batch', 'New order']) {
+		await expect(page.getByRole('link', { name })).toBeVisible();
+	}
+	await expect(page.getByText('Net').locator('..')).toContainText('$0.00');
+});
+
+test('setup is closed once an owner exists', async ({ page }) => {
+	await page.goto('/setup');
+	await expect(page).toHaveURL(/\/login$/);
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/setup');
+	await expect(page).toHaveURL(/\/$/);
+});
+
+test('helper: create, sign in, set PIN, forbidden from settings', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/settings/users');
+	await page.getByLabel('Username').fill('helper1');
+	await page.getByLabel('Display name').fill('Helper One');
+	await page.getByLabel('Password', { exact: true }).fill('helper pass');
+	await page.getByLabel('Role').selectOption('helper');
+	await page.getByRole('button', { name: 'Add user' }).click();
+	await expect(page.getByText('(helper1)')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+	await expect(page).toHaveURL(/\/login$/);
+
+	await signIn(page, 'helper1', 'helper pass');
+	await expect(page).toHaveURL(/\/account\/pin$/);
+	await page.getByLabel('New PIN').fill('5678');
+	await page.getByLabel('Confirm PIN').fill('5678');
+	await page.getByRole('button', { name: 'Save PIN' }).click();
+	await expect(page).toHaveURL(/\/sell$/);
+
+	const response = await page.goto('/settings');
+	expect(response?.status()).toBe(403);
+	await expect(page.getByText('Not allowed for this account')).toBeVisible();
+});
+
+test('lock screen survives Back, PIN unlocks', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await expect(page).toHaveURL(/\/$/);
+	await page.getByRole('button', { name: 'Lock' }).click();
+	await expect(page).toHaveURL(/\/unlock$/);
+
+	await page.goBack();
+	await expect(page).toHaveURL(/\/unlock$/);
+	await expect(page.getByRole('link', { name: 'New sale' })).toHaveCount(0);
+
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Unlock' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByRole('link', { name: 'New sale' })).toBeVisible();
+});
+
+test('five wrong PINs force a password sign-in', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.getByRole('button', { name: 'Lock' }).click();
+	await expect(page).toHaveURL(/\/unlock$/);
+	for (let attempt = 1; attempt <= 5; attempt++) {
+		await page.getByLabel('PIN').fill('0000');
+		await Promise.all([
+			page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/unlock')),
+			page.getByRole('button', { name: 'Unlock' }).click()
+		]);
+		if (attempt < 5) {
+			await expect(page.getByRole('alert')).toContainText(
+				`${5 - attempt} ${5 - attempt === 1 ? 'try' : 'tries'} left`
+			);
+			await expect(page).toHaveURL(/\/unlock$/);
+		}
+	}
+	await expect(page).toHaveURL(/\/login\?reason=pin$/);
+	await expect(page.getByText('Too many wrong PINs')).toBeVisible();
+
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+});
+
+test('two devices: one signs the other out', async ({ browser }) => {
+	const ctxA = await browser.newContext();
+	const ctxB = await browser.newContext();
+	const a = await ctxA.newPage();
+	const b = await ctxB.newPage();
+	await signIn(a, 'Owner', 'correct horse');
+	await expect(a).toHaveURL(/\/$/);
+	await signIn(b, 'Owner', 'correct horse');
+	await expect(b).toHaveURL(/\/$/);
+
+	await a.goto('/settings/devices');
+	await expect(a.getByText('This device')).toBeVisible();
+	const others = a.getByRole('listitem').filter({ hasNotText: 'This device' });
+	await expect(others.first()).toBeVisible();
+	while ((await others.count()) > 0) {
+		const before = await others.count();
+		await others.first().getByRole('button', { name: 'Sign out' }).click();
+		await expect(others).toHaveCount(before - 1);
+	}
+
+	await b.goto('/');
+	await expect(b).toHaveURL(/\/login$/);
+	await ctxA.close();
+	await ctxB.close();
+});
+
+test('invalid session cookie is cleared and redirects to login', async ({ page, context }) => {
+	await context.addCookies([{ name: 'session', value: 'garbage', url: 'http://localhost:4173' }]);
+	const res = await page.request.get('/', { maxRedirects: 0 });
+	expect(res.status()).toBe(303);
+	expect(res.headers()['location']).toMatch(/\/login$/);
+	const setCookie = res.headers()['set-cookie'];
+	expect(setCookie).toMatch(/(^|\n)session=;/);
+	const expires = /Expires=([^;\n]+)/i.exec(setCookie)?.[1];
+	expect(
+		/Max-Age=0/i.test(setCookie) || (expires && new Date(expires).getTime() < Date.now())
+	).toBe(true);
+
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/login$/);
+	const cookies = await context.cookies('http://localhost:4173');
+	expect(cookies.find((c) => c.name === 'session')).toBeUndefined();
+});
+
+test('idle lock fires after the configured minutes', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/settings');
+	await page.getByLabel('Auto-lock after (minutes)').fill('1');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+
+	await page.clock.install();
+	await page.goto('/');
+	await expect(page.getByRole('link', { name: 'New sale' })).toBeVisible();
+	await page.clock.fastForward('01:05');
+	await expect(page).toHaveURL(/\/unlock$/);
+
+	// Put auto-lock back to its default so later tests are unaffected.
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Unlock' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/settings');
+	await page.getByLabel('Auto-lock after (minutes)').fill('5');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+});
