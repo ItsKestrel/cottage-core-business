@@ -13,4 +13,5 @@ test('phone layout: bottom tabs, no sidebar', async ({ page }) => {
 		await expect(tabs.getByRole('link', { name })).toBeVisible();
 	}
 	await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+	await expect(page.getByRole('banner')).toContainText('Test Bakery');
 });

@@ -14,6 +14,7 @@
 </script>
 
 <div class="shell">
+	<header class="topbar">{businessName}</header>
 	<aside class="sidebar">
 		<div class="biz">{businessName}</div>
 		<nav aria-label="Main">
@@ -55,6 +56,12 @@
 	.sidebar {
 		display: none;
 	}
+	.topbar {
+		padding: 0.75rem 1rem;
+		font-weight: 700;
+		background: var(--surface-alt);
+		border-bottom: 1px solid var(--border);
+	}
 	.content {
 		padding: 1rem 1rem 5.5rem;
 		max-width: 60rem;
@@ -85,7 +92,8 @@
 		.shell {
 			display: flex;
 		}
-		.tabbar {
+		.tabbar,
+		.topbar {
 			display: none;
 		}
 		.sidebar {

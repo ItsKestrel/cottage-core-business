@@ -9,7 +9,10 @@
 
 <form method="post" use:enhance>
 	{#if form?.message}
-		<p role="alert">{form.message}. {form.remaining} tries left.</p>
+		<p role="alert">
+			{form.message}. {form.remaining}
+			{form.remaining === 1 ? 'try' : 'tries'} left.
+		</p>
 	{/if}
 	<label>
 		PIN

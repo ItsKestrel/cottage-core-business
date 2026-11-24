@@ -88,7 +88,9 @@ test('five wrong PINs force a password sign-in', async ({ page }) => {
 			page.getByRole('button', { name: 'Unlock' }).click()
 		]);
 		if (attempt < 5) {
-			await expect(page.getByRole('alert')).toContainText(`${5 - attempt} tries left`);
+			await expect(page.getByRole('alert')).toContainText(
+				`${5 - attempt} ${5 - attempt === 1 ? 'try' : 'tries'} left`
+			);
 			await expect(page).toHaveURL(/\/unlock$/);
 		}
 	}

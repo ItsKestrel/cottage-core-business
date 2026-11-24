@@ -177,5 +177,6 @@ it('10 concurrent wrong logins: at most 5 are verified, the rest get 429, then t
 it('a successful login resets the failure count', async () => {
 	for (let i = 0; i < 4; i++) await login('quinn', 'nope-nope').out;
 	expect((await login('quinn', 'password123').out).redirect).toMatchObject({ location: '/' });
-	for (let i = 0; i < 4; i++) expect((await login('quinn', 'nope-nope').out).result.status).toBe(400);
+	for (let i = 0; i < 4; i++)
+		expect((await login('quinn', 'nope-nope').out).result.status).toBe(400);
 });
