@@ -162,3 +162,20 @@ it('logout deletes the session and redirects to /login', async () => {
 	expect(sessionCount()).toBe(0);
 	expect(jar.has('session')).toBe(false);
 });
+
+it('10 concurrent wrong logins: at most 5 are verified, the rest get 429, then the right password is blocked', async () => {
+	const results = await Promise.all(
+		Array.from({ length: 10 }, () => login('quinn', 'nope-nope').out)
+	);
+	const statuses = results.map((r) => r.result.status);
+	expect(statuses.filter((s) => s === 400)).toHaveLength(5);
+	expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+	const blocked = (await login('quinn', 'password123').out).result;
+	expect(blocked.status).toBe(429);
+});
+
+it('a successful login resets the failure count', async () => {
+	for (let i = 0; i < 4; i++) await login('quinn', 'nope-nope').out;
+	expect((await login('quinn', 'password123').out).redirect).toMatchObject({ location: '/' });
+	for (let i = 0; i < 4; i++) expect((await login('quinn', 'nope-nope').out).result.status).toBe(400);
+});

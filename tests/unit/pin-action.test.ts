@@ -76,3 +76,13 @@ it('invalid PIN returns 400', async () => {
 	expect(res.status).toBe(400);
 	expect(res.data.message).toBe('PIN must be 4 to 6 digits');
 });
+
+it('10 concurrent wrong passwords: at most 5 are verified, then the right one is blocked', async () => {
+	const results = await Promise.all(
+		Array.from({ length: 10 }, () => run({ ...good, password: 'wrong-password' }))
+	);
+	const statuses = results.map((r) => r.status);
+	expect(statuses.filter((s) => s === 400)).toHaveLength(5);
+	expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+	expect((await run(good)).status).toBe(429);
+});

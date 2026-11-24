@@ -28,8 +28,9 @@ export const actions: Actions = {
 			const now = Date.now();
 			if (loginLimiter.isBlocked(key, now))
 				return fail(429, { message: 'Too many attempts. Try again in 15 minutes.' });
+			// Record first so concurrent attempts are counted; reset on success.
+			loginLimiter.recordFailure(key, now);
 			if (!(await authenticate(db, user.username, str(data, 'password')))) {
-				loginLimiter.recordFailure(key, now);
 				return fail(400, { message: 'Wrong password' });
 			}
 			loginLimiter.reset(key);

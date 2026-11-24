@@ -28,10 +28,12 @@ export const actions: Actions = {
 		if (loginLimiter.isBlocked(key, now))
 			return fail(429, { message: 'Too many attempts. Try again in 15 minutes.', username });
 
+		// Count the attempt before the slow verify so concurrent requests can't all slip past
+		// the check; a successful login resets the key below.
+		loginLimiter.recordFailure(key, now);
 		const db = getDb();
 		const user = await authenticate(db, username, str(data, 'password'));
 		if (!user) {
-			loginLimiter.recordFailure(key, now);
 			return fail(400, { message: 'Wrong username or password', username });
 		}
 		loginLimiter.reset(key);
