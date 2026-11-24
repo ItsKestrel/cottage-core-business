@@ -23,7 +23,8 @@ test('a locked owner cannot read Home data through __data.json', async ({ page }
 	await page.getByRole('button', { name: 'Lock' }).click();
 	await expect(page).toHaveURL(/\/unlock$/);
 	const res = await page.request.get('/__data.json', { maxRedirects: 0 });
-	expect(res.status()).toBe(303);
-	expect(res.headers()['location']).toMatch(/\/unlock$/);
-	expect(await res.text()).not.toContain('"nodes"');
+	// SvelteKit answers a data request's redirect with a JSON redirect body, not a 303.
+	const body = await res.text();
+	expect(JSON.parse(body)).toMatchObject({ type: 'redirect', location: '/unlock' });
+	expect(body).not.toContain('"nodes"');
 });

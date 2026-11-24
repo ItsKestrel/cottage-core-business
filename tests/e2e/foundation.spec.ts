@@ -21,7 +21,7 @@ test('first run: setup creates the owner and lands on Home', async ({ page }) =>
 	await page.getByRole('button', { name: 'Create account' }).click();
 
 	await expect(page).toHaveURL(/\/$/);
-	await expect(page.getByText('Test Bakery').first()).toBeVisible();
+	await expect(page.locator('text=Test Bakery >> visible=true').first()).toBeVisible();
 	for (const name of ['New sale', 'Add expense', 'Record batch', 'New order']) {
 		await expect(page.getByRole('link', { name })).toBeVisible();
 	}
