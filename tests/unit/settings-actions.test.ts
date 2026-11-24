@@ -1,0 +1,176 @@
+import { isRedirect } from '@sveltejs/kit';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createSession, validateSessionToken } from '../../src/lib/server/auth/session';
+import { createOwner, listUsers } from '../../src/lib/server/users';
+import { getSettings } from '../../src/lib/server/settings';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions as settingsActions } from '../../src/routes/(app)/settings/+page.server';
+import {
+	actions as userActions,
+	load as usersLoad
+} from '../../src/routes/(app)/settings/users/+page.server';
+import {
+	actions as deviceActions,
+	load as devicesLoad
+} from '../../src/routes/(app)/settings/devices/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+
+function form(values: Record<string, string>) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return new Request('http://localhost/x', { method: 'POST', body: fd });
+}
+
+async function outcome(p: Promise<unknown>) {
+	try {
+		return { result: (await p) as any };
+	} catch (e) {
+		if (isRedirect(e)) return { redirect: e as { status: number; location: string } };
+		throw e;
+	}
+}
+
+let ownerId: string;
+beforeEach(async () => {
+	db = openDb(':memory:');
+	const owner = await createOwner(db, {
+		username: 'quinn',
+		displayName: 'Quinn',
+		password: 'password123',
+		pin: '1234',
+		businessName: 'Quinn Bakes',
+		currency: 'USD',
+		timezone: 'UTC'
+	});
+	ownerId = owner.id;
+});
+
+const saveSettings = (over: Record<string, string>) =>
+	outcome(
+		(settingsActions.default as unknown as Fn)({
+			request: form({
+				businessName: 'Quinn Bakes',
+				currency: 'USD',
+				timezone: 'UTC',
+				autoLockMinutes: '5',
+				...over
+			})
+		})
+	);
+
+describe('settings', () => {
+	it('persists autoLockMinutes', async () => {
+		const { result } = await saveSettings({ autoLockMinutes: '10' });
+		expect(result).toMatchObject({ success: true });
+		expect(getSettings(db)!.autoLockMinutes).toBe(10);
+	});
+	it('rejects 0 with fields.autoLockMinutes', async () => {
+		const { result } = await saveSettings({ autoLockMinutes: '0' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.autoLockMinutes).toBeTruthy();
+		expect(getSettings(db)!.autoLockMinutes).toBe(5);
+	});
+	it('rejects a non-numeric value', async () => {
+		const { result } = await saveSettings({ autoLockMinutes: 'abc' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.autoLockMinutes).toBeTruthy();
+	});
+});
+
+describe('users', () => {
+	const create = (over: Record<string, string> = {}) =>
+		outcome(
+			(userActions.create as unknown as Fn)({
+				request: form({
+					username: 'sam',
+					displayName: 'Sam',
+					password: 'helperpass1',
+					role: 'helper',
+					...over
+				})
+			})
+		);
+
+	it('creates a helper who appears with hasPin false', async () => {
+		const { result } = await create();
+		expect(result).toMatchObject({ success: true });
+		const data = (await (usersLoad as unknown as Fn)({})) as any;
+		const sam = data.users.find((u: any) => u.username === 'sam');
+		expect(sam).toMatchObject({ role: 'helper', hasPin: false, disabled: false });
+	});
+	it('defaults an unknown role to helper', async () => {
+		await create({ role: 'bogus' });
+		expect(listUsers(db).find((u) => u.username === 'sam')!.role).toBe('helper');
+	});
+	it('returns field errors for a bad password', async () => {
+		const { result } = await create({ password: 'short' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.password).toBeTruthy();
+	});
+	it('disable on the only owner fails with fields.user', async () => {
+		const { result } = await outcome(
+			(userActions.disable as unknown as Fn)({ request: form({ userId: ownerId }) })
+		);
+		expect(result.status).toBe(400);
+		expect(result.data.fields.user).toBeTruthy();
+	});
+	it('resetPassword changes the password', async () => {
+		const { result } = await outcome(
+			(userActions.resetPassword as unknown as Fn)({
+				request: form({ userId: ownerId, password: 'newpassword1' })
+			})
+		);
+		expect(result).toMatchObject({ success: true });
+		const { authenticate } = await import('../../src/lib/server/users');
+		expect(await authenticate(db, 'quinn', 'newpassword1')).not.toBeNull();
+	});
+});
+
+describe('devices', () => {
+	it('signing out another session invalidates only that one', async () => {
+		const a = createSession(db, ownerId, { userAgent: 'A', now: Date.now() });
+		const b = createSession(db, ownerId, { userAgent: 'B', now: Date.now() });
+		const opts = { now: Date.now(), autoLockMinutes: 5 };
+		const current = validateSessionToken(db, a.token, opts)!;
+		const cookies = { delete: vi.fn() };
+		const { result } = await outcome(
+			(deviceActions.signOut as unknown as Fn)({
+				request: form({ sessionId: b.session.id }),
+				locals: { user: current.user, session: current.session },
+				cookies
+			})
+		);
+		expect(result).toMatchObject({ success: true });
+		expect(validateSessionToken(db, b.token, opts)).toBeNull();
+		expect(validateSessionToken(db, a.token, opts)).not.toBeNull();
+		expect(cookies.delete).not.toHaveBeenCalled();
+	});
+	it('signing out the current device clears the cookie and redirects', async () => {
+		const a = createSession(db, ownerId, { userAgent: 'A', now: Date.now() });
+		const cookies = { delete: vi.fn() };
+		const { redirect } = await outcome(
+			(deviceActions.signOut as unknown as Fn)({
+				request: form({ sessionId: a.session.id }),
+				locals: { session: { id: a.session.id } },
+				cookies
+			})
+		);
+		expect(redirect).toMatchObject({ status: 303, location: '/login' });
+		expect(cookies.delete).toHaveBeenCalled();
+	});
+	it('load marks the current device and shows relative time', async () => {
+		const a = createSession(db, ownerId, { userAgent: 'A', now: Date.now() });
+		const data = (await (devicesLoad as unknown as Fn)({
+			locals: { session: { id: a.session.id } }
+		})) as any;
+		expect(data.sessions).toHaveLength(1);
+		expect(data.sessions[0]).toMatchObject({ current: true, lastActive: 'just now' });
+	});
+});

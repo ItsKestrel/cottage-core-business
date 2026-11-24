@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { formatMoney } from '../../lib/money';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -18,15 +17,15 @@
 <div class="grid money">
 	<div class="box">
 		<span class="dim">Sales</span>
-		<div class="big">{formatMoney(data.salesCents, data.currency)}</div>
+		<div class="big">{data.salesText}</div>
 	</div>
 	<div class="box">
 		<span class="dim">Expenses</span>
-		<div class="big">{formatMoney(data.expensesCents, data.currency)}</div>
+		<div class="big">{data.expensesText}</div>
 	</div>
 	<div class="box">
 		<span class="dim">Net</span>
-		<div class="big">{formatMoney(data.netCents, data.currency)}</div>
+		<div class="big">{data.netText}</div>
 	</div>
 </div>
 

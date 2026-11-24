@@ -1,5 +1,5 @@
 import { formatMoney } from '../../src/lib/money';
-import { businessDate, monthLabel } from '../../src/lib/dates';
+import { businessDate, monthLabel, relativeTime } from '../../src/lib/dates';
 
 describe('formatMoney', () => {
 	it('formats integer cents', () => {
@@ -25,5 +25,21 @@ describe('dates', () => {
 			'November 2026'
 		);
 		expect(monthLabel(new Date('2026-12-01T03:00:00Z'), 'UTC', 'en-US')).toBe('December 2026');
+	});
+});
+
+describe('relativeTime', () => {
+	const now = 1_000_000_000_000;
+	const ago = (ms: number) => relativeTime(now - ms, now);
+	it('formats elapsed time coarsely', () => {
+		expect(ago(0)).toBe('just now');
+		expect(ago(59_000)).toBe('just now');
+		expect(ago(5 * 60_000)).toBe('5 min ago');
+		expect(ago(3 * 3_600_000)).toBe('3 h ago');
+		expect(ago(24 * 3_600_000)).toBe('1 day ago');
+		expect(ago(2 * 86_400_000)).toBe('2 days ago');
+	});
+	it('treats future timestamps as just now', () => {
+		expect(relativeTime(now + 5000, now)).toBe('just now');
 	});
 });

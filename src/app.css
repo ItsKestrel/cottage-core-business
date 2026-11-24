@@ -38,8 +38,20 @@ select,
 textarea,
 button {
 	font: inherit;
-	min-height: 44px;
 	box-sizing: border-box;
+}
+input:not(
+	[type='checkbox'],
+	[type='radio'],
+	[type='hidden'],
+	[type='range'],
+	[type='color'],
+	[type='file']
+),
+select,
+textarea,
+button {
+	min-height: 44px;
 }
 input,
 select,

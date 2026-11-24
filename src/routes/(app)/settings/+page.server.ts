@@ -1,0 +1,35 @@
+import { fail } from '@sveltejs/kit';
+import { getDb } from '../../../lib/server/db';
+import { ValidationError } from '../../../lib/server/errors';
+import { getSettings, updateSettings } from '../../../lib/server/settings';
+import type { Actions, PageServerLoad } from './$types';
+
+const str = (data: FormData, key: string) => {
+	const v = data.get(key);
+	return typeof v === 'string' ? v : '';
+};
+
+export const load: PageServerLoad = () => ({
+	settings: getSettings(getDb()),
+	timeZones: Intl.supportedValuesOf('timeZone')
+});
+
+export const actions: Actions = {
+	default: async ({ request }) => {
+		const data = await request.formData();
+		const minutes = str(data, 'autoLockMinutes').trim();
+		const values = {
+			businessName: str(data, 'businessName'),
+			currency: str(data, 'currency').trim().toUpperCase(),
+			timezone: str(data, 'timezone'),
+			autoLockMinutes: minutes === '' ? NaN : Number(minutes)
+		};
+		try {
+			updateSettings(getDb(), values);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
+			throw e;
+		}
+		return { success: true };
+	}
+};

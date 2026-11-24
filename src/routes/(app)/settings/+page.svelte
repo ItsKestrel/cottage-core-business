@@ -1,0 +1,81 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	const s = $derived({ ...data.settings, ...form?.values });
+	// Keep the saved zone selectable even if the runtime list omits it (e.g. "UTC").
+	const zones = $derived(
+		s.timezone && !data.timeZones.includes(s.timezone)
+			? [s.timezone, ...data.timeZones]
+			: data.timeZones
+	);
+</script>
+
+<svelte:head><title>Settings</title></svelte:head>
+
+<h1>Settings</h1>
+
+<form method="post" use:enhance>
+	{#if form?.success}<p role="status">Saved.</p>{/if}
+
+	<label>
+		Business name
+		<input name="businessName" required value={s.businessName ?? ''} />
+	</label>
+	{#if form?.fields?.businessName}<p role="alert">{form.fields.businessName}</p>{/if}
+
+	<label>
+		Currency
+		<input name="currency" maxlength="3" required value={s.currency ?? 'USD'} />
+	</label>
+	{#if form?.fields?.currency}<p role="alert">{form.fields.currency}</p>{/if}
+
+	<label>
+		Time zone
+		<select name="timezone">
+			{#each zones as zone (zone)}
+				<option value={zone} selected={zone === s.timezone}>{zone}</option>
+			{/each}
+		</select>
+	</label>
+	{#if form?.fields?.timezone}<p role="alert">{form.fields.timezone}</p>{/if}
+
+	<label>
+		Auto-lock after (minutes)
+		<input
+			name="autoLockMinutes"
+			type="number"
+			min="1"
+			max="60"
+			inputmode="numeric"
+			required
+			value={Number.isNaN(s.autoLockMinutes) ? '' : (s.autoLockMinutes ?? 5)}
+		/>
+	</label>
+	{#if form?.fields?.autoLockMinutes}<p role="alert">{form.fields.autoLockMinutes}</p>{/if}
+
+	<button type="submit">Save</button>
+</form>
+
+<ul class="links">
+	<li><a href="/settings/users">Users</a></li>
+	<li><a href="/settings/devices">Devices</a></li>
+	<li><a href="/account/pin">Change my PIN</a></li>
+</ul>
+
+<style>
+	.links {
+		list-style: none;
+		padding: 0;
+		margin: 1.5rem 0 0;
+	}
+	.links a {
+		display: flex;
+		align-items: center;
+		min-height: 48px;
+		border-bottom: 1px solid var(--border);
+		text-decoration: none;
+		color: var(--text);
+	}
+</style>
