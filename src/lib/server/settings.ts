@@ -31,7 +31,8 @@ function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings
 
 	if (present('businessName')) {
 		const name = typeof merged.businessName === 'string' ? merged.businessName.trim() : '';
-		if (name.length < 1 || name.length > 80) errors.businessName = 'Business name must be 1 to 80 characters';
+		if (name.length < 1 || name.length > 80)
+			errors.businessName = 'Business name must be 1 to 80 characters';
 		else merged.businessName = name;
 	}
 	if (present('currency')) {
