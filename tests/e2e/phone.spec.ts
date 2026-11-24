@@ -1,0 +1,16 @@
+import { expect, test } from '@playwright/test';
+
+test('phone layout: bottom tabs, no sidebar', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const tabs = page.getByRole('navigation', { name: 'Tabs' });
+	await expect(tabs).toBeVisible();
+	for (const name of ['Home', 'Checkout', 'Orders', 'More']) {
+		await expect(tabs.getByRole('link', { name })).toBeVisible();
+	}
+	await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+});
