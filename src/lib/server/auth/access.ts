@@ -1,0 +1,46 @@
+export type Access = { kind: 'allow' } | { kind: 'redirect'; to: string } | { kind: 'forbidden' };
+
+const ALLOW: Access = { kind: 'allow' };
+const redirect = (to: string): Access => ({ kind: 'redirect', to });
+
+const is = (path: string, base: string) => path === base || path.startsWith(base + '/');
+
+export function decideAccess(input: {
+	path: string;
+	method: string;
+	hasOwner: boolean;
+	user: { role: 'owner' | 'helper'; hasPin: boolean } | null;
+	locked: boolean;
+}): Access {
+	const { path, hasOwner, user, locked } = input;
+
+	if (is(path, '/health')) return ALLOW;
+
+	if (!hasOwner) return is(path, '/setup') ? ALLOW : redirect('/setup');
+	if (is(path, '/setup')) return redirect(user ? '/' : '/login');
+
+	if (is(path, '/login')) {
+		if (!user) return ALLOW;
+		return redirect(user.role === 'owner' ? '/' : '/sell');
+	}
+	if (!user) return redirect('/login');
+
+	if (is(path, '/logout')) return ALLOW;
+
+	if (locked) return is(path, '/unlock') ? ALLOW : redirect('/unlock');
+	if (!user.hasPin) return is(path, '/account/pin') ? ALLOW : redirect('/account/pin');
+
+	if (user.role === 'helper') {
+		if (is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/account/pin'))
+			return ALLOW;
+		if (path === '/') return redirect('/sell');
+		return { kind: 'forbidden' };
+	}
+	return ALLOW;
+}
+
+export function cookieSecure(url: URL, allowInsecureHttp: boolean): boolean {
+	if (url.protocol !== 'http:') return true;
+	if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return false;
+	return !allowInsecureHttp;
+}

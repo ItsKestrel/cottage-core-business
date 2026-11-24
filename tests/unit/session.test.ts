@@ -1,0 +1,167 @@
+import { eq } from 'drizzle-orm';
+import { openDb } from '../../src/lib/server/db';
+import { sessions } from '../../src/lib/server/db/schema';
+import { LoginRateLimiter } from '../../src/lib/server/auth/rate-limit';
+import {
+	createSession,
+	deviceLabel,
+	invalidateSession,
+	listSessions,
+	lockSession,
+	unlockWithPin,
+	validateSessionToken
+} from '../../src/lib/server/auth/session';
+import { createOwner, disableUser, createUser } from '../../src/lib/server/users';
+
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const T0 = 1_700_000_000_000;
+const UA = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36';
+
+async function setup() {
+	const db = openDb(':memory:');
+	const user = await createOwner(db, {
+		username: 'quinn',
+		displayName: 'Quinn',
+		password: 'password123',
+		pin: '1234',
+		businessName: 'B',
+		currency: 'USD',
+		timezone: 'UTC'
+	});
+	const { token, session } = createSession(db, user.id, { userAgent: UA, now: T0 });
+	return { db, user, token, session };
+}
+const opts = (now: number, autoLockMinutes = 5) => ({ now, autoLockMinutes });
+
+it('create then validate returns user, unlocked; raw token not stored', async () => {
+	const { db, user, token, session } = await setup();
+	expect(session.id).not.toBe(token);
+	expect(db.select().from(sessions).get()!.id).toBe(session.id);
+	const r = validateSessionToken(db, token, opts(T0 + 1000));
+	expect(r!.user.id).toBe(user.id);
+	expect(r!.session.locked).toBe(false);
+	expect(r!.session.deviceLabel).toBe('Chrome on Windows');
+	expect(validateSessionToken(db, 'bogus', opts(T0))).toBeNull();
+});
+
+it('auto-locks after idle and stays locked', async () => {
+	const { db, token } = await setup();
+	expect(validateSessionToken(db, token, opts(T0 + 6 * MIN))!.session.locked).toBe(true);
+	expect(validateSessionToken(db, token, opts(T0 + 7 * MIN))!.session.locked).toBe(true);
+	const row = db.select().from(sessions).get()!;
+	expect(row.lastSeenAt).toBe(T0);
+});
+
+it('expired session returns null and row is deleted', async () => {
+	const { db, token } = await setup();
+	expect(validateSessionToken(db, token, opts(T0 + 31 * DAY))).toBeNull();
+	expect(db.select().from(sessions).all()).toHaveLength(0);
+});
+
+it('activity renews expiry when within renew window', async () => {
+	const { db, token } = await setup();
+	const now = T0 + 20 * DAY;
+	const r = validateSessionToken(db, token, opts(now, 60 * 24 * 40));
+	expect(r!.session.expiresAt).toBe(now + 30 * DAY);
+	expect(r!.session.lastSeenAt).toBe(now);
+});
+
+it('does not write lastSeenAt more often than every minute', async () => {
+	const { db, token } = await setup();
+	validateSessionToken(db, token, opts(T0 + 30_000));
+	expect(db.select().from(sessions).get()!.lastSeenAt).toBe(T0);
+});
+
+it('wrong PIN 4 times then signed_out on 5th', async () => {
+	const { db, token, session } = await setup();
+	lockSession(db, session.id, T0);
+	for (let i = 0; i < 4; i++) expect(await unlockWithPin(db, session.id, '0000', T0)).toBe('wrong');
+	expect(await unlockWithPin(db, session.id, '0000', T0)).toBe('signed_out');
+	expect(validateSessionToken(db, token, opts(T0))).toBeNull();
+});
+
+it('correct PIN after wrong attempts unlocks and resets counter', async () => {
+	const { db, token, session } = await setup();
+	lockSession(db, session.id, T0);
+	for (let i = 0; i < 4; i++) await unlockWithPin(db, session.id, '0000', T0);
+	expect(await unlockWithPin(db, session.id, '1234', T0 + MIN)).toBe('unlocked');
+	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	expect(row.failedPinAttempts).toBe(0);
+	expect(row.lockedAt).toBeNull();
+	expect(row.lastSeenAt).toBe(T0 + MIN);
+	expect(validateSessionToken(db, token, opts(T0 + MIN))!.session.locked).toBe(false);
+});
+
+it('unlockWithPin on missing session or user without PIN is signed_out', async () => {
+	const { db, session } = await setup();
+	expect(await unlockWithPin(db, 'nope', '1234', T0)).toBe('signed_out');
+	const helper = await createUser(db, {
+		username: 'helper1',
+		displayName: 'H',
+		password: 'password123',
+		role: 'helper'
+	});
+	const h = createSession(db, helper.id, { userAgent: UA, now: T0 });
+	expect(await unlockWithPin(db, h.session.id, '1234', T0)).toBe('signed_out');
+	expect(db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeDefined();
+});
+
+it('invalidateSession invalidates token', async () => {
+	const { db, token, session } = await setup();
+	invalidateSession(db, session.id);
+	expect(validateSessionToken(db, token, opts(T0))).toBeNull();
+});
+
+it('disabling the user invalidates the token', async () => {
+	const { db, token } = await setup();
+	await createUser(db, {
+		username: 'owner2',
+		displayName: 'O',
+		password: 'password123',
+		role: 'owner'
+	});
+	const { user } = validateSessionToken(db, token, opts(T0))!;
+	disableUser(db, user.id);
+	expect(validateSessionToken(db, token, opts(T0))).toBeNull();
+});
+
+it('listSessions returns newest lastSeenAt first with user names', async () => {
+	const { db, user } = await setup();
+	createSession(db, user.id, { userAgent: 'x', now: T0 + 5000 });
+	const list = listSessions(db);
+	expect(list.map((s) => s.deviceLabel)).toEqual(['Unknown device', 'Chrome on Windows']);
+	expect(list[0]).toMatchObject({ username: 'quinn', displayName: 'Quinn' });
+});
+
+it('rate limiter blocks after 5 failures, expires, and resets', () => {
+	const l = new LoginRateLimiter();
+	for (let i = 0; i < 4; i++) l.recordFailure('k', T0);
+	expect(l.isBlocked('k', T0)).toBe(false);
+	l.recordFailure('k', T0);
+	expect(l.isBlocked('k', T0)).toBe(true);
+	expect(l.isBlocked('k', T0 + 15 * MIN)).toBe(true);
+	expect(l.isBlocked('k', T0 + 15 * MIN + 1)).toBe(false);
+	l.recordFailure('k2', T0);
+	for (let i = 0; i < 5; i++) l.recordFailure('k2', T0);
+	l.reset('k2');
+	expect(l.isBlocked('k2', T0)).toBe(false);
+});
+
+it('deviceLabel', () => {
+	expect(
+		deviceLabel(
+			'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'
+		)
+	).toBe('Safari on iPhone');
+	expect(deviceLabel('Mozilla/5.0 (Linux; Android 14) Chrome/120.0 Mobile Safari/537.36')).toBe(
+		'Chrome on Android'
+	);
+	expect(deviceLabel('Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36 Edg/120')).toBe(
+		'Edge on Windows'
+	);
+	expect(
+		deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) Gecko/20100101 Firefox/120.0')
+	).toBe('Firefox on Mac');
+	expect(deviceLabel('')).toBe('Unknown device');
+});
