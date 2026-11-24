@@ -31,7 +31,13 @@ export function decideAccess(input: {
 	if (!user.hasPin) return is(path, '/account/pin') ? ALLOW : redirect('/account/pin');
 
 	if (user.role === 'helper') {
-		if (is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/account/pin'))
+		if (
+			is(path, '/sell') ||
+			is(path, '/keepalive') ||
+			is(path, '/lock') ||
+			is(path, '/unlock') ||
+			is(path, '/account/pin')
+		)
 			return ALLOW;
 		if (path === '/') return redirect('/sell');
 		return { kind: 'forbidden' };

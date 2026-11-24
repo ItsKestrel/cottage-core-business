@@ -10,15 +10,16 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
+import { POST as keepalive } from '../../src/routes/keepalive/+server';
 import { handle } from '../../src/hooks.server';
 
-function call(path: string, token?: string) {
+function call(path: string, token?: string, method = 'GET') {
 	const jar = new Map<string, string>();
 	const opts = new Map<string, any>();
 	if (token) jar.set('session', token);
 	const event = {
 		url: new URL(`http://localhost${path}`),
-		request: new Request(`http://localhost${path}`),
+		request: new Request(`http://localhost${path}`, { method }),
 		cookies: {
 			get: (k: string) => jar.get(k),
 			set: (k: string, v: string, o?: unknown) => {
@@ -113,4 +114,39 @@ it('a fresh session does not get its cookie re-sent', async () => {
 	const { res, opts } = call('/', token);
 	await res;
 	expect(opts.has('session')).toBe(false);
+});
+
+describe('keepalive', () => {
+	const MIN = 60_000;
+	const seen = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).get()!;
+
+	it('returns 204 and refreshes lastSeenAt through the hook', async () => {
+		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const old = Date.now() - 2 * MIN;
+		db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+		const { res, resolve } = call('/keepalive', token, 'POST');
+		await res;
+		expect(resolve).toHaveBeenCalled();
+		expect(seen(session.id).lastSeenAt).toBeGreaterThan(old);
+		expect(keepalive({} as never).status).toBe(204);
+	});
+
+	it('a helper may use it', async () => {
+		const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
+		const { res, resolve } = call('/keepalive', token, 'POST');
+		await res;
+		expect(resolve).toHaveBeenCalled();
+	});
+
+	it('a locked session is redirected to /unlock and stays locked and unrefreshed', async () => {
+		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const old = Date.now() - 2 * MIN;
+		lockSession(db, session.id, Date.now());
+		db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+		const thrown = await call('/keepalive', token, 'POST').res.catch((e) => e);
+		expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
+		const row = seen(session.id);
+		expect(row.lockedAt).not.toBeNull();
+		expect(row.lastSeenAt).toBe(old);
+	});
 });

@@ -51,6 +51,12 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/settings', 'GET', true, helper, false, forbidden],
 	['/settings/users', 'POST', true, helper, false, forbidden],
 	['/sellx', 'GET', true, helper, false, forbidden],
+	// keepalive
+	['/keepalive', 'POST', true, owner, false, allow],
+	['/keepalive', 'POST', true, helper, false, allow],
+	['/keepalive', 'POST', true, owner, true, redir('/unlock')],
+	['/keepalive', 'POST', true, helper, true, redir('/unlock')],
+	['/keepalive', 'POST', true, null, false, redir('/login')],
 	// rule 10
 	['/', 'GET', true, owner, false, allow],
 	['/reports', 'GET', true, owner, false, allow],
