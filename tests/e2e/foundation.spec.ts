@@ -81,12 +81,16 @@ test('five wrong PINs force a password sign-in', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.getByRole('button', { name: 'Lock' }).click();
 	await expect(page).toHaveURL(/\/unlock$/);
-	for (let i = 0; i < 5; i++) {
-		if (/\/login/.test(page.url())) break;
+	for (let attempt = 1; attempt <= 5; attempt++) {
 		await page.getByLabel('PIN').fill('0000');
-		await page.getByRole('button', { name: 'Unlock' }).click();
-		await page.waitForURL(/\/(unlock|login)/);
-		await expect(page.getByRole('alert').or(page.getByText('Too many wrong PINs'))).toBeVisible();
+		await Promise.all([
+			page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/unlock')),
+			page.getByRole('button', { name: 'Unlock' }).click()
+		]);
+		if (attempt < 5) {
+			await expect(page.getByRole('alert')).toContainText(`${5 - attempt} tries left`);
+			await expect(page).toHaveURL(/\/unlock$/);
+		}
 	}
 	await expect(page).toHaveURL(/\/login\?reason=pin$/);
 	await expect(page.getByText('Too many wrong PINs')).toBeVisible();
@@ -127,7 +131,13 @@ test('invalid session cookie is cleared and redirects to login', async ({ page, 
 	await context.addCookies([{ name: 'session', value: 'garbage', url: 'http://localhost:4173' }]);
 	const res = await page.request.get('/', { maxRedirects: 0 });
 	expect(res.status()).toBe(303);
-	expect(res.headers()['set-cookie']).toMatch(/session=;|session=.*(Max-Age=0|Expires=)/);
+	expect(res.headers()['location']).toMatch(/\/login$/);
+	const setCookie = res.headers()['set-cookie'];
+	expect(setCookie).toMatch(/(^|\n)session=;/);
+	const expires = /Expires=([^;\n]+)/i.exec(setCookie)?.[1];
+	expect(
+		/Max-Age=0/i.test(setCookie) || (expires && new Date(expires).getTime() < Date.now())
+	).toBe(true);
 
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/login$/);
@@ -147,4 +157,13 @@ test('idle lock fires after the configured minutes', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'New sale' })).toBeVisible();
 	await page.clock.fastForward('01:05');
 	await expect(page).toHaveURL(/\/unlock$/);
+
+	// Put auto-lock back to its default so later tests are unaffected.
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Unlock' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/settings');
+	await page.getByLabel('Auto-lock after (minutes)').fill('5');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
 });
