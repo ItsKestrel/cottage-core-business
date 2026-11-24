@@ -5,7 +5,7 @@ export function formatMoney(cents: number, currency: string, locale?: string): s
 
 /** Unit price from fractional cents: whole cents from 10 cents up, up to 4 decimals below that. */
 export function formatUnitPrice(centsPerUnit: number, currency: string, locale = 'en-US'): string {
-	if (centsPerUnit >= 10) return formatMoney(Math.round(centsPerUnit), currency, locale);
+	if (Math.abs(centsPerUnit) >= 10) return formatMoney(Math.round(centsPerUnit), currency, locale);
 	return new Intl.NumberFormat(locale, {
 		style: 'currency',
 		currency,

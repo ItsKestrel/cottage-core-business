@@ -1,0 +1,117 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createOwner } from '../../src/lib/server/users';
+import { createItem, getItem } from '../../src/lib/server/inventory/items';
+import { recordOpening, listMovements } from '../../src/lib/server/inventory/ledger';
+import { toBase } from '../../src/lib/units';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions, load } from '../../src/routes/(app)/inventory/count/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+
+function form(values: Record<string, string>) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return new Request('http://localhost/x', { method: 'POST', body: fd });
+}
+
+let ownerId: string;
+let flourId: string;
+let sugarId: string;
+const lb = (n: number) =>
+	toBase(n, 'lb', { dimension: 'mass', gramsPerMl: null, gramsPerEach: null });
+
+beforeEach(async () => {
+	db = openDb(':memory:');
+	ownerId = (
+		await createOwner(db, {
+			username: 'quinn',
+			displayName: 'Quinn',
+			password: 'password123',
+			pin: '1234',
+			businessName: 'Quinn Bakes',
+			currency: 'USD',
+			timezone: 'UTC'
+		})
+	).id;
+	const mk = (name: string, qty: number) => {
+		const id = createItem(db, {
+			name,
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		}).id;
+		recordOpening(db, {
+			itemId: id,
+			qtyBase: lb(qty),
+			unitCostCents: 0.2,
+			occurredAt: Date.now() - 86_400_000,
+			userId: null
+		});
+		return id;
+	};
+	flourId = mk('Flour', 10);
+	sugarId = mk('Sugar', 4);
+});
+
+const save = (values: Record<string, string>) =>
+	(actions.save as unknown as Fn)({ request: form(values), locals: { user: { id: ownerId } } });
+const page = (query = '') =>
+	(load as unknown as Fn)({ url: new URL('http://localhost/inventory/count' + query) });
+
+describe('stock count action', () => {
+	it('adjusts only non-blank inputs', async () => {
+		const r = await save({ [`count:${flourId}`]: '8', [`count:${sugarId}`]: '', reason: '' });
+		expect(r).toEqual({ adjusted: 1 });
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(8), 6);
+		expect(getItem(db, sugarId)!.onHandBase).toBeCloseTo(lb(4), 6);
+		expect(listMovements(db, flourId)[0].note).toBe('Stock count');
+	});
+
+	it('treats 0 as a real count and uses the shared reason', async () => {
+		const r = await save({ [`count:${sugarId}`]: '0', reason: 'Dropped' });
+		expect(r).toEqual({ adjusted: 1 });
+		expect(getItem(db, sugarId)!.onHandBase).toBeCloseTo(0, 6);
+		expect(listMovements(db, sugarId)[0].note).toBe('Dropped');
+	});
+
+	it('rejects non-numeric input and changes nothing', async () => {
+		const r = await save({ [`count:${flourId}`]: '8', [`count:${sugarId}`]: 'abc' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields[`count:${sugarId}`]).toBe('Enter a number');
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+		expect(getItem(db, sugarId)!.onHandBase).toBeCloseTo(lb(4), 6);
+	});
+
+	it('ignores unknown item ids and rejects a bad date', async () => {
+		expect(await save({ 'count:nope': '5' })).toEqual({ adjusted: 0 });
+		const r = await save({ [`count:${flourId}`]: '8', date: '2026-02-31' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.occurredAt).toBeTruthy();
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+	});
+
+	it('does not adjust when the count matches', async () => {
+		expect(await save({ [`count:${flourId}`]: '10' })).toEqual({ adjusted: 0 });
+	});
+});
+
+describe('stock count load', () => {
+	it('shows the expected quantity after a count', async () => {
+		await save({ [`count:${flourId}`]: '8' });
+		const d = await page();
+		const flour = d.groups[0].items.find((i: { id: string }) => i.id === flourId);
+		expect(flour).toMatchObject({ expected: '8', unitLabel: 'lb' });
+		expect(d.groups[0].label).toBe('Ingredients');
+	});
+
+	it('filters by kind', async () => {
+		expect((await page('?kind=packaging')).groups).toEqual([]);
+		expect((await page('?kind=ingredient')).groups).toHaveLength(1);
+	});
+});

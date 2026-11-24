@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
@@ -144,8 +144,15 @@ function insertMovement(
 	}
 ): Movement {
 	const id = crypto.randomUUID();
+	// Strictly after the item's newest row, so same-millisecond writes keep insertion order.
+	const latest = db
+		.select({ v: max(stockMovements.createdAt) })
+		.from(stockMovements)
+		.where(eq(stockMovements.itemId, row.itemId))
+		.get()?.v;
+	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
 	db.insert(stockMovements)
-		.values({ id, ...row, note: row.note?.trim() || null, createdAt: Date.now() })
+		.values({ id, ...row, note: row.note?.trim() || null, createdAt })
 		.run();
 	recomputeItem(db, row.itemId);
 	return toMovement(db.select().from(stockMovements).where(eq(stockMovements.id, id)).get()!);
@@ -221,6 +228,7 @@ export function recordCount(
 		counts: { itemId: string; actualBase: number; reason: string }[];
 	}
 ): { adjusted: number } {
+	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		let adjusted = 0;

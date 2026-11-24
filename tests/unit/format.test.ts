@@ -52,5 +52,6 @@ describe('formatUnitPrice', () => {
 		expect(formatUnitPrice(5, 'USD')).toBe('$0.05');
 		expect(formatUnitPrice(80, 'USD')).toBe('$0.80');
 		expect(formatUnitPrice(12345.6, 'USD')).toBe('$123.46');
+		expect(formatUnitPrice(-12345.6, 'USD')).toBe('-$123.46');
 	});
 });

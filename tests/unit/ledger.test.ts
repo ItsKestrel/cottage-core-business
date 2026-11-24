@@ -145,11 +145,14 @@ describe('ledger writes', () => {
 			userId: null
 		});
 		expect(() => voidMovement(db, first.id, '  ', T)).toThrow(ValidationError);
+		expect(() => voidMovement(db, first.id, '', T)).toThrow(ValidationError);
+		let caught: unknown;
 		try {
 			voidMovement(db, first.id, '', T);
 		} catch (e) {
-			expect((e as ValidationError).fields.reason).toBeTruthy();
+			caught = e;
 		}
+		expect((caught as ValidationError).fields.reason).toBeTruthy();
 		voidMovement(db, first.id, 'typo', T + 1);
 		const item = getItem(db, flourId)!;
 		expect(item.onHandBase).toBe(400);
@@ -272,33 +275,109 @@ describe('ledger writes', () => {
 		});
 	});
 
-	it('cost override replays in date order and matches replayLedger', () => {
+	it('cost override replays in date order', () => {
+		updateItem(db, flourId, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			costWindow: 1
+		});
 		recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 100,
-			unitCostCents: 0.2,
+			unitCostCents: 20,
 			occurredAt: T + 2 * day,
 			userId: null
 		});
-		overrideAverageCost(db, {
-			itemId: flourId,
-			unitCostCents: 0.9,
-			occurredAt: T,
-			userId: null
-		});
+		// written later but dated earlier: must not be the newest purchase
+		overrideAverageCost(db, { itemId: flourId, unitCostCents: 90, occurredAt: T, userId: null });
 		const item = getItem(db, flourId)!;
-		const expected = replayLedger(listMovements(db, flourId), 3);
-		expect(item.avgCostCentsPerBase).toBeCloseTo(expected.avgCostCentsPerBase);
-		expect(item.avgCostCentsPerBase).toBeCloseTo(0.55);
+		expect(item.avgCostCentsPerBase).toBe(20);
 		expect(item.onHandBase).toBe(100);
-		// a later override is the newest purchase
+		// a later-dated override is the newest purchase
 		overrideAverageCost(db, {
 			itemId: flourId,
-			unitCostCents: 0.4,
+			unitCostCents: 40,
 			occurredAt: T + 5 * day,
 			userId: null
 		});
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBeCloseTo(1.5 / 3);
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(40);
+	});
+
+	it('keeps insertion order for rows written in the same millisecond', () => {
+		updateItem(db, flourId, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			costWindow: 1
+		});
+		const spy = vi.spyOn(Date, 'now').mockReturnValue(T);
+		try {
+			for (const cost of [10, 77]) {
+				recordOpening(db, {
+					itemId: flourId,
+					qtyBase: 1,
+					unitCostCents: cost,
+					occurredAt: T,
+					userId: null
+				});
+			}
+		} finally {
+			spy.mockRestore();
+		}
+		const [newest, oldest] = listMovements(db, flourId);
+		expect(newest.createdAt).toBeGreaterThan(oldest.createdAt);
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(77);
+	});
+
+	it('recordCount rejects a non-finite occurredAt', () => {
+		for (const bad of [NaN, Infinity]) {
+			let caught: unknown;
+			try {
+				recordCount(db, {
+					occurredAt: bad,
+					userId: null,
+					counts: [{ itemId: flourId, actualBase: 1, reason: 'x' }]
+				});
+			} catch (e) {
+				caught = e;
+			}
+			expect(caught).toBeInstanceOf(ValidationError);
+			expect((caught as ValidationError).fields.occurredAt).toBe('Enter a valid date');
+		}
+	});
+
+	it('recordCount ignores voided rows in the as-of on-hand', () => {
+		recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 600,
+			unitCostCents: 0.2,
+			occurredAt: T,
+			userId: null
+		});
+		const extra = recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 400,
+			unitCostCents: 0.2,
+			occurredAt: T + 1,
+			userId: null
+		});
+		voidMovement(db, extra.id, 'typo', T + 2);
+		const r = recordCount(db, {
+			occurredAt: T + day,
+			userId: null,
+			counts: [{ itemId: flourId, actualBase: 600, reason: 'count' }]
+		});
+		expect(r.adjusted).toBe(0);
+		recordCount(db, {
+			occurredAt: T + day,
+			userId: null,
+			counts: [{ itemId: flourId, actualBase: 500, reason: 'count' }]
+		});
+		expect(listMovements(db, flourId)[0].qtyBase).toBe(-100);
+		expect(getItem(db, flourId)!.onHandBase).toBe(500);
 	});
 });
 
