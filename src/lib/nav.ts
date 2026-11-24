@@ -1,0 +1,27 @@
+export type NavItem = { href: string; label: string };
+
+export const topItems: NavItem[] = [
+	{ href: '/', label: 'Home' },
+	{ href: '/sell', label: 'Checkout' },
+	{ href: '/orders', label: 'Orders' }
+];
+export const kitchenItems: NavItem[] = [
+	{ href: '/recipes', label: 'Recipes' },
+	{ href: '/prep', label: 'Prep' },
+	{ href: '/batches', label: 'Batches' },
+	{ href: '/inventory', label: 'Inventory' }
+];
+export const businessItems: NavItem[] = [
+	{ href: '/sales', label: 'Sales' },
+	{ href: '/expenses', label: 'Expenses' },
+	{ href: '/calendar', label: 'Calendar' },
+	{ href: '/reports', label: 'Reports' }
+];
+export const settingsItem: NavItem = { href: '/settings', label: 'Settings' };
+
+export const tabItems: NavItem[] = [
+	{ href: '/', label: 'Home' },
+	{ href: '/sell', label: 'Checkout' },
+	{ href: '/orders', label: 'Orders' },
+	{ href: '/more', label: 'More' }
+];

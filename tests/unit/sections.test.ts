@@ -1,0 +1,22 @@
+import { isHttpError } from '@sveltejs/kit';
+import { load } from '../../src/routes/(app)/[section]/+page';
+
+const run = (section: string) =>
+	(load as unknown as (e: unknown) => unknown)({ params: { section } });
+
+describe('placeholder [section] load', () => {
+	it('returns the title for a known section', () => {
+		expect(run('orders')).toEqual({ title: 'Orders' });
+		expect(run('batches-new')).toEqual({ title: 'Record batch' });
+	});
+	it('throws 404 for unknown params', () => {
+		for (const bad of ['nope', 'toString', '__proto__']) {
+			try {
+				run(bad);
+				expect.unreachable();
+			} catch (e) {
+				expect(isHttpError(e) && e.status).toBe(404);
+			}
+		}
+	});
+});

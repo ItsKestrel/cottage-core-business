@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import IdleLock from '../lib/components/IdleLock.svelte';
 	import type { LayoutProps } from './$types';
