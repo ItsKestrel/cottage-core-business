@@ -1,7 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createSession, lockSession } from '../../src/lib/server/auth/session';
+import { createSession, lockSession, touchSession } from '../../src/lib/server/auth/session';
 import { eq } from 'drizzle-orm';
-import { sessions } from '../../src/lib/server/db/schema';
+import { sessions, settings } from '../../src/lib/server/db/schema';
 import { createOwner, createUser, setPin } from '../../src/lib/server/users';
 
 let db: AppDb;
@@ -32,7 +32,7 @@ function call(path: string, token?: string, method = 'GET') {
 	};
 	const resolve = vi.fn(async () => new Response('ok'));
 	const res = (handle as any)({ event, resolve }) as Promise<Response>;
-	return { res, jar, resolve, opts };
+	return { res, jar, resolve, opts, event };
 }
 
 let ownerId: string;
@@ -128,7 +128,38 @@ describe('keepalive', () => {
 		await res;
 		expect(resolve).toHaveBeenCalled();
 		expect(seen(session.id).lastSeenAt).toBeGreaterThan(old);
-		expect((await keepalive({} as never)).status).toBe(204);
+		expect((await keepalive({ locals: {} } as never)).status).toBe(204);
+	});
+
+	it('touchSession writes lastSeenAt for an unlocked session and never for a locked one', async () => {
+		const a = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const b = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		lockSession(db, b.session.id, Date.now());
+		touchSession(db, a.session.id, 5_000_000_000_000);
+		touchSession(db, b.session.id, 5_000_000_000_000);
+		expect(seen(a.session.id).lastSeenAt).toBe(5_000_000_000_000);
+		expect(seen(b.session.id).lastSeenAt).toBe(b.session.lastSeenAt);
+	});
+
+	it('pings every 15s keep a 1-minute auto-lock session unlocked for minutes', async () => {
+		db.update(settings).set({ autoLockMinutes: 1 }).run();
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const start = Date.now();
+			const { token } = createSession(db, ownerId, { userAgent: '', now: start });
+			for (let t = 15_000; t <= 5 * MIN; t += 15_000) {
+				vi.setSystemTime(start + t);
+				const { res, event } = call('/keepalive', token, 'POST');
+				await res;
+				expect((await keepalive(event as never)).status).toBe(204);
+			}
+			vi.setSystemTime(start + 5 * MIN + 10_000);
+			const { res, resolve } = call('/', token);
+			await res;
+			expect(resolve).toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('a helper may use it', async () => {

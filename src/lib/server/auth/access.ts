@@ -28,16 +28,12 @@ export function decideAccess(input: {
 	if (is(path, '/logout')) return ALLOW;
 
 	if (locked) return is(path, '/unlock') ? ALLOW : redirect('/unlock');
+	// Before the PIN gate: a user still setting a PIN must not be bounced by the ping.
+	if (is(path, '/keepalive')) return ALLOW;
 	if (!user.hasPin) return is(path, '/account/pin') ? ALLOW : redirect('/account/pin');
 
 	if (user.role === 'helper') {
-		if (
-			is(path, '/sell') ||
-			is(path, '/keepalive') ||
-			is(path, '/lock') ||
-			is(path, '/unlock') ||
-			is(path, '/account/pin')
-		)
+		if (is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/account/pin'))
 			return ALLOW;
 		if (path === '/') return redirect('/sell');
 		return { kind: 'forbidden' };

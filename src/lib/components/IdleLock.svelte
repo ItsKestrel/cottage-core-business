@@ -17,13 +17,14 @@
 	// Tell the server the user is still here, so a long read or form fill is not locked
 	// out from under them. Only real activity calls this, never timers or visibility.
 	function ping() {
-		const interval = Math.min(60_000, (minutes * 60_000) / 2);
+		const interval = Math.min(60_000, (minutes * 60_000) / 4);
 		if (Date.now() - lastPing < interval) return;
 		lastPing = Date.now();
 		fetch('/keepalive', { method: 'POST', redirect: 'manual' })
 			.then((res) => {
-				// A redirect (locked or signed out) means the server no longer trusts this page.
-				if (res.status !== 204) window.location.assign('/unlock');
+				// Only a redirect (locked or signed out) means the session is gone. Server errors,
+				// e.g. during a restart, are ignored and retried on the next activity.
+				if (res.type === 'opaqueredirect') window.location.assign('/unlock');
 			})
 			.catch(() => {});
 	}

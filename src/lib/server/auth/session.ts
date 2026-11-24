@@ -131,6 +131,14 @@ export function validateSessionToken(
 	return { session: toInfo(row), user, renewed: false };
 }
 
+/** Records client activity. Never touches a locked session. */
+export function touchSession(db: AppDb, id: string, now: number): void {
+	db.update(sessions)
+		.set({ lastSeenAt: now })
+		.where(and(eq(sessions.id, id), isNull(sessions.lockedAt)))
+		.run();
+}
+
 export function lockSession(db: AppDb, id: string, now: number): void {
 	db.update(sessions).set({ lockedAt: now }).where(eq(sessions.id, id)).run();
 }
