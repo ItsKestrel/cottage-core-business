@@ -121,7 +121,8 @@ export function validateSessionToken(
 	}
 
 	const patch: Partial<Row> = {};
-	if (now - row.lastSeenAt > LAST_SEEN_WRITE_MS) patch.lastSeenAt = now;
+	if (now - row.lastSeenAt > Math.min(LAST_SEEN_WRITE_MS, (opts.autoLockMinutes * 60_000) / 2))
+		patch.lastSeenAt = now;
 	if (row.expiresAt - now < RENEW_WITHIN_MS) patch.expiresAt = now + SESSION_TTL_MS;
 	if (Object.keys(patch).length) {
 		const updated = db.update(sessions).set(patch).where(eq(sessions.id, id)).returning().get();
@@ -143,7 +144,10 @@ export async function unlockWithPin(
 	const row = db.select().from(sessions).where(eq(sessions.id, id)).get();
 	if (!row) return 'signed_out';
 	const u = db.select({ pinHash: users.pinHash }).from(users).where(eq(users.id, row.userId)).get();
-	if (!u || !u.pinHash) return 'signed_out';
+	if (!u || !u.pinHash) {
+		db.delete(sessions).where(eq(sessions.id, id)).run();
+		return 'signed_out';
+	}
 
 	if (await verifySecret(u.pinHash, pin)) {
 		db.update(sessions)

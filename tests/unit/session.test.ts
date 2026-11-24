@@ -104,6 +104,8 @@ it('unlockWithPin on missing session or user without PIN is signed_out', async (
 	});
 	const h = createSession(db, helper.id, { userAgent: UA, now: T0 });
 	expect(await unlockWithPin(db, h.session.id, '1234', T0)).toBe('signed_out');
+	expect(validateSessionToken(db, h.token, opts(T0))).toBeNull();
+	expect(db.select().from(sessions).where(eq(sessions.id, h.session.id)).get()).toBeUndefined();
 	expect(db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeDefined();
 });
 
@@ -164,4 +166,13 @@ it('deviceLabel', () => {
 		deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) Gecko/20100101 Firefox/120.0')
 	).toBe('Firefox on Mac');
 	expect(deviceLabel('')).toBe('Unknown device');
+});
+
+it('continuous use with 1 minute auto-lock never locks, idle then locks', async () => {
+	const { db, token } = await setup();
+	for (const s of [40, 80, 120])
+		expect(validateSessionToken(db, token, opts(T0 + s * 1000, 1))!.session.locked).toBe(false);
+	expect(validateSessionToken(db, token, opts(T0 + 120_000 + 61_000, 1))!.session.locked).toBe(
+		true
+	);
 });
