@@ -29,6 +29,8 @@ export type Item = {
 	avgCostCentsPerBase: number;
 	isLow: boolean;
 	archived: boolean;
+	/** Per-item cost window (1 to 10), or null to use the business setting. */
+	costWindow: number | null;
 };
 
 export type ItemInput = {
@@ -74,7 +76,8 @@ function toItem(r: Row): Item {
 		onHandBase: r.onHandBase,
 		avgCostCentsPerBase: r.avgCostCentsPerBase,
 		isLow: r.minimumBase !== null && r.onHandBase < r.minimumBase,
-		archived: r.archivedAt !== null
+		archived: r.archivedAt !== null,
+		costWindow: r.costWindow
 	};
 }
 

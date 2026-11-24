@@ -8,6 +8,7 @@ import {
 	type ItemInput,
 	type ItemKind
 } from '../../../../lib/server/inventory/items';
+import { num, str } from '../../../../lib/server/inventory/form';
 import { recordOpening } from '../../../../lib/server/inventory/ledger';
 import {
 	UnitConversionError,
@@ -17,13 +18,6 @@ import {
 	type UnitId
 } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
-
-const str = (data: FormData, key: string) => {
-	const v = data.get(key);
-	return typeof v === 'string' ? v.trim() : '';
-};
-/** Blank is null; anything unparsable is NaN so validation rejects it. */
-const num = (s: string) => (s === '' ? null : Number(s));
 
 export const load: PageServerLoad = () => ({ categories: listCategories(getDb()) });
 

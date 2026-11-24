@@ -92,6 +92,16 @@ function toMovement(r: Row): Movement {
 	};
 }
 
+/** Replays the item's live ledger without writing anything. */
+export function costState(db: AppDb, itemId: string): StockState {
+	const rows = db
+		.select()
+		.from(stockMovements)
+		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
+		.all();
+	return replayLedger(rows.map(toEntry), effectiveWindow(db, itemId));
+}
+
 export function recomputeItem(db: AppDb, itemId: string): StockState {
 	const rows = db
 		.select()
