@@ -2,7 +2,11 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { sql } from 'drizzle-orm';
 import { stockMovements } from '../../src/lib/server/db/schema';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
+import { addPackage, createItem, getItem } from '../../src/lib/server/inventory/items';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { recordExpense } from '../../src/lib/server/expenses/expenses';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -218,5 +222,32 @@ describe('item detail', () => {
 		expect(a.status).toBe(400);
 		expect((await page('', other)).movements).toHaveLength(1);
 		expect((await page('', other)).packages).toHaveLength(1);
+	});
+});
+
+describe('purchases from an expense', () => {
+	it('shows the store and refuses to void the purchase row', async () => {
+		const pkg = addPackage(db, itemId, { size: 10, unit: 'lb' }).id;
+		const dir = mkdtempSync(join(tmpdir(), 'item-exp-'));
+		const { id: expenseId } = recordExpense(
+			db,
+			{
+				spentOn: '',
+				amountCents: 800,
+				categoryId: null,
+				payee: 'Costco',
+				lines: [{ kind: 'stock', itemId, packageId: pkg, count: 1, priceEachCents: 800 }],
+				userId: ownerId
+			},
+			{ timeZone: 'UTC', receiptsDir: dir }
+		);
+		rmSync(dir, { recursive: true, force: true });
+		const data = await page();
+		expect(data.costBasis[0]).toMatchObject({ type: 'Purchase', store: 'Costco', expenseId });
+		const row = data.movements.find((m: any) => m.type === 'Purchase');
+		expect(row.expenseId).toBe(expenseId);
+		const r = await act('void', { id: row.id, reason: 'oops' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.movement).toMatch(/void the expense instead/);
 	});
 });

@@ -44,3 +44,13 @@ export function localNoonUtc(year: number, month: number, day: number, timeZone:
 	const asUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second'));
 	return guess - (asUtc - guess);
 }
+
+/** A stored YYYY-MM-DD calendar date as text, e.g. "Mar 3, 2026". */
+export function ymdText(ymd: string, locale = 'en-US'): string {
+	return new Intl.DateTimeFormat(locale, {
+		timeZone: 'UTC',
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric'
+	}).format(new Date(`${ymd}T12:00:00Z`));
+}

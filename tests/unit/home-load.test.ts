@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
+import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
+import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { createItem } from '../../src/lib/server/inventory/items';
 
 let db: AppDb;
@@ -55,5 +60,27 @@ it('lists low items for the Running low card', async () => {
 		name: 'Flour',
 		onHandText: '0 lb',
 		minimumText: '10 lb'
+	});
+});
+
+it("counts this month's business expenses and leaves out last month", async () => {
+	const categoryId = listExpenseCategories(db)[0].id;
+	const dir = mkdtempSync(join(tmpdir(), 'home-'));
+	const spend = (spentOn: string, amountCents: number) =>
+		recordExpense(
+			db,
+			{ spentOn, amountCents, categoryId, payee: 'Target', lines: [], userId: null },
+			{ timeZone: 'UTC', receiptsDir: dir }
+		);
+	const t = new Date();
+	const old = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 15));
+	spend(old.toISOString().slice(0, 10), 9900);
+	spend('', 1250);
+	rmSync(dir, { recursive: true, force: true });
+	expect(await run()).toMatchObject({
+		expensesCents: 1250,
+		netCents: -1250,
+		expensesText: '$12.50',
+		netText: '-$12.50'
 	});
 });

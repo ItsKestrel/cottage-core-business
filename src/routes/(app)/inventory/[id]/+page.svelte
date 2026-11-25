@@ -69,7 +69,10 @@
 			<summary>Purchases in the average</summary>
 			<ul>
 				{#each data.costBasis as b (b.id)}
-					<li>{b.date} - {b.type} - {b.text}</li>
+					<li>
+						{b.date} &middot; {b.type}{#if b.store}
+							&middot; {b.store}{/if} &middot; {b.text}
+					</li>
 				{/each}
 			</ul>
 		</details>
@@ -291,6 +294,8 @@
 					{#if m.note}- {m.note}{/if}
 					{#if m.voided}
 						<em>(Voided: {m.voidReason})</em>
+					{:else if m.expenseId}
+						<a class="textlink" href="/expenses/{m.expenseId}">View expense</a>
 					{:else}
 						<details>
 							<summary>Void...</summary>

@@ -25,6 +25,7 @@ import {
 	voidMovement,
 	type MovementType
 } from '../../../../lib/server/inventory/ledger';
+import { purchaseSources } from '../../../../lib/server/expenses/expenses';
 import { itemView } from '../../../../lib/server/inventory/present';
 import { formatUnitPrice } from '../../../../lib/money';
 import {
@@ -80,6 +81,12 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const unit = item.displayUnit;
 	const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
 
+	const movementList = listMovements(db, item.id, { includeVoided: showVoided });
+	const sources = purchaseSources(db, [
+		...state.costBasis.map((e) => e.id),
+		...movementList.map((m) => m.id)
+	]);
+
 	const n = state.costBasis.length;
 	const costExplanation =
 		n === 0
@@ -109,6 +116,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 			id: e.id,
 			date: dateText(e.occurredAt, timezone),
 			type: TYPE_LABELS[e.type],
+			store: sources.get(e.id)?.payeeName ?? null,
+			expenseId: sources.get(e.id)?.expenseId ?? null,
 			text: perUnitText(e.unitCostCents ?? 0, unit, item, currency)
 		})),
 		packages: listPackages(db, item.id).map((p) => ({
@@ -116,8 +125,9 @@ export const load: PageServerLoad = ({ params, url }) => {
 			label: p.label,
 			sizeText: qty(p.sizeBase)
 		})),
-		movements: listMovements(db, item.id, { includeVoided: showVoided }).map((m) => ({
+		movements: movementList.map((m) => ({
 			id: m.id,
+			expenseId: sources.get(m.id)?.expenseId ?? null,
 			date: dateText(m.occurredAt, timezone),
 			type: TYPE_LABELS[m.type],
 			qtyText: m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${qty(m.qtyBase)}`,
