@@ -571,7 +571,8 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	const flour = ingredient(page, 1);
 	await flour.getByLabel('Amount').fill('2');
 	await flour.getByRole('combobox', { name: 'Unit' }).selectOption('cup');
-	await expect(flour.locator('.warning')).toContainText(FLOUR_CUP);
+	await expect(flour.locator('.warning')).toHaveText('Add how much 1 cup weighs');
+	await expect(summary(page)).toContainText(FLOUR_CUP);
 	await expect(summary(page)).toContainText(
 		"Cost incomplete - Flour, all-purpose can't be costed yet"
 	);
@@ -582,6 +583,9 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await expect(toast).toContainText('Recipe saved - check before baking');
 	await expect(toast).toContainText(FLOUR_CUP);
 	await expect(beforeYouBake(page)).toContainText(FLOUR_CUP);
+	await expect(
+		page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem').first().locator('.rc-tag')
+	).toHaveText('Add how much 1 cup weighs');
 	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
 
 	await page.getByRole('button', { name: 'Dismiss' }).click();
@@ -627,9 +631,8 @@ test('a recipe can use an ingredient you have not bought yet', async ({ page }) 
 	await expect(line.getByText('New item', { exact: true })).toBeVisible();
 	await line.getByLabel('Amount').fill('1');
 	await line.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
-	await expect(line.locator('.warning')).toContainText(
-		'Short on Almond extract: need 1 tsp, have 0 tsp'
-	);
+	await expect(line.locator('.warning')).toHaveText('Short: have 0 tsp');
+	await expect(summary(page)).toContainText('Short on Almond extract: need 1 tsp, have 0 tsp');
 
 	await noSideScroll(page);
 

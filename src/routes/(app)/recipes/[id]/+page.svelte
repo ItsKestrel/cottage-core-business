@@ -68,7 +68,7 @@
 	<span class="rc-badge" style:--fill={fill(n)} aria-hidden="true">{n}</span>
 {/snippet}
 {#snippet ovenBadge()}
-	<span class="rc-badge dashed" aria-hidden="true">&#9832;</span>
+	<span class="rc-badge dashed oven" aria-hidden="true">&#9832;</span>
 {/snippet}
 
 {#snippet itemName(r: { name: string; archived: boolean; warnings: string[] })}
@@ -128,7 +128,7 @@
 
 		<section aria-labelledby="ingredients-h">
 			<h2 class="rc-section-h" id="ingredients-h"><span>Ingredients</span></h2>
-			{#if !data.ingredients.length}
+			{#if !data.ingredients.length && !data.containers.length}
 				<p class="rc-empty">No ingredients.</p>
 			{:else if view === 'list'}
 				{#if data.containers.length}
@@ -139,24 +139,26 @@
 						{/each}
 					</p>
 				{/if}
-				<ul class="rc-rows" aria-labelledby="ingredients-h">
-					{#each data.ingredients as r, i (i)}
-						<li class="rc-row">
-							<span class="ctr">
-								{#if r.containerNumber !== null}
-									{@render numberBadge(r.containerNumber)}
-									<span class="sr-only">{r.containerNumber}: {r.containerName}</span>
-								{:else}
-									{@render ovenBadge()}
-									<span class="sr-only">During baking</span>
-								{/if}
-							</span>
-							{@render amountCells(r.amountText)}
-							{@render itemName(r)}
-							{@render costCell(r.costText)}
-						</li>
-					{/each}
-				</ul>
+				{#if !data.ingredients.length}<p class="rc-empty">No ingredients.</p>{:else}
+					<ul class="rc-rows" aria-labelledby="ingredients-h">
+						{#each data.ingredients as r, i (i)}
+							<li class="rc-row">
+								<span class="ctr">
+									{#if r.containerNumber !== null}
+										{@render numberBadge(r.containerNumber)}
+										<span class="sr-only">{r.containerNumber}: {r.containerName}</span>
+									{:else}
+										{@render ovenBadge()}
+										<span class="sr-only">During baking</span>
+									{/if}
+								</span>
+								{@render amountCells(r.amountText)}
+								{@render itemName(r)}
+								{@render costCell(r.costText)}
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			{:else}
 				{#each data.containers as c (c.label)}
 					<h3 class="rc-section-h">

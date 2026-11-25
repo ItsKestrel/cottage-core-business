@@ -142,6 +142,11 @@
 	color: var(--text-dim);
 	font-size: 0.85rem;
 }
+/* During baking: the flame and its dashed ring in the accent colour, as in the mockup. */
+.recipe-card .rc-badge.dashed.oven {
+	border-color: var(--accent);
+	color: var(--accent);
+}
 
 /* Rows: badge, amount, unit, name, cost; dashed rules between, like the mockup's table. */
 .recipe-card .rc-rows {

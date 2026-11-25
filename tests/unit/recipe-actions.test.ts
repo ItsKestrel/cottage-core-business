@@ -235,7 +235,7 @@ describe('recipe page and list', () => {
 				amountText: expect.stringContaining('200'),
 				costText: 'No cost yet',
 				archived: false,
-				warnings: [expect.stringContaining('Short on Sugar')],
+				warnings: ['Short: have 0 g'],
 				containerNumber: null,
 				containerName: null
 			},

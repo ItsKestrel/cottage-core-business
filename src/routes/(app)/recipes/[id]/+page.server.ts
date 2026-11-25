@@ -11,6 +11,7 @@ import {
 import { getSettings } from '../../../../lib/server/settings';
 import { isLowMargin, marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney } from '../../../../lib/money';
+import { shortWarningTag } from '../../../../lib/recipe-tags';
 import type { Actions, PageServerLoad } from './$types';
 
 const NO_COST = 'No cost yet';
@@ -30,7 +31,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 		amountText: string;
 		costText: string;
 		archived: boolean;
-		/** Tags after the name: the line's own conversion warning, or its item being short. */
+		/** Short tags after the name: the line's own conversion warning, or its item being short. */
 		warnings: string[];
 	};
 	const containers = r.containers.map((c) => ({
@@ -63,11 +64,9 @@ export const load: PageServerLoad = ({ params, url }) => {
 			costText: l.hasCost && l.qtyBase !== null ? money(cents) : NO_COST,
 			archived: l.itemArchived,
 			warnings: [
-				...(l.warning ? [l.warning] : []),
-				...r.warnings
-					.filter((w) => w.kind === 'short' && w.itemId === l.itemId)
-					.map((w) => w.message)
-			]
+				...(l.warning ? [{ kind: 'conversion' as const, message: l.warning }] : []),
+				...r.warnings.filter((w) => w.kind === 'short' && w.itemId === l.itemId)
+			].map((w) => shortWarningTag(w, l.itemName))
 		};
 		if (row.costText === NO_COST && !missing.includes(row.name)) missing.push(row.name);
 		if (l.kind === 'packaging') {

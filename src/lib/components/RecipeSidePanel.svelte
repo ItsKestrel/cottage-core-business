@@ -4,7 +4,10 @@
 	type Props = {
 		batch: string;
 		perItem: string;
-		/** null when the recipe makes no product. */
+		/**
+		 * null when the recipe makes no product. `text` is the money margin, shown when there is no
+		 * percent (a zero price); '-' when there is no margin at all.
+		 */
 		margin: { text: string; percent: string | null; low: boolean } | null;
 		/** The whole line, such as "Cost incomplete - Flour can't be costed yet". */
 		costIncomplete: string | null;
@@ -46,7 +49,7 @@
 			<div class="fig">Per item<b>{perItem}</b></div>
 			{#if margin}
 				<div class="margin" title={margin.percent ? `${margin.text} per item` : undefined}>
-					Margin {margin.percent ?? '-'}
+					Margin {margin.percent ?? margin.text}
 					{#if margin.low}<span class="low">Low margin</span>{/if}
 				</div>
 			{/if}

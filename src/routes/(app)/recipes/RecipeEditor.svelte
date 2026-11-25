@@ -153,6 +153,7 @@
 	import type { MatchOption } from '../../../lib/item-match';
 	import ItemCombobox from '../../../lib/components/ItemCombobox.svelte';
 	import ContainerBadge from '../../../lib/components/ContainerBadge.svelte';
+	import { shortWarningTag } from '../../../lib/recipe-tags';
 	import RecipeSidePanel from '../../../lib/components/RecipeSidePanel.svelte';
 	import ViewSwitch from '../../../lib/components/ViewSwitch.svelte';
 	import { readViewPref, writeViewPref, type ViewPref } from '../../../lib/view-pref';
@@ -600,7 +601,7 @@
 		if (!v) return [];
 		const own = recipeWarnings([v.warn], live.y, 1).filter((w) => w.kind === 'conversion');
 		const short = live.warnings.filter((w) => w.kind === 'short' && w.itemId === v.warn.itemId);
-		return [...own, ...short].map((w) => w.message);
+		return [...own, ...short].map((w) => shortWarningTag(w, v.warn.itemName));
 	}
 
 	/** A row's cost cell: its share of the batch, "No cost yet", or "-" while incomplete. */
