@@ -1,0 +1,147 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+
+test.describe.configure({ mode: 'serial' });
+
+const fixture = (name: string) => path.join(import.meta.dirname, 'fixtures', name);
+
+async function signIn(page: Page, username: string, password: string) {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+}
+
+const itemSelect = (page: Page, n = 0) =>
+	page.getByRole('combobox', { name: 'Item', exact: true }).nth(n);
+
+let costcoUrl = '';
+
+test.beforeEach(async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+});
+
+test('simple expense from Home', async ({ page }) => {
+	await page.getByRole('link', { name: 'Add expense' }).first().click();
+	await expect(page).toHaveURL(/\/expenses\/new$/);
+	await page.getByLabel('Amount').fill('25');
+	await page.getByLabel('Category').selectOption({ label: 'Booth & event fees' });
+	await page.getByLabel('Paid to').fill('Farmers market');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.getByRole('status')).toContainText('Saved.');
+	await expect(page.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
+		'$25.00'
+	);
+
+	await page.goto('/');
+	await expect(page.locator('.box', { hasText: 'Expenses' }).first()).toContainText('$25.00');
+});
+
+test('itemized mixed trip with a receipt', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('40.00');
+	await page.getByLabel('Paid to').fill('Costco');
+	await page.getByLabel('Paid to').blur();
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+
+	await itemSelect(page).selectOption({ label: 'New item...' });
+	await page.getByLabel('New item name').fill('Pecans');
+	await page.getByLabel('Kind').selectOption({ label: 'Ingredient' });
+	await page.getByLabel('Size', { exact: true }).fill('2');
+	await page.getByRole('combobox', { name: /^Unit/ }).selectOption('lb');
+	await page.getByLabel('How many').fill('1');
+	await page.getByLabel('Price each').fill('15.00');
+
+	await page.getByRole('button', { name: 'Add other' }).click();
+	const other = page.locator('fieldset', { hasText: 'Other 2' });
+	await other.getByLabel('Description').fill('Sheet pan');
+	await other.getByLabel('Category').selectOption({ label: 'Equipment' });
+	await other.getByLabel('Amount').fill('12.00');
+	await page.getByLabel('Tax and discounts (+/-)').fill('-1.00');
+
+	const summary = page.locator('dl.summary');
+	await expect(summary.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
+		'$26.00'
+	);
+	await expect(summary.locator('dt', { hasText: 'Personal' }).locator('+ dd')).toHaveText('$14.00');
+
+	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('receipt.jpg'));
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	costcoUrl = new URL(page.url()).pathname;
+	await expect(page.getByRole('status')).toContainText('Saved.');
+	await expect(page.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
+		'$26.00'
+	);
+	await expect(page.locator('dt', { hasText: 'Personal' }).locator('+ dd')).toHaveText('$14.00');
+
+	const img = page.getByRole('img', { name: 'Paper receipt' });
+	await expect(img).toBeVisible();
+	await expect
+		.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0)))
+		.toBeGreaterThan(0);
+	const width = await img.evaluate((el: HTMLImageElement) => el.naturalWidth);
+	expect(width).toBeLessThanOrEqual(2000);
+
+	await page.getByRole('link', { name: 'Pecans' }).click();
+	await expect(page.getByText('On hand:')).toContainText('2 lb');
+	await expect(page.locator('details', { hasText: 'Purchases in the average' })).toContainText(
+		'Costco'
+	);
+});
+
+test('price pre-fill and duplicate package', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('50');
+	await page.getByLabel('Paid to').fill('Costco');
+	await page.getByLabel('Paid to').blur();
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await itemSelect(page).selectOption({ label: 'Pecans' });
+	await expect(page.getByLabel('Price each')).toHaveValue('15.00');
+	await expect(page.getByLabel('How many')).toHaveValue('1');
+
+	await page.getByRole('button', { name: 'Add stock item' }).click();
+	await itemSelect(page, 1).selectOption({ label: 'Pecans' });
+	await expect(page.getByLabel('How many')).toHaveCount(1);
+	await expect(page.getByLabel('How many')).toHaveValue('2');
+	// Leave without saving.
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await expect(page).toHaveURL(/\/$/);
+});
+
+test('a bad photo is refused and the form keeps its values', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('7.50');
+	await page.getByLabel('Category').selectOption({ label: 'Other' });
+	await page.getByLabel('Paid to').fill('Office store');
+	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('not-a-photo.jpg'));
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page.getByRole('alert')).toContainText('Choose a photo (JPEG, PNG, WebP or HEIC)');
+	await expect(page.getByLabel('Amount')).toHaveValue('7.50');
+	await expect(page.getByLabel('Paid to')).toHaveValue('Office store');
+});
+
+test('void and re-enter returns stock and pre-fills the form', async ({ page }) => {
+	expect(costcoUrl).toMatch(/^\/expenses\//);
+	await page.goto(costcoUrl);
+	await page.getByText('Void this expense').click();
+	const form = page.locator('form[action="?/voidAndReenter"]');
+	await form.getByLabel('Reason').fill('Wrong amount');
+	await form.getByRole('button', { name: 'Void and re-enter' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/new\?from=/);
+	await expect(page.getByLabel('Paid to')).toHaveValue('Costco');
+	await expect(page.getByLabel('Amount', { exact: true }).first()).toHaveValue('40.00');
+	await expect(itemSelect(page).locator('option:checked')).toHaveText('Pecans');
+	await expect(page.getByLabel('Description')).toHaveValue('Sheet pan');
+	// Not saved again.
+
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Pecans' }).click();
+	await expect(page.getByText('On hand:')).toContainText('0 lb');
+});

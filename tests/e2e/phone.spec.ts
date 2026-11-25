@@ -59,3 +59,49 @@ test('phone layout: inline text links are at least 44px tall', async ({ page }) 
 	await page.getByRole('button', { name: 'Preview' }).click();
 	await tall('Start over');
 });
+
+test('phone layout: expense pages fit and every control is at least 44px tall', async ({
+	page
+}) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (url: string) => {
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main button, main input:not([type="hidden"]), main select, main textarea'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(
+					({ el, h }) => `${el.tagName} ${el.getAttribute('name') ?? el.textContent?.trim()}: ${h}`
+				)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	};
+
+	await page.goto('/expenses');
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	await check('/expenses');
+
+	await page.goto('/settings/categories');
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	await check('/settings/categories');
+
+	await page.goto('/expenses/new');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await page.getByRole('button', { name: 'Add other' }).click();
+	await expect(page.getByRole('group', { name: /Other 2/ })).toBeVisible();
+	expect(await page.locator('main input, main select, main button').count()).toBeGreaterThan(10);
+	await check('/expenses/new');
+});
