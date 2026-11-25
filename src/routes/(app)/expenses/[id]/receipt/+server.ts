@@ -12,7 +12,7 @@ export const GET: RequestHandler = ({ params }) => {
 	return new Response(bytes as BodyInit, {
 		headers: {
 			'Content-Type': e.receiptMime,
-			'Cache-Control': 'private, max-age=3600',
+			'Cache-Control': 'no-store',
 			'X-Content-Type-Options': 'nosniff'
 		}
 	});

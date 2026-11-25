@@ -158,7 +158,7 @@ describe('receipt route', () => {
 		const res: Response = await receipt(id);
 		expect(res.status).toBe(200);
 		expect(res.headers.get('Content-Type')).toBe('image/jpeg');
-		expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600');
+		expect(res.headers.get('Cache-Control')).toBe('no-store');
 		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 		expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG);
 		expect((await detail(id)).receipt).toMatchObject({
