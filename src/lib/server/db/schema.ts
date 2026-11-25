@@ -71,7 +71,7 @@ export const stockMovements = sqliteTable(
 		itemId: text('item_id')
 			.notNull()
 			.references(() => items.id),
-		type: text('type', { enum: ['opening', 'adjustment', 'cost_override'] }).notNull(),
+		type: text('type', { enum: ['opening', 'adjustment', 'cost_override', 'purchase'] }).notNull(),
 		qtyBase: real('qty_base').notNull(),
 		unitCostCents: real('unit_cost_cents'),
 		/** Set on count adjustments: on hand becomes this amount at occurredAt. */
@@ -81,7 +81,74 @@ export const stockMovements = sqliteTable(
 		createdBy: text('created_by'),
 		note: text('note'),
 		voidedAt: integer('voided_at'),
-		voidReason: text('void_reason')
+		voidReason: text('void_reason'),
+		expenseLineId: text('expense_line_id')
 	},
 	(t) => [index('stock_movements_item_occurred').on(t.itemId, t.occurredAt)]
 );
+
+export const expenseCategories = sqliteTable('expense_categories', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	nameKey: text('name_key').notNull().unique(),
+	sortOrder: integer('sort_order').notNull(),
+	systemKind: text('system_kind', { enum: ['ingredient', 'packaging', 'supply'] }),
+	createdAt: integer('created_at').notNull(),
+	archivedAt: integer('archived_at')
+});
+
+export const payees = sqliteTable('payees', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	nameKey: text('name_key').notNull().unique(),
+	createdAt: integer('created_at').notNull()
+});
+
+export const expenses = sqliteTable(
+	'expenses',
+	{
+		id: text('id').primaryKey(),
+		/** YYYY-MM-DD in the business time zone. */
+		spentOn: text('spent_on').notNull(),
+		/** The ledger instant for this expense's purchase rows. */
+		occurredAt: integer('occurred_at').notNull(),
+		amountCents: integer('amount_cents').notNull(),
+		adjustmentCents: integer('adjustment_cents').notNull().default(0),
+		/** Cached sum of line amounts. */
+		businessCents: integer('business_cents').notNull(),
+		payeeId: text('payee_id')
+			.notNull()
+			.references(() => payees.id),
+		paymentMethod: text('payment_method'),
+		note: text('note'),
+		receiptFile: text('receipt_file'),
+		receiptMime: text('receipt_mime'),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		voidedAt: integer('voided_at'),
+		voidReason: text('void_reason')
+	},
+	(t) => [index('expenses_spent_on').on(t.spentOn)]
+);
+
+export const expenseLines = sqliteTable('expense_lines', {
+	id: text('id').primaryKey(),
+	expenseId: text('expense_id')
+		.notNull()
+		.references(() => expenses.id),
+	position: integer('position').notNull(),
+	kind: text('kind', { enum: ['stock', 'other'] }).notNull(),
+	categoryId: text('category_id')
+		.notNull()
+		.references(() => expenseCategories.id),
+	description: text('description'),
+	itemId: text('item_id'),
+	packageId: text('package_id'),
+	count: real('count'),
+	qtyBase: real('qty_base'),
+	priceEachCents: integer('price_each_cents'),
+	/** The amount as typed: count x price each, rounded, for stock lines. */
+	lineCents: integer('line_cents').notNull(),
+	/** The line amount after tax and discounts. */
+	allocatedCents: integer('allocated_cents').notNull()
+});

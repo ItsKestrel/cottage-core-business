@@ -3,7 +3,7 @@ import type { AppDb } from '../db';
 import { items, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 
-export type MovementType = 'opening' | 'adjustment' | 'cost_override';
+export type MovementType = 'opening' | 'adjustment' | 'cost_override' | 'purchase';
 
 export type LedgerEntry = {
 	id: string;

@@ -45,7 +45,8 @@ const LOCALE = 'en-US';
 const TYPE_LABELS: Record<MovementType, string> = {
 	opening: 'Opening stock',
 	adjustment: 'Count adjustment',
-	cost_override: 'Cost set by hand'
+	cost_override: 'Cost set by hand',
+	purchase: 'Purchase'
 };
 
 function settingsOrDefault() {

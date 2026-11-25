@@ -1,0 +1,118 @@
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { expenseCategories } from '../db/schema';
+import { ValidationError } from '../errors';
+import { nameKey, type ItemKind } from '../inventory/items';
+
+export type ExpenseCategory = {
+	id: string;
+	name: string;
+	systemKind: ItemKind | null;
+	archived: boolean;
+};
+
+const NAME_ERROR = 'Category name must be 1 to 40 characters';
+const DUPLICATE_ERROR = 'A category with this name already exists';
+
+type Row = typeof expenseCategories.$inferSelect;
+
+function toCategory(row: Row): ExpenseCategory {
+	return {
+		id: row.id,
+		name: row.name,
+		systemKind: row.systemKind,
+		archived: row.archivedAt !== null
+	};
+}
+
+function getRow(db: AppDb, id: string): Row {
+	const row = db.select().from(expenseCategories).where(eq(expenseCategories.id, id)).get();
+	if (!row) throw new ValidationError({ category: 'Category not found' });
+	return row;
+}
+
+function checkName(db: AppDb, raw: string, selfId: string | null): { name: string; key: string } {
+	const name = raw.trim().replace(/\s+/g, ' ');
+	if (name.length < 1 || name.length > 40) throw new ValidationError({ name: NAME_ERROR });
+	const key = nameKey(name);
+	const clash = db
+		.select({ id: expenseCategories.id })
+		.from(expenseCategories)
+		.where(eq(expenseCategories.nameKey, key))
+		.get();
+	if (clash && clash.id !== selfId) throw new ValidationError({ name: DUPLICATE_ERROR });
+	return { name, key };
+}
+
+export function listExpenseCategories(
+	db: AppDb,
+	opts: { includeArchived?: boolean } = {}
+): ExpenseCategory[] {
+	const rows = db
+		.select()
+		.from(expenseCategories)
+		.where(opts.includeArchived ? undefined : isNull(expenseCategories.archivedAt))
+		.orderBy(asc(expenseCategories.sortOrder), asc(expenseCategories.name))
+		.all();
+	return rows.map(toCategory);
+}
+
+export function addExpenseCategory(db: AppDb, name: string): ExpenseCategory {
+	const { name: clean, key } = checkName(db, name, null);
+	const last = db
+		.select({ sortOrder: expenseCategories.sortOrder })
+		.from(expenseCategories)
+		.orderBy(asc(expenseCategories.sortOrder))
+		.all()
+		.at(-1);
+	const id = crypto.randomUUID();
+	db.insert(expenseCategories)
+		.values({
+			id,
+			name: clean,
+			nameKey: key,
+			sortOrder: (last?.sortOrder ?? 0) + 1,
+			createdAt: Date.now()
+		})
+		.run();
+	return toCategory(getRow(db, id));
+}
+
+export function renameExpenseCategory(db: AppDb, id: string, name: string): ExpenseCategory {
+	getRow(db, id);
+	const { name: clean, key } = checkName(db, name, id);
+	db.update(expenseCategories)
+		.set({ name: clean, nameKey: key })
+		.where(eq(expenseCategories.id, id))
+		.run();
+	return toCategory(getRow(db, id));
+}
+
+export function archiveExpenseCategory(db: AppDb, id: string): void {
+	const row = getRow(db, id);
+	if (row.systemKind) {
+		throw new ValidationError({
+			category: "This category is used for stock purchases and can't be archived"
+		});
+	}
+	db.update(expenseCategories)
+		.set({ archivedAt: Date.now() })
+		.where(and(eq(expenseCategories.id, id), isNull(expenseCategories.archivedAt)))
+		.run();
+}
+
+export function restoreExpenseCategory(db: AppDb, id: string): void {
+	getRow(db, id);
+	db.update(expenseCategories).set({ archivedAt: null }).where(eq(expenseCategories.id, id)).run();
+}
+
+/** The system category that stock purchases of this kind are filed under. */
+export function categoryForKind(db: AppDb, kind: ItemKind): ExpenseCategory {
+	const row = db
+		.select()
+		.from(expenseCategories)
+		.where(eq(expenseCategories.systemKind, kind))
+		.get();
+	if (!row) throw new Error(`No expense category for kind ${kind}`);
+	return toCategory(row);
+}

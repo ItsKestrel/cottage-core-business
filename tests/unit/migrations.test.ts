@@ -59,3 +59,83 @@ it('upgrades a Stage 1 database in place', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('seeds the ten default expense categories on a fresh database', () => {
+	const db = openDb(':memory:');
+	const raw = (db as unknown as { $client: Database.Database }).$client;
+	const rows = raw
+		.prepare('select name, system_kind from expense_categories order by sort_order')
+		.all() as { name: string; system_kind: string | null }[];
+	expect(rows.map((r) => r.name)).toEqual([
+		'Ingredients',
+		'Packaging',
+		'Supplies',
+		'Equipment',
+		'Booth & event fees',
+		'Permits & licenses',
+		'Mileage & travel',
+		'Marketing',
+		'Fees & subscriptions',
+		'Other'
+	]);
+	expect(rows.map((r) => r.system_kind)).toEqual([
+		'ingredient',
+		'packaging',
+		'supply',
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null
+	]);
+});
+
+it('keeps Stage 2 rows through the Stage 3 migration', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const old = join(dir, 'old');
+		mkdirSync(join(old, 'meta'), { recursive: true });
+		const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
+		const before = journal.entries.slice(0, 3);
+		expect(before[2].tag).toMatch(/^0002_/);
+		writeFileSync(
+			join(old, 'meta', '_journal.json'),
+			JSON.stringify({ ...journal, entries: before })
+		);
+		for (const e of before)
+			copyFileSync(join(MIGRATIONS, `${e.tag}.sql`), join(old, `${e.tag}.sql`));
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		migrate(drizzle(sqlite), { migrationsFolder: old });
+		sqlite
+			.prepare(
+				`insert into items (id, name, name_key, kind, dimension, display_unit, on_hand_base, avg_cost_cents_per_base, created_at)
+				 values ('i1', 'Flour', 'flour', 'ingredient', 'mass', 'g', 5, 1, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into stock_movements (id, item_id, type, qty_base, occurred_at, created_at)
+				 values ('m1', 'i1', 'opening', 5, 1, 1)`
+			)
+			.run();
+		sqlite.close();
+
+		const db = openDb(file);
+		const raw = (db as unknown as { $client: Database.Database }).$client;
+		try {
+			expect(raw.prepare('select count(*) as n from stock_movements').get()).toEqual({ n: 1 });
+			expect(raw.prepare('select count(*) as n from expense_categories').get()).toEqual({ n: 10 });
+			const cols = (
+				raw.prepare('pragma table_info(stock_movements)').all() as { name: string }[]
+			).map((c) => c.name);
+			expect(cols).toContain('expense_line_id');
+		} finally {
+			raw.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
