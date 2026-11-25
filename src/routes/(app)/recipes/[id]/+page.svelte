@@ -3,10 +3,11 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import PhotoField from '../../../../lib/components/PhotoField.svelte';
 	import { toast } from '../../../../lib/toast.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	let batches = $state('1');
 
@@ -167,6 +168,12 @@
 		<p class="notes">{data.recipe.notes}</p>
 	</section>
 {/if}
+
+<PhotoField
+	src={data.recipe.hasPhoto ? `/recipes/${data.recipe.id}/photo` : null}
+	alt="Photo of {data.recipe.name}"
+	error={form && 'photoError' in form ? form.photoError : null}
+/>
 
 <div class="actions">
 	<a class="btn" href="/recipes/{data.recipe.id}/edit">Edit</a>

@@ -89,6 +89,9 @@
 	<header>
 		<p><a class="textlink" href="/recipes/{data.id}">Back to recipe</a></p>
 		<h1>{data.name}</h1>
+		{#if data.photo}
+			<img class="photo" src="/bake/{data.id}/photo" alt="Photo of {data.name}" />
+		{/if}
 		<p class="dim">
 			{data.batches}
 			{data.batches === 1 ? 'batch' : 'batches'} - makes {data.yieldCount}
@@ -161,6 +164,13 @@
 <Toast />
 
 <style>
+	.photo {
+		display: block;
+		max-width: 100%;
+		max-height: 16rem;
+		border-radius: 6px;
+		margin: 0.5rem 0;
+	}
 	.bake {
 		max-width: 48rem;
 		margin: 0 auto;

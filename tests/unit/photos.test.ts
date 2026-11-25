@@ -1,0 +1,63 @@
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ValidationError } from '../../src/lib/server/errors';
+import { photosDir, readPhoto, removePhoto, savePhoto } from '../../src/lib/server/photos';
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const ID = '123e4567-e89b-12d3-a456-426614174000';
+
+beforeEach(() => {
+	process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'photos-'));
+});
+
+describe('photos', () => {
+	it('lives under DATA_DIR/photos', () => {
+		expect(photosDir()).toBe(join(process.env.DATA_DIR!, 'photos'));
+	});
+
+	it('saves a JPEG as recipe-<id>.jpg and reads it back', () => {
+		expect(savePhoto('recipe', ID, JPEG)).toBe(`recipe-${ID}.jpg`);
+		expect(existsSync(join(photosDir(), `recipe-${ID}.jpg`))).toBe(true);
+		expect(readPhoto(`recipe-${ID}.jpg`)).toEqual(JPEG);
+	});
+
+	it('removes the older file when a PNG replaces a JPEG', () => {
+		savePhoto('recipe', ID, JPEG);
+		expect(savePhoto('recipe', ID, PNG)).toBe(`recipe-${ID}.png`);
+		expect(readdirSync(photosDir())).toEqual([`recipe-${ID}.png`]);
+	});
+
+	it('keeps products and recipes apart', () => {
+		savePhoto('recipe', ID, JPEG);
+		savePhoto('product', ID, JPEG);
+		expect(readdirSync(photosDir()).sort()).toEqual([`product-${ID}.jpg`, `recipe-${ID}.jpg`]);
+	});
+
+	it('refuses non-image bytes with the receipt copy and writes nothing', () => {
+		const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0, 0, 0, 0, 0, 0, 0]);
+		try {
+			savePhoto('recipe', ID, pdf);
+			expect.unreachable();
+		} catch (e) {
+			expect(e).toBeInstanceOf(ValidationError);
+			expect((e as ValidationError).fields).toEqual({
+				photo: 'Choose a photo (JPEG, PNG, WebP or HEIC)'
+			});
+		}
+		expect(existsSync(photosDir())).toBe(false);
+	});
+
+	it('removePhoto deletes the file and ignores unsafe names', () => {
+		const file = savePhoto('product', ID, JPEG);
+		removePhoto(file);
+		expect(readPhoto(file)).toBeNull();
+		removePhoto('../x.jpg');
+	});
+
+	it('does not read unsafe names', () => {
+		expect(readPhoto('../secret.jpg')).toBeNull();
+	});
+});

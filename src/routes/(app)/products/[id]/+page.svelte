@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import PhotoField from '../../../../lib/components/PhotoField.svelte';
 	import ProductForm from '../ProductForm.svelte';
 	import type { PageProps } from './$types';
 
@@ -55,6 +56,12 @@
 	action="?/save"
 	submitLabel="Save"
 	saved={!!(form && 'ok' in form && form.ok)}
+/>
+
+<PhotoField
+	src={data.product.hasPhoto ? `/products/${data.product.id}/photo` : null}
+	alt="Photo of {data.product.name}"
+	error={form && 'photoError' in form ? form.photoError : null}
 />
 
 <div class="actions">

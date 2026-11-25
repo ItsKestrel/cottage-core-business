@@ -305,6 +305,30 @@ test('the baking view scales amounts and shows no money', async ({ page }) => {
 	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).not.toBeChecked();
 });
 
+test('a recipe photo shows on the recipe page and the baking view, and can be removed', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	const recipeUrl = page.url();
+	await page.getByLabel('Photo (optional)').setInputFiles('tests/e2e/fixtures/receipt.jpg');
+	await page.getByRole('button', { name: 'Save photo' }).click();
+	const img = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
+	await expect(img).toBeVisible();
+	expect(await img.getAttribute('src')).toMatch(/\/recipes\/[0-9a-f-]{36}\/photo$/);
+
+	await page.goto(recipeUrl.replace('/recipes/', '/bake/'));
+	const baked = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
+	await expect(baked).toBeVisible();
+	expect(await baked.getAttribute('src')).toMatch(/^\/bake\/[0-9a-f-]{36}\/photo$/);
+	expect(await baked.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+
+	await page.goto(recipeUrl);
+	await page.getByRole('button', { name: 'Remove photo' }).click();
+	await expect(page.getByRole('img', { name: /Photo of/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Save photo' })).toBeVisible();
+});
+
 test('the baking view outlasts the main auto-lock, and leaving it asks for the PIN', async ({
 	page
 }) => {

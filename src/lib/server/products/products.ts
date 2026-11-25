@@ -126,6 +126,10 @@ export function getProduct(db: AppDb, id: string): Product | null {
 	return row ? toProduct(row, recipeIdFor(db, id)) : null;
 }
 
+export function setProductPhoto(db: AppDb, id: string, photo: string | null): void {
+	db.update(products).set({ photo }).where(eq(products.id, id)).run();
+}
+
 export function listProducts(db: AppDb, opts: { includeArchived?: boolean } = {}): Product[] {
 	const rows = db
 		.select()

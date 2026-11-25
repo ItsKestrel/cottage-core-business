@@ -120,3 +120,49 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	expect(await page.getByRole('button', { name: 'Scan' }).count()).toBeGreaterThan(1);
 	await check(new URL(page.url()).pathname);
 });
+
+test('phone layout: recipe, product and baking pages fit and controls are tall enough', async ({
+	page
+}) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (url: string) => {
+		await page.goto(url);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main button, main input:not([type="hidden"]), main select, main textarea, main a.btn, main a.textlink'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(
+					({ el, h }) => `${el.tagName} ${el.getAttribute('name') ?? el.textContent?.trim()}: ${h}`
+				)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	};
+
+	await check('/recipes');
+	await page.getByRole('link', { name: /^Chocolate chip cookies/ }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	const recipeUrl = new URL(page.url()).pathname;
+	await check(recipeUrl);
+	await check(`${recipeUrl}/edit`);
+	await check('/products');
+	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
+	const fontSize = await page.evaluate(() =>
+		parseFloat(getComputedStyle(document.querySelector('main.bake')!).fontSize)
+	);
+	expect(fontSize, 'baking view text size').toBeGreaterThanOrEqual(20);
+});

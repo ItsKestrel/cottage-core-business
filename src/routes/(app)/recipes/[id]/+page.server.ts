@@ -1,6 +1,13 @@
-import { error } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { archiveRecipe, getRecipe, restoreRecipe } from '../../../../lib/server/recipes/recipes';
+import { ValidationError } from '../../../../lib/server/errors';
+import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/server/photos';
+import {
+	archiveRecipe,
+	getRecipe,
+	restoreRecipe,
+	setRecipePhoto
+} from '../../../../lib/server/recipes/recipes';
 import { getSettings } from '../../../../lib/server/settings';
 import { isLowMargin, marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney } from '../../../../lib/money';
@@ -51,6 +58,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 			name: r.name,
 			yieldCount: r.yieldCount,
 			archived: r.archived,
+			hasPhoto: r.photo !== null,
 			notes: r.notes,
 			steps: r.steps
 		},
@@ -82,6 +90,27 @@ export const load: PageServerLoad = ({ params, url }) => {
 };
 
 export const actions: Actions = {
+	photo: async ({ request, params }) => {
+		const db = getDb();
+		const r = getRecipe(db, params.id);
+		if (!r) error(404, 'Recipe not found');
+		try {
+			const file = savePhoto('recipe', params.id, await readPhotoUpload(await request.formData()));
+			setRecipePhoto(db, params.id, file);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { photoError: e.fields.photo });
+			throw e;
+		}
+		return { photoSaved: true };
+	},
+	removePhoto: ({ params }) => {
+		const db = getDb();
+		const r = getRecipe(db, params.id);
+		if (!r) error(404, 'Recipe not found');
+		if (r.photo) removePhoto(r.photo);
+		setRecipePhoto(db, params.id, null);
+		return { photoRemoved: true };
+	},
 	archive: ({ params }) => {
 		if (!getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
 		archiveRecipe(getDb(), params.id);

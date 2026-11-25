@@ -460,6 +460,10 @@ export function recipeForProduct(db: AppDb, productId: string): RecipeDetail | n
 	return r ? detailOf(db, r) : null;
 }
 
+export function setRecipePhoto(db: AppDb, id: string, photo: string | null): void {
+	db.update(recipes).set({ photo }).where(eq(recipes.id, id)).run();
+}
+
 export function archiveRecipe(db: AppDb, id: string): void {
 	db.update(recipes).set({ archivedAt: Date.now() }).where(eq(recipes.id, id)).run();
 }

@@ -1,11 +1,13 @@
 import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
+import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/server/photos';
 import {
 	archiveProduct,
 	getProduct,
 	PRODUCT_COLORS,
 	restoreProduct,
+	setProductPhoto,
 	updateProduct
 } from '../../../../lib/server/products/products';
 import { readProductForm, toProductInput } from '../../../../lib/server/products/form';
@@ -35,7 +37,8 @@ export const load: PageServerLoad = ({ params }) => {
 			forSale: p.forSale,
 			sortOrder: String(p.sortOrder),
 			color: p.color ?? '',
-			archived: p.archived
+			archived: p.archived,
+			hasPhoto: p.photo !== null
 		},
 		colors: PRODUCT_COLORS,
 		recipe: recipe
@@ -55,6 +58,26 @@ export const load: PageServerLoad = ({ params }) => {
 };
 
 export const actions: Actions = {
+	photo: async ({ request, params }) => {
+		const db = getDb();
+		if (!getProduct(db, params.id)) error(404, 'Product not found');
+		try {
+			const file = savePhoto('product', params.id, await readPhotoUpload(await request.formData()));
+			setProductPhoto(db, params.id, file);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { photoError: e.fields.photo });
+			throw e;
+		}
+		return { photoSaved: true };
+	},
+	removePhoto: ({ params }) => {
+		const db = getDb();
+		const p = getProduct(db, params.id);
+		if (!p) error(404, 'Product not found');
+		if (p.photo) removePhoto(p.photo);
+		setProductPhoto(db, params.id, null);
+		return { photoRemoved: true };
+	},
 	save: async ({ request, params }) => {
 		const db = getDb();
 		if (!getProduct(db, params.id)) error(404, 'Product not found');
