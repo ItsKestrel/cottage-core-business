@@ -139,3 +139,59 @@ it('keeps Stage 2 rows through the Stage 3 migration', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('keeps Stage 3 rows through the Stage 4 migration', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const old = join(dir, 'old');
+		mkdirSync(join(old, 'meta'), { recursive: true });
+		const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
+		const before = journal.entries.slice(0, 5);
+		expect(before[4].tag).toMatch(/^0004_/);
+		writeFileSync(
+			join(old, 'meta', '_journal.json'),
+			JSON.stringify({ ...journal, entries: before })
+		);
+		for (const e of before)
+			copyFileSync(join(MIGRATIONS, `${e.tag}.sql`), join(old, `${e.tag}.sql`));
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		migrate(drizzle(sqlite), { migrationsFolder: old });
+		sqlite
+			.prepare(
+				`insert into items (id, name, name_key, kind, dimension, display_unit, on_hand_base, avg_cost_cents_per_base, created_at)
+				 values ('i1', 'Flour', 'flour', 'ingredient', 'mass', 'g', 5, 1, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into packages (id, item_id, label, size_base, created_at)
+				 values ('p1', 'i1', '5 lb', 2267.96, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into settings (id, business_name, currency, timezone, auto_lock_minutes, updated_at)
+				 values (1, 'Old Bakery', 'USD', 'UTC', 5, 1)`
+			)
+			.run();
+		sqlite.close();
+
+		const db = openDb(file);
+		const raw = (db as unknown as { $client: Database.Database }).$client;
+		try {
+			const s = raw.prepare('select barcode_lookup from settings').get() as {
+				barcode_lookup: number;
+			};
+			expect(s.barcode_lookup === 0).toBe(true);
+			expect(raw.prepare('select label from packages where id = ?').get('p1')).toEqual({
+				label: '5 lb'
+			});
+			expect(raw.prepare('select count(*) as n from package_barcodes').get()).toEqual({ n: 0 });
+		} finally {
+			raw.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

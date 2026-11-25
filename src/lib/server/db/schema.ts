@@ -7,6 +7,7 @@ export const settings = sqliteTable('settings', {
 	timezone: text('timezone').notNull(),
 	autoLockMinutes: integer('auto_lock_minutes').notNull().default(5),
 	costWindow: integer('cost_window').notNull().default(3),
+	barcodeLookup: integer('barcode_lookup', { mode: 'boolean' }).notNull().default(false),
 	updatedAt: integer('updated_at').notNull()
 });
 
@@ -63,6 +64,18 @@ export const packages = sqliteTable('packages', {
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });
+
+export const packageBarcodes = sqliteTable(
+	'package_barcodes',
+	{
+		code: text('code').primaryKey(),
+		packageId: text('package_id')
+			.notNull()
+			.references(() => packages.id),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [index('package_barcodes_package').on(t.packageId)]
+);
 
 export const stockMovements = sqliteTable(
 	'stock_movements',

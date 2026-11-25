@@ -1,0 +1,94 @@
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { BAD_BARCODE, normalizeBarcode } from '../../barcodes';
+import type { AppDb } from '../db';
+import { items, packageBarcodes, packages } from '../db/schema';
+import { ValidationError } from '../errors';
+
+export type BarcodeHit = { code: string; packageId: string; itemId: string };
+
+const activeHits = (db: AppDb, code?: string) =>
+	db
+		.select({ code: packageBarcodes.code, packageId: packages.id, itemId: items.id })
+		.from(packageBarcodes)
+		.innerJoin(packages, eq(packages.id, packageBarcodes.packageId))
+		.innerJoin(items, eq(items.id, packages.itemId))
+		.where(
+			and(
+				isNull(packages.archivedAt),
+				isNull(items.archivedAt),
+				code === undefined ? undefined : eq(packageBarcodes.code, code)
+			)
+		);
+
+/** Look up a canonical code. Only codes on an active package of an active item match. */
+export function findByBarcode(db: AppDb, code: string): BarcodeHit | null {
+	return activeHits(db, code).get() ?? null;
+}
+
+export function barcodeMap(db: AppDb): BarcodeHit[] {
+	return activeHits(db).orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code)).all();
+}
+
+/** "This barcode is already on <item>, <package>" when another active package owns the code. */
+export function barcodeOwnerMessage(
+	db: AppDb,
+	code: string,
+	exceptPackageId?: string
+): string | null {
+	const hit = findByBarcode(db, code);
+	if (!hit || hit.packageId === exceptPackageId) return null;
+	const row = db
+		.select({ name: items.name, label: packages.label })
+		.from(packages)
+		.innerJoin(items, eq(items.id, packages.itemId))
+		.where(eq(packages.id, hit.packageId))
+		.get();
+	return row ? `This barcode is already on ${row.name}, ${row.label}` : null;
+}
+
+export function attachBarcode(db: AppDb, packageId: string, raw: string): string {
+	const code = normalizeBarcode(raw);
+	if (!code) throw new ValidationError({ barcode: BAD_BARCODE });
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const pkg = t
+			.select({ id: packages.id })
+			.from(packages)
+			.innerJoin(items, eq(items.id, packages.itemId))
+			.where(and(eq(packages.id, packageId), isNull(packages.archivedAt), isNull(items.archivedAt)))
+			.get();
+		if (!pkg) throw new ValidationError({ barcode: 'Package not found' });
+		const owner = barcodeOwnerMessage(t, code, packageId);
+		if (owner) throw new ValidationError({ barcode: owner });
+		const existing = t.select().from(packageBarcodes).where(eq(packageBarcodes.code, code)).get();
+		if (existing?.packageId === packageId) return;
+		// Any remaining row belongs to an archived package or item: move it.
+		if (existing) t.delete(packageBarcodes).where(eq(packageBarcodes.code, code)).run();
+		t.insert(packageBarcodes).values({ code, packageId, createdAt: Date.now() }).run();
+	});
+	return code;
+}
+
+/** Barcodes are lookup keys, not records, so this is a hard delete. */
+export function detachBarcode(db: AppDb, packageId: string, code: string): void {
+	db.delete(packageBarcodes)
+		.where(and(eq(packageBarcodes.code, code), eq(packageBarcodes.packageId, packageId)))
+		.run();
+}
+
+export function barcodesFor(db: AppDb, packageIds: string[]): Map<string, string[]> {
+	const out = new Map<string, string[]>();
+	if (!packageIds.length) return out;
+	const rows = db
+		.select()
+		.from(packageBarcodes)
+		.where(inArray(packageBarcodes.packageId, packageIds))
+		.orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code))
+		.all();
+	for (const r of rows) {
+		const list = out.get(r.packageId);
+		if (list) list.push(r.code);
+		else out.set(r.packageId, [r.code]);
+	}
+	return out;
+}
