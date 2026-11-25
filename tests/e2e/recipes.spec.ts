@@ -317,19 +317,35 @@ test('the editor header is edited in place on the card', async ({ page }) => {
 
 	await nameField.fill('In place bars');
 	const yieldField = page.getByLabel('Makes how many (yield)');
-	await yieldField.fill('24');
 	const product = page.getByLabel('Makes product');
+	// The first keystroke never shrinks a field and moves the rest of the line.
+	const xOf = async (l: Locator) => (await l.boundingBox())!.x;
+	const productX = await xOf(product);
+	await yieldField.pressSequentially('2');
+	expect(Math.abs((await xOf(product)) - productX)).toBeLessThanOrEqual(1);
+	await yieldField.pressSequentially('4');
+	await expect(yieldField).toHaveValue('24');
 	await product.selectOption({ label: 'New product...' });
 	expect((await product.evaluate(style)).border).toBe('0px');
-	await page.getByLabel('Product name').fill('In place bar');
-	await page.getByLabel('Price').fill('0.05');
+	const productName = page.getByLabel('Product name');
+	const price = page.getByLabel('Price');
+	await productName.fill('');
+	const priceX = await xOf(price);
+	await productName.pressSequentially('I');
+	expect(Math.abs((await xOf(price)) - priceX)).toBeLessThanOrEqual(1);
+	await productName.fill('In place bar');
+	await price.fill('0.05');
 
 	// The live margin uses the settings' warning threshold (30%).
 	const first = ingredient(page, 1);
 	await first.getByLabel('Amount').fill('500');
 	await pickItem(first, 'Flour, all-purpose');
 	await expect(summary(page)).toContainText('Low margin');
-	await page.getByLabel('Price').fill('3.00');
+	// A half-typed price is not money yet: no margin, and the page stays alive.
+	await price.fill('3.x');
+	await expect(summary(page)).toContainText('Margin -');
+	await expect(summary(page)).not.toContainText('Low margin');
+	await price.fill('3.00');
 	await expect(summary(page)).toContainText('Margin');
 	await expect(summary(page)).not.toContainText('Low margin');
 
@@ -364,6 +380,16 @@ test('the grid dropdowns look like text', async ({ page }) => {
 	};
 	const unit = ingredient(page, 1).getByRole('combobox', { name: 'Unit' });
 	expect(await unit.evaluate(look)).toEqual({ appearance: 'none', bg: 'rgba(0, 0, 0, 0)' });
+	// Keyboard focus shows a ring.
+	await ingredient(page, 1).getByLabel('Amount').focus();
+	await page.keyboard.press('Tab');
+	await expect(unit).toBeFocused();
+	expect(
+		await unit.evaluate((el) => parseFloat(getComputedStyle(el).outlineWidth))
+	).toBeGreaterThan(0);
+	// Blank rows say what goes where, in place of a header row.
+	await expect(ingredient(page, 1).getByLabel('Amount')).toHaveAttribute('placeholder', 'qty');
+	await expect(itemCell(ingredient(page, 1))).toHaveAttribute('placeholder', 'ingredient');
 	await page.getByRole('button', { name: 'Add packaging' }).click();
 	await page.mouse.move(0, 0);
 	const per = page.getByRole('group', { name: 'Packaging 1' }).getByRole('combobox', {

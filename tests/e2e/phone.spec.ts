@@ -197,6 +197,26 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	await check('/recipes/new (grouped)', false);
 	await views.getByRole('button', { name: 'List', exact: true }).click();
 
+	// A long product name on the meta line still fits.
+	const long = 'Extra large double chocolate chunk cookie';
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Long product bars');
+	await page.getByLabel('Makes how many (yield)').fill('12');
+	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
+	await page.getByLabel('Product name').fill(long);
+	await page.getByLabel('Price').fill('2.00');
+	const line = page.getByRole('group', { name: 'Ingredient 1', exact: true });
+	await line.getByLabel('Amount').fill('100');
+	await line.getByRole('combobox', { name: 'Item', exact: true }).fill('Sugar');
+	await line.getByRole('combobox', { name: 'Item', exact: true }).press('Tab');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await check(`${new URL(page.url()).pathname}/edit`);
+	await expect(page.getByLabel('Makes product').locator('option:checked')).toHaveText(
+		`${long} ($2.00)`
+	);
+
 	await check('/products');
 	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
 	const fontSize = await page.evaluate(() =>

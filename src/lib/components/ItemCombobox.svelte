@@ -15,6 +15,8 @@
 		invalid?: boolean;
 		describedBy?: string;
 		id?: string;
+		/** Hint shown while the cell is empty, such as "ingredient". */
+		placeholder?: string;
 		onpick?: (value: string) => void;
 	};
 
@@ -26,6 +28,7 @@
 		invalid = false,
 		describedBy,
 		id,
+		placeholder,
 		onpick
 	}: Props = $props();
 
@@ -237,6 +240,7 @@
 			aria-describedby={describedByAll}
 			autocomplete="off"
 			spellcheck="false"
+			{placeholder}
 			data-grid-cell
 			bind:this={input}
 			bind:value={text}

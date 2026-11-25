@@ -730,6 +730,7 @@
 			<input
 				id="line-{l.key}-amount"
 				aria-label="Amount"
+				placeholder="qty"
 				autocomplete="off"
 				data-grid-cell
 				aria-invalid={!!err(l.key, 'amount') || undefined}
@@ -767,6 +768,7 @@
 					bind:newName={l.newName}
 					invalid={!!err(l.key, 'item')}
 					describedBy={describedBy(l.key, 'item')}
+					placeholder={l.kind === 'ingredient' ? 'ingredient' : 'packaging'}
 					onpick={(v) => pickItem(l, v)}
 				/>
 			</span>
@@ -820,13 +822,6 @@
 			<div class="c cost"><span class="sr-only">Cost: </span>{costText(l.key)}</div>
 			{@render removeButton(`Remove ingredient ${n}`, section, at, addId)}
 			{@render rowErrors(l.key)}
-		</div>
-	{/snippet}
-
-	{#snippet ingredientCols()}
-		<div class="cols" aria-hidden="true">
-			<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">Item</span>
-			<span class="ctr">Container</span><span class="cost">Cost</span>
 		</div>
 	{/snippet}
 
@@ -890,7 +885,7 @@
 						<input
 							class="ip yield"
 							aria-label="Makes how many (yield)"
-							placeholder="how many"
+							placeholder="#"
 							size="3"
 							inputmode="numeric"
 							autocomplete="off"
@@ -899,7 +894,7 @@
 							bind:value={yieldCount}
 						/>
 					</span>
-					<span class="seg">
+					<span class="seg product-seg">
 						&middot; Product:
 						<select
 							class="ip tl product"
@@ -967,7 +962,6 @@
 				{#each containers as c, i (c.key)}{@render containerError(c, i)}{/each}
 
 				<div class="grid" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
-					{@render ingredientCols()}
 					{#each ingredientLines as l, n (l.key)}
 						{@render ingredientRow(l, ingredientLines, n, 'add-ingredient')}
 					{/each}
@@ -981,7 +975,6 @@
 			{:else}
 				{@const baking = groups.get('') ?? []}
 				<div class="grid grouped">
-					{@render ingredientCols()}
 					{#each containers as c, i (c.key)}
 						{@const label = ctrOptions[i].label}
 						{@const rows = groups.get(c.key) ?? []}
@@ -1041,14 +1034,6 @@
 		<section class="pkg" aria-labelledby="packaging-h">
 			<h2 class="rc-section-h" id="packaging-h"><span>Packaging</span></h2>
 			<div class="grid" use:gridKeys={keysFor('packaging', () => packagingLines)}>
-				{#if packagingLines.length}
-					<div class="cols" aria-hidden="true">
-						<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">
-							Item
-						</span>
-						<span class="per">Per</span><span class="cost">Cost</span>
-					</div>
-				{/if}
 				{#each packagingLines as l, n (l.key)}
 					<div class="row" role="group" aria-label="Packaging {n + 1}" data-grid-row>
 						{@render amountUnit(l)}
@@ -1068,12 +1053,6 @@
 		<section class="ext" aria-labelledby="extras-h">
 			<h2 class="rc-section-h" id="extras-h"><span>Extras</span></h2>
 			<div class="grid" use:gridKeys={keysFor('extra', () => extraLines)}>
-				{#if extraLines.length}
-					<div class="cols" aria-hidden="true">
-						<span class="desc">Description</span><span class="per">Per</span>
-						<span class="cost">Cost</span>
-					</div>
-				{/if}
 				{#each extraLines as l, n (l.key)}
 					<div class="row" role="group" aria-label="Extra {n + 1}" data-grid-row>
 						<div class="c desc">
@@ -1196,6 +1175,11 @@
 		cursor: pointer;
 		text-overflow: ellipsis;
 	}
+	/* An explicit keyboard ring: the invalid outline below must never replace it. */
+	select.tl:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
 	select.tl:hover,
 	select.tl:focus-visible {
 		background-image:
@@ -1241,6 +1225,12 @@
 		max-width: 100%;
 		white-space: nowrap;
 	}
+	/* A long product name: "· Product:" and the select may wrap apart, and the select is capped
+	   at the line's width (its text clipped) so the page never scrolls sideways. */
+	.product-seg {
+		display: inline;
+		white-space: normal;
+	}
 	.price {
 		white-space: nowrap;
 	}
@@ -1249,6 +1239,7 @@
 		width: 4ch;
 	}
 	.product {
+		display: inline-block;
 		max-width: 100%;
 		min-width: 0;
 	}
@@ -1264,6 +1255,7 @@
 		width: 9ch;
 		max-width: 100%;
 		min-width: 0;
+		min-height: 28px;
 	}
 	@supports (field-sizing: content) {
 		.yield,
@@ -1273,6 +1265,8 @@
 		.ctr-name {
 			field-sizing: content;
 		}
+		/* Minimums at least as wide as the placeholders, so the first keystroke never shrinks a
+		   field and moves the rest of the line: they only grow. */
 		.yield {
 			width: auto;
 			min-width: 2ch;
@@ -1280,7 +1274,7 @@
 		}
 		.product-name {
 			width: auto;
-			min-width: 8ch;
+			min-width: 12ch;
 		}
 		.price-input {
 			width: auto;
@@ -1301,15 +1295,10 @@
 	.ctrs-label {
 		color: var(--text-dim);
 	}
+	/* A container chip: inline-flex and gap come from .rc-ctrs > span / .rc-section-h > span. */
 	.chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
 		max-width: 100%;
 		min-width: 0;
-	}
-	.ctr-name {
-		min-height: 28px;
 	}
 	.ctr-add {
 		min-height: 28px;
@@ -1350,7 +1339,6 @@
 		--areas: 'desc per cost rm' 'err err err err';
 		--add-col: 1 / -1;
 	}
-	.cols,
 	.row,
 	.recipe-card .rc-addrow {
 		display: grid;
@@ -1358,36 +1346,16 @@
 		column-gap: 0.4rem;
 		align-items: center;
 	}
-	.cols,
 	.row {
 		grid-template-areas: var(--areas);
 	}
 	.recipe-card .rc-addrow {
-		display: grid;
 		padding-left: 0;
 		padding-right: 0;
 	}
 	.add-text {
 		grid-column: var(--add-col);
 		padding: 0 0.4rem;
-	}
-	.cols {
-		padding: 0 0 0.2rem;
-		border-bottom: 1px solid var(--border);
-		color: var(--text-dim);
-		font-family: system-ui, sans-serif;
-		font-size: 0.7rem;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.cols .amt,
-	.cols .cost {
-		text-align: right;
-	}
-	.cols .ctr {
-		display: flex;
-		justify-content: center;
-		white-space: nowrap;
 	}
 	.row {
 		padding: 1px 0;
@@ -1451,7 +1419,7 @@
 	.c :global([aria-invalid='true']) {
 		border-color: var(--warn);
 	}
-	.c select[aria-invalid='true'] {
+	.c select[aria-invalid='true']:not(:focus-visible) {
 		outline: 1px solid var(--warn);
 	}
 	.amt input {
@@ -1603,9 +1571,6 @@
 
 	/* Phones: each row is a stacked card with the same cells in the same order. */
 	@media (max-width: 639.98px) {
-		.cols {
-			display: none;
-		}
 		.ing,
 		.pkg,
 		.ext {
