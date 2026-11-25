@@ -83,6 +83,22 @@ describe('settings', () => {
 		expect(result).toMatchObject({ success: true });
 		expect(getSettings(db)!.autoLockMinutes).toBe(10);
 	});
+	it('persists the margin warning and baking lock', async () => {
+		const { result } = await saveSettings({ marginWarningPercent: '25', bakingLockMinutes: '90' });
+		expect(result).toMatchObject({ success: true });
+		expect(getSettings(db)).toMatchObject({ marginWarningPercent: 25, bakingLockMinutes: 90 });
+	});
+	it('rejects blank margin warning and baking lock', async () => {
+		const { result } = await saveSettings({ marginWarningPercent: '', bakingLockMinutes: ' ' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.marginWarningPercent).toBe(
+			'Margin warning must be a whole number from 0 to 100'
+		);
+		expect(result.data.fields.bakingLockMinutes).toBe(
+			'Baking view auto-lock must be a whole number of minutes from 0 to 240'
+		);
+		expect(getSettings(db)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
+	});
 	it('rejects 0 with fields.autoLockMinutes', async () => {
 		const { result } = await saveSettings({ autoLockMinutes: '0' });
 		expect(result.status).toBe(400);

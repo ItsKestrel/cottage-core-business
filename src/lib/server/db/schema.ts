@@ -8,6 +8,8 @@ export const settings = sqliteTable('settings', {
 	autoLockMinutes: integer('auto_lock_minutes').notNull().default(5),
 	costWindow: integer('cost_window').notNull().default(3),
 	barcodeLookup: integer('barcode_lookup', { mode: 'boolean' }).notNull().default(false),
+	marginWarningPercent: integer('margin_warning_percent').notNull().default(30),
+	bakingLockMinutes: integer('baking_lock_minutes').notNull().default(60),
 	updatedAt: integer('updated_at').notNull()
 });
 
@@ -33,7 +35,8 @@ export const sessions = sqliteTable('sessions', {
 	lastSeenAt: integer('last_seen_at').notNull(),
 	expiresAt: integer('expires_at').notNull(),
 	lockedAt: integer('locked_at'),
-	failedPinAttempts: integer('failed_pin_attempts').notNull().default(0)
+	failedPinAttempts: integer('failed_pin_attempts').notNull().default(0),
+	bakingSeenAt: integer('baking_seen_at')
 });
 
 export const items = sqliteTable('items', {
@@ -171,4 +174,67 @@ export const expenseLines = sqliteTable(
 		allocatedCents: integer('allocated_cents').notNull()
 	},
 	(t) => [index('expense_lines_expense').on(t.expenseId)]
+);
+
+export const products = sqliteTable('products', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	nameKey: text('name_key').notNull().unique(),
+	priceCents: integer('price_cents').notNull(),
+	taxable: integer('taxable', { mode: 'boolean' }).notNull().default(true),
+	forSale: integer('for_sale', { mode: 'boolean' }).notNull().default(true),
+	sortOrder: integer('sort_order').notNull().default(0),
+	color: text('color'),
+	photo: text('photo'),
+	createdAt: integer('created_at').notNull(),
+	archivedAt: integer('archived_at')
+});
+
+export const recipes = sqliteTable('recipes', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	nameKey: text('name_key').notNull().unique(),
+	yieldCount: integer('yield_count').notNull(),
+	productId: text('product_id')
+		.unique()
+		.references(() => products.id),
+	method: text('method').notNull().default(''),
+	notes: text('notes').notNull().default(''),
+	photo: text('photo'),
+	createdAt: integer('created_at').notNull(),
+	updatedAt: integer('updated_at').notNull(),
+	archivedAt: integer('archived_at')
+});
+
+export const recipeContainers = sqliteTable(
+	'recipe_containers',
+	{
+		id: text('id').primaryKey(),
+		recipeId: text('recipe_id')
+			.notNull()
+			.references(() => recipes.id),
+		number: integer('number').notNull(),
+		name: text('name').notNull()
+	},
+	(t) => [index('recipe_containers_recipe').on(t.recipeId)]
+);
+
+export const recipeLines = sqliteTable(
+	'recipe_lines',
+	{
+		id: text('id').primaryKey(),
+		recipeId: text('recipe_id')
+			.notNull()
+			.references(() => recipes.id),
+		position: integer('position').notNull(),
+		kind: text('kind', { enum: ['ingredient', 'packaging', 'extra'] }).notNull(),
+		itemId: text('item_id').references(() => items.id),
+		qty: real('qty'),
+		unit: text('unit'),
+		containerId: text('container_id').references(() => recipeContainers.id),
+		per: text('per', { enum: ['batch', 'item'] }),
+		description: text('description'),
+		costCents: integer('cost_cents')
+	},
+	(t) => [index('recipe_lines_recipe').on(t.recipeId)]
 );

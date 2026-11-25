@@ -20,13 +20,25 @@ export const actions: Actions = {
 		const data = await request.formData();
 		const minutes = str(data, 'autoLockMinutes').trim();
 		const window = str(data, 'costWindow').trim();
+		const margin = str(data, 'marginWarningPercent').trim();
+		const baking = str(data, 'bakingLockMinutes').trim();
 		const values = {
 			businessName: str(data, 'businessName'),
 			currency: str(data, 'currency').trim().toUpperCase(),
 			timezone: str(data, 'timezone'),
 			autoLockMinutes: minutes === '' ? NaN : Number(minutes),
 			barcodeLookup: data.get('barcodeLookup') === 'on',
-			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window)
+			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window),
+			marginWarningPercent: !data.has('marginWarningPercent')
+				? undefined
+				: margin === ''
+					? NaN
+					: Number(margin),
+			bakingLockMinutes: !data.has('bakingLockMinutes')
+				? undefined
+				: baking === ''
+					? NaN
+					: Number(baking)
 		};
 		try {
 			// One transaction, so a failed recompute leaves the old setting in place.

@@ -7,6 +7,14 @@
 	// Bound, so a tick made before the page's script loads survives hydration.
 	// svelte-ignore state_referenced_locally
 	let barcodeLookup = $state(s.barcodeLookup ?? false);
+	// svelte-ignore state_referenced_locally
+	let marginWarningPercent = $state(
+		Number.isNaN(s.marginWarningPercent) ? '' : (s.marginWarningPercent ?? 30)
+	);
+	// svelte-ignore state_referenced_locally
+	let bakingLockMinutes = $state(
+		Number.isNaN(s.bakingLockMinutes) ? '' : (s.bakingLockMinutes ?? 60)
+	);
 	// Keep the saved zone selectable even if the runtime list omits it (e.g. "UTC").
 	const zones = $derived(
 		s.timezone && !data.timeZones.includes(s.timezone)
@@ -79,6 +87,38 @@
 		<small>Cost uses the average of your last N purchases (1-10).</small>
 	</label>
 	{#if form?.fields?.costWindow}<p role="alert">{form.fields.costWindow}</p>{/if}
+
+	<label>
+		Margin warning below (%)
+		<input
+			name="marginWarningPercent"
+			type="number"
+			min="0"
+			max="100"
+			inputmode="numeric"
+			required
+			bind:value={marginWarningPercent}
+		/>
+		<small>Products below this margin are flagged. Prices never change on their own.</small>
+	</label>
+	{#if form?.fields?.marginWarningPercent}<p role="alert">
+			{form.fields.marginWarningPercent}
+		</p>{/if}
+
+	<label>
+		Baking view auto-lock (minutes, 0 = never)
+		<input
+			name="bakingLockMinutes"
+			type="number"
+			min="0"
+			max="240"
+			inputmode="numeric"
+			required
+			bind:value={bakingLockMinutes}
+		/>
+		<small>The baking view shows no money, so it can stay open longer.</small>
+	</label>
+	{#if form?.fields?.bakingLockMinutes}<p role="alert">{form.fields.bakingLockMinutes}</p>{/if}
 
 	<label class="check">
 		<input type="checkbox" name="barcodeLookup" bind:checked={barcodeLookup} />

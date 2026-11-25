@@ -195,3 +195,70 @@ it('keeps Stage 3 rows through the Stage 4 migration', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('keeps Stage 4 rows through the Stage 5a migration', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const old = join(dir, 'old');
+		mkdirSync(join(old, 'meta'), { recursive: true });
+		const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
+		const before = journal.entries.slice(0, 6);
+		expect(before[5].tag).toMatch(/^0005_/);
+		writeFileSync(
+			join(old, 'meta', '_journal.json'),
+			JSON.stringify({ ...journal, entries: before })
+		);
+		for (const e of before)
+			copyFileSync(join(MIGRATIONS, `${e.tag}.sql`), join(old, `${e.tag}.sql`));
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		migrate(drizzle(sqlite), { migrationsFolder: old });
+		sqlite
+			.prepare(
+				`insert into settings (id, business_name, currency, timezone, auto_lock_minutes, updated_at)
+				 values (1, 'Old Bakery', 'USD', 'UTC', 5, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into users (id, username, display_name, role, password_hash, created_at)
+				 values ('u1', 'quinn', 'Quinn', 'owner', 'x', 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into sessions (id, user_id, device_label, user_agent, created_at, last_seen_at, expires_at)
+				 values ('s1', 'u1', 'Phone', 'UA', 1, 2, 3)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into items (id, name, name_key, kind, dimension, display_unit, on_hand_base, avg_cost_cents_per_base, created_at)
+				 values ('i1', 'Flour', 'flour', 'ingredient', 'mass', 'g', 5, 1, 1)`
+			)
+			.run();
+		sqlite.close();
+
+		const db = openDb(file);
+		const raw = (db as unknown as { $client: Database.Database }).$client;
+		try {
+			expect(
+				raw.prepare('select margin_warning_percent, baking_lock_minutes from settings').get()
+			).toEqual({ margin_warning_percent: 30, baking_lock_minutes: 60 });
+			expect(raw.prepare('select id, last_seen_at, baking_seen_at from sessions').get()).toEqual({
+				id: 's1',
+				last_seen_at: 2,
+				baking_seen_at: null
+			});
+			expect(raw.prepare('select name from items where id = ?').get('i1')).toEqual({
+				name: 'Flour'
+			});
+			for (const t of ['products', 'recipes', 'recipe_containers', 'recipe_lines'])
+				expect(raw.prepare(`select count(*) as n from ${t}`).get()).toEqual({ n: 0 });
+		} finally {
+			raw.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

@@ -10,13 +10,33 @@ export type Settings = {
 	autoLockMinutes: number;
 	costWindow: number;
 	barcodeLookup: boolean;
+	marginWarningPercent: number;
+	bakingLockMinutes: number;
 };
 
 export function getSettings(db: AppDb): Settings | null {
 	const row = db.select().from(settings).where(eq(settings.id, 1)).get();
 	if (!row) return null;
-	const { businessName, currency, timezone, autoLockMinutes, costWindow, barcodeLookup } = row;
-	return { businessName, currency, timezone, autoLockMinutes, costWindow, barcodeLookup };
+	const {
+		businessName,
+		currency,
+		timezone,
+		autoLockMinutes,
+		costWindow,
+		barcodeLookup,
+		marginWarningPercent,
+		bakingLockMinutes
+	} = row;
+	return {
+		businessName,
+		currency,
+		timezone,
+		autoLockMinutes,
+		costWindow,
+		barcodeLookup,
+		marginWarningPercent,
+		bakingLockMinutes
+	};
 }
 
 export function hasOwner(db: AppDb): boolean {
@@ -71,13 +91,34 @@ function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings
 	}
 	if (present('barcodeLookup') && typeof merged.barcodeLookup !== 'boolean')
 		errors.barcodeLookup = 'Barcode lookup must be on or off';
+	if (present('marginWarningPercent')) {
+		const n = merged.marginWarningPercent;
+		if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 100)
+			errors.marginWarningPercent = 'Margin warning must be a whole number from 0 to 100';
+	}
+	if (present('bakingLockMinutes')) {
+		const n = merged.bakingLockMinutes;
+		if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 240)
+			errors.bakingLockMinutes =
+				'Baking view auto-lock must be a whole number of minutes from 0 to 240';
+	}
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	return merged as Settings;
 }
 
 /** Throws ValidationError if the patch (applied over defaults) is invalid. */
 export function checkSettings(patch: Partial<Settings>): void {
-	validate({ autoLockMinutes: 5, costWindow: 3, barcodeLookup: false, ...patch }, patch);
+	validate(
+		{
+			autoLockMinutes: 5,
+			costWindow: 3,
+			barcodeLookup: false,
+			marginWarningPercent: 30,
+			bakingLockMinutes: 60,
+			...patch
+		},
+		patch
+	);
 }
 
 export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
@@ -88,13 +129,23 @@ export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
 		'timezone',
 		'autoLockMinutes',
 		'costWindow',
-		'barcodeLookup'
+		'barcodeLookup',
+		'marginWarningPercent',
+		'bakingLockMinutes'
 	] as const) {
 		if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
 	}
 	const current = getSettings(db);
 	const merged = validate(
-		{ autoLockMinutes: 5, costWindow: 3, barcodeLookup: false, ...current, ...clean },
+		{
+			autoLockMinutes: 5,
+			costWindow: 3,
+			barcodeLookup: false,
+			marginWarningPercent: 30,
+			bakingLockMinutes: 60,
+			...current,
+			...clean
+		},
 		clean
 	);
 	const row = { id: 1, ...merged, updatedAt: Date.now() };

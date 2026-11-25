@@ -205,9 +205,13 @@ test('saving settings keeps every field filled in', async ({ page }) => {
 	await page.locator('aside.sidebar').getByRole('link', { name: 'Settings' }).click();
 	await expect(page).toHaveURL(/\/settings$/);
 	await page.getByLabel('Auto-lock after (minutes)').fill('7');
+	await page.getByLabel('Margin warning below (%)').fill('25');
+	await page.getByLabel('Baking view auto-lock (minutes, 0 = never)').fill('90');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 
+	await expect(page.getByLabel('Margin warning below (%)')).toHaveValue('25');
+	await expect(page.getByLabel('Baking view auto-lock (minutes, 0 = never)')).toHaveValue('90');
 	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
 	await expect(page.getByLabel('Currency')).toHaveValue('USD');
 	await expect(page.getByLabel('Time zone')).not.toHaveValue('');
@@ -225,6 +229,8 @@ test('saving settings keeps every field filled in', async ({ page }) => {
 	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
 
 	await page.getByLabel('Auto-lock after (minutes)').fill('5');
+	await page.getByLabel('Margin warning below (%)').fill('30');
+	await page.getByLabel('Baking view auto-lock (minutes, 0 = never)').fill('60');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 });
