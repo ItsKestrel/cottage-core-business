@@ -61,7 +61,12 @@ async function seedSession(username: string) {
 		.listUsers(db)
 		.find((u) => u.username === username)!;
 	const { token, session } = createSession(db, user.id, { userAgent: '', now: Date.now() });
-	const found = validateSessionToken(db, token, { now: Date.now(), autoLockMinutes: 5 })!;
+	const found = validateSessionToken(db, token, {
+		now: Date.now(),
+		autoLockMinutes: 5,
+		bakingLockMinutes: 60,
+		area: 'app' as const
+	})!;
 	return { token, locals: { user: found.user, session: found.session } };
 }
 

@@ -2,7 +2,12 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { decideAccess } from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
-import { SESSION_COOKIE, invalidateSession, validateSessionToken } from './lib/server/auth/session';
+import {
+	SESSION_COOKIE,
+	invalidateSession,
+	isBakingPath,
+	validateSessionToken
+} from './lib/server/auth/session';
 import { getDb } from './lib/server/db';
 import { getSettings, hasOwner } from './lib/server/settings';
 
@@ -10,10 +15,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const db = getDb();
 	const now = Date.now();
 	const token = event.cookies.get(SESSION_COOKIE);
+	const s = token ? getSettings(db) : null;
+	// The baking view has its own idle clock; every other path checks the main one.
 	let found = token
 		? validateSessionToken(db, token, {
 				now,
-				autoLockMinutes: getSettings(db)?.autoLockMinutes ?? 5
+				autoLockMinutes: s?.autoLockMinutes ?? 5,
+				bakingLockMinutes: s?.bakingLockMinutes ?? 60,
+				area: isBakingPath(event.url.pathname) ? 'baking' : 'app'
 			})
 		: null;
 	// A locked session with no PIN could never be unlocked: sign it out instead.

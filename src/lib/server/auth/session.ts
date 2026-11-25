@@ -91,10 +91,21 @@ export function createSession(
 	return { token, session: toInfo(row) };
 }
 
+export { isBakingPath } from '../../bake-path';
+
+export type SessionArea = 'app' | 'baking';
+
+/**
+ * Two areas, two idle clocks:
+ * - 'app' locks after `autoLockMinutes` without app activity (`lastSeenAt`). Baking activity
+ *   never counts, so leaving the baking view after a long bake asks for the PIN.
+ * - 'baking' locks after `bakingLockMinutes` (0 = never) without any activity, and records
+ *   only `bakingSeenAt`.
+ */
 export function validateSessionToken(
 	db: AppDb,
 	token: string,
-	opts: { now: number; autoLockMinutes: number }
+	opts: { now: number; autoLockMinutes: number; bakingLockMinutes: number; area: SessionArea }
 ): { session: SessionInfo; user: User; renewed: boolean } | null {
 	const { now } = opts;
 	const id = hashToken(token);
@@ -110,7 +121,11 @@ export function validateSessionToken(
 	// A locked session stays locked: no activity update, no expiry extension.
 	if (row.lockedAt !== null) return { session: toInfo(row), user, renewed: false };
 
-	if (now - row.lastSeenAt > opts.autoLockMinutes * 60_000) {
+	const baking = opts.area === 'baking';
+	const lockMs = (baking ? opts.bakingLockMinutes : opts.autoLockMinutes) * 60_000;
+	const idleFrom = baking ? Math.max(row.lastSeenAt, row.bakingSeenAt ?? 0) : row.lastSeenAt;
+	// A baking lock of 0 means never; the app lock always applies.
+	if ((!baking || lockMs > 0) && now - idleFrom > lockMs) {
 		const locked = db
 			.update(sessions)
 			.set({ lockedAt: now })
@@ -121,8 +136,11 @@ export function validateSessionToken(
 	}
 
 	const patch: Partial<Row> = {};
-	if (now - row.lastSeenAt > Math.min(LAST_SEEN_WRITE_MS, (opts.autoLockMinutes * 60_000) / 2))
-		patch.lastSeenAt = now;
+	const throttle =
+		baking && lockMs === 0 ? LAST_SEEN_WRITE_MS : Math.min(LAST_SEEN_WRITE_MS, lockMs / 2);
+	if (baking) {
+		if (now - (row.bakingSeenAt ?? 0) > throttle) patch.bakingSeenAt = now;
+	} else if (now - row.lastSeenAt > throttle) patch.lastSeenAt = now;
 	if (row.expiresAt - now < RENEW_WITHIN_MS) patch.expiresAt = now + SESSION_TTL_MS;
 	if (Object.keys(patch).length) {
 		const updated = db.update(sessions).set(patch).where(eq(sessions.id, id)).returning().get();
@@ -135,6 +153,14 @@ export function validateSessionToken(
 export function touchSession(db: AppDb, id: string, now: number): void {
 	db.update(sessions)
 		.set({ lastSeenAt: now })
+		.where(and(eq(sessions.id, id), isNull(sessions.lockedAt)))
+		.run();
+}
+
+/** Records client activity in the baking view only. Never touches a locked session. */
+export function touchBakingSession(db: AppDb, id: string, now: number): void {
+	db.update(sessions)
+		.set({ bakingSeenAt: now })
 		.where(and(eq(sessions.id, id), isNull(sessions.lockedAt)))
 		.run();
 }

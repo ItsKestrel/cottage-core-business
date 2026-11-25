@@ -274,3 +274,33 @@ test('an ingredient with no cost marks the cost incomplete', async ({ page }) =>
 		'Cost incomplete'
 	);
 });
+
+test('the baking view scales amounts and shows no money', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	const recipeUrl = page.url();
+	await page.getByLabel('Batches').fill('2');
+	await page.getByRole('button', { name: 'Bake', exact: true }).click();
+	await expect(page).toHaveURL(/\/bake\/[0-9a-f-]{36}\?batches=2$/);
+
+	const dry = page.getByRole('checkbox', { name: '1: Dry mix' });
+	await expect(dry).toBeVisible();
+	await expect(page.getByText('1000 g Flour, all-purpose')).toBeVisible();
+	await expect(page.getByText(/makes 48/)).toBeVisible();
+	expect(await page.locator('body').innerText()).not.toMatch(/\$\d/);
+	// Only the baking view's own idle lock: the app's would ping app activity.
+	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
+
+	await dry.check();
+	await page.reload();
+	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeChecked();
+
+	await page.getByRole('link', { name: 'Back to recipe' }).click();
+	await expect(page).toHaveURL(recipeUrl);
+
+	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=100`);
+	const toast = page.getByRole('status').filter({ hasText: 'Check before baking' });
+	await expect(toast).toContainText('Short on Flour, all-purpose');
+	await expect(beforeYouBake(page)).toContainText('Short on Flour, all-purpose');
+	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).not.toBeChecked();
+});

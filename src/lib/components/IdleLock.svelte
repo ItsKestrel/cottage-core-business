@@ -1,5 +1,8 @@
 <script lang="ts">
-	let { minutes }: { minutes: number } = $props();
+	// minutes <= 0 arms no lock timer (the baking view set to never lock) but still pings, so the
+	// server keeps seeing activity. pingUrl is the area's keepalive: '/bake/keepalive' in the
+	// baking view, so baking activity never counts as app activity.
+	let { minutes, pingUrl = '/keepalive' }: { minutes: number; pingUrl?: string } = $props();
 
 	let form: HTMLFormElement;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -7,6 +10,7 @@
 
 	function arm() {
 		clearTimeout(timer);
+		if (minutes <= 0) return;
 		const remaining = minutes * 60_000 - (Date.now() - lastActivity);
 		if (remaining <= 0) form.submit();
 		else timer = setTimeout(() => form.submit(), remaining);
@@ -17,10 +21,10 @@
 	// Tell the server the user is still here, so a long read or form fill is not locked
 	// out from under them. Only real activity calls this, never timers or visibility.
 	function ping() {
-		const interval = Math.min(60_000, (minutes * 60_000) / 4);
+		const interval = minutes > 0 ? Math.min(60_000, (minutes * 60_000) / 4) : 60_000;
 		if (Date.now() - lastPing < interval) return;
 		lastPing = Date.now();
-		fetch('/keepalive', { method: 'POST', redirect: 'manual' })
+		fetch(pingUrl, { method: 'POST', redirect: 'manual' })
 			.then((res) => {
 				// Only a redirect (locked or signed out) means the session is gone. Server errors,
 				// e.g. during a restart, are ignored and retried on the next activity.

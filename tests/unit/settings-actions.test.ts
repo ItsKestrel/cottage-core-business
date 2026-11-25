@@ -179,7 +179,12 @@ describe('resetPassword sessions', () => {
 				locals: { session: currentId ? { id: currentId } : null }
 			})
 		);
-	const opts = () => ({ now: Date.now(), autoLockMinutes: 5 });
+	const opts = () => ({
+		now: Date.now(),
+		autoLockMinutes: 5,
+		bakingLockMinutes: 60,
+		area: 'app' as const
+	});
 
 	it("signs out the target user's devices but not the caller's", async () => {
 		const { createUser } = await import('../../src/lib/server/users');
@@ -230,7 +235,12 @@ describe('devices', () => {
 	it('signing out another session invalidates only that one', async () => {
 		const a = createSession(db, ownerId, { userAgent: 'A', now: Date.now() });
 		const b = createSession(db, ownerId, { userAgent: 'B', now: Date.now() });
-		const opts = { now: Date.now(), autoLockMinutes: 5 };
+		const opts = {
+			now: Date.now(),
+			autoLockMinutes: 5,
+			bakingLockMinutes: 60,
+			area: 'app' as const
+		};
 		const current = validateSessionToken(db, a.token, opts)!;
 		const cookies = { delete: vi.fn() };
 		const { result } = await outcome(

@@ -11,6 +11,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { POST as keepalive } from '../../src/routes/keepalive/+server';
+import { POST as bakeKeepalive } from '../../src/routes/bake/keepalive/+server';
 import { handle } from '../../src/hooks.server';
 
 function call(path: string, token?: string, method = 'GET') {
@@ -195,4 +196,91 @@ it('a locked session whose user has no PIN is signed out and sent to /login', as
 	expect(await res.catch((e) => e)).toMatchObject({ status: 303, location: '/login' });
 	expect(jar.has('session')).toBe(false);
 	expect(db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeUndefined();
+});
+
+describe('baking area', () => {
+	const MIN = 60_000;
+	const row = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).get()!;
+
+	// App activity 10 minutes ago: past the main 5-minute lock, inside the 60-minute baking lock.
+	function idleOwner() {
+		const now = Date.now();
+		const s = createSession(db, ownerId, { userAgent: '', now });
+		db.update(sessions)
+			.set({ lastSeenAt: now - 10 * MIN })
+			.where(eq(sessions.id, s.session.id))
+			.run();
+		return s;
+	}
+
+	it('a /bake/<id> request validates with area baking', async () => {
+		const { token, session } = idleOwner();
+		const before = row(session.id).lastSeenAt;
+		const { res, resolve } = call('/bake/abc', token);
+		await res;
+		expect(resolve).toHaveBeenCalled();
+		expect(row(session.id).lockedAt).toBeNull();
+		expect(row(session.id).bakingSeenAt).not.toBeNull();
+		expect(row(session.id).lastSeenAt).toBe(before);
+	});
+
+	it('a /recipes request validates with area app', async () => {
+		const { token, session } = idleOwner();
+		const thrown = await call('/recipes', token).res.catch((e) => e);
+		expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
+		expect(row(session.id).lockedAt).not.toBeNull();
+	});
+
+	it('the baking data request is in the baking area too', async () => {
+		const { token } = idleOwner();
+		const { res, resolve } = call('/bake/abc/__data.json', token);
+		await res;
+		expect(resolve).toHaveBeenCalled();
+	});
+
+	it('uses the baking lock setting', async () => {
+		db.update(settings).set({ bakingLockMinutes: 5 }).run();
+		const { token } = idleOwner();
+		const thrown = await call('/bake/abc', token).res.catch((e) => e);
+		expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
+	});
+
+	it('/bake/keepalive refreshes bakingSeenAt only', async () => {
+		const { token, session } = idleOwner();
+		const before = row(session.id).lastSeenAt;
+		db.update(sessions)
+			.set({ bakingSeenAt: Date.now() - 30_000 })
+			.where(eq(sessions.id, session.id))
+			.run();
+		const { res, event } = call('/bake/keepalive', token, 'POST');
+		await res;
+		const t = Date.now();
+		expect((await bakeKeepalive(event as never)).status).toBe(204);
+		expect(row(session.id).bakingSeenAt).toBeGreaterThanOrEqual(t);
+		expect(row(session.id).lastSeenAt).toBe(before);
+	});
+
+	it('a locked session is sent to /unlock from the baking view and its keepalive', async () => {
+		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		lockSession(db, session.id, Date.now());
+		for (const [path, method] of [
+			['/bake/abc', 'GET'],
+			['/bake/keepalive', 'POST']
+		])
+			expect(await call(path, token, method).res.catch((e) => e)).toMatchObject({
+				status: 303,
+				location: '/unlock'
+			});
+		expect(row(session.id).bakingSeenAt).toBeNull();
+	});
+
+	it('a helper gets 403 from the baking view and its keepalive', async () => {
+		const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
+		for (const [path, method] of [
+			['/bake/abc', 'GET'],
+			['/bake/keepalive', 'POST'],
+			['/bake', 'GET']
+		])
+			expect((await call(path, token, method).res).status).toBe(403);
+	});
 });

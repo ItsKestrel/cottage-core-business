@@ -28,3 +28,11 @@ test('a locked owner cannot read Home data through __data.json', async ({ page }
 	expect(JSON.parse(body)).toMatchObject({ type: 'redirect', location: '/unlock' });
 	expect(body).not.toContain('"nodes"');
 });
+
+test('a helper cannot open the baking view or its keepalive', async ({ page }) => {
+	await signIn(page, 'helper1', 'helper pass');
+	const res = await page.request.get('/bake/x', { maxRedirects: 0 });
+	expect(res.status()).toBe(403);
+	const ping = await page.request.post('/bake/keepalive', { maxRedirects: 0 });
+	expect(ping.status()).toBe(403);
+});
