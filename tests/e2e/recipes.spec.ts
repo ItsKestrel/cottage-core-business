@@ -107,7 +107,7 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await flour.getByRole('combobox', { name: 'Unit' }).selectOption('cup');
 	await expect(flour.locator('.warning')).toContainText(FLOUR_CUP);
 	await expect(summary(page)).toContainText(
-		'Cost incomplete - Flour, all-purpose have no cost yet'
+		"Cost incomplete - Flour, all-purpose can't be costed yet"
 	);
 
 	await page.getByRole('button', { name: 'Save recipe' }).click();
@@ -242,10 +242,11 @@ test('products show margin and flag a low one', async ({ page }) => {
 test('an ingredient with no cost marks the cost incomplete', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/inventory/new', { waitUntil: 'networkidle' });
-	await page.getByLabel('Measured by').selectOption('volume');
-	await page.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
-	// Name last: changing Measured by re-renders the form and clears a name typed before it.
+	// A typed name survives changing Measured by.
 	await page.getByLabel('Name', { exact: true }).fill('Vanilla');
+	await page.getByLabel('Measured by').selectOption('volume');
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Vanilla');
+	await page.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
 	await page.getByRole('button', { name: 'Add item' }).click();
 	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
 
@@ -339,7 +340,8 @@ test('a recipe photo shows on the recipe page and the baking view, and can be re
 });
 
 test('the baking view outlasts the main auto-lock, and leaving it asks for the PIN', async ({
-	page
+	page,
+	browser
 }) => {
 	// The server's clock can't be faked, so this waits out a real 1-minute main auto-lock.
 	test.setTimeout(150_000);
@@ -349,42 +351,62 @@ test('the baking view outlasts the main auto-lock, and leaving it asks for the P
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 
-	await openRecipe(page, 'Chocolate chip cookies');
-	const recipeUrl = page.url();
-	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
-	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-	await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
+	try {
+		await openRecipe(page, 'Chocolate chip cookies');
+		const recipeUrl = page.url();
+		await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
+		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
+		await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
 
-	const appData: string[] = [];
-	page.on('request', (r) => {
-		const u = new URL(r.url());
-		if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/bake/'))
-			appData.push(u.pathname);
-	});
+		const appData: string[] = [];
+		page.on('request', (r) => {
+			const u = new URL(r.url());
+			if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/bake/'))
+				appData.push(u.pathname);
+		});
 
-	await page.waitForTimeout(65_000);
+		await page.waitForTimeout(65_000);
 
-	// Hovering or touching a link must not preload an app page: that would lock the session.
-	const back = page.getByRole('link', { name: 'Back to recipe' });
-	const ping = page.waitForResponse((r) => r.url().endsWith('/bake/keepalive'));
-	await back.hover();
-	await back.dispatchEvent('touchstart');
-	expect((await ping).status()).toBe(204);
-	await page.waitForTimeout(500);
-	expect(appData).toEqual([]);
-	await page.reload();
-	await expect(page).toHaveURL(/\/bake\//);
-	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
+		// Hovering or touching a link must not preload an app page: that would lock the session.
+		const back = page.getByRole('link', { name: 'Back to recipe' });
+		const ping = page.waitForResponse((r) => r.url().endsWith('/bake/keepalive'));
+		await back.hover();
+		await back.dispatchEvent('touchstart');
+		expect((await ping).status()).toBe(204);
+		await page.waitForTimeout(500);
+		expect(appData).toEqual([]);
+		await page.reload();
+		await expect(page).toHaveURL(/\/bake\//);
+		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
 
-	// Leaving checks the main auto-lock.
-	await page.getByRole('link', { name: 'Back to recipe' }).click();
-	await expect(page).toHaveURL(/\/unlock$/);
-	await page.getByLabel('PIN').fill('1234');
-	await page.getByRole('button', { name: 'Unlock' }).click();
-	await expect(page).not.toHaveURL(/\/unlock$/);
+		// Leaving checks the main auto-lock.
+		await page.getByRole('link', { name: 'Back to recipe' }).click();
+		await expect(page).toHaveURL(/\/unlock$/);
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Unlock' }).click();
+		await expect(page).not.toHaveURL(/\/unlock$/);
 
-	await page.goto('/settings');
-	await page.getByLabel('Auto-lock after (minutes)').fill('5');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
+		// A lock on a baking page returns to it after the PIN.
+		await page.clock.install();
+		await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=2`);
+		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
+		await page.clock.fastForward('01:01:00');
+		await expect(page).toHaveURL(/\/unlock\?returnTo=/);
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Unlock' }).click();
+		await expect(page).toHaveURL(/\/bake\/[0-9a-f-]+\?batches=2$/);
+		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
+	} finally {
+		// The page may be locked, so put the default back from a fresh sign-in.
+		const fresh = await browser.newPage();
+		try {
+			await signIn(fresh, 'Owner', 'correct horse');
+			await fresh.goto('/settings');
+			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
+			await fresh.getByRole('button', { name: 'Save' }).click();
+			await expect(fresh.getByText('Saved.')).toBeVisible();
+		} finally {
+			await fresh.close();
+		}
+	}
 });

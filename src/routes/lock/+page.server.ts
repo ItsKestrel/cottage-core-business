@@ -1,11 +1,13 @@
 import { redirect } from '@sveltejs/kit';
 import { lockSession } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
+import { safeBakeReturn, unlockUrl } from '../../lib/return-to';
 import type { Actions } from './$types';
 
 export const actions: Actions = {
-	default: async ({ locals }) => {
+	default: async ({ locals, request }) => {
+		const target = safeBakeReturn((await request.formData()).get('returnTo'));
 		if (locals.session) lockSession(getDb(), locals.session.id, Date.now());
-		redirect(303, '/unlock');
+		redirect(303, unlockUrl(target));
 	}
 };

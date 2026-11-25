@@ -1,10 +1,19 @@
 <script lang="ts">
+	import { bakeReturnOf, unlockUrl } from '../return-to';
+
 	// minutes <= 0 arms no lock timer (the baking view set to never lock) but still pings, so the
 	// server keeps seeing activity. pingUrl is the area's keepalive: '/bake/keepalive' in the
 	// baking view, so baking activity never counts as app activity.
 	let { minutes, pingUrl = '/keepalive' }: { minutes: number; pingUrl?: string } = $props();
 
 	let form: HTMLFormElement;
+	let returnTo: HTMLInputElement;
+
+	// A lock on a baking page comes back to it after unlocking (the server re-checks the value).
+	function lock() {
+		returnTo.value = bakeReturnOf(location.pathname, location.search) ?? '';
+		form.submit();
+	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let lastActivity = Date.now();
 
@@ -12,8 +21,8 @@
 		clearTimeout(timer);
 		if (minutes <= 0) return;
 		const remaining = minutes * 60_000 - (Date.now() - lastActivity);
-		if (remaining <= 0) form.submit();
-		else timer = setTimeout(() => form.submit(), remaining);
+		if (remaining <= 0) lock();
+		else timer = setTimeout(() => lock(), remaining);
 	}
 
 	let lastPing = Date.now();
@@ -28,7 +37,8 @@
 			.then((res) => {
 				// Only a redirect (locked or signed out) means the session is gone. Server errors,
 				// e.g. during a restart, are ignored and retried on the next activity.
-				if (res.type === 'opaqueredirect') window.location.assign('/unlock');
+				if (res.type === 'opaqueredirect')
+					window.location.assign(unlockUrl(bakeReturnOf(location.pathname, location.search)));
 			})
 			.catch(() => {});
 	}
@@ -60,4 +70,6 @@
 </script>
 
 <!-- Plain (non-enhanced) form so the page fully reloads and its data is dropped. -->
-<form method="post" action="/lock" bind:this={form} hidden></form>
+<form method="post" action="/lock" bind:this={form} hidden>
+	<input type="hidden" name="returnTo" bind:this={returnTo} />
+</form>

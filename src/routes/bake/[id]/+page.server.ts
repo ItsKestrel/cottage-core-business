@@ -3,6 +3,7 @@ import { getDb } from '../../../lib/server/db';
 import { getRecipe } from '../../../lib/server/recipes/recipes';
 import { getSettings } from '../../../lib/server/settings';
 import { recipeWarnings, type WarningLine } from '../../../lib/recipe-cost';
+import { parseAmount } from '../../../lib/amount';
 import { UNITS, formatQty } from '../../../lib/units';
 import type { PageServerLoad } from './$types';
 
@@ -22,8 +23,8 @@ export type BakeView = {
 };
 
 function batchesOf(raw: string | null): number {
-	const n = Number(raw);
-	return raw !== null && raw.trim() !== '' && Number.isFinite(n) && n > 0 && n <= 100 ? n : 1;
+	const n = raw === null ? null : parseAmount(raw);
+	return n !== null && n > 0 && n <= 100 ? n : 1;
 }
 
 // No money, ever: the view is built field by field from the recipe, never spread from it.

@@ -18,6 +18,22 @@
 	// svelte-ignore state_referenced_locally
 	let unit = $state<string>(form?.values?.displayUnit ?? 'lb');
 	const v = $derived(form?.values);
+	// svelte-ignore state_referenced_locally
+	let name = $state(form?.values?.name ?? '');
+	// svelte-ignore state_referenced_locally
+	let kind = $state(form?.values?.kind ?? 'ingredient');
+	// svelte-ignore state_referenced_locally
+	let minimum = $state(form?.values?.minimum ?? '');
+	// svelte-ignore state_referenced_locally
+	let onHand = $state(form?.values?.onHand ?? '');
+	// svelte-ignore state_referenced_locally
+	let cost = $state(form?.values?.cost ?? '');
+	// svelte-ignore state_referenced_locally
+	let category = $state(form?.values?.category ?? '');
+	// svelte-ignore state_referenced_locally
+	let gramsPerCup = $state(form?.values?.gramsPerCup ?? '');
+	// svelte-ignore state_referenced_locally
+	let gramsPerEach = $state(form?.values?.gramsPerEach ?? '');
 	const unitLabel = $derived(UNITS[unit as UnitId]?.label ?? 'unit');
 
 	function pickDimension(e: Event) {
@@ -33,7 +49,7 @@
 <form method="post" use:enhance>
 	<label>
 		Name
-		<input name="name" required autocomplete="off" value={v?.name ?? ''} />
+		<input name="name" required autocomplete="off" bind:value={name} />
 	</label>
 	{#if form?.fields?.name}
 		<p role="alert">
@@ -46,12 +62,10 @@
 
 	<label>
 		Kind
-		<select name="kind">
-			<option value="ingredient" selected={(v?.kind ?? 'ingredient') === 'ingredient'}>
-				Ingredient
-			</option>
-			<option value="packaging" selected={v?.kind === 'packaging'}>Packaging</option>
-			<option value="supply" selected={v?.kind === 'supply'}>Supply</option>
+		<select name="kind" bind:value={kind}>
+			<option value="ingredient">Ingredient</option>
+			<option value="packaging">Packaging</option>
+			<option value="supply">Supply</option>
 		</select>
 	</label>
 
@@ -77,19 +91,19 @@
 
 	<label>
 		Minimum to keep ({unitLabel}) <small>(optional)</small>
-		<input name="minimum" inputmode="decimal" value={v?.minimum ?? ''} />
+		<input name="minimum" inputmode="decimal" bind:value={minimum} />
 	</label>
 	{#if form?.fields?.minimum}<p role="alert">{form.fields.minimum}</p>{/if}
 
 	<label>
 		On hand now ({unitLabel}) <small>(optional)</small>
-		<input name="onHand" inputmode="decimal" value={v?.onHand ?? ''} />
+		<input name="onHand" inputmode="decimal" bind:value={onHand} />
 	</label>
 	{#if form?.fields?.onHand}<p role="alert">{form.fields.onHand}</p>{/if}
 
 	<label>
 		Cost per {unitLabel} <small>(optional)</small>
-		<input name="cost" inputmode="decimal" value={v?.cost ?? ''} />
+		<input name="cost" inputmode="decimal" bind:value={cost} />
 	</label>
 	{#if form?.fields?.cost}<p role="alert">{form.fields.cost}</p>{/if}
 
@@ -106,20 +120,20 @@
 		<summary>More options</summary>
 		<label>
 			Category
-			<input name="category" list="categories" autocomplete="off" value={v?.category ?? ''} />
+			<input name="category" list="categories" autocomplete="off" bind:value={category} />
 			<datalist id="categories">
 				{#each data.categories as c (c)}<option value={c}></option>{/each}
 			</datalist>
 		</label>
 		<label>
 			1 cup weighs (g)
-			<input name="gramsPerCup" inputmode="decimal" value={v?.gramsPerCup ?? ''} />
+			<input name="gramsPerCup" inputmode="decimal" bind:value={gramsPerCup} />
 			<small>Lets you use cups and weights for the same item.</small>
 		</label>
 		{#if form?.fields?.gramsPerCup}<p role="alert">{form.fields.gramsPerCup}</p>{/if}
 		<label>
 			One weighs (g)
-			<input name="gramsPerEach" inputmode="decimal" value={v?.gramsPerEach ?? ''} />
+			<input name="gramsPerEach" inputmode="decimal" bind:value={gramsPerEach} />
 		</label>
 		{#if form?.fields?.gramsPerEach}<p role="alert">{form.fields.gramsPerEach}</p>{/if}
 	</details>

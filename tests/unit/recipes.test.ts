@@ -116,6 +116,16 @@ describe('saveRecipe', () => {
 		expect(line.kind === 'ingredient' && line.containerId).toBeNull();
 	});
 
+	it('saves a fraction amount: 1/2 cup is qty 0.5', () => {
+		const r = get(saveRecipe(db, draft({ lines: [ing({ amount: '1/2', unit: 'cup' })] })));
+		expect(r.lines[0]).toMatchObject({ qty: 0.5, unit: 'cup' });
+	});
+
+	it('saves a fraction amount: 1 1/2 cup is qty 1.5', () => {
+		const r = get(saveRecipe(db, draft({ lines: [ing({ amount: '1 1/2', unit: 'cup' })] })));
+		expect(r.lines[0]).toMatchObject({ qty: 1.5 });
+	});
+
 	it('saves a unit the item cannot convert to yet, with a warning', () => {
 		const r = get(saveRecipe(db, draft({ lines: [ing({ amount: '2', unit: 'cup' })] })));
 		const line = r.lines[0];
@@ -407,7 +417,7 @@ describe('saveRecipe', () => {
 			'lines.2.unit': 'Choose a unit',
 			'lines.3.container': 'Choose a container',
 			'lines.4.item': 'Enter a name for the new item',
-			'lines.5.amount': 'Amount must be greater than 0',
+			'lines.5.amount': 'Enter an amount like 2, 1.5 or 1 1/2',
 			'lines.6.description': 'Enter a description',
 			'lines.7.cost': 'Cost must be 0 or more'
 		});

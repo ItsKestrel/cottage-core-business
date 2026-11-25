@@ -167,36 +167,51 @@ test('invalid session cookie is cleared and redirects to login', async ({ page, 
 	expect(cookies.find((c) => c.name === 'session')).toBeUndefined();
 });
 
-test('idle lock fires after the configured minutes', async ({ page }) => {
+test('idle lock fires after the configured minutes', async ({ page, browser }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/settings');
 	await page.getByLabel('Auto-lock after (minutes)').fill('1');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 
-	await page.clock.install();
-	await page.goto('/');
-	await expect(page.getByRole('link', { name: 'New sale' })).toBeVisible();
-	await page.clock.fastForward('01:05');
-	await expect(page).toHaveURL(/\/unlock$/);
+	try {
+		await page.clock.install();
+		await page.goto('/');
+		await expect(page.getByRole('link', { name: 'New sale' })).toBeVisible();
+		await page.clock.fastForward('01:05');
+		await expect(page).toHaveURL(/\/unlock$/);
 
-	// Put auto-lock back to its default so later tests are unaffected.
-	await page.getByLabel('PIN').fill('1234');
-	await page.getByRole('button', { name: 'Unlock' }).click();
-	await expect(page).toHaveURL(/\/$/);
-	await page.goto('/settings');
-	// The Open Food Facts box keeps its state, then goes back off for later specs.
-	const lookup = page.getByLabel('Suggest names for unknown barcodes (Open Food Facts)');
-	await expect(lookup).not.toBeChecked();
-	await lookup.check();
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
-	await expect(lookup).toBeChecked();
-	await lookup.uncheck();
-	await page.getByLabel('Auto-lock after (minutes)').fill('5');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
-	await expect(lookup).not.toBeChecked();
+		// Put auto-lock back to its default so later tests are unaffected.
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Unlock' }).click();
+		await expect(page).toHaveURL(/\/$/);
+		await page.goto('/settings');
+		// The Open Food Facts box keeps its state, then goes back off for later specs.
+		const lookup = page.getByLabel('Suggest names for unknown barcodes (Open Food Facts)');
+		await expect(lookup).not.toBeChecked();
+		await lookup.check();
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+		await expect(lookup).toBeChecked();
+		await lookup.uncheck();
+		await page.getByLabel('Auto-lock after (minutes)').fill('5');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+		await expect(lookup).not.toBeChecked();
+	} finally {
+		// Whatever happened, put the defaults back from a fresh sign-in (this page may be locked).
+		const fresh = await browser.newPage();
+		try {
+			await signIn(fresh, 'Owner', 'correct horse');
+			await fresh.goto('/settings');
+			await fresh.getByLabel('Suggest names for unknown barcodes (Open Food Facts)').uncheck();
+			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
+			await fresh.getByRole('button', { name: 'Save' }).click();
+			await expect(fresh.getByText('Saved.')).toBeVisible();
+		} finally {
+			await fresh.close();
+		}
+	}
 });
 
 test('saving settings keeps every field filled in', async ({ page }) => {

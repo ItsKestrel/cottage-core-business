@@ -113,6 +113,7 @@
 		type CostLine,
 		type WarningLine
 	} from '../../../lib/recipe-cost';
+	import { parseAmount } from '../../../lib/amount';
 	import { formatMoney, parseMoney } from '../../../lib/money';
 	import { UNITS } from '../../../lib/units';
 
@@ -275,7 +276,7 @@
 
 	/** What an item line means for costing, or null while it is too incomplete to count. */
 	function liveOf(l: ItemLine): Live | null {
-		const qty = l.amount.trim() === '' ? NaN : Number(l.amount);
+		const qty = parseAmount(l.amount) ?? NaN;
 		if (!(Number.isFinite(qty) && qty > 0) || !Object.hasOwn(UNITS, l.unit)) return null;
 		const unit = l.unit as UnitId;
 		const per = l.kind === 'packaging' ? l.per : 'batch';
@@ -639,7 +640,7 @@
 		</dl>
 		{#if live.cost.missingCost}
 			<p class="warning">
-				Cost incomplete - {listFormat.format(live.missing)} have no cost yet
+				Cost incomplete - {listFormat.format(live.missing)} can't be costed yet
 			</p>
 		{/if}
 		{#if live.warnings.length}

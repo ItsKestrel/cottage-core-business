@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { clearSessionCookie } from '../../lib/server/auth/cookies';
 import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
+import { bakeLocation, safeBakeReturn } from '../../lib/return-to';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => ({
@@ -9,7 +10,7 @@ export const load: PageServerLoad = ({ locals }) => ({
 });
 
 export const actions: Actions = {
-	default: async ({ request, locals, cookies }) => {
+	default: async ({ request, locals, cookies, url }) => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
 		const data = await request.formData();
 		const pin = data.get('pin');
@@ -29,6 +30,10 @@ export const actions: Actions = {
 				message: 'Wrong PIN',
 				remaining: pinAttemptsRemaining(db, locals.session.id)
 			});
+		// Helpers cannot use the baking view, so they never get a return target.
+		const back =
+			locals.user.role === 'owner' ? safeBakeReturn(url.searchParams.get('returnTo')) : null;
+		if (back) redirect(303, bakeLocation(back));
 		redirect(303, locals.user.role === 'owner' ? '/' : '/sell');
 	}
 };

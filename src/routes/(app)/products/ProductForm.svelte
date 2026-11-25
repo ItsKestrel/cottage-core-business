@@ -77,7 +77,7 @@
 	{#if fields?.sortOrder}<p role="alert">{fields.sortOrder}</p>{/if}
 
 	<fieldset>
-		<legend>Colour</legend>
+		<legend>Color</legend>
 		<div class="swatches">
 			<label class="swatch none">
 				<input type="radio" name="color" value="" bind:group={color} />

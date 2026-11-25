@@ -149,7 +149,7 @@
 		{/if}
 	</dl>
 	{#if data.costIncomplete}
-		<p class="warning">Cost incomplete - some lines have no cost yet</p>
+		<p class="warning">Cost incomplete - some lines can't be costed yet</p>
 	{/if}
 </section>
 

@@ -9,6 +9,7 @@ import {
 	validateSessionToken
 } from './lib/server/auth/session';
 import { getDb } from './lib/server/db';
+import { bakeReturnOf, unlockUrl } from './lib/return-to';
 import { getSettings, hasOwner } from './lib/server/settings';
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -47,7 +48,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Throw (not return) so SvelteKit writes cookie changes and turns redirects into
 	// action_json_redirect for enhanced form posts. A 303 is not cacheable, so no-store
 	// is not needed here (setHeaders only applies to resolved responses).
-	if (access.kind === 'redirect') redirect(303, access.to);
+	if (access.kind === 'redirect') {
+		// A locked GET of a baking page comes back to it after unlocking.
+		const back =
+			access.to === '/unlock' && event.request.method === 'GET'
+				? bakeReturnOf(event.url.pathname, event.url.search)
+				: null;
+		redirect(303, back ? unlockUrl(back) : access.to);
+	}
 	if (access.kind === 'forbidden')
 		return new Response('Not allowed for this account', {
 			status: 403,

@@ -69,6 +69,16 @@ it('locked owner requesting / is redirected (303) to /unlock', async () => {
 	expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
 });
 
+it('a locked GET of a baking page is sent to /unlock with a return target', async () => {
+	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+	lockSession(db, session.id, Date.now());
+	const thrown = await call('/bake/abc?batches=1%201%2F2', token).res.catch((e) => e);
+	expect(thrown).toMatchObject({
+		status: 303,
+		location: '/unlock?returnTo=' + encodeURIComponent('/bake/abc?batches=1 1/2')
+	});
+});
+
 it('helper requesting /settings gets 403 with no-store', async () => {
 	const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 	const res = await call('/settings', token).res;
@@ -242,7 +252,7 @@ describe('baking area', () => {
 		db.update(settings).set({ bakingLockMinutes: 5 }).run();
 		const { token } = idleOwner();
 		const thrown = await call('/bake/abc', token).res.catch((e) => e);
-		expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
+		expect(thrown).toMatchObject({ status: 303, location: '/unlock?returnTo=%2Fbake%2Fabc' });
 	});
 
 	it('/bake/keepalive refreshes bakingSeenAt only', async () => {
@@ -263,13 +273,13 @@ describe('baking area', () => {
 	it('a locked session is sent to /unlock from the baking view and its keepalive', async () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 		lockSession(db, session.id, Date.now());
-		for (const [path, method] of [
-			['/bake/abc', 'GET'],
-			['/bake/keepalive', 'POST']
+		for (const [path, method, location] of [
+			['/bake/abc', 'GET', '/unlock?returnTo=%2Fbake%2Fabc'],
+			['/bake/keepalive', 'POST', '/unlock']
 		])
 			expect(await call(path, token, method).res.catch((e) => e)).toMatchObject({
 				status: 303,
-				location: '/unlock'
+				location
 			});
 		expect(row(session.id).bakingSeenAt).toBeNull();
 	});

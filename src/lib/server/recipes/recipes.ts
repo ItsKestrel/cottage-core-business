@@ -4,6 +4,7 @@ import { items, products, recipeContainers, recipeLines, recipes } from '../db/s
 import { ValidationError } from '../errors';
 import { ARCHIVED_NAME, createItem, getItem, nameKey, type Item } from '../inventory/items';
 import { ARCHIVED_PRODUCT_NAME, createProduct } from '../products/products';
+import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
 import type { RecipeDraft, RecipeLineDraft } from '../../recipe-draft';
 import {
@@ -192,8 +193,10 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		const unitOk = Object.hasOwn(UNITS, line.unit);
 		if (!unitOk) errors[key('unit')] = 'Choose a unit';
 		const amountText = clean(line.amount);
-		const qty = amountText === '' ? NaN : Number(amountText);
-		if (!(Number.isFinite(qty) && qty > 0)) errors[key('amount')] = 'Amount must be greater than 0';
+		const parsedQty = parseAmount(amountText);
+		const qty = parsedQty ?? NaN;
+		if (parsedQty === null) errors[key('amount')] = 'Enter an amount like 2, 1.5 or 1 1/2';
+		else if (!(qty > 0)) errors[key('amount')] = 'Amount must be greater than 0';
 
 		const allowed = line.kind === 'ingredient' ? ['ingredient'] : ['packaging', 'supply'];
 		let itemId: string | null = null;
