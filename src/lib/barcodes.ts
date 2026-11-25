@@ -55,20 +55,19 @@ export function normalizeBarcode(raw: string, format?: BarcodeFormat): string | 
 	const code = raw.replace(/[\s-]/g, '');
 	if (code === '') return null;
 
-	if (!/^\d+$/.test(code)) {
-		return PRINTABLE.test(code) ? code : null;
-	}
+	if (!PRINTABLE.test(code)) return null;
+	if (!/^\d+$/.test(code)) return code;
 
 	switch (code.length) {
 		case 6:
 		case 7:
 			return format === 'upc_e' ? upcEToGtin(code) : code;
-		case 8:
-			if (format === 'upc_e') return upcEToGtin(code);
-			if (format === 'ean_8') return validGtin(code);
-			if (hasValidCheckDigit(code)) return code;
-			if (code[0] === '0' || code[0] === '1') return upcEToGtin(code);
-			return null;
+		case 8: {
+			// Whatever the format: a UPC-E check digit often also passes as EAN-8, so a valid
+			// UPC-E wins. Typed and scanned reads of the same code then store the same string.
+			const upcE = code[0] === '0' || code[0] === '1' ? upcEToGtin(code) : null;
+			return upcE ?? validGtin(code);
+		}
 		case 12:
 			return validGtin('0' + code);
 		case 13:
