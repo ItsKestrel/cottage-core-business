@@ -129,6 +129,53 @@ test('a bad photo is refused and the form keeps its values', async ({ page }) =>
 	await expect(page.getByLabel('Paid to')).toHaveValue('Office store');
 });
 
+test('an opened but unused stock line does not block saving', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('6.00');
+	await page.getByLabel('Paid to').fill('Hardware store');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await page.getByRole('button', { name: 'Add other' }).click();
+	const other = page.locator('fieldset', { hasText: 'Other 2' });
+	await other.getByLabel('Description').fill('Tape');
+	await other.getByLabel('Category').selectOption({ label: 'Supplies' });
+	await other.getByLabel('Amount').fill('6.00');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.locator('.lines li')).toHaveCount(1);
+	await expect(page.locator('.lines li')).toContainText('Tape');
+});
+
+test('a line error stays with its line', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('10.00');
+	await page.getByLabel('Paid to').fill('Hardware store');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await page.getByRole('button', { name: 'Add other' }).click();
+	await page.getByRole('button', { name: 'Add other' }).click();
+	const lines = page.locator('fieldset');
+	await lines.nth(1).getByLabel('Description').fill('Tape');
+	await lines.nth(1).getByLabel('Category').selectOption({ label: 'Supplies' });
+	await lines.nth(1).getByLabel('Amount').fill('4.999');
+	await lines.nth(2).getByLabel('Description').fill('Glue');
+	await lines.nth(2).getByLabel('Category').selectOption({ label: 'Supplies' });
+	await lines.nth(2).getByLabel('Amount').fill('3.00');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	const badAmount = page.getByRole('alert').filter({ hasText: 'Enter an amount like 4.99' });
+	await expect(lines.nth(1).getByRole('alert')).toHaveText('Enter an amount like 4.99');
+	await expect(badAmount).toHaveCount(1);
+	await lines.nth(1).getByRole('button', { name: 'Remove' }).click();
+	await expect(lines.nth(1).getByLabel('Description')).toHaveValue('Glue');
+	await expect(badAmount).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
+		'$3.00'
+	);
+});
+
 test('cancelling a correction leaves the expense alone', async ({ page }) => {
 	expect(costcoUrl).toMatch(/^\/expenses\//);
 	await page.goto(costcoUrl);

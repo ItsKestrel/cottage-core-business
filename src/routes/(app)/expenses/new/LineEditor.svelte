@@ -67,6 +67,35 @@
 		};
 	}
 
+	/** A stock line nothing was entered on yet. It is left out of the save. */
+	export function isBlankLine(l: Line): boolean {
+		return (
+			l.kind === 'stock' &&
+			l.itemId === '' &&
+			l.newName.trim() === '' &&
+			l.price.trim() === '' &&
+			l.count.trim() === '1'
+		);
+	}
+
+	/** Field errors per line, keyed by the line's stable key so they never move to another line. */
+	export type LineErrors = Record<number, Record<string, string>>;
+
+	/** Maps the server's `lines.<i>.<field>` errors onto the keys of the lines that were sent, in order. */
+	export function errorsByKey(
+		fields: Record<string, string> | undefined,
+		keys: number[]
+	): LineErrors {
+		const out: LineErrors = {};
+		for (const [name, message] of Object.entries(fields ?? {})) {
+			const m = /^lines\.(\d+)\.(\w+)$/.exec(name);
+			const key = m ? keys[Number(m[1])] : undefined;
+			if (!m || key === undefined) continue;
+			(out[key] ??= {})[m[2]] = message;
+		}
+		return out;
+	}
+
 	export function toDraft(l: Line): LineDraft {
 		if (l.kind === 'other') {
 			const { description, categoryId, amount } = l;
@@ -108,7 +137,9 @@
 		categories: { id: string; name: string }[];
 		prices: { packageId: string; payeeId: string | null; priceEachCents: number }[];
 		currency: string;
+		/** Header-level errors (the adjustment). */
 		fields: Record<string, string> | undefined;
+		lineErrors: LineErrors;
 	};
 
 	let {
@@ -121,7 +152,8 @@
 		categories,
 		prices,
 		currency,
-		fields
+		fields,
+		lineErrors = $bindable()
 	}: Props = $props();
 
 	const groups: { kind: ItemKind; label: string }[] = [
@@ -142,7 +174,17 @@
 	const packagesFor = (itemId: string) => packages.filter((p) => p.itemId === itemId);
 	const unitsFor = (l: StockLine) =>
 		l.itemId === NEW ? allUnits : (items.find((i) => i.id === l.itemId)?.units ?? allUnits);
-	const err = (i: number, field: string) => fields?.[`lines.${i}.${field}`];
+	const err = (key: number, field: string) => lineErrors[key]?.[field];
+
+	function forget(key: number) {
+		const { [key]: _, ...rest } = lineErrors;
+		lineErrors = rest;
+	}
+
+	function remove(i: number) {
+		forget(lines[i].key);
+		lines.splice(i, 1);
+	}
 
 	async function focus(key: number, field: string) {
 		await tick();
@@ -151,6 +193,7 @@
 
 	function add(kind: 'stock' | 'other') {
 		const key = Math.max(-1, ...lines.map((l) => l.key)) + 1;
+		lineErrors = {};
 		lines.push(
 			kind === 'stock'
 				? newStockLine(key)
@@ -183,7 +226,7 @@
 				// Same package twice: count it on the existing line instead.
 				const dupe = lines[j] as StockLine;
 				dupe.count = String((Number(dupe.count) || 0) + 1);
-				lines.splice(i, 1);
+				remove(i);
 				focus(dupe.key, 'count');
 				return;
 			}
@@ -305,7 +348,7 @@
 						</label>
 					</div>
 				{/if}
-				{#if err(i, 'item')}<p role="alert">{err(i, 'item')}</p>{/if}
+				{#if err(l.key, 'item')}<p role="alert">{err(l.key, 'item')}</p>{/if}
 
 				{#if l.itemId && l.itemId !== NEW}
 					<label>
@@ -342,7 +385,7 @@
 						</label>
 					</div>
 				{/if}
-				{#if err(i, 'package')}<p role="alert">{err(i, 'package')}</p>{/if}
+				{#if err(l.key, 'package')}<p role="alert">{err(l.key, 'package')}</p>{/if}
 
 				<div class="pair">
 					<label>
@@ -353,7 +396,7 @@
 							autocomplete="off"
 							bind:value={l.count}
 						/>
-						{#if err(i, 'count')}<span role="alert">{err(i, 'count')}</span>{/if}
+						{#if err(l.key, 'count')}<span role="alert">{err(l.key, 'count')}</span>{/if}
 					</label>
 					<label>
 						Price each
@@ -364,7 +407,7 @@
 							bind:value={l.price}
 							oninput={() => (l.priceTyped = l.price !== '')}
 						/>
-						{#if err(i, 'price')}<span role="alert">{err(i, 'price')}</span>{/if}
+						{#if err(l.key, 'price')}<span role="alert">{err(l.key, 'price')}</span>{/if}
 					</label>
 				</div>
 			{:else}
@@ -372,7 +415,7 @@
 					Description
 					<input id="line-{l.key}-description" autocomplete="off" bind:value={l.description} />
 				</label>
-				{#if err(i, 'description')}<p role="alert">{err(i, 'description')}</p>{/if}
+				{#if err(l.key, 'description')}<p role="alert">{err(l.key, 'description')}</p>{/if}
 				<div class="pair">
 					<label>
 						Category
@@ -380,16 +423,16 @@
 							<option value="" disabled>Choose</option>
 							{#each categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 						</select>
-						{#if err(i, 'category')}<span role="alert">{err(i, 'category')}</span>{/if}
+						{#if err(l.key, 'category')}<span role="alert">{err(l.key, 'category')}</span>{/if}
 					</label>
 					<label>
 						Amount
 						<input inputmode="decimal" autocomplete="off" bind:value={l.amount} />
-						{#if err(i, 'amount')}<span role="alert">{err(i, 'amount')}</span>{/if}
+						{#if err(l.key, 'amount')}<span role="alert">{err(l.key, 'amount')}</span>{/if}
 					</label>
 				</div>
 			{/if}
-			<button type="button" class="alt" onclick={() => lines.splice(i, 1)}>Remove</button>
+			<button type="button" class="alt" onclick={() => remove(i)}>Remove</button>
 		</fieldset>
 	{/each}
 

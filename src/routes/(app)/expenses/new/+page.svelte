@@ -2,7 +2,15 @@
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import { downscaleImage } from '../../../../lib/image';
-	import LineEditor, { fromDraft, newStockLine, toDraft, type Line } from './LineEditor.svelte';
+	import LineEditor, {
+		errorsByKey,
+		fromDraft,
+		isBlankLine,
+		newStockLine,
+		toDraft,
+		type Line,
+		type LineErrors
+	} from './LineEditor.svelte';
 	import { nameKey, type LineDraft } from './lines';
 	import type { PageProps } from './$types';
 
@@ -32,6 +40,14 @@
 	let adjustment = $state(start?.adjustment ?? '');
 	let lines = $state<Line[]>(startLines.map(fromDraft));
 	let itemized = $state(startLines.length > 0);
+	// Restored lines are keyed by their position in what was sent.
+	// svelte-ignore state_referenced_locally
+	let lineErrors = $state<LineErrors>(
+		errorsByKey(
+			form?.fields,
+			startLines.map((_, i) => i)
+		)
+	);
 	let hydrated = $state(false);
 	let saving = $state(false);
 	let editor = $state<HTMLElement>();
@@ -40,8 +56,10 @@
 
 	const v = $derived(form?.values);
 	const payeeId = $derived(data.payees.find((p) => p.key === nameKey(committedPayee))?.id ?? null);
-	const linesJson = $derived(itemized ? JSON.stringify(lines.map(toDraft)) : '[]');
-	const showCategory = $derived(!itemized || lines.length === 0);
+	// Untouched stock lines are left out, so an opened but unused line never blocks the save.
+	const sent = $derived(itemized ? lines.filter((l) => !isBlankLine(l)) : []);
+	const linesJson = $derived(JSON.stringify(sent.map(toDraft)));
+	const showCategory = $derived(sent.length === 0);
 
 	async function addItems() {
 		itemized = true;
@@ -63,10 +81,15 @@
 		const file = formData.get('receipt');
 		if (file instanceof File && file.size > 0) formData.set('receipt', await downscaleImage(file));
 		formData.set('linesJson', linesJson);
+		const keys = sent.map((l) => l.key);
 		return async ({ update, result, formElement }) => {
 			// Keep everything typed (and the chosen photo) when the save is refused.
 			await update({ reset: false });
 			saving = false;
+			lineErrors =
+				result.type === 'failure'
+					? errorsByKey(result.data?.fields as Record<string, string> | undefined, keys)
+					: {};
 			if (result.type === 'failure') {
 				await tick();
 				formElement.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
@@ -178,6 +201,7 @@
 			<LineEditor
 				bind:lines
 				bind:adjustment
+				bind:lineErrors
 				{amount}
 				{payeeId}
 				items={data.items}
