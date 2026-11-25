@@ -92,7 +92,7 @@
 		/* 16px keeps iOS from zooming in when the picker opens. */
 		font-size: 16px;
 	}
-	.badge:focus-within {
+	.badge:has(select:focus-visible) {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}

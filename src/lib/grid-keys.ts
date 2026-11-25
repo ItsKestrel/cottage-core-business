@@ -37,7 +37,8 @@ function rowsOf(node: HTMLElement): HTMLElement[] {
 
 /**
  * Which grid key, if any, a keydown should be handled as. Pure, so it can be unit tested.
- * - Modified keys and IME composition (e.g. Enter confirming a Japanese word) are left alone.
+ * - Modified keys and IME composition (isComposing, or keyCode 229 in Safari; e.g. Enter
+ *   confirming a Japanese word) are left alone.
  * - Delete that a control already handled (defaultPrevented) is left alone. Enter is still
  *   returned, because gridMove treats a handled Enter as "inside an open list" and does nothing.
  */
@@ -48,9 +49,11 @@ export function gridKeyOf(event: {
 	altKey?: boolean;
 	metaKey?: boolean;
 	isComposing?: boolean;
+	keyCode?: number;
 	defaultPrevented?: boolean;
 }): GridKey | null {
-	if (event.isComposing) return null;
+	// keyCode 229: Safari reports IME keys this way without isComposing.
+	if (event.isComposing || event.keyCode === 229) return null;
 	if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return null;
 	if (event.key === 'Enter') return 'Enter';
 	if (event.key === 'Delete' && !event.defaultPrevented) return 'Delete';

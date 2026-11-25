@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { matchOptions, resolveTyped, type MatchOption } from '../item-match';
 
 	type Props = {
@@ -49,16 +50,27 @@
 	let open = $state(false);
 	let active = $state(0);
 	let focused = false;
+	let input: HTMLInputElement | undefined = $state();
 	// svelte-ignore state_referenced_locally
 	let seen = text;
 
-	// Follow outside changes to the value (a reset, a restored draft) while not being edited.
-	// Only a real change counts, so text typed before hydration is not overwritten on mount.
+	// Follow outside changes to the value (a reset, a restored draft, a row removed under the
+	// cursor). Only a real change counts, so text typed before hydration is not overwritten.
+	// While focused, text the owner has typed away from the old label is kept; otherwise the
+	// text follows the new value, so blur does not resolve stale text over it.
 	$effect(() => {
 		const next = labelFor(value, newName);
 		if (next === seen) return;
+		const prev = seen;
 		seen = next;
-		if (!focused) text = next;
+		if (!focused || text === prev) text = next;
+	});
+
+	// Text typed before hydration fired no input event. If focus has already left the cell,
+	// resolve it now so the bound value matches what is shown; if still focused, blur will.
+	onMount(() => {
+		focused = document.activeElement === input;
+		if (!focused && text !== labelFor(value, newName)) resolveText();
 	});
 
 	const groups = $derived.by((): Group[] => {
@@ -125,7 +137,8 @@
 	}
 
 	function onkeydown(event: KeyboardEvent) {
-		if (event.isComposing) return;
+		// keyCode 229: Safari reports IME keys this way without isComposing.
+		if (event.isComposing || event.keyCode === 229) return;
 		const n = entries.length;
 		if (event.key === 'ArrowDown') {
 			event.preventDefault();
@@ -162,6 +175,10 @@
 	function onblur() {
 		focused = false;
 		open = false;
+		resolveText();
+	}
+
+	function resolveText() {
 		// Unchanged text keeps the current pick, even when two items share a name.
 		// A new item is always resolved, so an exact match to an existing item picks it.
 		if (value !== NEW && text === labelFor(value, newName)) return;
@@ -194,7 +211,6 @@
 		role="option"
 		tabindex="-1"
 		aria-selected={i === highlighted}
-		onmousedown={(e) => e.preventDefault()}
 		onclick={() => choose(entry)}
 	>
 		{#if entry.kind === 'new'}
@@ -222,6 +238,7 @@
 			autocomplete="off"
 			spellcheck="false"
 			data-grid-cell
+			bind:this={input}
 			bind:value={text}
 			{oninput}
 			{onkeydown}
@@ -234,8 +251,10 @@
 		class="list"
 		id={listId}
 		role="listbox"
+		tabindex="-1"
 		aria-label={`${label} suggestions`}
 		hidden={!expanded}
+		onmousedown={(e) => e.preventDefault()}
 	>
 		{#if expanded}
 			{#each groups as group (group.start)}

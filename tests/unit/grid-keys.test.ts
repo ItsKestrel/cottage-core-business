@@ -52,6 +52,11 @@ describe('gridKeyOf', () => {
 		expect(gridKeyOf({ key: 'Enter', isComposing: true })).toBeNull();
 		expect(gridKeyOf({ key: 'Delete', isComposing: true })).toBeNull();
 	});
+	it('ignores Safari IME keys reported as keyCode 229', () => {
+		expect(gridKeyOf({ key: 'Enter', keyCode: 229 })).toBeNull();
+		expect(gridKeyOf({ key: 'Delete', keyCode: 229 })).toBeNull();
+		expect(gridKeyOf({ key: 'Enter', keyCode: 13 })).toBe('Enter');
+	});
 	it('skips Delete that a control already handled', () => {
 		expect(gridKeyOf({ key: 'Delete', defaultPrevented: true })).toBeNull();
 	});
