@@ -136,10 +136,12 @@
 </script>
 
 <script lang="ts">
+	import '../../../lib/recipe-card.css';
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import {
 		costRecipe,
+		isLowMargin,
 		marginOf,
 		qtyBaseOf,
 		recipeWarnings,
@@ -163,6 +165,10 @@
 		allUnits: { id: UnitId; label: string }[];
 		products: { id: string; name: string; priceCents: number }[];
 		currency: string;
+		/** Below this margin percent the live margin is flagged "Low margin" (the settings' value). */
+		marginWarningPercent: number;
+		/** The page's heading, for screen readers: the card's own title is the Name field. */
+		heading: string;
 		/** The draft to start from: one echoed back after a refused save, or the saved recipe. */
 		start: RecipeDraft | null;
 		/** Field errors from the last refused save. */
@@ -171,8 +177,18 @@
 		cancelHref: string;
 	};
 
-	let { items, allUnits, products, currency, start, fields, submitLabel, cancelHref }: Props =
-		$props();
+	let {
+		items,
+		allUnits,
+		products,
+		currency,
+		marginWarningPercent,
+		heading,
+		start,
+		fields,
+		submitLabel,
+		cancelHref
+	}: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	const s = start;
@@ -562,13 +578,15 @@
 		};
 	}
 
-	function extraCents(l: ExtraLine): number | null {
+	/** Typed money as cents, or null while it is blank or not money yet. */
+	function moneyOrNull(text: string): number | null {
 		try {
-			return parseMoney(l.cost);
+			return parseMoney(text);
 		} catch {
 			return null;
 		}
 	}
+	const extraCents = (l: ExtraLine) => moneyOrNull(l.cost);
 
 	const live = $derived.by(() => {
 		const byKey = new Map<string, Live>();
@@ -617,17 +635,37 @@
 	/** The margin on the chosen product's price; '-' until the price and the cost are known. */
 	const liveMargin = $derived.by(() => {
 		if (!productId) return null;
+		// A half-typed price ("3.") is not money yet: no margin, rather than an error.
 		const price =
 			productId === NEW
-				? parseMoney(productPrice)
+				? moneyOrNull(productPrice)
 				: (products.find((p) => p.id === productId)?.priceCents ?? null);
 		if (price === null || live.cost.missingCost || !yieldOk)
 			return { text: '-', percent: null, low: false };
 		const m = marginOf(price, live.cost.perItemCents);
 		const percent = m.marginPercent === null ? null : `${Math.round(m.marginPercent)}%`;
-		return { text: money(m.marginCents), percent, low: false };
+		return {
+			text: money(m.marginCents),
+			percent,
+			low: isLowMargin(price, live.cost, marginWarningPercent)
+		};
 	});
 	const badgeFill = (n: number) => `var(--badge-${((n - 1) % 8) + 1})`;
+	/** The product select's text, as on the recipe card: "Chocolate chip cookie ($3.00)". */
+	const productLabel = (p: { name: string; priceCents: number }) =>
+		`${p.name} (${money(p.priceCents)})`;
+	/** The header fields' errors, shown under the meta line. */
+	const headErrors = $derived(
+		(
+			[
+				['name', fields?.name],
+				['yield', fields?.yieldCount],
+				['product', fields?.product]
+			] as const
+		).filter((e): e is readonly ['name' | 'yield' | 'product', string] => !!e[1])
+	);
+	const headErr = (f: 'name' | 'yield' | 'product') =>
+		headErrors.some((e) => e[0] === f) ? `err-${f}` : undefined;
 	const errId = (key: string, field: string) => `err-${key}-${field}`;
 	/** The ids of a row's errors for the given fields, for aria-describedby. */
 	function describedBy(key: string, ...fields: string[]): string | undefined {
@@ -644,7 +682,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form
 	method="post"
-	class="editor"
+	class="editor recipe-page"
 	data-hydrated={hydrated ? 'true' : undefined}
 	onkeydown={formKeydown}
 	use:enhance={({ formData }) => {
@@ -668,53 +706,7 @@
 	}}
 >
 	<input type="hidden" name="recipeJson" value={recipeJson} />
-
-	<div class="basics">
-		{#if fields?.form}<p role="alert">{fields.form}</p>{/if}
-		<label class="title">
-			Name
-			<input autocomplete="off" required bind:value={name} oninput={typedName} />
-		</label>
-		{#if fields?.name}<p role="alert">{fields.name}</p>{/if}
-
-		<label>
-			Makes how many (yield)
-			<input inputmode="numeric" autocomplete="off" bind:value={yieldCount} />
-		</label>
-		{#if fields?.yieldCount}<p role="alert">{fields.yieldCount}</p>{/if}
-
-		<label>
-			Makes product
-			<select bind:value={() => productId, pickProduct}>
-				<option value="">None</option>
-				{#each products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-				<option value={NEW}>New product...</option>
-			</select>
-		</label>
-		{#if productId === NEW}
-			<div class="pair">
-				<label>
-					Product name
-					<input
-						id="new-product-name"
-						autocomplete="off"
-						bind:value={productName}
-						oninput={() => (productNameTyped = true)}
-					/>
-				</label>
-				<label>
-					Price
-					<input
-						inputmode="decimal"
-						autocomplete="off"
-						placeholder="0.00"
-						bind:value={productPrice}
-					/>
-				</label>
-			</div>
-		{/if}
-		{#if fields?.product}<p role="alert">{fields.product}</p>{/if}
-	</div>
+	<h1 class="sr-only">{heading}</h1>
 
 	{#snippet removeIcon()}
 		<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
@@ -747,6 +739,7 @@
 		</div>
 		<div class="c unit">
 			<select
+				class="tl"
 				aria-label="Unit"
 				data-grid-cell
 				aria-invalid={!!err(l.key, 'unit') || undefined}
@@ -777,13 +770,13 @@
 					onpick={(v) => pickItem(l, v)}
 				/>
 			</span>
-			{#each lineWarnings(l.key) as w, i (i)}<span class="tag warning">{w}</span>{/each}
+			{#each lineWarnings(l.key) as w, i (i)}<span class="rc-tag warning">{w}</span>{/each}
 		</div>
 	{/snippet}
 
 	{#snippet perCell(l: ItemLine | ExtraLine)}
 		<div class="c per">
-			<select aria-label="Per" data-grid-cell bind:value={l.per}>
+			<select class="tl" aria-label="Per" data-grid-cell bind:value={l.per}>
 				<option value="batch">per batch</option>
 				<option value="item">per item</option>
 			</select>
@@ -798,6 +791,14 @@
 			onclick={() => removeRow(section, n, addId)}
 		>
 			{@render removeIcon()}<span class="rm-text">Remove</span>
+		</button>
+	{/snippet}
+
+	<!-- The faint italic row that ends a section. Not a grid cell: Enter on the last real row
+	     adds a row through gridKeys, and Tab or a click reaches this. -->
+	{#snippet addRow(id: string, label: string, text: string, onclick: () => void)}
+		<button type="button" {id} class="rc-addrow" aria-label={label} {onclick}>
+			<span class="add-text">{text}</span>
 		</button>
 	{/snippet}
 
@@ -816,7 +817,7 @@
 					bind:value={() => l.container, (v) => pickContainer(l, v)}
 				/>
 			</div>
-			<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
+			<div class="c cost"><span class="sr-only">Cost: </span>{costText(l.key)}</div>
 			{@render removeButton(`Remove ingredient ${n}`, section, at, addId)}
 			{@render rowErrors(l.key)}
 		</div>
@@ -832,6 +833,7 @@
 	{#snippet containerName(c: { key: string; name: string }, i: number)}
 		<input
 			id="container-{c.key}"
+			class="ip ctr-name"
 			data-container={c.key}
 			aria-label="Container {i + 1} name"
 			autocomplete="off"
@@ -856,105 +858,279 @@
 	{/snippet}
 
 	{#snippet addContainerButton()}
-		<button type="button" id="add-container" class="alt small" onclick={addContainer}>
-			Add container
+		<button
+			type="button"
+			id="add-container"
+			class="ctr-add"
+			aria-label="Add container"
+			onclick={addContainer}
+		>
+			+ add container
 		</button>
 	{/snippet}
 
-	<section class="sheet ingredients" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
-		<div class="section-head">
-			<h2 id="ingredients-h">Ingredients</h2>
+	<div class="recipe-card">
+		{#if fields?.form}<p role="alert">{fields.form}</p>{/if}
+		<div class="rc-head">
+			<div class="head-main">
+				<input
+					class="ip title"
+					aria-label="Name"
+					placeholder="Recipe name"
+					autocomplete="off"
+					required
+					aria-invalid={!!fields?.name || undefined}
+					aria-describedby={headErr('name')}
+					bind:value={name}
+					oninput={typedName}
+				/>
+				<div class="rc-meta meta">
+					<span class="seg">
+						Makes
+						<input
+							class="ip yield"
+							aria-label="Makes how many (yield)"
+							placeholder="how many"
+							size="3"
+							inputmode="numeric"
+							autocomplete="off"
+							aria-invalid={!!fields?.yieldCount || undefined}
+							aria-describedby={headErr('yield')}
+							bind:value={yieldCount}
+						/>
+					</span>
+					<span class="seg">
+						&middot; Product:
+						<select
+							class="ip tl product"
+							aria-label="Makes product"
+							aria-invalid={!!fields?.product || undefined}
+							aria-describedby={headErr('product')}
+							bind:value={() => productId, pickProduct}
+						>
+							<option value="">None</option>
+							{#each products as p (p.id)}<option value={p.id}>{productLabel(p)}</option>{/each}
+							<option value={NEW}>New product...</option>
+						</select>
+					</span>
+					{#if productId === NEW}
+						<span class="seg new-product">
+							<input
+								id="new-product-name"
+								class="ip product-name"
+								aria-label="Product name"
+								placeholder="Product name"
+								autocomplete="off"
+								aria-invalid={!!fields?.product || undefined}
+								aria-describedby={headErr('product')}
+								bind:value={productName}
+								oninput={() => (productNameTyped = true)}
+							/>
+							<span class="price">
+								(<input
+									class="ip price-input"
+									aria-label="Price"
+									inputmode="decimal"
+									autocomplete="off"
+									placeholder="0.00"
+									aria-invalid={!!fields?.product || undefined}
+									aria-describedby={headErr('product')}
+									bind:value={productPrice}
+								/>)
+							</span>
+						</span>
+					{/if}
+				</div>
+				{#each headErrors as [f, message] (f)}
+					<p role="alert" class="head-error" id="err-{f}">{message}</p>
+				{/each}
+			</div>
 			<ViewSwitch bind:view onchange={writeViewPref} />
 		</div>
 
-		{#if view === 'list'}
-			<div class="containers">
-				<span class="containers-label">Containers:</span>
-				{#each containers as c, i (c.key)}
-					<span class="chip">
-						<span class="dot" style:background={badgeFill(i + 1)} aria-hidden="true">{i + 1}</span>
-						{@render containerName(c, i)}
-					</span>
-				{/each}
-				{@render addContainerButton()}
-			</div>
-			{#each containers as c, i (c.key)}{@render containerError(c, i)}{/each}
+		<section class="ing" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
+			<h2 class="rc-section-h" id="ingredients-h"><span>Ingredients</span></h2>
 
-			<div class="grid ing" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
-				{@render ingredientCols()}
-				{#each ingredientLines as l, n (l.key)}
-					{@render ingredientRow(l, ingredientLines, n, 'add-ingredient')}
-				{/each}
-			</div>
-			<button
-				type="button"
-				id="add-ingredient"
-				class="alt add"
-				onclick={() => addLine('ingredient')}
-			>
-				Add ingredient
-			</button>
-		{:else}
-			{@const baking = groups.get('') ?? []}
-			<div class="grid ing grouped">
-				{@render ingredientCols()}
-				{#each containers as c, i (c.key)}
-					{@const label = ctrOptions[i].label}
-					{@const rows = groups.get(c.key) ?? []}
-					<div
-						class="group"
-						role="group"
-						aria-label="Container {label}"
-						use:gridKeys={keysFor('ingredient', () => groups.get(c.key) ?? [], c.key)}
-					>
-						<div class="chip group-head">
-							<span class="dot" style:background={badgeFill(i + 1)} aria-hidden="true">
+			{#if view === 'list'}
+				<div class="rc-ctrs">
+					<span class="ctrs-label">Containers:</span>
+					{#each containers as c, i (c.key)}
+						<span class="chip">
+							<span class="rc-badge" style:--fill={badgeFill(i + 1)} aria-hidden="true">
 								{i + 1}
 							</span>
 							{@render containerName(c, i)}
-						</div>
-						{@render containerError(c, i)}
-						{#each rows as l, at (l.key)}
-							{@render ingredientRow(l, rows, at, groupAddId(c.key))}
-						{/each}
-						<button
-							type="button"
-							id={groupAddId(c.key)}
-							class="alt add"
-							onclick={() => addLine('ingredient', c.key)}
+						</span>
+					{/each}
+					{@render addContainerButton()}
+				</div>
+				{#each containers as c, i (c.key)}{@render containerError(c, i)}{/each}
+
+				<div class="grid" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
+					{@render ingredientCols()}
+					{#each ingredientLines as l, n (l.key)}
+						{@render ingredientRow(l, ingredientLines, n, 'add-ingredient')}
+					{/each}
+				</div>
+				{@render addRow(
+					'add-ingredient',
+					'Add ingredient',
+					'+ add ingredient (or press Enter on the last row)',
+					() => addLine('ingredient')
+				)}
+			{:else}
+				{@const baking = groups.get('') ?? []}
+				<div class="grid grouped">
+					{@render ingredientCols()}
+					{#each containers as c, i (c.key)}
+						{@const label = ctrOptions[i].label}
+						{@const rows = groups.get(c.key) ?? []}
+						<div
+							class="group"
+							role="group"
+							aria-label="Container {label}"
+							use:gridKeys={keysFor('ingredient', () => groups.get(c.key) ?? [], c.key)}
 						>
-							Add ingredient to {label}
-						</button>
+							<div class="rc-section-h group-head">
+								<span class="chip">
+									<span class="rc-badge" style:--fill={badgeFill(i + 1)} aria-hidden="true">
+										{i + 1}
+									</span>
+									{@render containerName(c, i)}
+								</span>
+							</div>
+							{@render containerError(c, i)}
+							{#each rows as l, at (l.key)}
+								{@render ingredientRow(l, rows, at, groupAddId(c.key))}
+							{/each}
+							{@render addRow(
+								groupAddId(c.key),
+								`Add ingredient to ${label}`,
+								'+ add ingredient',
+								() => addLine('ingredient', c.key)
+							)}
+						</div>
+					{/each}
+					<div class="rc-ctrs">{@render addContainerButton()}</div>
+					<div
+						class="group"
+						role="group"
+						aria-label="During baking"
+						use:gridKeys={keysFor('ingredient', () => groups.get('') ?? [])}
+					>
+						<div class="rc-section-h group-head">
+							<span>
+								<span class="rc-badge dashed oven" aria-hidden="true">&#9832;</span>
+								During baking
+							</span>
+						</div>
+						{#each baking as l, at (l.key)}
+							{@render ingredientRow(l, baking, at, groupAddId(''))}
+						{/each}
+						{@render addRow(
+							groupAddId(''),
+							'Add ingredient to During baking',
+							'+ add ingredient',
+							() => addLine('ingredient')
+						)}
+					</div>
+				</div>
+			{/if}
+		</section>
+
+		<section class="pkg" aria-labelledby="packaging-h">
+			<h2 class="rc-section-h" id="packaging-h"><span>Packaging</span></h2>
+			<div class="grid" use:gridKeys={keysFor('packaging', () => packagingLines)}>
+				{#if packagingLines.length}
+					<div class="cols" aria-hidden="true">
+						<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">
+							Item
+						</span>
+						<span class="per">Per</span><span class="cost">Cost</span>
+					</div>
+				{/if}
+				{#each packagingLines as l, n (l.key)}
+					<div class="row" role="group" aria-label="Packaging {n + 1}" data-grid-row>
+						{@render amountUnit(l)}
+						{@render itemCell(l)}
+						{@render perCell(l)}
+						<div class="c cost"><span class="sr-only">Cost: </span>{costText(l.key)}</div>
+						{@render removeButton(`Remove packaging ${n + 1}`, packagingLines, n, 'add-packaging')}
+						{@render rowErrors(l.key)}
 					</div>
 				{/each}
-				<div class="containers">{@render addContainerButton()}</div>
-				<div
-					class="group"
-					role="group"
-					aria-label="During baking"
-					use:gridKeys={keysFor('ingredient', () => groups.get('') ?? [])}
-				>
-					<div class="group-head">
-						<span class="dot oven" aria-hidden="true">&#9832;</span>
-						<span class="group-name">During baking</span>
-					</div>
-					{#each baking as l, at (l.key)}
-						{@render ingredientRow(l, baking, at, groupAddId(''))}
-					{/each}
-					<button
-						type="button"
-						id={groupAddId('')}
-						class="alt add"
-						onclick={() => addLine('ingredient')}
-					>
-						Add ingredient to During baking
-					</button>
-				</div>
 			</div>
-		{/if}
-	</section>
+			{@render addRow('add-packaging', 'Add packaging', '+ add packaging', () =>
+				addLine('packaging')
+			)}
+		</section>
 
-	<div class="summary">
+		<section class="ext" aria-labelledby="extras-h">
+			<h2 class="rc-section-h" id="extras-h"><span>Extras</span></h2>
+			<div class="grid" use:gridKeys={keysFor('extra', () => extraLines)}>
+				{#if extraLines.length}
+					<div class="cols" aria-hidden="true">
+						<span class="desc">Description</span><span class="per">Per</span>
+						<span class="cost">Cost</span>
+					</div>
+				{/if}
+				{#each extraLines as l, n (l.key)}
+					<div class="row" role="group" aria-label="Extra {n + 1}" data-grid-row>
+						<div class="c desc">
+							<input
+								id="line-{l.key}-description"
+								aria-label="Description"
+								autocomplete="off"
+								placeholder="Oven gas, electricity..."
+								data-grid-cell
+								aria-invalid={!!err(l.key, 'description') || undefined}
+								aria-describedby={describedBy(l.key, 'description')}
+								bind:value={l.description}
+							/>
+						</div>
+						{@render perCell(l)}
+						<div class="c cost">
+							<input
+								aria-label="Cost"
+								inputmode="decimal"
+								autocomplete="off"
+								placeholder="0.00"
+								data-grid-cell
+								aria-invalid={!!err(l.key, 'cost') || undefined}
+								aria-describedby={describedBy(l.key, 'cost')}
+								bind:value={l.cost}
+							/>
+						</div>
+						{@render removeButton(`Remove extra ${n + 1}`, extraLines, n, 'add-extra')}
+						{@render rowErrors(l.key)}
+					</div>
+				{/each}
+			</div>
+			{@render addRow('add-extra', 'Add extra', '+ add extra', () => addLine('extra'))}
+		</section>
+
+		<section aria-labelledby="method-h">
+			<h2 class="rc-section-h" id="method-h"><span>Method</span></h2>
+			{#if view === 'grouped' && steps.length}
+				<ol class="rc-steps" aria-label="Method preview">
+					{#each steps as step, i (i)}<li>{step}</li>{/each}
+				</ol>
+			{/if}
+			<textarea
+				class="text"
+				rows="6"
+				aria-labelledby="method-h"
+				placeholder="One step per line"
+				bind:value={method}></textarea>
+		</section>
+
+		<section aria-labelledby="notes-h">
+			<h2 class="rc-section-h" id="notes-h"><span>Notes</span></h2>
+			<textarea class="text" rows="3" aria-labelledby="notes-h" bind:value={notes}></textarea>
+		</section>
+	</div>
+
+	<div class="side-col">
 		<RecipeSidePanel
 			live
 			batch={money(live.cost.batchCents)}
@@ -965,192 +1141,164 @@
 				: null}
 			warnings={live.warnings.map((w) => ({ message: w.message }))}
 		/>
-	</div>
-
-	<section class="sheet packaging" aria-labelledby="packaging-h">
-		<h2 id="packaging-h">Packaging</h2>
-		<div class="grid pkg" use:gridKeys={keysFor('packaging', () => packagingLines)}>
-			{#if packagingLines.length}
-				<div class="cols" aria-hidden="true">
-					<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">
-						Item
-					</span>
-					<span class="per">Per</span><span class="cost">Cost</span>
-				</div>
-			{/if}
-			{#each packagingLines as l, n (l.key)}
-				<div class="row" role="group" aria-label="Packaging {n + 1}" data-grid-row>
-					{@render amountUnit(l)}
-					{@render itemCell(l)}
-					{@render perCell(l)}
-					<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
-					{@render removeButton(`Remove packaging ${n + 1}`, packagingLines, n, 'add-packaging')}
-					{@render rowErrors(l.key)}
-				</div>
-			{/each}
+		<div class="submit">
+			<button type="submit" disabled={saving}>{saving ? 'Saving...' : submitLabel}</button>
+			<a class="textlink" href={cancelHref}>Cancel</a>
 		</div>
-		<button type="button" id="add-packaging" class="alt add" onclick={() => addLine('packaging')}>
-			Add packaging
-		</button>
-	</section>
-
-	<section class="sheet extras" aria-labelledby="extras-h">
-		<h2 id="extras-h">Extras</h2>
-		<p class="hint">Fixed costs like oven gas or electricity.</p>
-		<div class="grid ext" use:gridKeys={keysFor('extra', () => extraLines)}>
-			{#if extraLines.length}
-				<div class="cols" aria-hidden="true">
-					<span class="desc">Description</span><span class="per">Per</span>
-					<span class="cost">Cost</span>
-				</div>
-			{/if}
-			{#each extraLines as l, n (l.key)}
-				<div class="row" role="group" aria-label="Extra {n + 1}" data-grid-row>
-					<div class="c desc">
-						<input
-							id="line-{l.key}-description"
-							aria-label="Description"
-							autocomplete="off"
-							data-grid-cell
-							aria-invalid={!!err(l.key, 'description') || undefined}
-							aria-describedby={describedBy(l.key, 'description')}
-							bind:value={l.description}
-						/>
-					</div>
-					{@render perCell(l)}
-					<div class="c cost">
-						<input
-							aria-label="Cost"
-							inputmode="decimal"
-							autocomplete="off"
-							placeholder="0.00"
-							data-grid-cell
-							aria-invalid={!!err(l.key, 'cost') || undefined}
-							aria-describedby={describedBy(l.key, 'cost')}
-							bind:value={l.cost}
-						/>
-					</div>
-					{@render removeButton(`Remove extra ${n + 1}`, extraLines, n, 'add-extra')}
-					{@render rowErrors(l.key)}
-				</div>
-			{/each}
-		</div>
-		<button type="button" id="add-extra" class="alt add" onclick={() => addLine('extra')}>
-			Add extra
-		</button>
-	</section>
-
-	<label class="long">
-		Method
-		<textarea rows="6" bind:value={method}></textarea>
-		<small>One step per line</small>
-	</label>
-	{#if view === 'grouped' && steps.length}
-		<ol class="steps" aria-label="Method preview">
-			{#each steps as step, i (i)}<li>{step}</li>{/each}
-		</ol>
-	{/if}
-
-	<label class="long">
-		Notes
-		<textarea rows="3" bind:value={notes}></textarea>
-	</label>
-
-	<div class="submit">
-		<button type="submit" disabled={saving}>{saving ? 'Saving...' : submitLabel}</button>
-		<a class="textlink" href={cancelHref}>Cancel</a>
 	</div>
 </form>
 
 <style>
-	.editor {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		max-width: 56rem;
+	/* ---- Fields that read as the card's text: no box until hovered (1px) or focused (2px) ---- */
+	.ip {
+		min-height: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background-color: transparent;
+		color: inherit;
+		font: inherit;
+		letter-spacing: inherit;
+		text-transform: inherit;
+		outline: 1px solid transparent;
+		outline-offset: 2px;
 	}
-	.editor > * {
-		grid-column: 1;
-		min-width: 0;
-	}
-	.basics {
-		max-width: 32rem;
-	}
-	.basics input,
-	.basics select,
-	.long textarea {
-		width: 100%;
-		max-width: 100%;
-	}
-	.long {
-		max-width: 40rem;
-	}
-	.title input {
-		font-family: var(--font-recipe);
-		font-size: 1.25rem;
-	}
-	h2 {
-		font-size: 0.8rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--accent);
-		margin: 1.25rem 0 0.5rem;
-	}
-	.hint,
-	small {
-		display: block;
+	.ip::placeholder {
 		color: var(--text-dim);
-		margin: 0 0 0.5rem;
+		opacity: 0.75;
 	}
-	.pair {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.5rem;
+	.ip:hover {
+		outline-color: var(--border);
 	}
-	.pair > * {
+	.ip:focus {
+		outline: 2px solid var(--accent);
+	}
+	.ip[aria-invalid='true']:not(:focus) {
+		outline: 1px solid var(--warn);
+	}
+
+	/* Selects that read as text: a small caret only on hover or keyboard focus. */
+	select.tl {
+		appearance: none;
+		-webkit-appearance: none;
+		padding-right: 14px;
+		border: 0;
+		background-color: transparent;
+		background-image: none;
+		background-repeat: no-repeat;
+		background-size: 4px 4px;
+		background-position:
+			right 8px center,
+			right 4px center;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		text-overflow: ellipsis;
+	}
+	select.tl:hover,
+	select.tl:focus-visible {
+		background-image:
+			linear-gradient(45deg, transparent 50%, currentColor 50%),
+			linear-gradient(135deg, currentColor 50%, transparent 50%);
+	}
+	/* No hover on touch: the caret stays, so the field still reads as a choice. */
+	@media (hover: none) {
+		select.tl {
+			background-image:
+				linear-gradient(45deg, transparent 50%, currentColor 50%),
+				linear-gradient(135deg, currentColor 50%, transparent 50%);
+		}
+	}
+	select.tl option,
+	select.tl optgroup {
+		background: var(--bg);
+		color: var(--text);
+		font-family: system-ui, sans-serif;
+	}
+
+	/* ---- Card head: the title and the meta line, edited in place ---- */
+	.head-main {
+		flex: 1 1 16rem;
 		min-width: 0;
 	}
-	.alt {
-		background: var(--accent-soft);
-		color: var(--text);
-	}
-	.add {
+	.title {
+		display: block;
 		width: 100%;
-		margin-top: 0.5rem;
+		margin: 0 0 2px;
+		padding: 0;
+		font-size: 1.6rem;
+		font-weight: 700;
+		line-height: 1.2;
 	}
-	.vh {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		overflow: hidden;
-		clip-path: inset(50%);
+	/* Reads as one line of text, "Makes 24 · Product: ...", wrapping between its parts; the
+	   taller lines leave room for a focus outline on a wrapped line. */
+	.meta {
+		line-height: 1.75;
+	}
+	.seg {
+		display: inline-block;
+		max-width: 100%;
 		white-space: nowrap;
 	}
-
-	/* Section head: title and the List / Grouped switch. */
-	.section-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-		margin: 1.25rem 0 0.5rem;
+	.price {
+		white-space: nowrap;
 	}
-	.section-head h2 {
-		margin: 0;
+	/* Fallback widths; field-sizing (where supported) sizes them to what is typed. */
+	.yield {
+		width: 4ch;
 	}
-
-	/* Containers strip. */
-	.containers {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem 0.75rem;
-		margin: 0 0 0.5rem;
+	.product {
+		max-width: 100%;
+		min-width: 0;
+	}
+	.product-name {
+		width: 12ch;
+		max-width: 100%;
+		min-width: 0;
+	}
+	.price-input {
+		width: 5ch;
+	}
+	.ctr-name {
+		width: 9ch;
+		max-width: 100%;
+		min-width: 0;
+	}
+	@supports (field-sizing: content) {
+		.yield,
+		.product,
+		.product-name,
+		.price-input,
+		.ctr-name {
+			field-sizing: content;
+		}
+		.yield {
+			width: auto;
+			min-width: 2ch;
+			max-width: 9ch;
+		}
+		.product-name {
+			width: auto;
+			min-width: 8ch;
+		}
+		.price-input {
+			width: auto;
+			min-width: 4ch;
+		}
+		.ctr-name {
+			width: auto;
+			min-width: 4ch;
+		}
+	}
+	.head-error {
+		margin: 0 0 0.4rem;
+		font-family: system-ui, sans-serif;
 		font-size: 0.9rem;
 	}
-	.containers-label {
+
+	/* ---- Containers strip and the group headings ---- */
+	.ctrs-label {
 		color: var(--text-dim);
 	}
 	.chip {
@@ -1158,93 +1306,77 @@
 		align-items: center;
 		gap: 0.3rem;
 		max-width: 100%;
-	}
-	.dot {
-		display: inline-flex;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		width: 24px;
-		height: 24px;
-		border-radius: 50%;
-		color: var(--badge-text);
-		font-size: 0.75rem;
-		font-weight: 700;
-	}
-	.chip input {
-		width: 9rem;
 		min-width: 0;
-		min-height: 32px;
-		padding: 0.2rem 0.4rem;
 	}
-	/* Grouped view: a heading per container, then during baking. */
-	.group {
-		margin: 0 0 0.75rem;
+	.ctr-name {
+		min-height: 28px;
 	}
-	.group-head {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		padding: 0.6rem 0 0.3rem;
-		border-bottom: 1px solid var(--border);
-		font-size: 0.9rem;
-	}
-	.group-name {
-		font-weight: 600;
-	}
-	.dot.oven {
-		box-sizing: border-box;
-		border: 1.5px dashed var(--text-dim);
+	.ctr-add {
+		min-height: 28px;
+		padding: 0 0.2em;
 		background: transparent;
 		color: var(--text-dim);
-		font-size: 0.85rem;
+		font: inherit;
+		font-weight: 400;
 	}
-	.grouped .containers {
-		margin: 0 0 0.75rem;
+	.ctr-add:hover,
+	.ctr-add:focus-visible {
+		color: var(--accent);
 	}
-	.steps {
-		max-width: 40rem;
-		margin: 0 0 1rem;
-		padding-left: 1.75rem;
-		color: var(--text-dim);
+	.group {
+		margin: 0 0 0.25rem;
 	}
-	.small {
-		min-height: 32px;
-		padding: 0.2rem 0.75rem;
-		font-size: 0.9rem;
+	.group-head {
+		margin: 12px 0 2px;
+	}
+	.grouped .rc-ctrs {
+		margin: 8px 0 0;
 	}
 
-	/* The grid. Each section sets its own columns and areas. */
-	.grid {
+	/* ---- The grid. Each section sets its own columns and areas ---- */
+	.ing {
 		--cols: 4rem 4.75rem minmax(0, 1fr) 2.25rem 4.75rem 2rem;
 		--areas: 'amt unit item ctr cost rm' 'err err err err err err';
+		/* The add row's text lines up with the Item column, as in the mockup. */
+		--add-col: 3 / -1;
 	}
-	/* The recipe's own serif: ingredient rows only, not packaging, extras or the chrome. */
-	.ing .row {
-		font-family: var(--font-recipe);
-	}
-	.grid.pkg {
+	.pkg {
 		--cols: 4rem 4.75rem minmax(0, 1fr) 6.5rem 4.75rem 2rem;
 		--areas: 'amt unit item per cost rm' 'err err err err err err';
+		--add-col: 3 / -1;
 	}
-	.grid.ext {
+	.ext {
 		--cols: minmax(0, 1fr) 6.5rem 6rem 2rem;
 		--areas: 'desc per cost rm' 'err err err err';
+		--add-col: 1 / -1;
+	}
+	.cols,
+	.row,
+	.recipe-card .rc-addrow {
+		display: grid;
+		grid-template-columns: var(--cols);
+		column-gap: 0.4rem;
+		align-items: center;
 	}
 	.cols,
 	.row {
-		display: grid;
-		grid-template-columns: var(--cols);
 		grid-template-areas: var(--areas);
-		column-gap: 0.4rem;
-		align-items: center;
+	}
+	.recipe-card .rc-addrow {
+		display: grid;
+		padding-left: 0;
+		padding-right: 0;
+	}
+	.add-text {
+		grid-column: var(--add-col);
+		padding: 0 0.4rem;
 	}
 	.cols {
 		padding: 0 0 0.2rem;
 		border-bottom: 1px solid var(--border);
 		color: var(--text-dim);
 		font-family: system-ui, sans-serif;
-		font-size: 0.75rem;
+		font-size: 0.7rem;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 	}
@@ -1258,8 +1390,9 @@
 		white-space: nowrap;
 	}
 	.row {
-		padding: 0.15rem 0;
+		padding: 1px 0;
 		border-bottom: 1px dashed var(--border);
+		font-size: 0.95rem;
 	}
 	.row:focus-within {
 		background: var(--surface-alt);
@@ -1288,33 +1421,48 @@
 	.c {
 		min-width: 0;
 	}
+	/* Cells read as the row's text, with a faint box on hover and on the row being edited. */
 	.c input,
-	.c select,
 	.c :global(input) {
 		width: 100%;
-		min-height: 36px;
-		padding: 0.2rem 0.4rem;
+		min-height: 32px;
+		padding: 0.15rem 0.4rem;
 		border-color: transparent;
-		background: transparent;
+		background-color: transparent;
+		color: inherit;
 	}
-	.c input:hover,
-	.c select:hover,
-	.c :global(input:hover),
+	.c select.tl {
+		width: 100%;
+		min-height: 32px;
+		padding: 0.15rem 14px 0.15rem 0.4rem;
+	}
+	.row:hover .c input,
+	.row:hover .c :global(input),
+	.row:focus-within .c input,
+	.row:focus-within .c :global(input) {
+		border-color: var(--border);
+	}
 	.c input:focus,
-	.c select:focus,
 	.c :global(input:focus) {
 		border-color: var(--border);
-		background: var(--bg);
+		background-color: var(--bg);
 	}
 	.c [aria-invalid='true'],
 	.c :global([aria-invalid='true']) {
 		border-color: var(--warn);
+	}
+	.c select[aria-invalid='true'] {
+		outline: 1px solid var(--warn);
 	}
 	.amt input {
 		text-align: right;
 	}
 	.unit select {
 		color: var(--text-dim);
+	}
+	.per select {
+		color: var(--text-dim);
+		font-size: 0.85rem;
 	}
 	.item {
 		display: flex;
@@ -1326,15 +1474,9 @@
 		flex: 1 1 9rem;
 		min-width: 0;
 	}
-	.tag.warning {
+	.item .rc-tag {
 		margin: 0;
-		padding: 0.05rem 0.4rem;
 		border: 0;
-		border-radius: 3px;
-		background: var(--warn-soft);
-		color: var(--warn);
-		font-family: system-ui, sans-serif;
-		font-size: 0.75rem;
 		line-height: 1.35;
 	}
 	.ctr {
@@ -1366,7 +1508,8 @@
 	}
 	.row:hover .rm,
 	.row:focus-within .rm,
-	.chip .rm,
+	.chip:hover .rm,
+	.chip:focus-within .rm,
 	.rm:focus-visible {
 		opacity: 1;
 	}
@@ -1392,44 +1535,60 @@
 		margin: 0 0 0.75rem;
 	}
 
-	/* Summary: below the ingredients; beside the form, sticky, from 1100px. Any narrower and the
-	   220px column squeezes the Item column too thin to read item names. */
-	.summary {
-		margin: 1rem 0 0.25rem;
+	/* ---- Method and notes ---- */
+	.text {
+		display: block;
+		width: 100%;
+		max-width: 100%;
+		background-color: transparent;
+		color: inherit;
+		font-size: 0.95rem;
 	}
-	@media (min-width: 1100px) {
-		.editor {
-			grid-template-columns: minmax(0, 1fr) 220px;
-			column-gap: 1.5rem;
-		}
-		.summary {
-			grid-column: 2;
-			grid-row: 1 / span 20;
-			align-self: start;
-			position: sticky;
-			top: 1rem;
-			margin: 0;
-		}
+	.text:focus {
+		background-color: var(--bg);
+	}
+	.rc-steps {
+		margin-bottom: 0.5rem;
+		color: var(--text-dim);
 	}
 
+	/* ---- Side column: the live panel, then Save and Cancel (sticky from 1100px) ---- */
+	.side-col {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
+	}
+	/* Narrow: Save and Cancel come straight after the card, before the panel. */
 	.submit {
+		order: -1;
 		display: flex;
 		align-items: center;
 		gap: 1rem;
-		margin-top: 0.5rem;
-		max-width: 32rem;
+		font-family: system-ui, sans-serif;
 	}
 	.submit button {
 		flex: 1;
+		max-width: 20rem;
+	}
+	@media (min-width: 1100px) {
+		.side-col {
+			position: sticky;
+			top: 1rem;
+		}
+		.submit {
+			order: 0;
+		}
 	}
 
 	/* Touch: every control keeps a 44px target and the remove buttons stay visible. */
 	@media (pointer: coarse) {
+		.ip,
 		.c input,
-		.c select,
+		.c select.tl,
 		.c :global(input),
-		.chip input,
-		.small,
+		.ctr-add,
+		.ctr-name,
 		.rm {
 			min-height: 44px;
 		}
@@ -1447,16 +1606,19 @@
 		.cols {
 			display: none;
 		}
-		.grid,
-		.grid.pkg,
-		.grid.ext {
+		.ing,
+		.pkg,
+		.ext {
 			--cols: minmax(0, 1fr) minmax(0, 1fr);
+			--add-col: 1 / -1;
+		}
+		.ing {
 			--areas: 'amt unit' 'item item' 'ctr cost' 'rm rm' 'err err';
 		}
-		.grid.pkg {
+		.pkg {
 			--areas: 'amt unit' 'item item' 'per cost' 'rm rm' 'err err';
 		}
-		.grid.ext {
+		.ext {
 			--areas: 'desc desc' 'per cost' 'rm rm' 'err err';
 		}
 		.row {
@@ -1467,13 +1629,12 @@
 			border-radius: 8px;
 		}
 		.c input,
-		.c select,
-		.c :global(input),
-		.chip input,
-		.small {
+		.c :global(input) {
 			min-height: 44px;
 			border-color: var(--border);
-			background: var(--bg);
+		}
+		.c select.tl {
+			min-height: 44px;
 		}
 		.amt input {
 			text-align: left;
@@ -1499,13 +1660,6 @@
 		}
 		.rm-text {
 			display: inline;
-		}
-		.chip {
-			flex: 1 1 100%;
-		}
-		.chip input {
-			flex: 1;
-			width: auto;
 		}
 	}
 </style>

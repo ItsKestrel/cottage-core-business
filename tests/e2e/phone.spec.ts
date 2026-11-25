@@ -184,6 +184,19 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	await views.getByRole('button', { name: 'List', exact: true }).click();
 	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toHaveCount(0);
 
+	// The new page, in both views, with a packaging and an extra row and their add rows.
+	await check('/recipes/new');
+	await editorReady(page);
+	await expect(page.getByRole('button', { name: 'Add ingredient', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Add packaging' }).click();
+	await page.getByRole('button', { name: 'Add extra' }).click();
+	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
+	await check('/recipes/new (rows)', false);
+	await views.getByRole('button', { name: 'Grouped', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Add ingredient to During baking' })).toBeVisible();
+	await check('/recipes/new (grouped)', false);
+	await views.getByRole('button', { name: 'List', exact: true }).click();
+
 	await check('/products');
 	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
 	const fontSize = await page.evaluate(() =>

@@ -147,6 +147,28 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
+	/* The mockup's small caret beside the badge: on hover or keyboard focus, always on touch. */
+	.badge::after {
+		content: '\25BE' / '';
+		position: absolute;
+		left: 100%;
+		margin-left: 1px;
+		color: var(--text-dim);
+		font-family: system-ui, sans-serif;
+		font-size: 9px;
+		line-height: 1;
+		pointer-events: none;
+		visibility: hidden;
+	}
+	.badge:hover::after,
+	.badge:has(select:focus-visible)::after {
+		visibility: visible;
+	}
+	@media (hover: none) {
+		.badge::after {
+			visibility: visible;
+		}
+	}
 	@media (pointer: coarse) {
 		.badge {
 			width: 44px;

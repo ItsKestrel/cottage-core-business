@@ -298,6 +298,128 @@ test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', 
 	).toContainText('1: Dry mix');
 });
 
+test('the editor header is edited in place on the card', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.mouse.move(0, 0);
+
+	const nameField = page.getByLabel('Name', { exact: true });
+	await expect(nameField).toHaveAttribute('placeholder', 'Recipe name');
+	const style = (el: Element) => {
+		const s = getComputedStyle(el);
+		return { font: s.fontFamily, border: s.borderTopWidth, bg: s.backgroundColor };
+	};
+	const look = await nameField.evaluate(style);
+	expect(look.font).toContain('Georgia');
+	expect(look.border).toBe('0px');
+	expect(look.bg).toBe('rgba(0, 0, 0, 0)');
+
+	await nameField.fill('In place bars');
+	const yieldField = page.getByLabel('Makes how many (yield)');
+	await yieldField.fill('24');
+	const product = page.getByLabel('Makes product');
+	await product.selectOption({ label: 'New product...' });
+	expect((await product.evaluate(style)).border).toBe('0px');
+	await page.getByLabel('Product name').fill('In place bar');
+	await page.getByLabel('Price').fill('0.05');
+
+	// The live margin uses the settings' warning threshold (30%).
+	const first = ingredient(page, 1);
+	await first.getByLabel('Amount').fill('500');
+	await pickItem(first, 'Flour, all-purpose');
+	await expect(summary(page)).toContainText('Low margin');
+	await page.getByLabel('Price').fill('3.00');
+	await expect(summary(page)).toContainText('Margin');
+	await expect(summary(page)).not.toContainText('Low margin');
+
+	// A refused save keeps everything typed in the header and shows the error under it.
+	await yieldField.fill('');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(yieldField).toHaveAccessibleDescription(
+		'Yield must be a whole number from 1 to 10000'
+	);
+	await expect(yieldField).toHaveAttribute('aria-invalid', 'true');
+	await expect(page).toHaveURL(/\/recipes\/new$/);
+	await expect(nameField).toHaveValue('In place bars');
+	await expect(product.locator('option:checked')).toHaveText('New product...');
+	await expect(page.getByLabel('Product name')).toHaveValue('In place bar');
+	await expect(page.getByLabel('Price')).toHaveValue('3.00');
+
+	await yieldField.fill('24');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('In place bars');
+	await expect(page.getByText(/Makes 24 · Product: In place bar \(\$3\.00\)/)).toBeVisible();
+});
+
+test('the grid dropdowns look like text', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.mouse.move(0, 0);
+	const look = (el: Element) => {
+		const s = getComputedStyle(el);
+		return { appearance: s.appearance || s.webkitAppearance, bg: s.backgroundColor };
+	};
+	const unit = ingredient(page, 1).getByRole('combobox', { name: 'Unit' });
+	expect(await unit.evaluate(look)).toEqual({ appearance: 'none', bg: 'rgba(0, 0, 0, 0)' });
+	await page.getByRole('button', { name: 'Add packaging' }).click();
+	await page.mouse.move(0, 0);
+	const per = page.getByRole('group', { name: 'Packaging 1' }).getByRole('combobox', {
+		name: 'Per'
+	});
+	expect(await per.evaluate(look)).toEqual({ appearance: 'none', bg: 'rgba(0, 0, 0, 0)' });
+});
+
+test('the add control looks like a row and Enter on the last row still adds a row', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	const add = page.getByRole('button', { name: 'Add ingredient', exact: true });
+	await expect(add).toContainText('+ add ingredient (or press Enter on the last row)');
+	await expect(add).not.toHaveAttribute('data-grid-cell');
+	expect(await add.evaluate((el) => getComputedStyle(el).fontStyle)).toBe('italic');
+	await expect(page.getByRole('button', { name: 'Add packaging' })).toHaveText('+ add packaging');
+	await expect(page.getByRole('button', { name: 'Add extra' })).toHaveText('+ add extra');
+
+	await add.click();
+	await expect(ingredient(page, 2).getByLabel('Amount')).toBeFocused();
+
+	await containerCell(ingredient(page, 2)).focus();
+	await page.keyboard.press('Enter');
+	await expect(ingredient(page, 3)).toBeVisible();
+	await expect(ingredient(page, 3).getByLabel('Amount')).toBeFocused();
+	await expect(ingredient(page, 4)).toHaveCount(0);
+
+	await viewButton(page, 'Grouped').click();
+	const oven = ingredientGroup(page, 'During baking');
+	const groupAdd = oven.getByRole('button', { name: 'Add ingredient to During baking' });
+	await expect(groupAdd).toHaveText('+ add ingredient');
+	expect(await groupAdd.evaluate((el) => getComputedStyle(el).fontStyle)).toBe('italic');
+	await viewButton(page, 'List').click();
+});
+
+test('the editor has the side panel beside the card', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await editorReady(page);
+	await expect(page.getByLabel('Makes product').locator('option:checked')).toHaveText(
+		'Chocolate chip cookie ($3.00)'
+	);
+	const name = await page.getByLabel('Name', { exact: true }).boundingBox();
+	const status = await summary(page).boundingBox();
+	expect(status!.x).toBeGreaterThan(name!.x + name!.width);
+	// Save sits under the panel.
+	const save = await page.getByRole('button', { name: 'Save recipe' }).boundingBox();
+	expect(save!.x).toBeGreaterThan(name!.x + name!.width);
+	expect(save!.y).toBeGreaterThan(status!.y);
+});
+
 test('arrow keys on a closed badge never make a new container', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/recipes/new');
