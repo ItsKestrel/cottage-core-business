@@ -8,6 +8,7 @@ import {
 	getExpense,
 	lastPrices,
 	recordExpense,
+	type ExpenseDetail,
 	type ExpenseInput,
 	type OtherLineInput,
 	type StockLineInput
@@ -67,9 +68,7 @@ type Prefill = {
 };
 
 /** An earlier expense (voided or not) in the form's shape, keeping its date. */
-function prefillFrom(db: AppDb, id: string): Prefill | null {
-	const e = getExpense(db, id);
-	if (!e) return null;
+function prefillFrom(e: ExpenseDetail): Prefill {
 	// A simple expense is stored as one 'other' line with no description.
 	const simple = e.lines.length === 1 && e.lines[0].kind === 'other' && !e.lines[0].description;
 	return {
@@ -128,7 +127,7 @@ export const load: PageServerLoad = ({ url }) => {
 			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
 		),
 		prices: lastPrices(db),
-		prefill: from ? prefillFrom(db, from) : null,
+		prefill: source ? prefillFrom(source) : null,
 		// "Correct this expense": saving voids this one in the same step.
 		replacing:
 			source && !source.voided && url.searchParams.get('replace') === '1'
