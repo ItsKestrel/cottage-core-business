@@ -3,6 +3,7 @@ import type { AppDb } from '../db';
 import { items, packages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
+import { nameKey } from '../../name-key';
 import {
 	UNITS,
 	UnitConversionError,
@@ -58,9 +59,7 @@ const DIMENSIONS: Dimension[] = ['mass', 'volume', 'count'];
 
 export const ARCHIVED_NAME = 'An archived item has this name - restore it from Archived';
 
-export function nameKey(name: string): string {
-	return name.trim().replace(/\s+/g, ' ').toLowerCase();
-}
+export { nameKey };
 
 type Row = typeof items.$inferSelect;
 
