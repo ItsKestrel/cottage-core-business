@@ -7,18 +7,40 @@ export const SCAN_FORMATS: BarcodeFormat[] = ['ean_13', 'ean_8', 'upc_a', 'upc_e
 export const NO_CAMERA_HTTPS =
 	"The camera needs the app's https:// address - type the barcode instead.";
 
+export type Deduper = ((code: string, now: number) => boolean) & {
+	/** The camera turned off. Codes in view now stay in view for the next session. */
+	close(now: number): void;
+	/** The camera is reading again: codes in view at close count as just seen. */
+	reopen(now: number): void;
+};
+
 /**
  * Accepts a code once while it stays in view: a code is accepted only if that same code has not
  * been seen in the last `gapMs`. Every call updates that code's last-seen time, so two codes in
- * view at once are each accepted once, not every frame.
+ * view at once are each accepted once, not every frame. Kept across camera sessions, so a code
+ * still in view when the camera reopens is not counted again until it leaves the view.
  */
-export function createDeduper(gapMs = 1000): (code: string, now: number) => boolean {
+export function createDeduper(gapMs = 1000): Deduper {
 	const lastSeen = new Map<string, number>();
-	return (code, now) => {
+	let closedAt: number | null = null;
+	const accept = (code: string, now: number) => {
 		const prev = lastSeen.get(code);
 		lastSeen.set(code, now);
 		return prev === undefined || now - prev > gapMs;
 	};
+	return Object.assign(accept, {
+		close(now: number) {
+			closedAt ??= now;
+		},
+		reopen(now: number) {
+			if (closedAt === null) return;
+			for (const [code, seen] of lastSeen) {
+				if (closedAt - seen <= gapMs) lastSeen.set(code, now);
+				else lastSeen.delete(code);
+			}
+			closedAt = null;
+		}
+	});
 }
 
 export function cameraErrorMessage(e: unknown): string {

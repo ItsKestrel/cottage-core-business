@@ -232,10 +232,23 @@ test('Scan items opens itemized entry and the camera', async ({ page, browserNam
 	await expect(stockLines(page)).toHaveCount(1);
 	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('1');
 
+	// Reopened on the same code, still in view: it is not counted again.
+	await items(page).getByRole('button', { name: 'Scan', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+	await page.waitForTimeout(4000);
+	await expect(page.getByText('Point the camera at a barcode')).toBeVisible();
+	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('1');
+
+	// A typed code is always a deliberate scan, so it still counts.
+	await page.getByRole('button', { name: 'Done' }).click();
+	const scan = page.getByLabel('Scan or type a barcode');
+	await scan.fill('4006381333931');
+	await scan.press('Enter');
+	await expect(items(page).getByRole('status')).toHaveText('Sugar - now 2');
+
 	// Leaving the page with the camera open turns it off.
 	await items(page).getByRole('button', { name: 'Scan', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
-	await expect(items(page).getByRole('status')).toHaveText('Sugar - now 2', { timeout: 20_000 });
 	// The camera panel covers the page, so the nav link is clicked directly.
 	await page
 		.getByRole('link', { name: 'Inventory', exact: true })

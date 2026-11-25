@@ -35,6 +35,9 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// Bumped on every open and close, so a slow camera start or detect after Done is dropped.
 	let session = 0;
+	// One per scanner, not per camera session: a code still in view when the camera reopens
+	// (say, after answering "which item?") is not counted again.
+	const seen = createDeduper();
 
 	/** Hands an accepted code to the parent; returns whether the camera may stay open. */
 	function accept(code: string): boolean {
@@ -65,6 +68,7 @@
 
 	function stopCamera() {
 		session++;
+		seen.close(performance.now());
 		clearTimeout(timer);
 		timer = undefined;
 		for (const track of stream?.getTracks() ?? []) track.stop();
@@ -99,7 +103,7 @@
 			await video.play();
 			const detector = await loadDetector();
 			if (mine !== session) return;
-			const seen = createDeduper();
+			seen.reopen(performance.now());
 			let failures = 0;
 			const frame = async () => {
 				if (mine !== session || !video) return;

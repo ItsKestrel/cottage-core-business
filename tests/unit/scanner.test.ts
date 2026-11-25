@@ -56,6 +56,50 @@ describe('createDeduper', () => {
 	});
 });
 
+describe('createDeduper across camera sessions', () => {
+	it('does not count a code that was in view at close when the camera reopens on it', () => {
+		const ok = createDeduper(1000);
+		expect(ok('A', 0)).toBe(true);
+		ok.close(100);
+		// Reopened much later: the time the camera was off is not time out of view.
+		ok.reopen(60_000);
+		expect(ok('A', 60_100)).toBe(false);
+		for (let now = 60_250; now < 63_000; now += 150) expect(ok('A', now)).toBe(false);
+	});
+	it('counts it again once it has been out of view for over a second in the new session', () => {
+		const ok = createDeduper(1000);
+		ok('A', 0);
+		ok.close(0);
+		ok.reopen(60_000);
+		expect(ok('A', 61_000)).toBe(false);
+		expect(ok('A', 62_100)).toBe(true);
+	});
+	it('forgets codes that had already left the view before close', () => {
+		const ok = createDeduper(1000);
+		ok('A', 0);
+		ok('B', 4000);
+		ok.close(4100);
+		ok.reopen(60_000);
+		expect(ok('A', 60_050)).toBe(true);
+		expect(ok('B', 60_050)).toBe(false);
+	});
+	it('keeps the state of the first close when closed twice', () => {
+		const ok = createDeduper(1000);
+		ok('A', 0);
+		ok.close(100);
+		ok.close(30_000);
+		ok.reopen(60_000);
+		expect(ok('A', 60_050)).toBe(false);
+	});
+	it('accepts a new code at once after reopening', () => {
+		const ok = createDeduper(1000);
+		ok('A', 0);
+		ok.close(0);
+		ok.reopen(5000);
+		expect(ok('B', 5000)).toBe(true);
+	});
+});
+
 describe('camera messages', () => {
 	it('explains camera errors', () => {
 		expect(cameraErrorMessage(new DOMException('x', 'NotAllowedError'))).toBe(
