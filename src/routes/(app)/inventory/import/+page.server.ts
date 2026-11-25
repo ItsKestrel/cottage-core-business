@@ -11,13 +11,22 @@ import type { Actions } from './$types';
 const SIZE_ERROR = 'File is too large (256 KB maximum)';
 const EMPTY_ERROR = 'Choose a CSV file or paste its contents';
 
+/** UTF-8 when the bytes are valid UTF-8; otherwise Windows-1252, which Excel on Windows often saves. */
+function decodeCsv(bytes: Uint8Array): string {
+	try {
+		return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+	} catch {
+		return new TextDecoder('windows-1252').decode(bytes);
+	}
+}
+
 /** CSV text from the uploaded file, or the pasted text when no file was chosen. */
 async function readCsv(data: FormData): Promise<{ csv: string; error?: string }> {
 	const file = data.get('file');
 	let csv = '';
 	if (file instanceof File && file.size > 0) {
 		if (file.size > MAX_CSV_BYTES) return { csv: '', error: SIZE_ERROR };
-		csv = await file.text();
+		csv = decodeCsv(new Uint8Array(await file.arrayBuffer()));
 	} else {
 		const pasted = data.get('csv');
 		csv = typeof pasted === 'string' ? pasted : '';
