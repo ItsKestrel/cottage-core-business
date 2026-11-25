@@ -6,7 +6,7 @@
 	--border: #e6dccd;
 	--accent: #8a5a2b;
 	--accent-text: #ffffff;
-	--accent-soft: #efe2d2;
+	--accent-soft: #f7efe5;
 	--accent-2: #3f6e8c;
 	--warn: #8a5a00;
 	--warn-soft: #fff4d6;
@@ -36,14 +36,14 @@
 		--warn: #e6b366;
 		--warn-soft: #3b2c12;
 		--badge-text: #ffffff;
-		--badge-1: #8a5a2b;
-		--badge-2: #3f6e8c;
+		--badge-1: #95612e;
+		--badge-2: #427292;
 		--badge-3: #5c7a34;
-		--badge-4: #8c4a62;
+		--badge-4: #a05470;
 		--badge-5: #2f7a6e;
-		--badge-6: #7a5ca0;
-		--badge-7: #a04a2a;
-		--badge-8: #5f6470;
+		--badge-6: #7c5ea3;
+		--badge-7: #b0512e;
+		--badge-8: #676c79;
 	}
 }
 body {

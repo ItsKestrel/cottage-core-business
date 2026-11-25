@@ -10,8 +10,13 @@ function parseTokens(block: string): Record<string, string> {
 	return out;
 }
 
-const lightBlock = css.match(/:root\s*\{([^}]*)\}/)![1];
-const darkBlock = css.match(/prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/)![1];
+function block(re: RegExp, what: string): string {
+	const m = re.exec(css);
+	if (!m) throw new Error(`app.css: ${what} block not found`);
+	return m[1];
+}
+const lightBlock = block(/:root\s*\{([^}]*)\}/, 'light :root');
+const darkBlock = block(/prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/, 'dark :root');
 const themes: Record<string, Record<string, string>> = {
 	light: parseTokens(lightBlock),
 	dark: parseTokens(darkBlock)
@@ -24,8 +29,15 @@ const pairs: [string, string, number][] = [
 	['accent-text', 'accent', 4.5],
 	['warn', 'warn-soft', 4.5],
 	['warn', 'bg', 4.5],
-	['accent', 'bg', 4.5]
+	['accent', 'bg', 4.5],
+	['text-dim', 'surface-alt', 4.5],
+	['text-dim', 'accent-soft', 4.5],
+	['text', 'accent-soft', 4.5],
+	['accent', 'surface-alt', 4.5],
+	['accent', 'accent-soft', 4.5],
+	['accent-2', 'bg', 4.5]
 ];
+const badges = [1, 2, 3, 4, 5, 6, 7, 8];
 
 describe('palette', () => {
 	for (const [theme, t] of Object.entries(themes)) {
@@ -34,11 +46,15 @@ describe('palette', () => {
 				expect(contrastRatio(t[a], t[b])).toBeGreaterThanOrEqual(min);
 			});
 		}
-		for (let n = 1; n <= 8; n++) {
-			it(`${theme}: badge-text on badge-${n} >= 4.5`, () => {
-				expect(contrastRatio(t['badge-text'], t[`badge-${n}`])).toBeGreaterThanOrEqual(4.5);
-			});
-		}
+		it.each(badges)(`${theme}: badge-text on badge-%i >= 4.5`, (n) => {
+			expect(contrastRatio(t['badge-text'], t[`badge-${n}`])).toBeGreaterThanOrEqual(4.5);
+		});
+		it.each(badges.flatMap((n) => ['bg', 'surface-alt'].map((bg) => [n, bg] as const)))(
+			`${theme}: badge-%i fill against %s >= 3`,
+			(n, bg) => {
+				expect(contrastRatio(t[`badge-${n}`], t[bg])).toBeGreaterThanOrEqual(3);
+			}
+		);
 	}
 
 	it('light values match the global constraints', () => {
@@ -50,7 +66,7 @@ describe('palette', () => {
 			border: '#e6dccd',
 			accent: '#8a5a2b',
 			'accent-text': '#ffffff',
-			'accent-soft': '#efe2d2',
+			'accent-soft': '#f7efe5',
 			warn: '#8a5a00',
 			'warn-soft': '#fff4d6',
 			'accent-2': '#3f6e8c'
