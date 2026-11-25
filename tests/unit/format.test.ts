@@ -1,4 +1,4 @@
-import { formatMoney, formatUnitPrice, parseMoney } from '../../src/lib/money';
+import { formatMoney, formatUnitPrice, moneyInput, parseMoney } from '../../src/lib/money';
 import { businessDate, monthLabel, relativeTime } from '../../src/lib/dates';
 
 describe('formatMoney', () => {
@@ -53,6 +53,24 @@ describe('formatUnitPrice', () => {
 		expect(formatUnitPrice(80, 'USD')).toBe('$0.80');
 		expect(formatUnitPrice(12345.6, 'USD')).toBe('$123.46');
 		expect(formatUnitPrice(-12345.6, 'USD')).toBe('-$123.46');
+	});
+});
+
+describe('moneyInput', () => {
+	it('gives cents back as typed text that parses to the same cents', () => {
+		for (const [cents, text] of [
+			[499, '4.99'],
+			[5, '0.05'],
+			[1200, '12.00'],
+			[0, '0.00'],
+			[-150, '-1.50']
+		] as const) {
+			expect(moneyInput(cents)).toBe(text);
+			expect(parseMoney(text, { allowNegative: true })).toBe(cents);
+		}
+	});
+	it('rejects non-integer cents', () => {
+		expect(() => moneyInput(1.5)).toThrow(RangeError);
 	});
 });
 

@@ -9,12 +9,14 @@ describe('placeholder [section] load', () => {
 		expect(run('orders')).toEqual({ title: 'Orders' });
 		expect(run('batches-new')).toEqual({ title: 'Record batch' });
 	});
-	it('no longer treats inventory as a placeholder', () => {
-		try {
-			run('inventory');
-			expect.unreachable();
-		} catch (e) {
-			expect(isHttpError(e) && e.status).toBe(404);
+	it('no longer treats built sections as placeholders', () => {
+		for (const built of ['inventory', 'expenses', 'expenses-new']) {
+			try {
+				run(built);
+				expect.unreachable();
+			} catch (e) {
+				expect(isHttpError(e) && e.status).toBe(404);
+			}
 		}
 	});
 	it('throws 404 for unknown params', () => {

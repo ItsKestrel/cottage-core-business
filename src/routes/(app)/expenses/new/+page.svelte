@@ -1,0 +1,243 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { onMount, tick } from 'svelte';
+	import { downscaleImage } from '../../../../lib/image';
+	import LineEditor, { fromDraft, newStockLine, toDraft, type Line } from './LineEditor.svelte';
+	import { nameKey, type LineDraft } from './lines';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+
+	// After a failed save, restore what was sent; otherwise start from ?from= or blank.
+	// svelte-ignore state_referenced_locally
+	const start = form?.values ?? data.prefill;
+	// svelte-ignore state_referenced_locally
+	const startLines: LineDraft[] = form?.values
+		? parseLines(form.values.linesJson)
+		: (data.prefill?.lines ?? []);
+
+	function parseLines(json: string): LineDraft[] {
+		try {
+			const v: unknown = JSON.parse(json || '[]');
+			return Array.isArray(v) ? v : [];
+		} catch {
+			return [];
+		}
+	}
+
+	let amount = $state(start?.amount ?? '');
+	let payee = $state(start?.payee ?? '');
+	let committedPayee = $state(start?.payee ?? '');
+	let categoryId = $state(start?.categoryId ?? '');
+	let adjustment = $state(start?.adjustment ?? '');
+	let lines = $state<Line[]>(startLines.map(fromDraft));
+	let itemized = $state(startLines.length > 0);
+	let hydrated = $state(false);
+	let saving = $state(false);
+	let editor = $state<HTMLElement>();
+
+	onMount(() => (hydrated = true));
+
+	const v = $derived(form?.values);
+	const payeeId = $derived(data.payees.find((p) => p.key === nameKey(committedPayee))?.id ?? null);
+	const linesJson = $derived(itemized ? JSON.stringify(lines.map(toDraft)) : '[]');
+	const showCategory = $derived(!itemized || lines.length === 0);
+
+	async function addItems() {
+		itemized = true;
+		if (lines.length === 0) lines.push(newStockLine(0));
+		await tick();
+		editor?.querySelector('select')?.focus();
+	}
+</script>
+
+<svelte:head><title>Add expense</title></svelte:head>
+
+<h1>Add expense</h1>
+
+<form
+	method="post"
+	enctype="multipart/form-data"
+	use:enhance={async ({ formData }) => {
+		saving = true;
+		const file = formData.get('receipt');
+		if (file instanceof File && file.size > 0) formData.set('receipt', await downscaleImage(file));
+		formData.set('linesJson', linesJson);
+		return async ({ update, result, formElement }) => {
+			// Keep everything typed (and the chosen photo) when the save is refused.
+			await update({ reset: false });
+			saving = false;
+			if (result.type === 'failure') {
+				await tick();
+				formElement.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
+			}
+		};
+	}}
+>
+	<label>
+		Date
+		<input
+			name="spentOn"
+			type="date"
+			max={data.today}
+			required
+			value={v?.spentOn || data.prefill?.spentOn || data.today}
+		/>
+	</label>
+	{#if form?.fields?.spentOn}<p role="alert">{form.fields.spentOn}</p>{/if}
+
+	<label>
+		Amount
+		<input
+			name="amount"
+			inputmode="decimal"
+			autocomplete="off"
+			placeholder="0.00"
+			required
+			bind:value={amount}
+		/>
+	</label>
+	{#if form?.fields?.amount}<p role="alert">{form.fields.amount}</p>{/if}
+
+	{#if showCategory}
+		<label>
+			Category
+			<select name="categoryId" required bind:value={categoryId}>
+				<option value="" disabled>Choose a category</option>
+				{#each data.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+			</select>
+		</label>
+		{#if form?.fields?.category}<p role="alert">{form.fields.category}</p>{/if}
+	{/if}
+
+	<label>
+		Paid to
+		<input
+			name="payee"
+			list="payees"
+			autocomplete="off"
+			required
+			bind:value={payee}
+			onchange={() => (committedPayee = payee)}
+			onblur={() => (committedPayee = payee)}
+		/>
+		<datalist id="payees">
+			{#each data.payees as p (p.id)}<option value={p.name}></option>{/each}
+		</datalist>
+	</label>
+	{#if form?.fields?.payee}<p role="alert">{form.fields.payee}</p>{/if}
+
+	<details open={!!(start?.paymentMethod || start?.note)}>
+		<summary>More details</summary>
+		<label>
+			Payment method
+			<input
+				name="paymentMethod"
+				list="payment-methods"
+				autocomplete="off"
+				value={v?.paymentMethod ?? data.prefill?.paymentMethod ?? ''}
+			/>
+			<datalist id="payment-methods">
+				{#each data.paymentMethods as m (m)}<option value={m}></option>{/each}
+			</datalist>
+		</label>
+		<label>
+			Note
+			<textarea name="note" rows="2" value={v?.note ?? data.prefill?.note ?? ''}></textarea>
+		</label>
+	</details>
+
+	<label>
+		Receipt photo <small>(optional)</small>
+		<input name="receipt" type="file" accept="image/*" />
+	</label>
+	{#if form?.fields?.receipt}<p role="alert">{form.fields.receipt}</p>{/if}
+
+	<input type="hidden" name="linesJson" value={linesJson} />
+	{#if form?.fields?.lines}<p role="alert">{form.fields.lines}</p>{/if}
+
+	{#if itemized}
+		<section class="items" bind:this={editor} aria-label="Items from this purchase">
+			<h2>Items from this purchase</h2>
+			<LineEditor
+				bind:lines
+				bind:adjustment
+				{amount}
+				{payeeId}
+				items={data.items}
+				packages={data.packages}
+				categories={data.categories}
+				prices={data.prices}
+				currency={data.currency}
+				fields={form?.fields}
+			/>
+		</section>
+	{:else if hydrated}
+		<!-- Needs the page's script, so it only appears once that has loaded. -->
+		<button type="button" class="alt" onclick={addItems}>Add items from this purchase</button>
+	{/if}
+
+	<div class="submit">
+		<button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save expense'}</button>
+		<a class="textlink" href="/">Cancel</a>
+	</div>
+</form>
+
+<style>
+	form {
+		max-width: 32rem;
+	}
+	form input:not([type='hidden']),
+	form select,
+	form textarea {
+		width: 100%;
+		max-width: 100%;
+	}
+	input[type='file'] {
+		min-height: 44px;
+		padding: 0.5rem 0;
+		border: 0;
+	}
+	input[type='file']::file-selector-button {
+		min-height: 44px;
+		margin-right: 0.75rem;
+		padding: 0 1rem;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		background: var(--surface-alt);
+		color: var(--text);
+		font: inherit;
+	}
+	small {
+		color: var(--text-dim);
+	}
+	summary {
+		padding: 0.7rem 0;
+		cursor: pointer;
+	}
+	details {
+		margin-bottom: 0.75rem;
+	}
+	[role='alert'] {
+		margin: -0.5rem 0 0.75rem;
+	}
+	h2 {
+		font-size: 1rem;
+		margin: 0.5rem 0;
+	}
+	.alt {
+		width: 100%;
+		margin-bottom: 0.75rem;
+		background: var(--accent-soft);
+		color: var(--text);
+	}
+	.submit {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		margin-top: 0.5rem;
+	}
+	.submit button {
+		flex: 1;
+	}
+</style>

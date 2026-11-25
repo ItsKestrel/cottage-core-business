@@ -1,0 +1,271 @@
+import { fail, redirect } from '@sveltejs/kit';
+import { isNotNull } from 'drizzle-orm';
+import { getDb, type AppDb } from '../../../../lib/server/db';
+import { expenses } from '../../../../lib/server/db/schema';
+import { ValidationError } from '../../../../lib/server/errors';
+import { listExpenseCategories } from '../../../../lib/server/expenses/categories';
+import {
+	getExpense,
+	lastPrices,
+	recordExpense,
+	type ExpenseInput,
+	type OtherLineInput,
+	type StockLineInput
+} from '../../../../lib/server/expenses/expenses';
+import { listPayees } from '../../../../lib/server/expenses/payees';
+import { MAX_RECEIPT_BYTES, receiptsDir } from '../../../../lib/server/expenses/receipts';
+import { str } from '../../../../lib/server/inventory/form';
+import {
+	listItems,
+	listPackages,
+	nameKey,
+	type ItemKind
+} from '../../../../lib/server/inventory/items';
+import { getSettings } from '../../../../lib/server/settings';
+import { businessDate } from '../../../../lib/dates';
+import { moneyInput, parseMoney } from '../../../../lib/money';
+import { UNITS, unitsFor, type UnitId } from '../../../../lib/units';
+import type { LineDraft } from './lines';
+import type { Actions, PageServerLoad } from './$types';
+
+const PAYMENT_METHODS = ['Cash', 'Card', 'Check', 'Bank transfer'];
+const LINES_ERROR = 'Something went wrong with the items - try again';
+
+function todayIn(timeZone: string): string {
+	const d = businessDate(new Date(), timeZone);
+	return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+}
+
+/** The defaults, then any other method used before, each once whatever its case. */
+function paymentMethods(db: AppDb): string[] {
+	const used = db
+		.selectDistinct({ m: expenses.paymentMethod })
+		.from(expenses)
+		.where(isNotNull(expenses.paymentMethod))
+		.all()
+		.map((r) => r.m!)
+		.sort((a, b) => a.localeCompare(b, 'en'));
+	const out = [...PAYMENT_METHODS];
+	const seen = new Set(out.map(nameKey));
+	for (const m of used) {
+		if (seen.has(nameKey(m))) continue;
+		seen.add(nameKey(m));
+		out.push(m);
+	}
+	return out;
+}
+
+type Prefill = {
+	spentOn: string;
+	amount: string;
+	categoryId: string;
+	payee: string;
+	paymentMethod: string;
+	note: string;
+	adjustment: string;
+	lines: LineDraft[];
+};
+
+/** An earlier expense (voided or not) in the form's shape, dated today. */
+function prefillFrom(db: AppDb, id: string, today: string): Prefill | null {
+	const e = getExpense(db, id);
+	if (!e) return null;
+	// A simple expense is stored as one 'other' line with no description.
+	const simple = e.lines.length === 1 && e.lines[0].kind === 'other' && !e.lines[0].description;
+	return {
+		spentOn: today,
+		amount: moneyInput(e.amountCents),
+		categoryId: simple ? e.lines[0].categoryId : '',
+		payee: e.payee.name,
+		paymentMethod: e.paymentMethod ?? '',
+		note: e.note ?? '',
+		adjustment: e.adjustmentCents ? moneyInput(e.adjustmentCents) : '',
+		lines: simple
+			? []
+			: e.lines.map((l): LineDraft =>
+					l.kind === 'stock'
+						? {
+								kind: 'stock',
+								itemId: l.itemId ?? undefined,
+								packageId: l.packageId ?? undefined,
+								count: String(l.count ?? 1),
+								price: moneyInput(l.priceEachCents ?? 0)
+							}
+						: {
+								kind: 'other',
+								description: l.description ?? '',
+								categoryId: l.categoryId,
+								amount: moneyInput(l.lineCents)
+							}
+				)
+	};
+}
+
+export const load: PageServerLoad = ({ url }) => {
+	const db = getDb();
+	const s = getSettings(db);
+	const today = todayIn(s?.timezone ?? 'UTC');
+	const items = listItems(db);
+	const from = url.searchParams.get('from');
+	return {
+		today,
+		currency: s?.currency ?? 'USD',
+		categories: listExpenseCategories(db).map((c) => ({ id: c.id, name: c.name })),
+		payees: listPayees(db).map((p) => ({ ...p, key: nameKey(p.name) })),
+		paymentMethods: paymentMethods(db),
+		items: items.map((i) => ({
+			id: i.id,
+			name: i.name,
+			kind: i.kind,
+			// The item's own unit first, so a new size defaults to it.
+			units: [i.displayUnit, ...unitsFor(i).filter((u) => u !== i.displayUnit)].map((u) => ({
+				id: u,
+				label: UNITS[u].label
+			}))
+		})),
+		packages: items.flatMap((i) =>
+			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
+		),
+		prices: lastPrices(db),
+		prefill: from ? prefillFrom(db, from, today) : null
+	};
+};
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isObj = (v: unknown): v is Record<string, unknown> =>
+	typeof v === 'object' && v !== null && !Array.isArray(v);
+const optStr = (v: unknown) => v === undefined || isStr(v);
+
+function isDraft(v: unknown): v is LineDraft {
+	if (!isObj(v)) return false;
+	if (v.kind === 'other') return isStr(v.description) && isStr(v.categoryId) && isStr(v.amount);
+	if (v.kind !== 'stock') return false;
+	const { newItem, newPackage } = v;
+	return (
+		optStr(v.itemId) &&
+		optStr(v.packageId) &&
+		isStr(v.count) &&
+		isStr(v.price) &&
+		(newItem === undefined || (isObj(newItem) && isStr(newItem.name) && isStr(newItem.kind))) &&
+		(newPackage === undefined ||
+			(isObj(newPackage) && isStr(newPackage.size) && isStr(newPackage.unit)))
+	);
+}
+
+/** Blank or anything that is not a number becomes NaN, which the service rejects. */
+const number = (s: string) => (s.trim() === '' ? NaN : Number(s));
+
+/** Parses typed money, recording a RangeError under `field`; NaN makes the service refuse the save. */
+function money(
+	text: string,
+	field: string,
+	fields: Record<string, string>,
+	opts: { allowNegative?: boolean; blank: number }
+): number {
+	try {
+		return parseMoney(text, opts) ?? opts.blank;
+	} catch (e) {
+		if (!(e instanceof RangeError)) throw e;
+		fields[field] = e.message;
+		return NaN;
+	}
+}
+
+function toLine(
+	d: LineDraft,
+	i: number,
+	fields: Record<string, string>
+): StockLineInput | OtherLineInput {
+	if (d.kind === 'other') {
+		return {
+			kind: 'other',
+			description: d.description,
+			categoryId: d.categoryId,
+			amountCents: money(d.amount, `lines.${i}.amount`, fields, { blank: NaN })
+		};
+	}
+	return {
+		kind: 'stock',
+		itemId: d.itemId || undefined,
+		newItem: d.newItem
+			? {
+					name: d.newItem.name,
+					// The service rejects anything that is not a kind.
+					itemKind: d.newItem.kind as ItemKind
+				}
+			: undefined,
+		packageId: d.packageId || undefined,
+		newPackage: d.newPackage
+			? { size: number(d.newPackage.size), unit: d.newPackage.unit as UnitId }
+			: undefined,
+		count: number(d.count),
+		priceEachCents: money(d.price, `lines.${i}.price`, fields, { blank: NaN })
+	};
+}
+
+export const actions: Actions = {
+	default: async ({ request, locals }) => {
+		const data = await request.formData();
+		const values = {
+			spentOn: str(data, 'spentOn'),
+			amount: str(data, 'amount'),
+			categoryId: str(data, 'categoryId'),
+			payee: str(data, 'payee'),
+			paymentMethod: str(data, 'paymentMethod'),
+			note: str(data, 'note'),
+			adjustment: str(data, 'adjustment'),
+			linesJson: str(data, 'linesJson')
+		};
+		const fields: Record<string, string> = {};
+		const refuse = (errors: Record<string, string>) => fail(400, { fields: errors, values });
+
+		let drafts: LineDraft[] = [];
+		try {
+			const parsed: unknown = values.linesJson ? JSON.parse(values.linesJson) : [];
+			if (!Array.isArray(parsed) || !parsed.every(isDraft)) throw new SyntaxError();
+			drafts = parsed;
+		} catch {
+			return refuse({ lines: LINES_ERROR });
+		}
+
+		// Check the size before reading, so an oversized photo never fills memory.
+		const file = data.get('receipt');
+		let receipt: Uint8Array | null = null;
+		if (file instanceof File && file.size > 0) {
+			if (file.size > MAX_RECEIPT_BYTES) return refuse({ receipt: 'Photo must be 10 MB or less' });
+			receipt = new Uint8Array(await file.arrayBuffer());
+		}
+
+		// A blank amount is 0 so the service says it must be more than 0.
+		const input: ExpenseInput = {
+			spentOn: values.spentOn,
+			amountCents: money(values.amount, 'amount', fields, { blank: 0 }),
+			categoryId: values.categoryId || null,
+			payee: values.payee,
+			paymentMethod: values.paymentMethod,
+			note: values.note,
+			adjustmentCents: money(values.adjustment, 'adjustment', fields, {
+				allowNegative: true,
+				blank: 0
+			}),
+			lines: drafts.map((d, i) => toLine(d, i, fields)),
+			receipt,
+			userId: locals.user?.id ?? null
+		};
+
+		const db = getDb();
+		const s = getSettings(db);
+		let id: string;
+		try {
+			// Any money that failed to parse is NaN here, so this throws rather than saves.
+			id = recordExpense(db, input, {
+				timeZone: s?.timezone ?? 'UTC',
+				receiptsDir: receiptsDir()
+			}).id;
+		} catch (e) {
+			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
+			throw e;
+		}
+		redirect(303, `/expenses/${id}?saved=1`);
+	}
+};

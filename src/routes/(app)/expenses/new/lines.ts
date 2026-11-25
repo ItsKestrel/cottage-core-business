@@ -1,0 +1,26 @@
+// Shared by the page and its server: the shape of one line in the hidden linesJson field.
+// Money and other typed numbers stay as the text the person typed; the server parses them.
+
+export type ItemKind = 'ingredient' | 'packaging' | 'supply';
+
+export type StockDraft = {
+	kind: 'stock';
+	itemId?: string;
+	newItem?: { name: string; kind: ItemKind };
+	packageId?: string;
+	newPackage?: { size: string; unit: string };
+	count: string;
+	price: string;
+};
+
+export type OtherDraft = {
+	kind: 'other';
+	description: string;
+	categoryId: string;
+	amount: string;
+};
+
+export type LineDraft = StockDraft | OtherDraft;
+
+/** Same rules as the server's nameKey, so a typed payee matches a remembered one. */
+export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();

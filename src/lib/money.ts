@@ -33,3 +33,10 @@ export function parseMoney(text: string, opts: { allowNegative?: boolean } = {})
 	if (!Number.isSafeInteger(cents)) throw new RangeError('Enter an amount like 4.99');
 	return m[1] ? -cents : cents;
 }
+
+/** Integer cents as the text a person would type into a money field, e.g. 499 -> '4.99'. */
+export function moneyInput(cents: number): string {
+	if (!Number.isInteger(cents)) throw new RangeError('cents must be an integer');
+	const abs = Math.abs(cents);
+	return `${cents < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}

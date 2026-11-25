@@ -1,0 +1,347 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isRedirect } from '@sveltejs/kit';
+import { count } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createOwner } from '../../src/lib/server/users';
+import { expenses } from '../../src/lib/server/db/schema';
+import { addPackage, createItem } from '../../src/lib/server/inventory/items';
+import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
+import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
+import { businessDate } from '../../src/lib/dates';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions, load } from '../../src/routes/(app)/expenses/new/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+let ownerId: string;
+let dataDir: string;
+let flour: { id: string; pkg: string };
+
+const cat = (name: string) => listExpenseCategories(db).find((c) => c.name === name)!.id;
+
+function today(): string {
+	const d = businessDate(new Date(), 'UTC');
+	return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+}
+
+function post(values: Record<string, string>, receipt?: File) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	if (receipt) fd.set('receipt', receipt);
+	return (actions.default as unknown as Fn)({
+		request: new Request('http://localhost/expenses/new', { method: 'POST', body: fd }),
+		locals: { user: { id: ownerId } }
+	});
+}
+
+/** Runs the action and returns the redirect location, failing if it did not redirect. */
+async function saved(values: Record<string, string>, receipt?: File): Promise<string> {
+	try {
+		const r = await post(values, receipt);
+		throw new Error('expected a redirect, got ' + JSON.stringify(r));
+	} catch (e) {
+		if (!isRedirect(e)) throw e;
+		expect(e.status).toBe(303);
+		return e.location;
+	}
+}
+
+const idFrom = (location: string) => /^\/expenses\/([0-9a-f-]{36})\?saved=1$/.exec(location)![1];
+
+const page = (query = '') =>
+	(load as unknown as Fn)({ url: new URL('http://localhost/expenses/new' + query) });
+
+beforeEach(async () => {
+	db = openDb(':memory:');
+	dataDir = mkdtempSync(join(tmpdir(), 'expense-new-'));
+	process.env.DATA_DIR = dataDir;
+	ownerId = (
+		await createOwner(db, {
+			username: 'quinn',
+			displayName: 'Quinn',
+			password: 'password123',
+			pin: '1234',
+			businessName: 'Quinn Bakes',
+			currency: 'USD',
+			timezone: 'UTC'
+		})
+	).id;
+	const item = createItem(db, {
+		name: 'Flour',
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'lb'
+	});
+	flour = { id: item.id, pkg: addPackage(db, item.id, { size: 25, unit: 'lb' }).id };
+});
+
+afterEach(() => {
+	rmSync(dataDir, { recursive: true, force: true });
+	delete process.env.DATA_DIR;
+});
+
+describe('add expense action', () => {
+	it('saves a simple expense and redirects to it', async () => {
+		const location = await saved({
+			spentOn: '',
+			amount: '12.50',
+			categoryId: cat('Equipment'),
+			payee: 'Target'
+		});
+		const e = getExpense(db, idFrom(location))!;
+		expect(e.amountCents).toBe(1250);
+		expect(e.payee.name).toBe('Target');
+		expect(e.lines).toHaveLength(1);
+		expect(e.lines[0].categoryName).toBe('Equipment');
+	});
+
+	it('saves an itemized expense and spreads the tax onto the line', async () => {
+		const location = await saved({
+			amount: '13.29',
+			payee: 'Costco',
+			adjustment: '0.80',
+			linesJson: JSON.stringify([
+				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '1', price: '12.49' }
+			])
+		});
+		const e = getExpense(db, idFrom(location))!;
+		expect(e.lines).toHaveLength(1);
+		expect(e.lines[0]).toMatchObject({ lineCents: 1249, allocatedCents: 1329, count: 1 });
+		expect(e.adjustmentCents).toBe(80);
+	});
+
+	it('saves a new item and size typed on a line', async () => {
+		const location = await saved({
+			amount: '4.00',
+			payee: 'Walmart',
+			linesJson: JSON.stringify([
+				{
+					kind: 'stock',
+					newItem: { name: 'Sugar', kind: 'ingredient' },
+					newPackage: { size: '4', unit: 'lb' },
+					count: '2',
+					price: '1.75'
+				},
+				{ kind: 'other', description: 'Paper towels', categoryId: cat('Supplies'), amount: '.5' }
+			])
+		});
+		const e = getExpense(db, idFrom(location))!;
+		expect(e.lines.map((l) => [l.itemName, l.packageLabel, l.lineCents])).toEqual([
+			['Sugar', '4 lb', 350],
+			[null, null, 50]
+		]);
+	});
+
+	it('rejects an amount typed with a comma', async () => {
+		const r = await post({ amount: '4,99', categoryId: cat('Equipment'), payee: 'Target' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.amount).toMatch(/like 4.99/);
+		expect(r.data.values.amount).toBe('4,99');
+	});
+
+	it('maps a bad line price to that line', async () => {
+		const r = await post({
+			amount: '10',
+			payee: 'Costco',
+			adjustment: '-1.5x',
+			linesJson: JSON.stringify([
+				{ kind: 'other', description: 'Tape', categoryId: cat('Supplies'), amount: '2' },
+				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '1', price: '4.999' }
+			])
+		});
+		expect(r.status).toBe(400);
+		expect(r.data.fields['lines.1.price']).toBe('Enter an amount like 4.99');
+		expect(r.data.fields.adjustment).toBe('Enter an amount like 4.99');
+		expect(r.data.fields['lines.0.amount']).toBeUndefined();
+	});
+
+	it('rejects malformed lines', async () => {
+		for (const linesJson of ['{', '{}', '[{"kind":"stock","count":"1"}]', '[null]']) {
+			const r = await post({ amount: '10', payee: 'Costco', linesJson });
+			expect(r.status).toBe(400);
+			expect(r.data.fields.lines).toBe('Something went wrong with the items - try again');
+			expect(r.data.values.linesJson).toBe(linesJson);
+		}
+	});
+
+	it('rejects a text file as the receipt and keeps the typed values', async () => {
+		const r = await post(
+			{ amount: '12.50', categoryId: cat('Equipment'), payee: 'Target', note: 'Mixer' },
+			new File(['not a photo at all'], 'receipt.jpg', { type: 'image/jpeg' })
+		);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.receipt).toBe('Choose a photo (JPEG, PNG, WebP or HEIC)');
+		expect(r.data.values).toMatchObject({ payee: 'Target', amount: '12.50', note: 'Mixer' });
+	});
+
+	it('rejects a photo over 10 MB without reading it', async () => {
+		const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.jpg', {
+			type: 'image/jpeg'
+		});
+		const r = await post({ amount: '12.50', categoryId: cat('Equipment'), payee: 'Target' }, big);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.receipt).toBe('Photo must be 10 MB or less');
+		expect(getExpenseCount()).toBe(0);
+	});
+
+	it('stores a receipt photo and treats an empty file as none', async () => {
+		const withPhoto = await saved(
+			{ amount: '3', categoryId: cat('Equipment'), payee: 'Target' },
+			new File([JPEG], 'r.jpg', { type: 'image/jpeg' })
+		);
+		expect(getExpense(db, idFrom(withPhoto))!.receiptMime).toBe('image/jpeg');
+		expect(readdirSync(join(dataDir, 'receipts'))).toHaveLength(1);
+
+		const empty = await saved(
+			{ amount: '3', categoryId: cat('Equipment'), payee: 'Target' },
+			new File([], '', { type: 'application/octet-stream' })
+		);
+		expect(getExpense(db, idFrom(empty))!.receiptFile).toBeNull();
+	});
+
+	it('requires a category for a simple expense', async () => {
+		const r = await post({ amount: '5', payee: 'Target' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.category).toBe('Choose a category');
+		expect(existsSync(join(dataDir, 'receipts'))).toBe(false);
+	});
+});
+
+function getExpenseCount(): number {
+	return db.select({ n: count() }).from(expenses).get()!.n;
+}
+
+describe('add expense load', () => {
+	it('lists what the form needs', async () => {
+		const data = await page();
+		expect(data.today).toBe(today());
+		expect(data.currency).toBe('USD');
+		expect(data.prefill).toBeNull();
+		expect(data.categories.map((c: { name: string }) => c.name)).toContain('Equipment');
+		expect(data.paymentMethods).toEqual(['Cash', 'Card', 'Check', 'Bank transfer']);
+		expect(data.items).toEqual([
+			{
+				id: flour.id,
+				name: 'Flour',
+				kind: 'ingredient',
+				units: expect.arrayContaining([{ id: 'lb', label: 'lb' }])
+			}
+		]);
+		expect(data.items[0].units[0].id).toBe('lb');
+		expect(data.packages).toEqual([{ id: flour.pkg, itemId: flour.id, label: '25 lb' }]);
+	});
+
+	it('remembers payees, payment methods and prices', async () => {
+		recordExpense(
+			db,
+			{
+				spentOn: '',
+				amountCents: 1249,
+				categoryId: null,
+				payee: '  Costco  Wholesale',
+				paymentMethod: 'Venmo',
+				lines: [
+					{
+						kind: 'stock',
+						itemId: flour.id,
+						packageId: flour.pkg,
+						count: 1,
+						priceEachCents: 1249
+					}
+				],
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		);
+		const data = await page();
+		expect(data.payees).toEqual([
+			{ id: expect.any(String), name: 'Costco Wholesale', key: 'costco wholesale' }
+		]);
+		expect(data.paymentMethods).toEqual(['Cash', 'Card', 'Check', 'Bank transfer', 'Venmo']);
+		expect(data.prices).toEqual(
+			expect.arrayContaining([
+				{ packageId: flour.pkg, payeeId: data.payees[0].id, priceEachCents: 1249 },
+				{ packageId: flour.pkg, payeeId: null, priceEachCents: 1249 }
+			])
+		);
+	});
+
+	it('prefills from an earlier, voided expense with today as the date', async () => {
+		const { id } = recordExpense(
+			db,
+			{
+				spentOn: '2026-01-05',
+				amountCents: 2000,
+				categoryId: null,
+				payee: 'Costco',
+				paymentMethod: 'Card',
+				note: 'Big trip',
+				adjustmentCents: -10,
+				lines: [
+					{
+						kind: 'stock',
+						itemId: flour.id,
+						packageId: flour.pkg,
+						count: 2,
+						priceEachCents: 499
+					},
+					{ kind: 'other', description: 'Foil', categoryId: cat('Supplies'), amountCents: 305 }
+				],
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		);
+		voidExpense(db, id, 'Typo', Date.now());
+		const data = await page('?from=' + id);
+		expect(data.prefill).toEqual({
+			spentOn: today(),
+			amount: '20.00',
+			categoryId: '',
+			payee: 'Costco',
+			paymentMethod: 'Card',
+			note: 'Big trip',
+			adjustment: '-0.10',
+			lines: [
+				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '2', price: '4.99' },
+				{ kind: 'other', description: 'Foil', categoryId: cat('Supplies'), amount: '3.05' }
+			]
+		});
+	});
+
+	it('prefills a simple expense with its category and no lines', async () => {
+		const { id } = recordExpense(
+			db,
+			{
+				spentOn: '',
+				amountCents: 1250,
+				categoryId: cat('Equipment'),
+				payee: 'Target',
+				lines: [],
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		);
+		const data = await page('?from=' + id);
+		expect(data.prefill).toMatchObject({
+			amount: '12.50',
+			categoryId: cat('Equipment'),
+			adjustment: '',
+			paymentMethod: '',
+			lines: []
+		});
+	});
+
+	it('ignores an unknown ?from id', async () => {
+		expect((await page('?from=nope')).prefill).toBeNull();
+	});
+});
