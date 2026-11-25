@@ -8,6 +8,7 @@
 	--accent-text: #ffffff;
 	--accent-soft: #d5e6dc;
 	--warn: #9a5200;
+	--warn-soft: #fdf0dc;
 	color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -21,6 +22,7 @@
 		--accent-text: #0b140f;
 		--accent-soft: #28382f;
 		--warn: #e0a15a;
+		--warn-soft: #3a2a14;
 	}
 }
 body {
@@ -87,6 +89,14 @@ button {
 }
 [role='alert'] {
 	color: var(--warn);
+}
+/* A heads-up, not an error: amber box, body-coloured text. */
+.warning {
+	color: var(--text);
+	background: var(--warn-soft);
+	border-left: 4px solid var(--warn);
+	border-radius: 6px;
+	padding: 0.5rem 0.75rem;
 }
 
 /* Print: hide the app shell navigation so pages such as the shopping list print cleanly. */

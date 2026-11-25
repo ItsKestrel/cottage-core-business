@@ -1,0 +1,180 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page: Page, username: string, password: string) {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+}
+
+const ingredient = (page: Page, n: number) => page.getByRole('group', { name: `Ingredient ${n}` });
+const summary = (page: Page) => page.getByRole('status', { name: 'Recipe cost' });
+const beforeYouBake = (page: Page) => page.getByRole('region', { name: 'Before you bake' });
+const FLOUR_CUP = 'Flour, all-purpose: Add how much 1 cup weighs to use volume units for this item';
+
+async function openRecipe(page: Page, name: string) {
+	await page.goto('/recipes');
+	await page.getByRole('link', { name: new RegExp(`^${name}`) }).click();
+	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+test('a recipe with containers costs itself live and saves', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.getByRole('link', { name: 'Recipes', exact: true }).first().click();
+	await page.getByRole('link', { name: 'New recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/new$/);
+
+	await page.getByLabel('Name', { exact: true }).fill('Chocolate chip cookies');
+	await page.getByLabel('Makes how many (yield)').fill('24');
+	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
+	await expect(page.getByLabel('Product name')).toHaveValue('Chocolate chip cookies');
+	await page.getByLabel('Product name').fill('Chocolate chip cookie');
+	await page.getByLabel('Price').fill('3.00');
+
+	await page.getByRole('button', { name: 'Add container' }).click();
+	await expect(page.getByLabel('Container 1 name')).toBeFocused();
+	await page.getByLabel('Container 1 name').fill('Dry mix');
+
+	const flour = ingredient(page, 1);
+	await flour
+		.getByRole('combobox', { name: 'Item', exact: true })
+		.selectOption({ label: 'Flour, all-purpose' });
+	await flour.getByLabel('Amount').fill('500');
+	await flour.getByRole('combobox', { name: 'Unit' }).selectOption('g');
+	await flour
+		.getByRole('combobox', { name: 'Container', exact: true })
+		.selectOption({ label: '1: Dry mix' });
+
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	const sugar = ingredient(page, 2);
+	await sugar.getByRole('combobox', { name: 'Item', exact: true }).selectOption({ label: 'Sugar' });
+	await sugar.getByLabel('Amount').fill('200');
+	await sugar.getByRole('combobox', { name: 'Unit' }).selectOption('g');
+	await sugar
+		.getByRole('combobox', { name: 'Container', exact: true })
+		.selectOption({ label: 'New container...' });
+	await expect(page.getByLabel('Container 2 name')).toBeFocused();
+	await page.getByLabel('Container 2 name').fill('Sugar');
+	await expect(
+		sugar.getByRole('combobox', { name: 'Container', exact: true }).locator('option:checked')
+	).toHaveText('2: Sugar');
+
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	const chips = ingredient(page, 3);
+	await chips
+		.getByRole('combobox', { name: 'Item', exact: true })
+		.selectOption({ label: 'Chocolate chips' });
+	await chips.getByLabel('Amount').fill('12');
+	await chips.getByRole('combobox', { name: 'Unit' }).selectOption('oz');
+	await expect(
+		chips.getByRole('combobox', { name: 'Container', exact: true }).locator('option:checked')
+	).toHaveText('During baking');
+
+	await page.getByRole('button', { name: 'Add extra' }).click();
+	const gas = page.getByRole('group', { name: 'Extra 1' });
+	await gas.getByLabel('Description').fill('Oven gas');
+	await gas.getByLabel('Cost').fill('0.50');
+
+	// round(500*499/2267.96 + 200*320/1814.37 + 350 + 50) = round(110.01 + 35.27 + 350 + 50) = 545
+	await expect(summary(page)).toContainText('Batch cost');
+	await expect(summary(page)).toContainText('$5.45');
+
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chocolate chip cookies');
+	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: '2: Sugar' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
+	await expect(
+		page.getByRole('link', { name: 'Chocolate chip cookie', exact: true })
+	).toBeVisible();
+	await expect(page.getByText('$5.45')).toBeVisible();
+});
+
+test('a unit with no conversion yet saves with a warning, and adding it clears the warning', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	const recipeUrl = page.url();
+
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	const flour = ingredient(page, 1);
+	await flour.getByLabel('Amount').fill('2');
+	await flour.getByRole('combobox', { name: 'Unit' }).selectOption('cup');
+	await expect(flour.locator('.warning')).toContainText(FLOUR_CUP);
+	await expect(summary(page)).toContainText(
+		'Cost incomplete - Flour, all-purpose have no cost yet'
+	);
+
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(recipeUrl);
+	const toast = page.getByRole('status').filter({ hasText: 'check before baking' });
+	await expect(toast).toContainText('Recipe saved - check before baking');
+	await expect(toast).toContainText(FLOUR_CUP);
+	await expect(beforeYouBake(page)).toContainText(FLOUR_CUP);
+	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
+
+	await page.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(page.getByText('check before baking')).toHaveCount(0);
+	await expect(beforeYouBake(page)).toContainText(FLOUR_CUP);
+
+	await beforeYouBake(page).getByRole('link', { name: FLOUR_CUP }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Flour, all-purpose' })).toBeVisible();
+	await page.getByLabel('1 cup weighs (g)').fill('120');
+	const saved = page.waitForResponse((r) => r.url().includes('/save') && r.ok());
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await saved;
+
+	await page.goto(recipeUrl);
+	await expect(page.getByRole('heading', { name: 'Cost', exact: true })).toBeVisible();
+	await expect(page.getByText(FLOUR_CUP)).toHaveCount(0);
+	await expect(page.getByText('Cost incomplete')).toHaveCount(0);
+
+	// Back to the original amount, so later tests see it.
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await ingredient(page, 1).getByLabel('Amount').fill('500');
+	await ingredient(page, 1).getByRole('combobox', { name: 'Unit' }).selectOption('g');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(recipeUrl);
+	await expect(page.getByText('$5.45')).toBeVisible();
+});
+
+const noSideScroll = (page: Page) =>
+	expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+		.toBeLessThanOrEqual(0);
+
+test('a recipe can use an ingredient you have not bought yet', async ({ page }) => {
+	// At phone width, so the editor, the recipe page and the toast must fit without side scrolling.
+	await page.setViewportSize({ width: 375, height: 800 });
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await page.getByLabel('Name', { exact: true }).fill('Almond cookies');
+	await page.getByLabel('Makes how many (yield)').fill('12');
+	const line = ingredient(page, 1);
+	await line
+		.getByRole('combobox', { name: 'Item', exact: true })
+		.selectOption({ label: 'New item...' });
+	await line.getByLabel('New item name').fill('Almond extract');
+	await line.getByLabel('Amount').fill('1');
+	await line.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	await expect(line.locator('.warning')).toContainText(
+		'Short on Almond extract: need 1 tsp, have 0 tsp'
+	);
+
+	await noSideScroll(page);
+
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Almond cookies');
+	await noSideScroll(page);
+	const toast = page.getByRole('status').filter({ hasText: 'check before baking' });
+	await expect(toast).toContainText('Short on Almond extract: need 1 tsp, have 0 tsp');
+
+	await page.goto('/inventory');
+	await expect(page.getByRole('link', { name: 'Almond extract', exact: true })).toBeVisible();
+});

@@ -10,7 +10,7 @@ describe('placeholder [section] load', () => {
 		expect(run('batches-new')).toEqual({ title: 'Record batch' });
 	});
 	it('no longer treats built sections as placeholders', () => {
-		for (const built of ['inventory', 'expenses', 'expenses-new']) {
+		for (const built of ['inventory', 'expenses', 'expenses-new', 'recipes']) {
 			try {
 				run(built);
 				expect.unreachable();

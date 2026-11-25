@@ -1,6 +1,5 @@
 export const sections: Record<string, string> = {
 	orders: 'Orders',
-	recipes: 'Recipes',
 	prep: 'Prep',
 	batches: 'Batches',
 	sales: 'Sales',
