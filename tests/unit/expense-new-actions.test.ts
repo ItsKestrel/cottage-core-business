@@ -217,6 +217,81 @@ describe('add expense action', () => {
 	});
 });
 
+describe('correcting an expense', () => {
+	function original(receipt = false) {
+		return recordExpense(
+			db,
+			{
+				spentOn: '2026-01-05',
+				amountCents: 2000,
+				categoryId: null,
+				payee: 'Costco',
+				lines: [
+					{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: 2, priceEachCents: 1000 }
+				],
+				receipt: receipt ? JPEG : null,
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		).id;
+	}
+
+	const correction = (id: string, replaceReason: string) => ({
+		spentOn: '2026-01-05',
+		amount: '18.00',
+		payee: 'Costco',
+		linesJson: JSON.stringify([
+			{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '2', price: '9.00' }
+		]),
+		replaces: id,
+		replaceReason
+	});
+
+	it('shows what is being corrected only with replace=1 on a live expense', async () => {
+		const id = original();
+		expect((await page(`?from=${id}&replace=1`)).replacing).toEqual({
+			id,
+			date: 'Jan 5, 2026',
+			payeeName: 'Costco'
+		});
+		expect((await page(`?from=${id}`)).replacing).toBeNull();
+		voidExpense(db, id, 'Typo', Date.now());
+		expect((await page(`?from=${id}&replace=1`)).replacing).toBeNull();
+	});
+
+	it('saves the correction, voids the original and carries its receipt over', async () => {
+		const id = original(true);
+		const location = await saved(correction(id, 'Wrong price'));
+		const newId = idFrom(location);
+		expect(getExpense(db, id)).toMatchObject({ voided: true, voidReason: 'Wrong price' });
+		expect(getExpense(db, newId)).toMatchObject({
+			spentOn: '2026-01-05',
+			amountCents: 1800,
+			voided: false,
+			receiptFile: `${newId}.jpg`
+		});
+	});
+
+	it('needs a reason and changes nothing without one', async () => {
+		const id = original();
+		const r = await post(correction(id, ' '));
+		expect(r.status).toBe(400);
+		expect(r.data.fields.replaceReason).toBe('Give a reason for the correction');
+		expect(r.data.values).toMatchObject({ replaces: id, replaceReason: '' });
+		expect(getExpense(db, id)!.voided).toBe(false);
+		expect(getExpenseCount()).toBe(1);
+	});
+
+	it('refuses to replace an expense that was already voided', async () => {
+		const id = original();
+		voidExpense(db, id, 'Typo', Date.now());
+		const r = await post(correction(id, 'Wrong price'));
+		expect(r.status).toBe(400);
+		expect(r.data.fields.replaces).toBe('This expense was already voided');
+		expect(getExpenseCount()).toBe(1);
+	});
+});
+
 function getExpenseCount(): number {
 	return db.select({ n: count() }).from(expenses).get()!.n;
 }

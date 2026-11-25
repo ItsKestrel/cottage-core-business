@@ -27,7 +27,7 @@ import {
 import { recordPurchase, voidPurchases } from '../inventory/ledger';
 import { categoryForKind } from './categories';
 import { findOrCreatePayee, type Payee } from './payees';
-import { sniffReceipt, writeReceipt } from './receipts';
+import { copyReceipt, sniffReceipt, writeReceipt } from './receipts';
 
 export type StockLineInput = {
 	kind: 'stock';
@@ -59,6 +59,8 @@ export type ExpenseInput = {
 	lines: (StockLineInput | OtherLineInput)[];
 	receipt?: Uint8Array | null;
 	userId: string | null;
+	/** Correcting an earlier expense: it is voided with this reason in the same save. */
+	replaces?: { id: string; reason: string };
 };
 
 export type ExpenseLineDetail = {
@@ -338,6 +340,24 @@ export function recordExpense(
 		}
 	}
 
+	let original: { receiptFile: string | null; receiptMime: string | null } | null = null;
+	const replaceReason = input.replaces?.reason?.trim() ?? '';
+	if (input.replaces) {
+		if (!replaceReason) errors.replaceReason = 'Give a reason for the correction';
+		const row = db
+			.select({
+				voidedAt: expenses.voidedAt,
+				receiptFile: expenses.receiptFile,
+				receiptMime: expenses.receiptMime
+			})
+			.from(expenses)
+			.where(eq(expenses.id, input.replaces.id))
+			.get();
+		if (!row) errors.replaces = 'Expense not found';
+		else if (row.voidedAt !== null) errors.replaces = 'This expense was already voided';
+		else original = row;
+	}
+
 	const ready = planned.filter((l): l is PlannedLine => l !== null);
 	let summary: ReturnType<typeof summarizeExpense> | null = null;
 	if (amountOk && !errors.adjustment && ready.length === planned.length && ready.length > 0) {
@@ -362,6 +382,9 @@ export function recordExpense(
 
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
+		// Void the original first, so its purchase rows are gone before the new ones go in.
+		if (input.replaces && !voidIn(t, input.replaces.id, replaceReason, now))
+			throw new ValidationError({ replaces: 'This expense was already voided' });
 		const payee = findOrCreatePayee(t, payeeName);
 
 		const resolved = ready.map((line, i) => {
@@ -448,10 +471,16 @@ export function recordExpense(
 		});
 
 		// Last, so a failed write rolls back everything above.
-		if (receipt) {
-			const { file, mime } = writeReceipt(opts.receiptsDir, id, receipt);
+		let stored: { file: string; mime: string } | null = null;
+		if (receipt) stored = writeReceipt(opts.receiptsDir, id, receipt);
+		else if (original?.receiptFile && original.receiptMime) {
+			// A correction keeps the original's photo unless a new one was chosen.
+			const file = copyReceipt(opts.receiptsDir, original.receiptFile, id);
+			if (file) stored = { file, mime: original.receiptMime };
+		}
+		if (stored) {
 			t.update(expenses)
-				.set({ receiptFile: file, receiptMime: mime })
+				.set({ receiptFile: stored.file, receiptMime: stored.mime })
 				.where(eq(expenses.id, id))
 				.run();
 		}
@@ -459,28 +488,33 @@ export function recordExpense(
 	});
 }
 
+/** Voids the expense and its purchase rows inside the caller's transaction; false if it was already voided. */
+function voidIn(t: AppDb, id: string, reason: string, now: number): boolean {
+	const row = t
+		.select({ voidedAt: expenses.voidedAt })
+		.from(expenses)
+		.where(eq(expenses.id, id))
+		.get();
+	if (!row) throw new ValidationError({ expense: 'Expense not found' });
+	if (row.voidedAt !== null) return false;
+	t.update(expenses)
+		.set({ voidedAt: now, voidReason: reason.trim() })
+		.where(eq(expenses.id, id))
+		.run();
+	const lineIds = t
+		.select({ id: expenseLines.id })
+		.from(expenseLines)
+		.where(eq(expenseLines.expenseId, id))
+		.all()
+		.map((l) => l.id);
+	voidPurchases(t, lineIds, reason, now);
+	return true;
+}
+
 export function voidExpense(db: AppDb, id: string, reason: string, now: number): void {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
 	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
-		const row = t
-			.select({ voidedAt: expenses.voidedAt })
-			.from(expenses)
-			.where(eq(expenses.id, id))
-			.get();
-		if (!row) throw new ValidationError({ expense: 'Expense not found' });
-		if (row.voidedAt !== null) return;
-		t.update(expenses)
-			.set({ voidedAt: now, voidReason: reason.trim() })
-			.where(eq(expenses.id, id))
-			.run();
-		const lineIds = t
-			.select({ id: expenseLines.id })
-			.from(expenseLines)
-			.where(eq(expenseLines.expenseId, id))
-			.all()
-			.map((l) => l.id);
-		voidPurchases(t, lineIds, reason, now);
+		voidIn(tx as unknown as AppDb, id, reason, now);
 	});
 }
 

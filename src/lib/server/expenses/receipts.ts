@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ValidationError } from '../errors';
 
@@ -57,4 +57,16 @@ export function readReceipt(dir: string, file: string): Uint8Array | null {
 	const path = join(dir, file);
 	if (!existsSync(path)) return null;
 	return new Uint8Array(readFileSync(path));
+}
+
+/** Copies a stored photo to `<toExpenseId>.<same ext>`; null when either name is unsafe or the photo is missing. */
+export function copyReceipt(dir: string, fromFile: string, toExpenseId: string): string | null {
+	const match = FILE_NAME.exec(fromFile);
+	if (!match) return null;
+	const file = `${toExpenseId}.${match[1]}`;
+	if (!FILE_NAME.test(file)) return null;
+	const from = join(dir, fromFile);
+	if (!existsSync(from)) return null;
+	copyFileSync(from, join(dir, file));
+	return file;
 }

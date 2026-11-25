@@ -74,6 +74,22 @@
 		};
 	}}
 >
+	{#if data.replacing}
+		<div class="replacing">
+			<p>
+				Correcting the expense from {data.replacing.date} at {data.replacing.payeeName}. Saving
+				replaces it.
+			</p>
+			<input type="hidden" name="replaces" value={data.replacing.id} />
+			<label>
+				Why is it being corrected?
+				<input name="replaceReason" required autocomplete="off" value={v?.replaceReason ?? ''} />
+			</label>
+			{#if form?.fields?.replaceReason}<p role="alert">{form.fields.replaceReason}</p>{/if}
+		</div>
+	{/if}
+	{#if form?.fields?.replaces}<p role="alert">{form.fields.replaces}</p>{/if}
+
 	<label>
 		Date
 		<input
@@ -179,7 +195,7 @@
 
 	<div class="submit">
 		<button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save expense'}</button>
-		<a class="textlink" href="/">Cancel</a>
+		<a class="textlink" href={data.replacing ? `/expenses/${data.replacing.id}` : '/'}>Cancel</a>
 	</div>
 </form>
 
@@ -224,6 +240,15 @@
 	h2 {
 		font-size: 1rem;
 		margin: 0.5rem 0;
+	}
+	.replacing {
+		margin-bottom: 0.75rem;
+		padding: 0.75rem;
+		border-radius: 6px;
+		background: var(--accent-soft);
+	}
+	.replacing p:first-child {
+		margin-top: 0;
 	}
 	.alt {
 		width: 100%;

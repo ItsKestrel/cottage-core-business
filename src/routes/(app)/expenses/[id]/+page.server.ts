@@ -1,4 +1,4 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { getExpense, voidExpense } from '../../../../lib/server/expenses/expenses';
@@ -51,30 +51,18 @@ export const load: PageServerLoad = ({ params, url }) => {
 	};
 };
 
-type Ctx = { request: Request; params: { id: string } };
-
-async function parse(ctx: Ctx) {
-	const data = await ctx.request.formData();
-	if (!getExpense(getDb(), ctx.params.id)) error(404, 'Expense not found');
-	return { reason: str(data, 'reason') };
-}
-
-function voidIt(action: string, reenter: boolean) {
-	return async (ctx: Ctx) => {
-		const { reason } = await parse(ctx);
+export const actions: Actions = {
+	void: async ({ request, params }) => {
+		const data = await request.formData();
+		if (!getExpense(getDb(), params.id)) error(404, 'Expense not found');
+		const reason = str(data, 'reason');
 		try {
-			voidExpense(getDb(), ctx.params.id, reason, Date.now());
+			voidExpense(getDb(), params.id, reason, Date.now());
 		} catch (e) {
 			if (e instanceof ValidationError)
-				return fail(400, { action, fields: e.fields, values: { reason } });
+				return fail(400, { action: 'void', fields: e.fields, values: { reason } });
 			throw e;
 		}
-		if (reenter) redirect(303, `/expenses/new?from=${ctx.params.id}`);
-		return { action, ok: true };
-	};
-}
-
-export const actions: Actions = {
-	void: voidIt('void', false),
-	voidAndReenter: voidIt('voidAndReenter', true)
+		return { action: 'void', ok: true };
+	}
 };

@@ -17,6 +17,8 @@ const itemSelect = (page: Page, n = 0) =>
 	page.getByRole('combobox', { name: 'Item', exact: true }).nth(n);
 
 let costcoUrl = '';
+// A few days back, so a correction keeping the original date is visible.
+const costcoDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 test.beforeEach(async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
@@ -42,6 +44,7 @@ test('simple expense from Home', async ({ page }) => {
 
 test('itemized mixed trip with a receipt', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await page.getByLabel('Date').fill(costcoDate);
 	await page.getByLabel('Amount').fill('40.00');
 	await page.getByLabel('Paid to').fill('Costco');
 	await page.getByLabel('Paid to').blur();
@@ -126,22 +129,46 @@ test('a bad photo is refused and the form keeps its values', async ({ page }) =>
 	await expect(page.getByLabel('Paid to')).toHaveValue('Office store');
 });
 
-test('void and re-enter returns stock and pre-fills the form', async ({ page }) => {
+test('cancelling a correction leaves the expense alone', async ({ page }) => {
 	expect(costcoUrl).toMatch(/^\/expenses\//);
 	await page.goto(costcoUrl);
-	await page.getByText('Void this expense').click();
-	const form = page.locator('form[action="?/voidAndReenter"]');
-	await form.getByLabel('Reason').fill('Wrong amount');
-	await form.getByRole('button', { name: 'Void and re-enter' }).click();
+	await page.getByRole('link', { name: 'Correct this expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/new\?from=[^&]+&replace=1$/);
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await expect(page).toHaveURL(new RegExp(`${costcoUrl}$`));
+	await expect(page.getByText(/^Voided/)).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Correct this expense' })).toBeVisible();
+});
 
-	await expect(page).toHaveURL(/\/expenses\/new\?from=/);
+test('correcting an expense replaces it and keeps stock right', async ({ page }) => {
+	await page.goto(costcoUrl);
+	await page.getByRole('link', { name: 'Correct this expense' }).click();
+
+	await expect(
+		page.getByText(/Correcting the expense from .+ at Costco\. Saving replaces it\./)
+	).toBeVisible();
 	await expect(page.getByLabel('Paid to')).toHaveValue('Costco');
-	await expect(page.getByLabel('Amount', { exact: true }).first()).toHaveValue('40.00');
+	await expect(page.getByLabel('Date')).toHaveValue(costcoDate);
+	const amount = page.getByLabel('Amount', { exact: true }).first();
+	await expect(amount).toHaveValue('40.00');
 	await expect(itemSelect(page).locator('option:checked')).toHaveText('Pecans');
 	await expect(page.getByLabel('Description')).toHaveValue('Sheet pan');
-	// Not saved again.
+
+	await amount.fill('35.00');
+	await page.getByLabel('Why is it being corrected?').fill('Wrong amount');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	expect(new URL(page.url()).pathname).not.toBe(costcoUrl);
+	await expect(page.locator('dt', { hasText: 'Paid' }).locator('+ dd')).toHaveText('$35.00');
+	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
+
+	await page.goto(costcoUrl);
+	await expect(page.getByText('Voided: Wrong amount')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Correct this expense' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Copy to a new expense' })).toBeVisible();
 
 	await page.goto('/inventory');
 	await page.getByRole('link', { name: 'Pecans' }).click();
-	await expect(page.getByText('On hand:')).toContainText('0 lb');
+	await expect(page.getByText('On hand:')).toContainText('2 lb');
 });

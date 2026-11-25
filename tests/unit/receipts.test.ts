@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
 	MAX_RECEIPT_BYTES,
+	copyReceipt,
 	readReceipt,
 	sniffReceipt,
 	writeReceipt
@@ -66,5 +67,25 @@ describe('writeReceipt / readReceipt', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'receipts-'));
 		expect(readReceipt(dir, '../app.db')).toBeNull();
 		expect(readReceipt(dir, `${ID}.jpg`)).toBeNull();
+	});
+});
+
+describe('copyReceipt', () => {
+	const TO = '00000000-0000-4000-8000-000000000001';
+
+	it('copies a stored photo under the new expense id, keeping its type', () => {
+		const dir = join(mkdtempSync(join(tmpdir(), 'receipts-')), 'receipts');
+		const { file } = writeReceipt(dir, ID, PNG);
+		expect(copyReceipt(dir, file, TO)).toBe(`${TO}.png`);
+		expect(Array.from(readReceipt(dir, `${TO}.png`)!)).toEqual(Array.from(PNG));
+		expect(Array.from(readReceipt(dir, file)!)).toEqual(Array.from(PNG));
+	});
+
+	it('refuses unsafe or missing names', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'receipts-'));
+		expect(copyReceipt(dir, '../app.db', TO)).toBeNull();
+		expect(copyReceipt(dir, `${ID}.jpg`, TO)).toBeNull();
+		writeReceipt(dir, ID, JPEG);
+		expect(copyReceipt(dir, `${ID}.jpg`, '../evil')).toBeNull();
 	});
 });

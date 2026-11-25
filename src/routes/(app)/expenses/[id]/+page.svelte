@@ -79,7 +79,10 @@
 	{/if}
 {/if}
 
-{#if !data.voided}
+{#if data.voided}
+	<p><a class="textlink" href="/expenses/new?from={data.id}">Copy to a new expense</a></p>
+{:else}
+	<p><a class="textlink" href="/expenses/new?from={data.id}&replace=1">Correct this expense</a></p>
 	<details>
 		<summary>Void this expense</summary>
 		<form
@@ -97,22 +100,6 @@
 			{#if errs('void').reason}<p role="alert">{errs('void').reason}</p>{/if}
 			{#if errs('void').expense}<p role="alert">{errs('void').expense}</p>{/if}
 			<button type="submit">Void</button>
-		</form>
-		<form
-			method="post"
-			action="?/voidAndReenter"
-			use:enhance={() =>
-				async ({ update }) => {
-					await update({ reset: false });
-				}}
-		>
-			<label>
-				Reason
-				<input name="reason" required autocomplete="off" value={kept('voidAndReenter')} />
-			</label>
-			{#if errs('voidAndReenter').reason}<p role="alert">{errs('voidAndReenter').reason}</p>{/if}
-			{#if errs('voidAndReenter').expense}<p role="alert">{errs('voidAndReenter').expense}</p>{/if}
-			<button type="submit">Void and re-enter</button>
 		</form>
 	</details>
 {/if}

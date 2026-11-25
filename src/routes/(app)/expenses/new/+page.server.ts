@@ -22,7 +22,7 @@ import {
 	type ItemKind
 } from '../../../../lib/server/inventory/items';
 import { getSettings } from '../../../../lib/server/settings';
-import { businessDate } from '../../../../lib/dates';
+import { businessDate, ymdText } from '../../../../lib/dates';
 import { moneyInput, parseMoney } from '../../../../lib/money';
 import { UNITS, unitsFor, type UnitId } from '../../../../lib/units';
 import type { LineDraft } from './lines';
@@ -107,6 +107,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const today = todayIn(s?.timezone ?? 'UTC');
 	const items = listItems(db);
 	const from = url.searchParams.get('from');
+	const source = from ? getExpense(db, from) : null;
 	return {
 		today,
 		currency: s?.currency ?? 'USD',
@@ -127,7 +128,12 @@ export const load: PageServerLoad = ({ url }) => {
 			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
 		),
 		prices: lastPrices(db),
-		prefill: from ? prefillFrom(db, from) : null
+		prefill: from ? prefillFrom(db, from) : null,
+		// "Correct this expense": saving voids this one in the same step.
+		replacing:
+			source && !source.voided && url.searchParams.get('replace') === '1'
+				? { id: source.id, date: ymdText(source.spentOn), payeeName: source.payee.name }
+				: null
 	};
 };
 
@@ -214,7 +220,9 @@ export const actions: Actions = {
 			paymentMethod: str(data, 'paymentMethod'),
 			note: str(data, 'note'),
 			adjustment: str(data, 'adjustment'),
-			linesJson: str(data, 'linesJson')
+			linesJson: str(data, 'linesJson'),
+			replaces: str(data, 'replaces'),
+			replaceReason: str(data, 'replaceReason')
 		};
 		const fields: Record<string, string> = {};
 		const refuse = (errors: Record<string, string>) => fail(400, { fields: errors, values });
@@ -250,7 +258,8 @@ export const actions: Actions = {
 			}),
 			lines: drafts.map((d, i) => toLine(d, i, fields)),
 			receipt,
-			userId: locals.user?.id ?? null
+			userId: locals.user?.id ?? null,
+			replaces: values.replaces ? { id: values.replaces, reason: values.replaceReason } : undefined
 		};
 
 		const db = getDb();

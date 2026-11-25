@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
@@ -54,7 +53,7 @@ const detail = async (id: string, query = '') =>
 		params: { id },
 		url: new URL(`http://localhost/expenses/${id}${query}`)
 	});
-const act = (name: 'void' | 'voidAndReenter', id: string, values: Record<string, string>) => {
+const act = (name: 'void', id: string, values: Record<string, string>) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
 	return (actions[name] as unknown as Fn)({
@@ -148,25 +147,8 @@ describe('expense detail', () => {
 		expect((await detail(id)).voidReason).toBe('typo');
 	});
 
-	it('void and re-enter without a reason fails, does not redirect and voids nothing', async () => {
-		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
-		const r = await act('voidAndReenter', id, { reason: '' });
-		expect(r.status).toBe(400);
-		expect(r.data.fields.reason).toBeTruthy();
-		expect(getExpense(db, id)!.voided).toBe(false);
-	});
-
-	it('void and re-enter voids, then redirects to the pre-filled form', async () => {
-		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
-		try {
-			await act('voidAndReenter', id, { reason: 'wrong amount' });
-			throw new Error('expected a redirect');
-		} catch (e) {
-			if (!isRedirect(e)) throw e;
-			expect(e.status).toBe(303);
-			expect(e.location).toBe(`/expenses/new?from=${id}`);
-		}
-		expect(getExpense(db, id)).toMatchObject({ voided: true, voidReason: 'wrong amount' });
+	it('has only the plain void action; correcting happens on the Add expense page', () => {
+		expect(Object.keys(actions)).toEqual(['void']);
 	});
 });
 

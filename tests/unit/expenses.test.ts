@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { count } from 'drizzle-orm';
@@ -370,6 +370,110 @@ describe('voidExpense', () => {
 
 		voidExpense(db, id, 'again', NOW + 3000);
 		expect(getExpense(db, id)!.voidReason).toBe('entered twice');
+	});
+});
+
+describe('correcting an expense', () => {
+	const DAY = 24 * 60 * 60 * 1000;
+
+	function correct(id: string, input: Partial<ExpenseInput>, reason = 'Wrong amount') {
+		return record({ ...input, replaces: { id, reason } }, NOW + DAY);
+	}
+
+	it('saves the new expense and voids the original with the reason', () => {
+		const { id: original } = record({ amountCents: 1000, lines: [stock(flour, 2, 500)] });
+		const { id } = correct(original, { amountCents: 800, lines: [stock(flour, 2, 400)] });
+		expect(id).not.toBe(original);
+		expect(getExpense(db, original)).toMatchObject({ voided: true, voidReason: 'Wrong amount' });
+		expect(getExpense(db, id)).toMatchObject({ voided: false, amountCents: 800 });
+		const item = getItem(db, flour.id)!;
+		expect(item.onHandBase).toBeCloseTo(10 * LB);
+		expect(item.avgCostCentsPerBase).toBeCloseTo(800 / (10 * LB), 12);
+		expect(listMovements(db, flour.id).filter((m) => m.type === 'purchase')).toHaveLength(1);
+	});
+
+	it('keeps a later count and uses the corrected price', () => {
+		const { id: original } = record({
+			spentOn: '2026-11-01',
+			amountCents: 1000,
+			lines: [stock(butter, 10, 100)]
+		});
+		recordCount(db, {
+			occurredAt: localNoonUtc(2026, 11, 5, 'UTC'),
+			userId: null,
+			// A count equal to what is expected writes no row, so count 1 lb short.
+			counts: [{ itemId: butter.id, actualBase: 9 * LB, reason: 'counted' }]
+		});
+		correct(original, { spentOn: '2026-11-01', amountCents: 720, lines: [stock(butter, 8, 90)] });
+		const item = getItem(db, butter.id)!;
+		// The count is absolute, so the corrected purchase does not shift it.
+		expect(item.onHandBase).toBeCloseTo(9 * LB);
+		expect(item.avgCostCentsPerBase).toBeCloseTo(720 / (8 * LB), 12);
+		const purchases = listMovements(db, butter.id).filter((m) => m.type === 'purchase');
+		expect(purchases).toHaveLength(1);
+		expect(purchases[0].occurredAt).toBe(localNoonUtc(2026, 11, 1, 'UTC'));
+	});
+
+	it('takes the corrected quantity when there is no count', () => {
+		const { id: original } = record({
+			spentOn: '2026-11-01',
+			amountCents: 1000,
+			lines: [stock(butter, 10, 100)]
+		});
+		expect(getItem(db, butter.id)!.onHandBase).toBeCloseTo(10 * LB);
+		correct(original, { spentOn: '2026-11-01', amountCents: 720, lines: [stock(butter, 8, 90)] });
+		expect(getItem(db, butter.id)!.onHandBase).toBeCloseTo(8 * LB);
+		expect(getItem(db, butter.id)!.avgCostCentsPerBase).toBeCloseTo(720 / (8 * LB), 12);
+	});
+
+	it('needs a reason and changes nothing without one', () => {
+		const { id: original } = record({ categoryId: cat('Other') });
+		const before = snapshot();
+		expect(fieldsOf(() => correct(original, { categoryId: cat('Other') }, '  '))).toEqual({
+			replaceReason: 'Give a reason for the correction'
+		});
+		expect(snapshot()).toEqual(before);
+		expect(getExpense(db, original)!.voided).toBe(false);
+	});
+
+	it('refuses to replace an expense that was already voided', () => {
+		const { id: original } = record({ categoryId: cat('Other') });
+		voidExpense(db, original, 'duplicate', NOW);
+		const before = snapshot();
+		expect(fieldsOf(() => correct(original, { categoryId: cat('Other') }))).toEqual({
+			replaces: 'This expense was already voided'
+		});
+		expect(snapshot()).toEqual(before);
+		expect(getExpense(db, original)!.voidReason).toBe('duplicate');
+	});
+
+	it('leaves the original alone when the new expense is invalid', () => {
+		const { id: original } = record({ amountCents: 1000, lines: [stock(flour, 2, 500)] });
+		const before = snapshot();
+		expect(
+			fieldsOf(() => correct(original, { amountCents: 0, lines: [stock(flour, 2, 400)] }))
+		).toEqual({ amount: 'Amount must be greater than 0' });
+		expect(snapshot()).toEqual(before);
+		expect(getExpense(db, original)!.voided).toBe(false);
+		expect(getItem(db, flour.id)!.onHandBase).toBeCloseTo(10 * LB);
+	});
+
+	it('carries the receipt over unless a new photo is given', () => {
+		const { id: original } = record({ categoryId: cat('Other'), receipt: JPEG });
+		const { id } = correct(original, { amountCents: 900, categoryId: cat('Other') });
+		expect(getExpense(db, id)).toMatchObject({
+			receiptFile: `${id}.jpg`,
+			receiptMime: 'image/jpeg'
+		});
+		expect(readdirSync(dir).sort()).toEqual([`${id}.jpg`, `${original}.jpg`].sort());
+		expect(Array.from(readFileSync(join(dir, `${id}.jpg`)))).toEqual(Array.from(JPEG));
+
+		const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+		const { id: again } = correct(id, { amountCents: 900, categoryId: cat('Other'), receipt: PNG });
+		expect(getExpense(db, again)).toMatchObject({
+			receiptFile: `${again}.png`,
+			receiptMime: 'image/png'
+		});
 	});
 });
 
