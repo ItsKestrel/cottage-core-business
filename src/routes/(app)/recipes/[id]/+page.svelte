@@ -61,7 +61,7 @@
 </form>
 
 {#snippet itemRows(rows: typeof data.duringBaking)}
-	<ul class="rows">
+	<ul class="rows ing">
 		{#each rows as r, i (i)}
 			<li>
 				<span>
@@ -239,8 +239,11 @@
 	.bake input {
 		width: 100%;
 	}
-	.rows {
+	/* The recipe's own serif: ingredient rows only. */
+	.ing {
 		font-family: var(--font-recipe);
+	}
+	.rows {
 		list-style: none;
 		margin: 0;
 		padding: 0;

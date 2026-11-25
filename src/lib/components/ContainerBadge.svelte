@@ -10,10 +10,21 @@
 		value: string;
 		options: BadgeOption[];
 		label?: string;
+		/** Marks the select invalid (aria-invalid). */
+		invalid?: boolean;
+		/** Ids of the elements describing it, such as its error (aria-describedby). */
+		describedBy?: string;
 		onchange?: (value: string) => void;
 	};
 
-	let { value = $bindable(''), options, label = 'Container', onchange }: Props = $props();
+	let {
+		value = $bindable(''),
+		options,
+		label = 'Container',
+		invalid = false,
+		describedBy,
+		onchange
+	}: Props = $props();
 
 	const current = $derived(options.find((o) => o.value === value));
 	const face = $derived.by((): 'number' | 'oven' | 'new' | 'none' => {
@@ -27,7 +38,7 @@
 	);
 </script>
 
-<span class="badge" class:dashed={face !== 'number'} style:--fill={fill}>
+<span class="badge" class:dashed={face !== 'number'} class:invalid style:--fill={fill}>
 	<span class="face" aria-hidden="true">
 		{#if face === 'number'}
 			{current?.number}
@@ -39,7 +50,14 @@
 			-
 		{/if}
 	</span>
-	<select aria-label={label} data-grid-cell bind:value onchange={() => onchange?.(value)}>
+	<select
+		aria-label={label}
+		aria-invalid={invalid || undefined}
+		aria-describedby={describedBy}
+		data-grid-cell
+		bind:value
+		onchange={() => onchange?.(value)}
+	>
 		{#each options as option (option.value)}
 			<option value={option.value}>{option.label}</option>
 		{/each}
@@ -91,6 +109,9 @@
 		cursor: pointer;
 		/* 16px keeps iOS from zooming in when the picker opens. */
 		font-size: 16px;
+	}
+	.invalid .face {
+		box-shadow: 0 0 0 2px var(--warn);
 	}
 	.badge:has(select:focus-visible) {
 		outline: 2px solid var(--accent);

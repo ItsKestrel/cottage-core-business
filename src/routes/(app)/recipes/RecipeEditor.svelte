@@ -138,7 +138,7 @@
 
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		costRecipe,
 		qtyBaseOf,
@@ -153,6 +153,7 @@
 	import type { MatchOption } from '../../../lib/item-match';
 	import ItemCombobox from '../../../lib/components/ItemCombobox.svelte';
 	import ContainerBadge from '../../../lib/components/ContainerBadge.svelte';
+	import { readViewPref, writeViewPref, type ViewPref } from '../../../lib/view-pref';
 
 	type Props = {
 		items: EditorItem[];
@@ -230,6 +231,35 @@
 	const packagingLines = $derived(lines.filter((l): l is ItemLine => l.kind === 'packaging'));
 	const extraLines = $derived(lines.filter((l): l is ExtraLine => l.kind === 'extra'));
 	const ctrOptions = $derived(containerOptions(containers));
+
+	// The server always draws List; a remembered Grouped is applied once the page is live.
+	let view = $state<ViewPref>('list');
+	onMount(() => {
+		view = readViewPref();
+	});
+	function setView(v: ViewPref) {
+		view = v;
+		writeViewPref(v);
+	}
+
+	/** Rows are named by list position in both views, so names and errors stay the same. */
+	const ingredientNumber = $derived(new Map(ingredientLines.map((l, i) => [l.key, i + 1])));
+	/** Grouped view: one group per container in number order, then during baking. */
+	const groups = $derived.by(() => {
+		const known = new Set(containers.map((c) => c.key));
+		const by = new Map<string, ItemLine[]>([['', []]]);
+		for (const c of containers) by.set(c.key, []);
+		// A row naming a container that is gone shows under during baking, never nowhere.
+		for (const l of ingredientLines) by.get(known.has(l.container) ? l.container : '')!.push(l);
+		return by;
+	});
+	/** Grouped view's numbered preview of the method: its non-empty lines, trimmed. */
+	const steps = $derived(
+		method
+			.split(/\r?\n/)
+			.map((x) => x.trim())
+			.filter(Boolean)
+	);
 
 	const GROUP = { ingredient: undefined, packaging: 'Packaging', supply: 'Supplies' } as const;
 	const toOption = (i: EditorItem): MatchOption => ({
@@ -329,17 +359,17 @@
 
 	const firstCell = (l: Line) => `line-${l.key}-${l.kind === 'extra' ? 'description' : 'amount'}`;
 
-	function pushLine(kind: Line['kind']): Line {
+	function pushLine(kind: Line['kind'], container = ''): Line {
 		const l: Line =
 			kind === 'extra'
 				? { key: newKey('n'), kind: 'extra', description: '', cost: '', per: 'batch' }
-				: blankItemLine(kind);
+				: { ...blankItemLine(kind), container: kind === 'ingredient' ? container : '' };
 		lines.push(l);
 		return l;
 	}
 
-	function addLine(kind: Line['kind']) {
-		focus(firstCell(pushLine(kind)));
+	function addLine(kind: Line['kind'], container = '') {
+		focus(firstCell(pushLine(kind, container)));
 	}
 
 	function removeLine(key: string) {
@@ -347,19 +377,26 @@
 		if (i >= 0) lines.splice(i, 1);
 	}
 
-	/** The remove button: focus moves to the row that took its place, else the one above. */
-	function removeRow(section: Line[], n: number) {
+	/**
+	 * The remove button: focus moves to the row that took its place, else the one above, else
+	 * the section's (or group's) add button.
+	 */
+	function removeRow(section: Line[], n: number, addId: string) {
 		const key = section[n]?.key;
 		if (!key) return;
 		const next = section[n + 1] ?? section[n - 1];
-		const kind = section[n].kind;
 		removeLine(key);
-		focus(next ? firstCell(next) : `add-${kind}`);
+		focus(next ? firstCell(next) : addId);
 	}
 
-	/** gridKeys handlers for one section; the action moves focus itself. */
-	const keysFor = (kind: Line['kind'], section: () => Line[]) => ({
-		onAddRow: () => void pushLine(kind),
+	const groupAddId = (container: string) => `add-ingredient-${container || 'baking'}`;
+
+	/**
+	 * gridKeys handlers for one section, or one Grouped view group (whose new rows go in its
+	 * container); the action moves focus itself.
+	 */
+	const keysFor = (kind: Line['kind'], section: () => Line[], container = '') => ({
+		onAddRow: () => void pushLine(kind, container),
 		onRemoveRow: (row: number) => {
 			const key = section()[row]?.key;
 			if (key) removeLine(key);
@@ -646,9 +683,73 @@
 		</div>
 	{/snippet}
 
-	{#snippet removeButton(label: string, section: Line[], n: number)}
-		<button type="button" class="rm" aria-label={label} onclick={() => removeRow(section, n)}>
+	{#snippet removeButton(label: string, section: Line[], n: number, addId: string)}
+		<button
+			type="button"
+			class="rm"
+			aria-label={label}
+			onclick={() => removeRow(section, n, addId)}
+		>
 			{@render removeIcon()}<span class="rm-text">Remove</span>
+		</button>
+	{/snippet}
+
+	<!-- One ingredient row, the same in both views. `section` and `at` are the rows around it
+	     on screen (for focus after removing); its name is its list position. -->
+	{#snippet ingredientRow(l: ItemLine, section: Line[], at: number, addId: string)}
+		{@const n = ingredientNumber.get(l.key) ?? at + 1}
+		<div class="row" role="group" aria-label="Ingredient {n}" data-grid-row>
+			{@render amountUnit(l)}
+			{@render itemCell(l)}
+			<div class="c ctr">
+				<ContainerBadge
+					options={ctrOptions}
+					invalid={!!err(l.key, 'container')}
+					describedBy={describedBy(l.key, 'container')}
+					bind:value={() => l.container, (v) => pickContainer(l, v)}
+				/>
+			</div>
+			<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
+			{@render removeButton(`Remove ingredient ${n}`, section, at, addId)}
+			{@render rowErrors(l.key)}
+		</div>
+	{/snippet}
+
+	{#snippet ingredientCols()}
+		<div class="cols" aria-hidden="true">
+			<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">Item</span>
+			<span class="ctr">Container</span><span class="cost">Cost</span>
+		</div>
+	{/snippet}
+
+	{#snippet containerName(c: { key: string; name: string }, i: number)}
+		<input
+			id="container-{c.key}"
+			aria-label="Container {i + 1} name"
+			autocomplete="off"
+			aria-invalid={!!containerErrors[c.key]?.name || undefined}
+			aria-describedby={containerErrors[c.key]?.name ? `err-${c.key}-name` : undefined}
+			bind:value={c.name}
+		/>
+		<button
+			type="button"
+			class="rm chip-rm"
+			aria-label="Remove container {i + 1}"
+			onclick={() => removeContainer(i)}
+		>
+			{@render removeIcon()}
+		</button>
+	{/snippet}
+
+	{#snippet containerError(c: { key: string }, i: number)}
+		{#if containerErrors[c.key]?.name}
+			<p role="alert" id="err-{c.key}-name">Container {i + 1}: {containerErrors[c.key].name}</p>
+		{/if}
+	{/snippet}
+
+	{#snippet addContainerButton()}
+		<button type="button" id="add-container" class="alt small" onclick={addContainer}>
+			Add container
 		</button>
 	{/snippet}
 
@@ -656,68 +757,100 @@
 		<div class="section-head">
 			<h2 id="ingredients-h">Ingredients</h2>
 			<div class="views" role="group" aria-label="Ingredients view">
-				<button type="button" aria-pressed="true">List</button>
-				<button type="button" aria-pressed="false" disabled>Grouped</button>
+				<button type="button" aria-pressed={view === 'list'} onclick={() => setView('list')}>
+					List
+				</button>
+				<button type="button" aria-pressed={view === 'grouped'} onclick={() => setView('grouped')}>
+					Grouped
+				</button>
 			</div>
 		</div>
 
-		<div class="containers">
-			<span class="containers-label">Containers:</span>
-			{#each containers as c, i (c.key)}
-				<span class="chip">
-					<span class="dot" style:background={badgeFill(i + 1)} aria-hidden="true">{i + 1}</span>
-					<input
-						id="container-{c.key}"
-						aria-label="Container {i + 1} name"
-						autocomplete="off"
-						aria-invalid={!!containerErrors[c.key]?.name || undefined}
-						aria-describedby={containerErrors[c.key]?.name ? `err-${c.key}-name` : undefined}
-						bind:value={c.name}
-					/>
+		{#if view === 'list'}
+			<div class="containers">
+				<span class="containers-label">Containers:</span>
+				{#each containers as c, i (c.key)}
+					<span class="chip">
+						<span class="dot" style:background={badgeFill(i + 1)} aria-hidden="true">{i + 1}</span>
+						{@render containerName(c, i)}
+					</span>
+				{/each}
+				{@render addContainerButton()}
+			</div>
+			{#each containers as c, i (c.key)}{@render containerError(c, i)}{/each}
+
+			<div class="grid ing" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
+				{@render ingredientCols()}
+				{#each ingredientLines as l, n (l.key)}
+					{@render ingredientRow(l, ingredientLines, n, 'add-ingredient')}
+				{/each}
+			</div>
+			<button
+				type="button"
+				id="add-ingredient"
+				class="alt add"
+				onclick={() => addLine('ingredient')}
+			>
+				Add ingredient
+			</button>
+		{:else}
+			{@const baking = groups.get('') ?? []}
+			<div class="grid ing grouped">
+				{@render ingredientCols()}
+				{#each containers as c, i (c.key)}
+					{@const label = ctrOptions[i].label}
+					{@const rows = groups.get(c.key) ?? []}
+					<div
+						class="group"
+						role="group"
+						aria-label="Container {label}"
+						use:gridKeys={keysFor('ingredient', () => groups.get(c.key) ?? [], c.key)}
+					>
+						<div class="chip group-head">
+							<span class="dot" style:background={badgeFill(i + 1)} aria-hidden="true">
+								{i + 1}
+							</span>
+							{@render containerName(c, i)}
+						</div>
+						{@render containerError(c, i)}
+						{#each rows as l, at (l.key)}
+							{@render ingredientRow(l, rows, at, groupAddId(c.key))}
+						{/each}
+						<button
+							type="button"
+							id={groupAddId(c.key)}
+							class="alt add"
+							onclick={() => addLine('ingredient', c.key)}
+						>
+							Add ingredient to {label}
+						</button>
+					</div>
+				{/each}
+				<div class="containers">{@render addContainerButton()}</div>
+				<div
+					class="group"
+					role="group"
+					aria-label="During baking"
+					use:gridKeys={keysFor('ingredient', () => groups.get('') ?? [])}
+				>
+					<div class="group-head">
+						<span class="dot oven" aria-hidden="true">&#9832;</span>
+						<span class="group-name">During baking</span>
+					</div>
+					{#each baking as l, at (l.key)}
+						{@render ingredientRow(l, baking, at, groupAddId(''))}
+					{/each}
 					<button
 						type="button"
-						class="rm chip-rm"
-						aria-label="Remove container {i + 1}"
-						onclick={() => removeContainer(i)}
+						id={groupAddId('')}
+						class="alt add"
+						onclick={() => addLine('ingredient')}
 					>
-						{@render removeIcon()}
+						Add ingredient to During baking
 					</button>
-				</span>
-			{/each}
-			<button type="button" id="add-container" class="alt small" onclick={addContainer}>
-				Add container
-			</button>
-		</div>
-		{#each containers as c, i (c.key)}
-			{#if containerErrors[c.key]?.name}
-				<p role="alert" id="err-{c.key}-name">Container {i + 1}: {containerErrors[c.key].name}</p>
-			{/if}
-		{/each}
-
-		<div class="grid ing" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
-			<div class="cols" aria-hidden="true">
-				<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">Item</span>
-				<span class="ctr">Container</span><span class="cost">Cost</span>
-			</div>
-			{#each ingredientLines as l, n (l.key)}
-				<div class="row" role="group" aria-label="Ingredient {n + 1}" data-grid-row>
-					{@render amountUnit(l)}
-					{@render itemCell(l)}
-					<div class="c ctr">
-						<ContainerBadge
-							options={ctrOptions}
-							bind:value={() => l.container, (v) => pickContainer(l, v)}
-						/>
-					</div>
-					<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
-					{@render removeButton(`Remove ingredient ${n + 1}`, ingredientLines, n)}
-					{@render rowErrors(l.key)}
 				</div>
-			{/each}
-		</div>
-		<button type="button" id="add-ingredient" class="alt add" onclick={() => addLine('ingredient')}>
-			Add ingredient
-		</button>
+			</div>
+		{/if}
 	</section>
 
 	<div class="summary" role="status" aria-live="polite" aria-label="Recipe cost">
@@ -756,7 +889,7 @@
 					{@render itemCell(l)}
 					{@render perCell(l)}
 					<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
-					{@render removeButton(`Remove packaging ${n + 1}`, packagingLines, n)}
+					{@render removeButton(`Remove packaging ${n + 1}`, packagingLines, n, 'add-packaging')}
 					{@render rowErrors(l.key)}
 				</div>
 			{/each}
@@ -802,7 +935,7 @@
 							bind:value={l.cost}
 						/>
 					</div>
-					{@render removeButton(`Remove extra ${n + 1}`, extraLines, n)}
+					{@render removeButton(`Remove extra ${n + 1}`, extraLines, n, 'add-extra')}
 					{@render rowErrors(l.key)}
 				</div>
 			{/each}
@@ -817,6 +950,11 @@
 		<textarea rows="6" bind:value={method}></textarea>
 		<small>One step per line</small>
 	</label>
+	{#if view === 'grouped' && steps.length}
+		<ol class="steps" aria-label="Method preview">
+			{#each steps as step, i (i)}<li>{step}</li>{/each}
+		</ol>
+	{/if}
 
 	<label class="long">
 		Notes
@@ -925,10 +1063,6 @@
 		background: var(--accent);
 		color: var(--accent-text);
 	}
-	.views button:disabled {
-		color: var(--text-dim);
-		cursor: default;
-	}
 
 	/* Containers strip. */
 	.containers {
@@ -966,6 +1100,37 @@
 		min-height: 32px;
 		padding: 0.2rem 0.4rem;
 	}
+	/* Grouped view: a heading per container, then during baking. */
+	.group {
+		margin: 0 0 0.75rem;
+	}
+	.group-head {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		padding: 0.6rem 0 0.3rem;
+		border-bottom: 1px solid var(--border);
+		font-size: 0.9rem;
+	}
+	.group-name {
+		font-weight: 600;
+	}
+	.dot.oven {
+		box-sizing: border-box;
+		border: 1.5px dashed var(--text-dim);
+		background: transparent;
+		color: var(--text-dim);
+		font-size: 0.85rem;
+	}
+	.grouped .containers {
+		margin: 0 0 0.75rem;
+	}
+	.steps {
+		max-width: 40rem;
+		margin: 0 0 1rem;
+		padding-left: 1.75rem;
+		color: var(--text-dim);
+	}
 	.small {
 		min-height: 32px;
 		padding: 0.2rem 0.75rem;
@@ -976,6 +1141,9 @@
 	.grid {
 		--cols: 4rem 4.75rem minmax(0, 1fr) 2.25rem 4.75rem 2rem;
 		--areas: 'amt unit item ctr cost rm' 'err err err err err err';
+	}
+	/* The recipe's own serif: ingredient rows only, not packaging, extras or the chrome. */
+	.ing .row {
 		font-family: var(--font-recipe);
 	}
 	.grid.pkg {

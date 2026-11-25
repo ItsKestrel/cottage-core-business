@@ -130,8 +130,8 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/$/);
 
-	const check = async (url: string) => {
-		await page.goto(url);
+	const check = async (url: string, go = true) => {
+		if (go) await page.goto(url);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 		const fits = await page.evaluate(
 			() => document.documentElement.scrollWidth <= window.innerWidth
@@ -159,6 +159,31 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	const recipeUrl = new URL(page.url()).pathname;
 	await check(recipeUrl);
 	await check(`${recipeUrl}/edit`);
+
+	// With the Item suggestion list open, the page still fits.
+	const first = page.getByRole('group', { name: 'Ingredient 1', exact: true });
+	const item = first.getByRole('combobox', { name: 'Item', exact: true });
+	// Typed before hydration the text is kept but no list opens, so retry until the page is live.
+	await expect(async () => {
+		await item.fill('');
+		await item.pressSequentially('Su');
+		await expect(item).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
+	}).toPass();
+	await expect(first.getByRole('listbox')).toBeVisible();
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+		'edit page with the item list open scrolls horizontally'
+	).toBe(true);
+	await item.press('Escape');
+
+	// Grouped view fits too, then back to List.
+	const views = page.getByRole('group', { name: 'Ingredients view' });
+	await views.getByRole('button', { name: 'Grouped', exact: true }).click();
+	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toBeVisible();
+	await check(`${recipeUrl}/edit (grouped)`, false);
+	await views.getByRole('button', { name: 'List', exact: true }).click();
+	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toHaveCount(0);
+
 	await check('/products');
 	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
 	const fontSize = await page.evaluate(() =>

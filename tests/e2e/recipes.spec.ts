@@ -141,6 +141,15 @@ test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
 	await expect(summary(page)).toContainText('Batch cost');
 	await expect(summary(page)).toContainText('$1.10');
 	await expect(first.getByText('$1.10')).toBeVisible();
+
+	// Typing an amount on a row with its item set changes the live batch cost.
+	const before = await summary(page).innerText();
+	await first.getByLabel('Amount').focus();
+	await page.keyboard.press('ControlOrMeta+A');
+	await page.keyboard.type('1000');
+	await expect(summary(page)).not.toHaveText(before);
+	// round(1000 * 499 / 2267.96) = 220
+	await expect(summary(page)).toContainText('$2.20');
 });
 
 test('containers are assigned from the badge and removing one sends its rows to during baking', async ({
@@ -188,6 +197,149 @@ test('typed text that matches an item picks it, and anything else becomes a new 
 	await itemCell(second).press('Tab');
 	await expect(itemCell(second)).toHaveValue('Vanila');
 	await expect(second.getByText('New item', { exact: true })).toBeVisible();
+});
+
+const viewButton = (page: Page, name: 'List' | 'Grouped') =>
+	page.getByRole('group', { name: 'Ingredients view' }).getByRole('button', { name, exact: true });
+const ingredientGroup = (page: Page, name: string) =>
+	page.getByRole('group', { name, exact: true });
+
+test('switching views keeps everything typed, including unpicked item text', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+	await page.getByLabel('Name', { exact: true }).fill('Shortbread');
+	const first = ingredient(page, 1);
+	await first.getByLabel('Amount').fill('500');
+	await first.getByRole('combobox', { name: 'Unit' }).selectOption('g');
+	await pickItem(first, 'Flour, all-purpose');
+	await containerCell(first).selectOption({ label: 'New container...' });
+	await expect(page.getByLabel('Container 1 name')).toBeFocused();
+	await page.getByLabel('Container 1 name').fill('Dry mix');
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	// Typed but never picked: the cell still has focus when the view switches.
+	await itemCell(ingredient(page, 2)).fill('Vanila');
+	await expect(itemCell(ingredient(page, 2))).toBeFocused();
+
+	const kept = async () => {
+		await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Shortbread');
+		await expect(first.getByLabel('Amount')).toHaveValue('500');
+		await expect(first.getByRole('combobox', { name: 'Unit' })).toHaveValue('g');
+		await expect(itemCell(first)).toHaveValue('Flour, all-purpose');
+		await expect(containerCell(first).locator('option:checked')).toHaveText('1: Dry mix');
+		await expect(page.getByLabel('Container 1 name')).toHaveValue('Dry mix');
+		const second = ingredient(page, 2);
+		await expect(itemCell(second)).toHaveValue('Vanila');
+		await expect(second.getByText('New item', { exact: true })).toBeVisible();
+		await expect(containerCell(second).locator('option:checked')).toHaveText('During baking');
+	};
+
+	await viewButton(page, 'Grouped').click();
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'false');
+	const dry = ingredientGroup(page, 'Container 1: Dry mix');
+	await expect(dry.getByLabel('Container 1 name')).toHaveValue('Dry mix');
+	await expect(dry.getByRole('group', { name: 'Ingredient 1', exact: true })).toBeVisible();
+	await expect(dry.getByRole('group', { name: 'Ingredient 2', exact: true })).toHaveCount(0);
+	const oven = ingredientGroup(page, 'During baking');
+	await expect(oven.getByRole('group', { name: 'Ingredient 2', exact: true })).toBeVisible();
+	// The headings replace the strip, so each name input appears once.
+	await expect(page.getByLabel('Container 1 name')).toHaveCount(1);
+	await expect(page.getByRole('button', { name: 'Add container' })).toBeVisible();
+	await kept();
+
+	await viewButton(page, 'List').click();
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+	await expect(ingredientGroup(page, 'During baking')).toHaveCount(0);
+	await kept();
+
+	// The last choice is remembered on this device.
+	await page.reload();
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+	await viewButton(page, 'Grouped').click();
+	await page.reload();
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
+	await expect(ingredientGroup(page, 'During baking')).toBeVisible();
+	await viewButton(page, 'List').click();
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('grouped view adds rows to a group and shows errors under the right row', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	const editUrl = `${page.url()}/edit`;
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await viewButton(page, 'Grouped').click();
+
+	const dry = ingredientGroup(page, 'Container 1: Dry mix');
+	await dry.getByRole('button', { name: 'Add ingredient to 1: Dry mix' }).click();
+	// Named by list position: after flour, sugar and chips.
+	const added = dry.getByRole('group', { name: 'Ingredient 4', exact: true });
+	await expect(added.getByLabel('Amount')).toBeFocused();
+	await expect(containerCell(added).locator('option:checked')).toHaveText('1: Dry mix');
+	await pickItem(added, 'Sugar');
+	await added.getByLabel('Amount').fill('0');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+
+	const error = added.getByRole('alert');
+	await expect(error).toHaveText('Amount must be greater than 0');
+	await expect(dry.getByRole('alert')).toHaveCount(1);
+	const amountBox = await added.getByLabel('Amount').boundingBox();
+	const errorBox = await error.boundingBox();
+	expect(errorBox!.y).toBeGreaterThan(amountBox!.y);
+	await expect(added.getByLabel('Amount')).toHaveAttribute('aria-invalid', 'true');
+	await expect(page).toHaveURL(editUrl);
+
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Chocolate chip cookies');
+	await expect(dry.getByRole('group', { name: 'Ingredient 1', exact: true })).toBeVisible();
+	await expect(ingredient(page, 1).getByLabel('Amount')).toHaveValue('500');
+	await expect(itemCell(ingredient(page, 1))).toHaveValue('Flour, all-purpose');
+	await expect(
+		ingredientGroup(page, 'Container 2: Sugar').getByRole('group', {
+			name: 'Ingredient 2',
+			exact: true
+		})
+	).toBeVisible();
+	await expect(
+		ingredientGroup(page, 'During baking').getByRole('group', {
+			name: 'Ingredient 3',
+			exact: true
+		})
+	).toBeVisible();
+	await expect(itemCell(added)).toHaveValue('Sugar');
+	await expect(added.getByLabel('Amount')).toHaveValue('0');
+
+	await page
+		.getByRole('textbox', { name: /^Method/ })
+		.fill('Cream the butter and sugar\n\n   Fold in the chips  ');
+	const preview = page.getByRole('list', { name: 'Method preview' });
+	await expect(preview.getByRole('listitem')).toHaveText([
+		'Cream the butter and sugar',
+		'Fold in the chips'
+	]);
+
+	await added.getByRole('button', { name: 'Remove ingredient 4' }).click();
+	await expect(ingredient(page, 4)).toHaveCount(0);
+	await viewButton(page, 'List').click();
+	await expect(preview).toHaveCount(0);
+});
+
+test('the cost summary stays in view while a long recipe scrolls', async ({ page }) => {
+	await page.setViewportSize({ width: 1200, height: 700 });
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	for (let i = 0; i < 12; i++)
+		await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	await expect(ingredient(page, 15)).toBeVisible();
+
+	await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+	await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+	const box = await summary(page).boundingBox();
+	expect(box).not.toBeNull();
+	expect(box!.y).toBeGreaterThanOrEqual(0);
+	expect(box!.y + box!.height).toBeLessThanOrEqual(700);
 });
 
 test('a unit with no conversion yet saves with a warning, and adding it clears the warning', async ({
