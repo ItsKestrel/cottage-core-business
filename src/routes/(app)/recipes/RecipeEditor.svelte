@@ -234,7 +234,11 @@
 
 	// The server always draws List; a remembered Grouped is applied once the page is live.
 	let view = $state<ViewPref>('list');
+	let ingredientsEl: HTMLElement | undefined = $state();
 	onMount(() => {
+		// Typing that began before the page was live stays put: switching would destroy the
+		// focused row mid-word. List for this visit; the stored choice is left as it is.
+		if (ingredientsEl?.contains(document.activeElement)) return;
 		view = readViewPref();
 	});
 	function setView(v: ViewPref) {
@@ -335,8 +339,17 @@
 		return key;
 	}
 
-	function pickContainer(l: ItemLine, value: string) {
+	async function pickContainer(l: ItemLine, value: string) {
 		l.container = value === NEW ? addContainer() : value;
+		// In Grouped view the row moves to another group and its old element is destroyed, so
+		// put focus back on its badge. "New container..." focuses the new name instead.
+		if (view !== 'grouped' || value === NEW) return;
+		await tick();
+		document
+			.getElementById(`line-${l.key}-amount`)
+			?.closest('[data-grid-row]')
+			?.querySelector<HTMLSelectElement>('.ctr select')
+			?.focus();
 	}
 
 	function removeContainer(i: number) {
@@ -753,7 +766,7 @@
 		</button>
 	{/snippet}
 
-	<section class="sheet ingredients" aria-labelledby="ingredients-h">
+	<section class="sheet ingredients" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
 		<div class="section-head">
 			<h2 id="ingredients-h">Ingredients</h2>
 			<div class="views" role="group" aria-label="Ingredients view">

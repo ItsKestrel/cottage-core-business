@@ -264,6 +264,43 @@ test('switching views keeps everything typed, including unpicked item text', asy
 	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('typing before the page is live stays in List even when Grouped is remembered', async ({
+	page,
+	context
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await context.addInitScript(() => {
+		try {
+			localStorage.setItem('recipeEditorView', 'grouped');
+		} catch {
+			// Storage blocked: nothing to set.
+		}
+	});
+	// Hold the page's scripts back so the typing lands before hydration.
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/_app/**/*.js', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto('/recipes/new', { waitUntil: 'domcontentloaded' });
+	const first = ingredient(page, 1);
+	await itemCell(first).click();
+	await page.keyboard.type('Vanila');
+	release();
+	await page.waitForLoadState('networkidle');
+	await page.unroute('**/_app/**/*.js');
+
+	await expect(itemCell(first)).toHaveValue('Vanila');
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+	await expect(itemCell(first)).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(itemCell(first)).toHaveValue('Vanila');
+	await expect(first.getByText('New item', { exact: true })).toBeVisible();
+	// The stored choice was left alone.
+	expect(await page.evaluate(() => localStorage.getItem('recipeEditorView'))).toBe('grouped');
+});
+
 test('grouped view adds rows to a group and shows errors under the right row', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await openRecipe(page, 'Chocolate chip cookies');
@@ -318,6 +355,15 @@ test('grouped view adds rows to a group and shows errors under the right row', a
 		'Cream the butter and sugar',
 		'Fold in the chips'
 	]);
+
+	// Changing a badge moves the row to its new group, and focus stays on its badge.
+	await containerCell(ingredient(page, 3)).selectOption({ label: '2: Sugar' });
+	const moved = ingredientGroup(page, 'Container 2: Sugar').getByRole('group', {
+		name: 'Ingredient 3',
+		exact: true
+	});
+	await expect(containerCell(moved)).toBeFocused();
+	await expect(containerCell(moved).locator('option:checked')).toHaveText('2: Sugar');
 
 	await added.getByRole('button', { name: 'Remove ingredient 4' }).click();
 	await expect(ingredient(page, 4)).toHaveCount(0);
