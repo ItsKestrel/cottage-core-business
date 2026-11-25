@@ -34,6 +34,9 @@
 						<td>
 							<span class="badge {l.status}">{label[l.status]}</span>
 							{#each l.errors as e (e)}<div class="err">{e}</div>{/each}
+							{#if l.archivedItemId}
+								<a class="textlink" href="/inventory/{l.archivedItemId}">Open archived item</a>
+							{/if}
 						</td>
 						<td>{l.name}</td>
 						<td>{l.packageText}</td>

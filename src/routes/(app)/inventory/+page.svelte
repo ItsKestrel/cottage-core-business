@@ -16,6 +16,12 @@
 		const s = p.toString();
 		return s ? `?${s}` : '/inventory';
 	};
+	const archivedHref = () => {
+		const p = new URLSearchParams();
+		if (data.q) p.set('q', data.q);
+		p.set('archived', '1');
+		return `?${p}`;
+	};
 </script>
 
 <svelte:head><title>Inventory</title></svelte:head>
@@ -34,6 +40,7 @@
 
 <form method="get" class="search" role="search">
 	{#if data.kind}<input type="hidden" name="kind" value={data.kind} />{/if}
+	{#if data.archived}<input type="hidden" name="archived" value="1" />{/if}
 	<input
 		type="search"
 		name="q"
@@ -46,8 +53,14 @@
 
 <nav class="tabs" aria-label="Item kind">
 	{#each tabs as t (t.label)}
-		<a href={tabHref(t.kind)} aria-current={data.kind === t.kind ? 'page' : undefined}>{t.label}</a>
+		<a
+			href={tabHref(t.kind)}
+			aria-current={!data.archived && data.kind === t.kind ? 'page' : undefined}
+		>
+			{t.label}
+		</a>
 	{/each}
+	<a href={archivedHref()} aria-current={data.archived ? 'page' : undefined}>Archived</a>
 </nav>
 
 {#if !data.hasAny}
@@ -57,7 +70,7 @@
 		<a href="/inventory/new">Add item</a> · <a href="/inventory/import">Import</a>
 	</p>
 {:else if data.items.length === 0}
-	<p>No items match.</p>
+	<p>{data.archived && !data.q ? 'No archived items.' : 'No items match.'}</p>
 {:else}
 	<ul class="items">
 		{#each data.items as item (item.id)}
@@ -66,6 +79,7 @@
 					<a class="name" href="/inventory/{item.id}">{item.name}</a>
 					{#if item.isLow}<span class="badge low">Low</span>{/if}
 					{#if item.isNegative}<span class="badge neg">Negative</span>{/if}
+					{#if item.archived}<span class="badge">Archived</span>{/if}
 				</div>
 				{#if item.category}<div class="dim">{item.category}</div>{/if}
 				<dl>

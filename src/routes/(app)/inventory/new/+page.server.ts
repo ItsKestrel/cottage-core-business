@@ -3,7 +3,9 @@ import { getDb } from '../../../../lib/server/db';
 import type { AppDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import {
+	ARCHIVED_NAME,
 	createItem,
+	findItemByName,
 	listCategories,
 	type ItemInput,
 	type ItemKind
@@ -95,7 +97,11 @@ export const actions: Actions = {
 			});
 			redirect(303, `/inventory/${id}`);
 		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
+			if (e instanceof ValidationError) {
+				const archivedId =
+					e.fields.name === ARCHIVED_NAME ? findItemByName(db, values.name)?.id : undefined;
+				return fail(400, { fields: e.fields, values, ...(archivedId ? { archivedId } : {}) });
+			}
 			throw e;
 		}
 	}

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, packages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
@@ -56,6 +56,8 @@ export type Package = {
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
 const DIMENSIONS: Dimension[] = ['mass', 'volume', 'count'];
 
+export const ARCHIVED_NAME = 'An archived item has this name - restore it from Archived';
+
 export function nameKey(name: string): string {
 	return name.trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -92,11 +94,13 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 	if (name.length < 1 || name.length > 80) errors.name = 'Name must be 1 to 80 characters';
 	else {
 		const dupe = db
-			.select({ id: items.id })
+			.select({ id: items.id, archivedAt: items.archivedAt })
 			.from(items)
 			.where(eq(items.nameKey, nameKey(name)))
 			.get();
-		if (dupe && dupe.id !== existingId) errors.name = 'An item with this name already exists';
+		if (dupe && dupe.id !== existingId)
+			errors.name =
+				dupe.archivedAt !== null ? ARCHIVED_NAME : 'An item with this name already exists';
 	}
 
 	if (!KINDS.includes(input.kind)) errors.kind = 'Choose ingredient, packaging or supply';
@@ -165,6 +169,16 @@ export function getItem(db: AppDb, id: string): Item | null {
 	return row ? toItem(row) : null;
 }
 
+/** The item (archived or not) whose name matches, ignoring case and spacing. */
+export function findItemByName(db: AppDb, name: string): Item | null {
+	const row = db
+		.select()
+		.from(items)
+		.where(eq(items.nameKey, nameKey(name)))
+		.get();
+	return row ? toItem(row) : null;
+}
+
 export function createItem(db: AppDb, input: ItemInput): Item {
 	const values = prepare(db, input, null);
 	const id = crypto.randomUUID();
@@ -198,11 +212,12 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 
 export function listItems(
 	db: AppDb,
-	opts: { kind?: ItemKind; search?: string; includeArchived?: boolean } = {}
+	opts: { kind?: ItemKind; search?: string; includeArchived?: boolean; archivedOnly?: boolean } = {}
 ): Item[] {
 	const conds = [];
 	if (opts.kind) conds.push(eq(items.kind, opts.kind));
-	if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
+	if (opts.archivedOnly) conds.push(isNotNull(items.archivedAt));
+	else if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
 	let list = db
 		.select()
 		.from(items)

@@ -1,7 +1,7 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { getItem, listItems } from '../../src/lib/server/inventory/items';
+import { archiveItem, getItem, listItems } from '../../src/lib/server/inventory/items';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -140,5 +140,38 @@ describe('inventory list', () => {
 		});
 		expect((await list('?kind=packaging')).items).toHaveLength(0);
 		expect((await list('')).items).toHaveLength(2);
+	});
+});
+
+describe('archived items', () => {
+	it('lists only archived items with archived=1', async () => {
+		await create();
+		await create({ name: 'Salt', onHand: '', cost: '', minimum: '' });
+		const salt = listItems(db).find((i) => i.name === 'Salt')!;
+		archiveItem(db, salt.id);
+		const data = await list('?archived=1');
+		expect(data.archived).toBe(true);
+		expect(data.items.map((i: any) => i.name)).toEqual(['Salt']);
+		expect(data.items[0].id).toBe(salt.id);
+		const normal = await list('');
+		expect(normal.archived).toBe(false);
+		expect(normal.items.map((i: any) => i.name)).toEqual(['Sugar']);
+	});
+	it('add item points to the archived item with the same name', async () => {
+		await create();
+		const sugar = listItems(db)[0];
+		archiveItem(db, sugar.id);
+		const { result } = await create({ name: ' sugar ' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.name).toBe(
+			'An archived item has this name - restore it from Archived'
+		);
+		expect(result.data.archivedId).toBe(sugar.id);
+	});
+	it('a live duplicate keeps the plain message', async () => {
+		await create();
+		const { result } = await create();
+		expect(result.data.fields.name).toBe('An item with this name already exists');
+		expect(result.data.archivedId).toBeUndefined();
 	});
 });

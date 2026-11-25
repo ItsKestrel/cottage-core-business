@@ -35,7 +35,14 @@
 		Name
 		<input name="name" required autocomplete="off" value={v?.name ?? ''} />
 	</label>
-	{#if form?.fields?.name}<p role="alert">{form.fields.name}</p>{/if}
+	{#if form?.fields?.name}
+		<p role="alert">
+			{form.fields.name}
+			{#if form.archivedId}
+				- <a class="textlink" href="/inventory/{form.archivedId}">Open the archived item</a>
+			{/if}
+		</p>
+	{/if}
 
 	<label>
 		Kind

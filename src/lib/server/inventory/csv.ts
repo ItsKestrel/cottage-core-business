@@ -27,6 +27,8 @@ export type ImportLine = {
 	minimum: number | null;
 	status: 'new' | 'update' | 'error';
 	existingItemId: string | null;
+	/** Set when the name belongs to an archived item, so the preview can link to it. */
+	archivedItemId: string | null;
 	errors: string[];
 };
 
@@ -157,10 +159,8 @@ export function previewImport(
 	const cell = (f: string[], key: string) => (key in col ? (f[col[key]] ?? '').trim() : '');
 	const existing = new Map<string, Item>();
 	for (const it of listItems(db)) existing.set(nameKey(it.name), it);
-	const archived = new Set(
-		listItems(db, { includeArchived: true })
-			.filter((i) => i.archived)
-			.map((i) => nameKey(i.name))
+	const archived = new Map(
+		listItems(db, { archivedOnly: true }).map((i) => [nameKey(i.name), i.id] as const)
 	);
 
 	const lines: ImportLine[] = records.slice(1).map(({ fields, line, unclosedQuoteLine }) => {
@@ -177,6 +177,7 @@ export function previewImport(
 				minimum: null,
 				status: 'error',
 				existingItemId: null,
+				archivedItemId: null,
 				errors: [`Unclosed quote starting on row ${unclosedQuoteLine}`]
 			} satisfies ImportLine;
 		const errors: string[] = [];
@@ -216,8 +217,9 @@ export function previewImport(
 		const minimum = optional('minimum', 'Minimum');
 
 		const found = name ? existing.get(nameKey(name)) : undefined;
-		if (name && !found && archived.has(nameKey(name)))
-			errors.push('An archived item has this name - restore it first');
+		const archivedItemId = name && !found ? (archived.get(nameKey(name)) ?? null) : null;
+		if (archivedItemId)
+			errors.push('An archived item has this name - restore it from Inventory > Archived');
 		if (found && unit && UNITS[unit].dimension !== found.dimension)
 			errors.push(`Existing item is measured by ${DIMENSION_WORD[found.dimension]}`);
 
@@ -247,6 +249,7 @@ export function previewImport(
 			minimum,
 			status: errors.length ? 'error' : found ? 'update' : 'new',
 			existingItemId: found?.id ?? null,
+			archivedItemId,
 			errors
 		} satisfies ImportLine;
 	});

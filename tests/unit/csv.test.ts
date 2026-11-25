@@ -1,6 +1,12 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { applyImport, parseCsv, previewImport } from '../../src/lib/server/inventory/csv';
-import { createItem, listItems, listPackages, getItem } from '../../src/lib/server/inventory/items';
+import {
+	archiveItem,
+	createItem,
+	listItems,
+	listPackages,
+	getItem
+} from '../../src/lib/server/inventory/items';
 import { listMovements, recordOpening } from '../../src/lib/server/inventory/ledger';
 
 let db: AppDb;
@@ -183,5 +189,23 @@ describe('applyImport', () => {
 		expect(b.category).toBe('Baking');
 		expect(b.minimumBase).toBeCloseTo(500 * 453.59237, 3);
 		expect(b.displayUnit).toBe('lb');
+	});
+});
+
+describe('archived name in import', () => {
+	it('says the item is archived and links to it', () => {
+		const it0 = createItem(db, {
+			name: 'Cocoa',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		});
+		archiveItem(db, it0.id);
+		const { lines } = previewImport(db, 'name,package size,unit,cost\ncocoa,1,lb,5');
+		expect(lines[0].status).toBe('error');
+		expect(lines[0].errors).toContain(
+			'An archived item has this name - restore it from Inventory > Archived'
+		);
+		expect(lines[0].archivedItemId).toBe(it0.id);
 	});
 });
