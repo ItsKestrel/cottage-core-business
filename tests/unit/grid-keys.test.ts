@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridKeyOf, gridMove, isGridCell } from '../../src/lib/grid-keys';
+import { gridKeyOf, gridMove, isGridCell, ownsEvent } from '../../src/lib/grid-keys';
 
 const at = (over: Partial<Parameters<typeof gridMove>[0]> = {}) => ({
 	row: 0,
@@ -77,5 +77,23 @@ describe('isGridCell', () => {
 	it('skips disabled and hidden cells', () => {
 		expect(isGridCell({ tagName: 'INPUT', disabled: true })).toBe(false);
 		expect(isGridCell({ tagName: 'INPUT', hidden: true })).toBe(false);
+	});
+});
+
+describe('ownsEvent', () => {
+	const outer = { name: 'outer' };
+	const inner = { name: 'inner' };
+	const at = (nearest: unknown) => ({
+		closest: (sel: string) => (sel === '[data-grid-keys]' ? nearest : null)
+	});
+	it('handles a target whose nearest gridKeys node is this one', () => {
+		expect(ownsEvent(at(outer), outer)).toBe(true);
+	});
+	it('ignores a target inside another gridKeys node', () => {
+		expect(ownsEvent(at(inner), outer)).toBe(false);
+	});
+	it('ignores a missing target or one outside any node', () => {
+		expect(ownsEvent(null, outer)).toBe(false);
+		expect(ownsEvent(at(null), outer)).toBe(false);
 	});
 });

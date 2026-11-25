@@ -1,3 +1,19 @@
+/**
+ * gridKeys: Enter and Delete movement for a spreadsheet-like editor.
+ *
+ * Contract for the markup under a gridKeys node:
+ * - Each row is an element marked `data-grid-row`. Rows are ordered as they appear in the DOM.
+ * - Each value cell in a row (a text input, a select, a combobox input) is marked
+ *   `data-grid-cell`. Column numbers are the cell's position among its row's cells.
+ * - Buttons (remove, add) are never cells: Enter on a button must press it, not move rows.
+ *   They are skipped even if marked (isGridCell), so they never become a grid target.
+ * - gridKeys nodes do not nest. The action marks its node `data-grid-keys` and handles only
+ *   key events whose nearest such node is its own (ownsEvent), so an inner node, if one were
+ *   ever added, would not have its keys handled twice.
+ *
+ * Enter moves to the same cell of the next row, or adds a row from the last one. Delete on an
+ * empty row removes it. Modified keys and IME composition are left alone (gridKeyOf).
+ */
 import { tick } from 'svelte';
 
 export type GridKey = 'Enter' | 'Delete';
@@ -60,11 +76,7 @@ export function gridKeyOf(event: {
 	return null;
 }
 
-/**
- * Contract: mark only value cells (text inputs, selects, comboboxes) with data-grid-cell.
- * Do not mark buttons (remove, add) as cells: Enter on a button must press it, not move
- * rows. Buttons are skipped here even if marked, so they never become a grid target.
- */
+/** Whether an element can be a grid target: buttons, disabled and hidden elements cannot. */
 export function isGridCell(el: {
 	tagName: string;
 	disabled?: boolean;
@@ -93,13 +105,23 @@ function isRowEmpty(row: HTMLElement): boolean {
 	return inputs.length > 0 && inputs.every((i) => i.value.trim() === '');
 }
 
+/** Whether a key event's target belongs to this gridKeys node and not to one inside it. */
+export function ownsEvent(
+	target: { closest(selector: string): unknown } | null,
+	node: unknown
+): boolean {
+	return !!target && target.closest('[data-grid-keys]') === node;
+}
+
 export function gridKeys(node: HTMLElement, opts: Opts) {
 	let current = opts;
+	node.setAttribute('data-grid-keys', '');
 
 	function onKeydown(event: KeyboardEvent) {
 		const key = gridKeyOf(event);
 		if (!key) return;
 		const target = event.target as HTMLElement | null;
+		if (!target || !ownsEvent(target, node)) return;
 		const rowEl = target?.closest<HTMLElement>('[data-grid-row]');
 		if (!target || !rowEl || !node.contains(rowEl)) return;
 		if (target.tagName === 'BUTTON') return;
@@ -147,6 +169,7 @@ export function gridKeys(node: HTMLElement, opts: Opts) {
 		},
 		destroy() {
 			node.removeEventListener('keydown', onKeydown);
+			node.removeAttribute('data-grid-keys');
 		}
 	};
 }

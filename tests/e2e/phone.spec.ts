@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { editorReady } from './editor';
 
 test('phone layout: bottom tabs, no sidebar', async ({ page }) => {
 	await page.goto('/login');
@@ -163,12 +164,11 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	// With the Item suggestion list open, the page still fits.
 	const first = page.getByRole('group', { name: 'Ingredient 1', exact: true });
 	const item = first.getByRole('combobox', { name: 'Item', exact: true });
-	// Typed before hydration the text is kept but no list opens, so retry until the page is live.
-	await expect(async () => {
-		await item.fill('');
-		await item.pressSequentially('Su');
-		await expect(item).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
-	}).toPass();
+	// Typed before hydration the text is kept but no list opens, so wait until the page is live.
+	await editorReady(page);
+	await item.fill('');
+	await item.pressSequentially('Su');
+	await expect(item).toHaveAttribute('aria-expanded', 'true');
 	await expect(first.getByRole('listbox')).toBeVisible();
 	expect(
 		await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),

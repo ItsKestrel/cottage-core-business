@@ -1,9 +1,8 @@
 <script lang="ts" module>
 	import type { RecipeDraft, RecipeLineDraft } from '../../../lib/recipe-draft';
 	import type { ItemUnits, UnitId } from '../../../lib/units';
-
-	/** Select value meaning "add a new one". */
-	export const NEW = '__new';
+	// One definition of "add a new one", shared by the item cell, the badge and the product select.
+	import { NEW } from '../../../lib/components/ItemCombobox.svelte';
 
 	export type EditorItem = {
 		id: string;
@@ -235,7 +234,10 @@
 	// The server always draws List; a remembered Grouped is applied once the page is live.
 	let view = $state<ViewPref>('list');
 	let ingredientsEl: HTMLElement | undefined = $state();
+	// Marks the form once its handlers are live, so tests can wait for hydration.
+	let hydrated = $state(false);
 	onMount(() => {
+		hydrated = true;
 		// Typing that began before the page was live stays put: switching would destroy the
 		// focused row mid-word. List for this visit; the stored choice is left as it is.
 		if (ingredientsEl?.contains(document.activeElement)) return;
@@ -324,12 +326,18 @@
 		setUnit(l, id);
 	}
 
-	/** Called after the item cell set `itemId`. A new item keeps the unit. */
+	/**
+	 * Called after the item cell set `itemId`. A new item keeps the unit. A known item keeps the
+	 * row's unit when it can use it without a conversion and the owner either chose that unit or
+	 * has typed an amount (an amount typed against the default "g" means grams); otherwise the
+	 * row takes the item's display unit.
+	 */
 	function pickItem(l: ItemLine, value: string) {
 		const item = itemById.get(value);
 		if (!item) return;
 		const usable = item.unitOptions.some((u) => u.id === l.unit);
-		if (!unitChosen.has(l.key) || !usable) l.unit = item.displayUnit;
+		const meant = unitChosen.has(l.key) || l.amount.trim() !== '';
+		if (!usable || !meant) l.unit = item.displayUnit;
 	}
 
 	function addContainer(): string {
@@ -339,8 +347,15 @@
 		return key;
 	}
 
+	// The row whose badge made each container, so Enter in its name can go back to that badge.
+	const containerOrigin = new Map<string, string>();
+
 	async function pickContainer(l: ItemLine, value: string) {
-		l.container = value === NEW ? addContainer() : value;
+		if (value === NEW) {
+			const key = addContainer();
+			containerOrigin.set(key, l.key);
+			l.container = key;
+		} else l.container = value;
 		// In Grouped view the row moves to another group and its old element is destroyed, so
 		// put focus back on its badge. "New container..." focuses the new name instead.
 		if (view !== 'grouped' || value === NEW) return;
@@ -358,6 +373,67 @@
 		containers.splice(i, 1);
 		const next = containers[i] ?? containers[i - 1];
 		focus(next ? `container-${next.key}` : 'add-container');
+	}
+
+	const rowOf = (lineKey: string) =>
+		document.getElementById(`line-${lineKey}-amount`)?.closest<HTMLElement>('[data-grid-row]');
+
+	/**
+	 * Enter in a container's name: back to the badge of the row that made it, else the badge of
+	 * the first row in that container, else the add ingredient button that is on screen.
+	 */
+	function leaveContainerName(key: string) {
+		const origin = containerOrigin.get(key);
+		const first = ingredientLines.find((l) => l.container === key);
+		const row =
+			(origin && lines.some((l) => l.key === origin) ? rowOf(origin) : null) ??
+			(first ? rowOf(first.key) : null);
+		const badge = row?.querySelector<HTMLSelectElement>('.ctr select');
+		if (badge) return badge.focus();
+		const add =
+			document.getElementById(view === 'grouped' ? groupAddId(key) : 'add-ingredient') ??
+			document.getElementById('add-ingredient');
+		add?.focus();
+	}
+
+	const bareEnter = (e: KeyboardEvent) =>
+		e.key === 'Enter' &&
+		!(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) &&
+		!e.isComposing &&
+		// keyCode 229: Safari reports IME keys this way without isComposing.
+		e.keyCode !== 229;
+
+	/** The next visible value field after `el`, in page order. */
+	function focusNextField(form: HTMLFormElement, el: HTMLElement) {
+		const fieldEls = [
+			...form.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea')
+		].filter((f) => !(f as HTMLInputElement).disabled && f.getClientRects().length > 0);
+		fieldEls[fieldEls.indexOf(el) + 1]?.focus();
+	}
+
+	/**
+	 * Form keys. Cmd/Ctrl+Enter anywhere saves (through requestSubmit, so enhance runs). A bare
+	 * Enter in a field outside the grid rows (name, yield, product, a container name) moves on
+	 * instead of submitting the recipe; rows handle their own Enter (gridKeys).
+	 */
+	function formKeydown(e: KeyboardEvent & { currentTarget: HTMLFormElement }) {
+		const form = e.currentTarget;
+		const target = e.target as HTMLElement;
+		if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) {
+			e.preventDefault();
+			if (saving) return;
+			// Blur first so a cell that resolves on blur (the item cell) settles what was typed.
+			target.blur?.();
+			form.requestSubmit();
+			if (target.isConnected) target.focus();
+			return;
+		}
+		if (!bareEnter(e) || e.defaultPrevented || !(target instanceof HTMLInputElement)) return;
+		if (target.closest('[data-grid-row]')) return;
+		e.preventDefault();
+		const key = target.dataset.container;
+		if (key) leaveContainerName(key);
+		else focusNextField(form, target);
 	}
 
 	function pickProduct(value: string) {
@@ -550,9 +626,13 @@
 	}
 </script>
 
+<!-- The keydown handler is for Enter in the fields inside (see formKeydown), not the form. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form
 	method="post"
 	class="editor"
+	data-hydrated={hydrated ? 'true' : undefined}
+	onkeydown={formKeydown}
 	use:enhance={({ formData }) => {
 		saving = true;
 		formData.set('recipeJson', recipeJson);
@@ -738,6 +818,7 @@
 	{#snippet containerName(c: { key: string; name: string }, i: number)}
 		<input
 			id="container-{c.key}"
+			data-container={c.key}
 			aria-label="Container {i + 1} name"
 			autocomplete="off"
 			aria-invalid={!!containerErrors[c.key]?.name || undefined}
@@ -1328,7 +1409,8 @@
 		margin: 0 0 0.75rem;
 	}
 
-	/* Summary: below the ingredients; beside the form, sticky, on wide screens. */
+	/* Summary: below the ingredients; beside the form, sticky, from 1100px. Any narrower and the
+	   220px column squeezes the Item column too thin to read item names. */
 	.summary {
 		margin: 1rem 0 0.25rem;
 		padding: 0.75rem;
@@ -1355,7 +1437,7 @@
 	.summary ul.warning {
 		padding-left: 1.75rem;
 	}
-	@media (min-width: 900px) {
+	@media (min-width: 1100px) {
 		.editor {
 			grid-template-columns: minmax(0, 1fr) 220px;
 			column-gap: 1.5rem;

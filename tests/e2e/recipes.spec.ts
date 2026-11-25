@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { editorReady } from './editor';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -18,6 +19,7 @@ const containerCell = (row: Locator) =>
 
 /** Types the start of an item's name into a row's Item cell and picks it from the list. */
 async function pickItem(row: Locator, name: string) {
+	await editorReady(row.page());
 	await itemCell(row).fill(name.slice(0, 4));
 	await row.getByRole('option', { name, exact: true }).click();
 	await expect(itemCell(row)).toHaveValue(name);
@@ -104,6 +106,7 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/recipes/new');
+	await editorReady(page);
 	const first = ingredient(page, 1);
 	await first.getByLabel('Amount').focus();
 	await page.keyboard.type('500');
@@ -150,6 +153,111 @@ test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
 	await expect(summary(page)).not.toHaveText(before);
 	// round(1000 * 499 / 2267.96) = 220
 	await expect(summary(page)).toContainText('$2.20');
+});
+
+test('an amount typed against the default unit keeps that unit when the item is picked', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	const first = ingredient(page, 1);
+	const unit = first.getByRole('combobox', { name: 'Unit' });
+	await first.getByLabel('Amount').focus();
+	await page.keyboard.type('500');
+	// Past the unit without touching it: it is still the default g.
+	await page.keyboard.press('Tab');
+	await expect(unit).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(itemCell(first)).toBeFocused();
+	await page.keyboard.type('Flou');
+	await expect(page.getByRole('option', { name: 'Flour, all-purpose' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await page.keyboard.press('Enter');
+	await expect(itemCell(first)).toHaveValue('Flour, all-purpose');
+	await expect(unit).toHaveValue('g');
+	// round(500 * 499 / 2267.96) = 110
+	await expect(first.getByText('$1.10')).toBeVisible();
+
+	// With no amount typed, a picked item brings its own display unit.
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	const second = ingredient(page, 2);
+	await pickItem(second, 'Flour, all-purpose');
+	await expect(second.getByRole('combobox', { name: 'Unit' })).not.toHaveValue('g');
+});
+
+test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	const posts: string[] = [];
+	page.on('request', (r) => {
+		if (r.method() === 'POST') posts.push(r.url());
+	});
+
+	const nameField = page.getByLabel('Name', { exact: true });
+	await nameField.fill('Enter key bars');
+	await nameField.press('Enter');
+	await expect(page.getByLabel('Makes how many (yield)')).toBeFocused();
+	await page.keyboard.type('6');
+	await page.keyboard.press('Enter');
+	await expect(page.getByLabel('Makes product')).toBeFocused();
+
+	const first = ingredient(page, 1);
+	await first.getByLabel('Amount').fill('100');
+	await pickItem(first, 'Sugar');
+	await containerCell(first).selectOption({ label: 'New container...' });
+	const ctrName = page.getByLabel('Container 1 name');
+	await expect(ctrName).toBeFocused();
+	await page.keyboard.type('Dry mix');
+	await page.keyboard.press('Enter');
+	await expect(page).toHaveURL(/\/recipes\/new$/);
+	await expect(containerCell(first)).toBeFocused();
+	await expect(containerCell(first).locator('option:checked')).toHaveText('1: Dry mix');
+
+	// A container made from the Add container button has no row: Enter goes to Add ingredient.
+	await page.getByRole('button', { name: 'Add container' }).click();
+	await expect(page.getByLabel('Container 2 name')).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('button', { name: 'Add ingredient', exact: true })).toBeFocused();
+	await page.getByRole('button', { name: 'Remove container 2' }).click();
+
+	// The same in a Grouped heading.
+	await viewButton(page, 'Grouped').click();
+	await page.getByLabel('Container 1 name').focus();
+	await page.keyboard.press('Enter');
+	await expect(containerCell(ingredient(page, 1))).toBeFocused();
+	await viewButton(page, 'List').click();
+
+	await expect(page).toHaveURL(/\/recipes\/new$/);
+	expect(posts).toEqual([]);
+
+	await first.getByLabel('Amount').focus();
+	await page.keyboard.press('Control+Enter');
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter key bars');
+	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
+});
+
+test('arrow keys on a closed badge never make a new container', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	const badge = containerCell(ingredient(page, 1));
+	await badge.focus();
+	await expect(badge.locator('option:checked')).toHaveText('During baking');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByLabel('Container 1 name')).toHaveCount(0);
+	await expect(badge.locator('option:checked')).toHaveText('During baking');
+	await expect(badge).toBeFocused();
+	// Picking it on purpose still works.
+	await badge.selectOption({ label: 'New container...' });
+	await expect(page.getByLabel('Container 1 name')).toBeFocused();
 });
 
 test('containers are assigned from the badge and removing one sends its rows to during baking', async ({
@@ -386,6 +494,15 @@ test('the cost summary stays in view while a long recipe scrolls', async ({ page
 	expect(box).not.toBeNull();
 	expect(box!.y).toBeGreaterThanOrEqual(0);
 	expect(box!.y + box!.height).toBeLessThanOrEqual(700);
+});
+
+test('just under the summary column the Item cells stay wide enough to read', async ({ page }) => {
+	await page.setViewportSize({ width: 960, height: 800 });
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	const box = await itemCell(ingredient(page, 1)).boundingBox();
+	expect(box).not.toBeNull();
+	expect(box!.width).toBeGreaterThanOrEqual(200);
 });
 
 test('a unit with no conversion yet saves with a warning, and adding it clears the warning', async ({

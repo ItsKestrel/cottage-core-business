@@ -31,6 +31,34 @@
 		if (current?.kind) return current.kind;
 		return current?.number != null ? 'number' : 'none';
 	});
+	/*
+	 * Arrow keys on a closed select: on Windows and Linux, ArrowUp/ArrowDown on a closed native
+	 * select steps its value and fires change at once, with no list shown. Stepping past the last
+	 * real choice would land on an option of kind 'new' and make something by accident. So when
+	 * the change came from a plain ArrowUp/ArrowDown keydown and lands on a 'new' option, it is
+	 * not reported and the select goes back to its previous value. Choosing a 'new' option by
+	 * mouse, touch or from the opened list (Alt+ArrowDown, Space, F4, then Enter) still reports
+	 * normally: those start with a pointer press or another key, which clears the flag.
+	 */
+	let select: HTMLSelectElement | undefined = $state();
+	let stepped = false;
+
+	function onkeydown(e: KeyboardEvent) {
+		stepped =
+			(e.key === 'ArrowUp' || e.key === 'ArrowDown') && !(e.altKey || e.metaKey || e.ctrlKey);
+	}
+
+	function setValue(next: string) {
+		const wasStep = stepped;
+		stepped = false;
+		if (wasStep && options.find((o) => o.value === next)?.kind === 'new') {
+			if (select) select.value = value;
+			return;
+		}
+		value = next;
+		onchange?.(next);
+	}
+
 	const fill = $derived(
 		face === 'number' && current?.number != null
 			? `var(--badge-${((((current.number - 1) % 8) + 8) % 8) + 1})`
@@ -55,8 +83,10 @@
 		aria-invalid={invalid || undefined}
 		aria-describedby={describedBy}
 		data-grid-cell
-		bind:value
-		onchange={() => onchange?.(value)}
+		bind:this={select}
+		bind:value={() => value, setValue}
+		{onkeydown}
+		onpointerdown={() => (stepped = false)}
 	>
 		{#each options as option (option.value)}
 			<option value={option.value}>{option.label}</option>
