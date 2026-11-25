@@ -129,6 +129,31 @@ test('a bad photo is refused and the form keeps its values', async ({ page }) =>
 	await expect(page.getByLabel('Paid to')).toHaveValue('Office store');
 });
 
+test('a photo still over 10 MB after shrinking is refused before upload', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('7.50');
+	await page.getByLabel('Category').selectOption({ label: 'Other' });
+	await page.getByLabel('Paid to').fill('Office store');
+	// Not decodable, so the browser cannot shrink it and it stays 11 MB.
+	await page.getByLabel(/^Receipt photo/).setInputFiles({
+		name: 'huge.jpg',
+		mimeType: 'image/jpeg',
+		buffer: Buffer.alloc(11 * 1024 * 1024, 0x41)
+	});
+	const posts: string[] = [];
+	page.on('request', (r) => {
+		if (r.method() === 'POST') posts.push(r.url());
+	});
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page.getByRole('alert')).toHaveText('Photo must be 10 MB or less');
+	await expect(page.getByRole('button', { name: 'Save expense' })).toBeEnabled();
+	expect(posts).toEqual([]);
+	await expect(page).toHaveURL(/\/expenses\/new$/);
+	await expect(page.getByLabel('Amount')).toHaveValue('7.50');
+	await expect(page.getByLabel('Paid to')).toHaveValue('Office store');
+});
+
 test('an opened but unused stock line does not block saving', async ({ page }) => {
 	await page.goto('/expenses/new');
 	await page.getByLabel('Amount').fill('6.00');

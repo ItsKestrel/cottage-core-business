@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
-	import { downscaleImage } from '../../../../lib/image';
+	import { MAX_PHOTO_BYTES, downscaleImage } from '../../../../lib/image';
 	import LineEditor, {
 		errorsByKey,
 		fromDraft,
@@ -51,6 +51,8 @@
 	let hydrated = $state(false);
 	let saving = $state(false);
 	let editor = $state<HTMLElement>();
+	/** Set when the browser refuses a photo before sending it. */
+	let receiptError = $state<string | null>(null);
 
 	onMount(() => (hydrated = true));
 
@@ -76,10 +78,23 @@
 <form
 	method="post"
 	enctype="multipart/form-data"
-	use:enhance={async ({ formData }) => {
+	use:enhance={async ({ formData, formElement, cancel }) => {
 		saving = true;
+		receiptError = null;
 		const file = formData.get('receipt');
-		if (file instanceof File && file.size > 0) formData.set('receipt', await downscaleImage(file));
+		if (file instanceof File && file.size > 0) {
+			const photo = await downscaleImage(file);
+			// Same limit as the server, checked here so a huge photo is never sent.
+			if (photo.size > MAX_PHOTO_BYTES) {
+				receiptError = 'Photo must be 10 MB or less';
+				saving = false;
+				cancel();
+				await tick();
+				formElement.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
+				return;
+			}
+			formData.set('receipt', photo);
+		}
 		formData.set('linesJson', linesJson);
 		const keys = sent.map((l) => l.key);
 		return async ({ update, result, formElement }) => {
@@ -190,7 +205,9 @@
 		Receipt photo <small>(optional)</small>
 		<input name="receipt" type="file" accept="image/*" />
 	</label>
-	{#if form?.fields?.receipt}<p role="alert">{form.fields.receipt}</p>{/if}
+	{#if receiptError ?? form?.fields?.receipt}
+		<p role="alert">{receiptError ?? form?.fields?.receipt}</p>
+	{/if}
 
 	<input type="hidden" name="linesJson" value={linesJson} />
 	{#if form?.fields?.lines}<p role="alert">{form.fields.lines}</p>{/if}
