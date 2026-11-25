@@ -148,6 +148,14 @@ describe('expense detail', () => {
 		expect((await detail(id)).voidReason).toBe('typo');
 	});
 
+	it('void and re-enter without a reason fails, does not redirect and voids nothing', async () => {
+		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
+		const r = await act('voidAndReenter', id, { reason: '' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.reason).toBeTruthy();
+		expect(getExpense(db, id)!.voided).toBe(false);
+	});
+
 	it('void and re-enter voids, then redirects to the pre-filled form', async () => {
 		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
 		try {

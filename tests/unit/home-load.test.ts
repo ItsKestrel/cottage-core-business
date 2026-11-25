@@ -84,3 +84,32 @@ it("counts this month's business expenses and leaves out last month", async () =
 		netText: '-$12.50'
 	});
 });
+
+describe('business time zone near a month boundary', () => {
+	afterEach(() => vi.useRealTimers());
+
+	it('uses the business month, not the UTC month', async () => {
+		updateSettings(db, {
+			businessName: 'Quinn Bakes',
+			currency: 'USD',
+			timezone: 'America/Los_Angeles'
+		});
+		// 2026-12-01T03:00Z is still Nov 30 in Los Angeles.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-01T03:00:00Z'));
+		const categoryId = listExpenseCategories(db)[0].id;
+		const dir = mkdtempSync(join(tmpdir(), 'home-tz-'));
+		const spend = (spentOn: string, amountCents: number) =>
+			recordExpense(
+				db,
+				{ spentOn, amountCents, categoryId, payee: 'Target', lines: [], userId: null },
+				{ timeZone: 'America/Los_Angeles', receiptsDir: dir }
+			);
+		spend('2026-11-30', 700);
+		spend('2026-11-02', 300);
+		// Dec 1 has not started in the business zone, so it cannot be entered yet.
+		expect(() => spend('2026-12-01', 5000)).toThrow();
+		rmSync(dir, { recursive: true, force: true });
+		expect(await run()).toMatchObject({ expensesCents: 1000, expensesText: '$10.00' });
+	});
+});
