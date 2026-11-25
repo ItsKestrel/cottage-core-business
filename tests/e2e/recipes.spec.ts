@@ -205,3 +205,72 @@ test('opening a saved recipe URL directly shows the toast once and drops saved',
 	await expect(page.getByText('check before baking')).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
+
+test('products show margin and flag a low one', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.getByRole('link', { name: 'Products', exact: true }).first().click();
+	await expect(page).toHaveURL(/\/products$/);
+	const row = page.getByRole('link', { name: /Chocolate chip cookie/ });
+	await expect(row).toContainText('$3.00');
+	await expect(row).toContainText('Margin');
+	await expect(row).not.toContainText('Low margin');
+
+	await row.click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
+	).toBeVisible();
+	await page.getByLabel('Price').fill('0.25');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+	await expect(page.getByLabel('Price')).toHaveValue('0.25');
+
+	await page.goto('/products');
+	await expect(page.getByRole('link', { name: /Chocolate chip cookie/ })).toContainText(
+		'Low margin'
+	);
+
+	await page.getByRole('link', { name: /Chocolate chip cookie/ }).click();
+	await page.getByLabel('Price').fill('3.00');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+	await page.goto('/products');
+	const back = page.getByRole('link', { name: /Chocolate chip cookie/ });
+	await expect(back).toContainText('$3.00');
+	await expect(back).not.toContainText('Low margin');
+});
+
+test('an ingredient with no cost marks the cost incomplete', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new', { waitUntil: 'networkidle' });
+	await page.getByLabel('Measured by').selectOption('volume');
+	await page.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	// Name last: changing Measured by re-renders the form and clears a name typed before it.
+	await page.getByLabel('Name', { exact: true }).fill('Vanilla');
+	await page.getByRole('button', { name: 'Add item' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+
+	await openRecipe(page, 'Chocolate chip cookies');
+	const recipeUrl = page.url();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	const vanilla = ingredient(page, 4);
+	await vanilla
+		.getByRole('combobox', { name: 'Item', exact: true })
+		.selectOption({ label: 'Vanilla' });
+	await vanilla.getByLabel('Amount').fill('1');
+	await vanilla.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	await expect(
+		vanilla.getByRole('combobox', { name: 'Container', exact: true }).locator('option:checked')
+	).toHaveText('During baking');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(recipeUrl);
+
+	const line = page.getByRole('listitem').filter({ hasText: /^Vanilla/ });
+	await expect(line).toContainText('No cost yet');
+	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
+
+	await page.goto('/products');
+	await expect(page.getByRole('link', { name: /Chocolate chip cookie/ })).toContainText(
+		'Cost incomplete'
+	);
+});

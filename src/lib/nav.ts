@@ -7,6 +7,7 @@ export const topItems: NavItem[] = [
 ];
 export const kitchenItems: NavItem[] = [
 	{ href: '/recipes', label: 'Recipes' },
+	{ href: '/products', label: 'Products' },
 	{ href: '/prep', label: 'Prep' },
 	{ href: '/batches', label: 'Batches' },
 	{ href: '/inventory', label: 'Inventory' }

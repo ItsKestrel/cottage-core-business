@@ -1,0 +1,212 @@
+import { isRedirect } from '@sveltejs/kit';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createOwner } from '../../src/lib/server/users';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { updateSettings } from '../../src/lib/server/settings';
+import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { getProduct, createProduct, listProducts } from '../../src/lib/server/products/products';
+import type { RecipeDraft } from '../../src/lib/recipe-draft';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import {
+	actions as newActions,
+	load as newLoad
+} from '../../src/routes/(app)/products/new/+page.server';
+import {
+	actions as idActions,
+	load as idLoad
+} from '../../src/routes/(app)/products/[id]/+page.server';
+import { load as listLoad } from '../../src/routes/(app)/products/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+
+beforeEach(async () => {
+	db = openDb(':memory:');
+	await createOwner(db, {
+		username: 'quinn',
+		displayName: 'Quinn',
+		password: 'password123',
+		pin: '1234',
+		businessName: 'Quinn Bakes',
+		currency: 'USD',
+		timezone: 'UTC'
+	});
+});
+
+function post(fn: unknown, values: Record<string, string>, params: Record<string, string> = {}) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return (fn as Fn)({
+		request: new Request('http://localhost/products/x', { method: 'POST', body: fd }),
+		params,
+		locals: { user: { id: 'u' } },
+		url: new URL('http://localhost/products/x')
+	});
+}
+
+async function redirected(p: Promise<unknown>): Promise<string> {
+	try {
+		const r = await p;
+		throw new Error('expected a redirect, got ' + JSON.stringify(r));
+	} catch (e) {
+		if (!isRedirect(e)) throw e;
+		return e.location;
+	}
+}
+
+function recipeFor(productId: string, withCost: boolean) {
+	const flour = createItem(db, {
+		name: 'Flour',
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'g'
+	}).id;
+	if (withCost)
+		recordOpening(db, {
+			itemId: flour,
+			qtyBase: 1000,
+			unitCostCents: 1,
+			occurredAt: Date.now() - 1000,
+			userId: null
+		});
+	const draft: RecipeDraft = {
+		name: 'Cookies',
+		yieldCount: '10',
+		productId,
+		method: '',
+		notes: '',
+		containers: [],
+		lines: [
+			{ key: 'a', kind: 'ingredient', itemId: flour, amount: '500', unit: 'g', container: null }
+		]
+	};
+	saveRecipe(db, draft);
+}
+
+describe('product actions', () => {
+	it('creates a product, then saves a changed price', async () => {
+		const location = await redirected(
+			post(newActions.default, { name: 'Cookie', price: '3.00', taxable: 'on', forSale: 'on' })
+		);
+		const id = /^\/products\/([0-9a-f-]{36})$/.exec(location)![1];
+		expect(getProduct(db, id)).toMatchObject({
+			name: 'Cookie',
+			priceCents: 300,
+			taxable: true,
+			forSale: true
+		});
+		const r = await post(
+			idActions.save,
+			{ name: 'Cookie', price: '0.25', taxable: 'on', sortOrder: '2', color: '#b3261e' },
+			{ id }
+		);
+		expect(r).toMatchObject({ ok: true });
+		expect(getProduct(db, id)).toMatchObject({
+			priceCents: 25,
+			forSale: false,
+			taxable: true,
+			sortOrder: 2,
+			color: '#b3261e'
+		});
+	});
+
+	it('a bad price gives fields.price', async () => {
+		const r = await post(newActions.default, { name: 'Cookie', price: 'abc' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.price).toBeTruthy();
+		const p = createProduct(db, { name: 'X', priceCents: 100, taxable: true, forSale: true });
+		const s = await post(idActions.save, { name: 'X', price: '-1' }, { id: p.id });
+		expect(s.status).toBe(400);
+		expect(s.data.fields.price).toBeTruthy();
+	});
+
+	it('a duplicate name gives fields.name', async () => {
+		createProduct(db, { name: 'X', priceCents: 100, taxable: true, forSale: true });
+		const r = await post(newActions.default, { name: 'x', price: '1' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.name).toBeTruthy();
+	});
+
+	it('archives and restores', async () => {
+		const p = createProduct(db, { name: 'X', priceCents: 100, taxable: true, forSale: true });
+		await post(idActions.archive, {}, { id: p.id });
+		expect(getProduct(db, p.id)!.archived).toBe(true);
+		await post(idActions.restore, {}, { id: p.id });
+		expect(getProduct(db, p.id)!.archived).toBe(false);
+	});
+
+	it('the new-product load works', async () => {
+		const d = await (newLoad as unknown as Fn)({});
+		expect(d).toBeTruthy();
+	});
+});
+
+describe('product loads', () => {
+	const listFor = (archived = false) =>
+		(listLoad as unknown as Fn)({
+			url: new URL('http://localhost/products' + (archived ? '?archived=1' : ''))
+		});
+
+	it('the list marks lowMargin using the settings threshold', async () => {
+		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		recipeFor(p.id, true); // 500g * 1c = 500c / 10 = 50c per item; price 100 -> 50% margin
+		let d = await listFor();
+		expect(d.products[0]).toMatchObject({
+			name: 'Cookie',
+			lowMargin: false,
+			costIncomplete: false,
+			marginText: 'Margin 50%'
+		});
+		expect(d.products[0].costText).toBe('Cost $0.50');
+		updateSettings(db, { marginWarningPercent: 60 });
+		d = await listFor();
+		expect(d.products[0].lowMargin).toBe(true);
+	});
+
+	it('shows no margin without a recipe or with missing cost', async () => {
+		createProduct(db, { name: 'Plain', priceCents: 100, taxable: true, forSale: false });
+		const p = createProduct(db, { name: 'Zed', priceCents: 100, taxable: true, forSale: true });
+		recipeFor(p.id, false);
+		const d = await listFor();
+		const plain = d.products.find((x: any) => x.name === 'Plain');
+		expect(plain).toMatchObject({
+			costText: 'No recipe',
+			marginText: 'Margin -',
+			notForSale: true
+		});
+		const zed = d.products.find((x: any) => x.name === 'Zed');
+		expect(zed).toMatchObject({ costIncomplete: true, lowMargin: false, marginText: 'Margin -' });
+	});
+
+	it('the archived list shows only archived products', async () => {
+		const p = createProduct(db, { name: 'Old', priceCents: 100, taxable: true, forSale: true });
+		createProduct(db, { name: 'New', priceCents: 100, taxable: true, forSale: true });
+		await post(idActions.archive, {}, { id: p.id });
+		expect((await listFor()).products.map((x: any) => x.name)).toEqual(['New']);
+		expect((await listFor(true)).products.map((x: any) => x.name)).toEqual(['Old']);
+		expect(listProducts(db)).toHaveLength(1);
+	});
+
+	it('the [id] load includes the recipe cost', async () => {
+		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		recipeFor(p.id, true);
+		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		expect(d.recipe).toMatchObject({ name: 'Cookies', costText: '$0.50' });
+		expect(d.marginText).toBe('$0.50');
+		expect(d.marginPercentText).toBe('50%');
+		expect(d.product.priceInput).toBe('1.00');
+	});
+
+	it('the [id] load without a recipe has none', async () => {
+		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		expect(d.recipe).toBeNull();
+		expect(d.marginText).toBeNull();
+	});
+});

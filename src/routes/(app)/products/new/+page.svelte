@@ -1,0 +1,27 @@
+<script lang="ts">
+	import ProductForm from '../ProductForm.svelte';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	const v = $derived(form?.values);
+</script>
+
+<svelte:head><title>New product</title></svelte:head>
+
+<p><a class="textlink" href="/products">Back to Products</a></p>
+<h1>New product</h1>
+
+<ProductForm
+	start={{
+		name: v?.name ?? '',
+		price: v?.price ?? '',
+		taxable: v ? v.taxable : true,
+		forSale: v ? v.forSale : true,
+		sortOrder: v?.sortOrder ?? '0',
+		color: v?.color ?? ''
+	}}
+	colors={data.colors}
+	fields={form?.fields}
+	submitLabel="Save product"
+	cancelHref="/products"
+/>
