@@ -1,4 +1,4 @@
-import { formatMoney, formatUnitPrice } from '../../src/lib/money';
+import { formatMoney, formatUnitPrice, parseMoney } from '../../src/lib/money';
 import { businessDate, monthLabel, relativeTime } from '../../src/lib/dates';
 
 describe('formatMoney', () => {
@@ -53,5 +53,30 @@ describe('formatUnitPrice', () => {
 		expect(formatUnitPrice(80, 'USD')).toBe('$0.80');
 		expect(formatUnitPrice(12345.6, 'USD')).toBe('$123.46');
 		expect(formatUnitPrice(-12345.6, 'USD')).toBe('-$123.46');
+	});
+});
+
+describe('parseMoney', () => {
+	it('parses the ways people type money', () => {
+		expect(parseMoney('4.99')).toBe(499);
+		expect(parseMoney('$4.99')).toBe(499);
+		expect(parseMoney(' 4. ')).toBe(400);
+		expect(parseMoney('.5')).toBe(50);
+		expect(parseMoney('12')).toBe(1200);
+		expect(parseMoney('0.07')).toBe(7);
+	});
+	it('returns null for blank input', () => {
+		expect(parseMoney('')).toBeNull();
+		expect(parseMoney('   ')).toBeNull();
+	});
+	it('rejects anything that is not money', () => {
+		for (const bad of ['4.999', '4,99', 'abc', '1e3']) {
+			expect(() => parseMoney(bad)).toThrow(/Enter an amount like 4.99/);
+		}
+		expect(() => parseMoney('4.999')).toThrow(RangeError);
+	});
+	it('accepts a minus sign only when allowed', () => {
+		expect(() => parseMoney('-1.50')).toThrow(/Enter an amount like 4.99/);
+		expect(parseMoney('-1.50', { allowNegative: true })).toBe(-150);
 	});
 });

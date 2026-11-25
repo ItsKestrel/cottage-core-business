@@ -13,3 +13,23 @@ export function formatUnitPrice(centsPerUnit: number, currency: string, locale =
 		maximumFractionDigits: 4
 	}).format(centsPerUnit / 100);
 }
+
+/**
+ * Parse typed money into integer cents using string arithmetic.
+ * Blank gives null; anything that is not money throws a RangeError.
+ */
+export function parseMoney(text: string, opts: { allowNegative?: boolean } = {}): number | null {
+	const trimmed = text.trim();
+	if (trimmed === '') return null;
+	const pattern = opts.allowNegative
+		? /^(-)?\s*\$?\s*(\d*)(?:\.(\d{0,2}))?$/
+		: /^()\s*\$?\s*(\d*)(?:\.(\d{0,2}))?$/;
+	const m = pattern.exec(trimmed);
+	const whole = m?.[2] ?? '';
+	const frac = m?.[3];
+	// Need at least one digit, and a bare "." with no digits is not money.
+	if (!m || (whole === '' && !frac)) throw new RangeError('Enter an amount like 4.99');
+	const cents = Number(whole || '0') * 100 + Number((frac ?? '').padEnd(2, '0'));
+	if (!Number.isSafeInteger(cents)) throw new RangeError('Enter an amount like 4.99');
+	return m[1] ? -cents : cents;
+}
