@@ -1,0 +1,461 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { count } from 'drizzle-orm';
+import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import {
+	expenseLines,
+	expenses,
+	items,
+	packages,
+	payees,
+	stockMovements
+} from '../../src/lib/server/db/schema';
+import { ValidationError } from '../../src/lib/server/errors';
+import {
+	archiveExpenseCategory,
+	listExpenseCategories
+} from '../../src/lib/server/expenses/categories';
+import {
+	expenseTotals,
+	getExpense,
+	lastPrices,
+	listExpenses,
+	purchaseSources,
+	recordExpense,
+	voidExpense,
+	type ExpenseInput
+} from '../../src/lib/server/expenses/expenses';
+import {
+	ARCHIVED_NAME,
+	addPackage,
+	archiveItem,
+	createItem,
+	findItemByName,
+	getItem,
+	listPackages
+} from '../../src/lib/server/inventory/items';
+import { listMovements, recordCount, voidMovement } from '../../src/lib/server/inventory/ledger';
+import { localNoonUtc } from '../../src/lib/dates';
+
+const LB = 453.59237;
+const NOW = Date.UTC(2026, 10, 20, 15);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+const TEXT = new TextEncoder().encode('not a photo at all');
+
+let db: AppDb;
+let dir: string;
+let flour: { id: string; pkg: string };
+let sugar: { id: string; pkg: string };
+let butter: { id: string; pkg: string };
+
+function stocked(name: string, lb: number) {
+	const item = createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
+	return { id: item.id, pkg: addPackage(db, item.id, { size: lb, unit: 'lb' }).id };
+}
+
+const cat = (name: string) =>
+	listExpenseCategories(db, { includeArchived: true }).find((c) => c.name === name)!.id;
+
+const stock = (item: { id: string; pkg: string }, n: number, priceEachCents: number) => ({
+	kind: 'stock' as const,
+	itemId: item.id,
+	packageId: item.pkg,
+	count: n,
+	priceEachCents
+});
+
+const tripLines = () => [stock(flour, 1, 333), stock(sugar, 1, 333), stock(butter, 2, 167)];
+
+function record(input: Partial<ExpenseInput>, now = NOW) {
+	return recordExpense(
+		db,
+		{
+			spentOn: '',
+			amountCents: 1000,
+			categoryId: null,
+			payee: 'Costco',
+			lines: [],
+			userId: null,
+			...input
+		},
+		{ timeZone: 'UTC', now, receiptsDir: dir }
+	);
+}
+
+function fieldsOf(fn: () => unknown): Record<string, string> {
+	try {
+		fn();
+	} catch (e) {
+		expect(e).toBeInstanceOf(ValidationError);
+		return (e as ValidationError).fields;
+	}
+	return expect.unreachable();
+}
+
+function snapshot() {
+	const n = (t: SQLiteTable) => db.select({ n: count() }).from(t).get()!.n;
+	return {
+		expenses: n(expenses),
+		lines: n(expenseLines),
+		payees: n(payees),
+		items: n(items),
+		packages: n(packages),
+		movements: n(stockMovements),
+		files: existsSync(dir) ? readdirSync(dir).length : 0
+	};
+}
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	dir = join(mkdtempSync(join(tmpdir(), 'cottage-expenses-')), 'receipts');
+	flour = stocked('Flour', 5);
+	sugar = stocked('Sugar', 4);
+	butter = stocked('Butter', 1);
+});
+
+afterEach(() => {
+	rmSync(join(dir, '..'), { recursive: true, force: true });
+});
+
+describe('recordExpense', () => {
+	it('records a simple expense as one other line', () => {
+		const { id } = record({
+			amountCents: 1250,
+			payee: ' Farmers  market ',
+			categoryId: cat('Booth & event fees'),
+			paymentMethod: ' Cash ',
+			note: ''
+		});
+		const e = getExpense(db, id)!;
+		expect(e).toMatchObject({
+			spentOn: '2026-11-20',
+			amountCents: 1250,
+			adjustmentCents: 0,
+			businessCents: 1250,
+			personalCents: 0,
+			paymentMethod: 'Cash',
+			note: null,
+			receiptFile: null,
+			voided: false
+		});
+		expect(e.payee.name).toBe('Farmers market');
+		expect(e.lines).toHaveLength(1);
+		expect(e.lines[0]).toMatchObject({
+			kind: 'other',
+			categoryName: 'Booth & event fees',
+			lineCents: 1250,
+			allocatedCents: 1250
+		});
+	});
+
+	it('spreads a coupon over a mixed trip and leaves the rest personal', () => {
+		const { id } = record({ amountCents: 2500, adjustmentCents: -10, lines: tripLines() });
+		const e = getExpense(db, id)!;
+		expect(e.lines.map((l) => l.lineCents)).toEqual([333, 333, 334]);
+		expect(e.lines.map((l) => l.allocatedCents)).toEqual([330, 330, 330]);
+		expect(e.lines.every((l) => l.categoryName === 'Ingredients')).toBe(true);
+		expect(e.lines[2]).toMatchObject({ itemName: 'Butter', packageLabel: '1 lb', count: 2 });
+		expect(e).toMatchObject({ businessCents: 990, personalCents: 1510, adjustmentCents: -10 });
+
+		const purchase = listMovements(db, butter.id)[0];
+		expect(purchase.type).toBe('purchase');
+		expect(purchase.unitCostCents).toBeCloseTo(330 / (2 * LB), 12);
+		expect(getItem(db, flour.id)!.onHandBase).toBeCloseTo(5 * LB);
+		expect(getItem(db, sugar.id)!.onHandBase).toBeCloseTo(4 * LB);
+		expect(getItem(db, butter.id)!.onHandBase).toBeCloseTo(2 * LB);
+		expect(getItem(db, butter.id)!.avgCostCentsPerBase).toBeCloseTo(330 / (2 * LB), 12);
+	});
+
+	it('creates a new item and package inline', () => {
+		record({
+			amountCents: 1599,
+			lines: [
+				{
+					kind: 'stock',
+					newItem: { name: 'Pecans', itemKind: 'ingredient' },
+					newPackage: { size: 2, unit: 'lb' },
+					count: 1,
+					priceEachCents: 1599
+				},
+				{
+					kind: 'stock',
+					newItem: { name: 'Cake boxes', itemKind: 'packaging' },
+					newPackage: { size: 1, unit: 'dozen' },
+					count: 1,
+					priceEachCents: 0
+				}
+			]
+		});
+		const pecans = findItemByName(db, 'Pecans')!;
+		expect(pecans).toMatchObject({ dimension: 'mass', displayUnit: 'lb', category: null });
+		expect(pecans.onHandBase).toBeCloseTo(2 * LB);
+		const [pkg] = listPackages(db, pecans.id);
+		expect(pkg.label).toBe('2 lb');
+		expect(pkg.sizeBase).toBeCloseTo(2 * LB);
+		const boxes = findItemByName(db, 'Cake boxes')!;
+		expect(boxes).toMatchObject({ kind: 'packaging', dimension: 'count', displayUnit: 'each' });
+		expect(boxes.onHandBase).toBe(12);
+	});
+
+	it('saves a receipt photo', () => {
+		const { id } = record({ categoryId: cat('Other'), receipt: JPEG });
+		const e = getExpense(db, id)!;
+		expect(e).toMatchObject({ receiptFile: `${id}.jpg`, receiptMime: 'image/jpeg' });
+		expect(readdirSync(dir)).toEqual([`${id}.jpg`]);
+	});
+
+	it('stores a past date as the calendar day and refuses a future one', () => {
+		const { id } = record({ spentOn: '2026-11-02', categoryId: cat('Other') });
+		expect(getExpense(db, id)!.spentOn).toBe('2026-11-02');
+		const { id: stockId } = record({ spentOn: '2026-11-02', lines: [stock(flour, 1, 400)] });
+		expect(listMovements(db, flour.id)[0].occurredAt).toBe(localNoonUtc(2026, 11, 2, 'UTC'));
+		expect(getExpense(db, stockId)!.spentOn).toBe('2026-11-02');
+		expect(fieldsOf(() => record({ spentOn: '2026-11-21', categoryId: cat('Other') }))).toEqual({
+			spentOn: "Date can't be in the future"
+		});
+	});
+
+	describe('invalid input writes nothing', () => {
+		const pecans = {
+			kind: 'stock' as const,
+			newItem: { name: 'Pecans', itemKind: 'ingredient' as const },
+			newPackage: { size: 2, unit: 'lb' as const },
+			count: 1,
+			priceEachCents: 10
+		};
+
+		function refused(input: Partial<ExpenseInput>) {
+			const before = snapshot();
+			const fields = fieldsOf(() => record(input));
+			expect(snapshot()).toEqual(before);
+			return fields;
+		}
+
+		it('refuses lines that add up to more than the amount paid', () => {
+			const fields = refused({
+				amountCents: 500,
+				adjustmentCents: -10,
+				lines: [...tripLines(), pecans],
+				receipt: JPEG
+			});
+			expect(fields).toEqual({ amount: 'The lines come to $10.00, more than the amount paid' });
+		});
+
+		it('refuses a discount bigger than the lines', () => {
+			const fields = refused({
+				amountCents: 2500,
+				adjustmentCents: -2000,
+				lines: [stock(flour, 1, 330), stock(sugar, 1, 330), { ...pecans, priceEachCents: 330 }],
+				receipt: JPEG
+			});
+			expect(fields).toEqual({ adjustment: "Discounts can't be more than the lines" });
+		});
+
+		it('refuses a bad receipt along with every other bad field', () => {
+			expect(
+				refused({ amountCents: 2500, lines: [...tripLines(), pecans], receipt: TEXT })
+			).toEqual({ receipt: 'Choose a photo (JPEG, PNG, WebP or HEIC)' });
+			const fields = refused({ payee: ' ', amountCents: 0, lines: [pecans], receipt: TEXT });
+			expect(Object.keys(fields).sort()).toEqual(['amount', 'payee', 'receipt']);
+		});
+
+		it('refuses a new item named after an archived one', () => {
+			archiveItem(
+				db,
+				createItem(db, { name: 'Walnuts', kind: 'ingredient', dimension: 'mass', displayUnit: 'g' })
+					.id
+			);
+			const fields = refused({
+				amountCents: 2500,
+				lines: [{ ...pecans, newItem: { name: ' walnuts ', itemKind: 'ingredient' } }],
+				receipt: JPEG
+			});
+			expect(fields['lines.0.item']).toBe(ARCHIVED_NAME);
+		});
+
+		it('rolls back everything when the receipt cannot be written', () => {
+			writeFileSync(join(dir, '..', 'blocker'), 'x');
+			const before = snapshot();
+			expect(() =>
+				recordExpense(
+					db,
+					{
+						spentOn: '',
+						amountCents: 2500,
+						categoryId: null,
+						payee: 'New store',
+						lines: [...tripLines(), pecans],
+						receipt: JPEG,
+						userId: null
+					},
+					{ timeZone: 'UTC', now: NOW, receiptsDir: join(dir, '..', 'blocker') }
+				)
+			).toThrow(/EEXIST/);
+			expect(snapshot()).toEqual(before);
+			expect(getItem(db, flour.id)!.onHandBase).toBe(0);
+		});
+
+		it('checks header and line fields', () => {
+			expect(refused({ categoryId: null })).toEqual({ category: 'Choose a category' });
+			archiveExpenseCategory(db, cat('Marketing'));
+			expect(refused({ categoryId: cat('Marketing') })).toEqual({
+				category: 'This category is archived'
+			});
+			expect(refused({ categoryId: cat('Other'), adjustmentCents: 50 })).toEqual({
+				adjustment: 'Add items to spread tax or discounts'
+			});
+			const fields = refused({
+				lines: [
+					{ kind: 'stock', itemId: flour.id, packageId: sugar.pkg, count: 0, priceEachCents: -1 },
+					{ kind: 'stock', count: 1, priceEachCents: 1 },
+					{ kind: 'other', description: ' ', categoryId: cat('Marketing'), amountCents: -5 }
+				]
+			});
+			expect(fields).toEqual({
+				'lines.0.package': 'Choose a package for this item',
+				'lines.0.count': 'Count must be greater than 0',
+				'lines.0.price': 'Price must be 0 or more',
+				'lines.1.item': 'Choose an item',
+				'lines.1.package': 'Choose a package for this item',
+				'lines.2.description': 'Enter a description',
+				'lines.2.category': 'This category is archived',
+				'lines.2.amount': 'Amount must be 0 or more'
+			});
+			archiveItem(db, butter.id);
+			expect(refused({ lines: [stock(butter, 1, 100)] })).toEqual({
+				'lines.0.item': 'This item is archived'
+			});
+		});
+	});
+
+	it('averages unit costs across expenses', () => {
+		record({ spentOn: '2026-11-10', lines: [stock(flour, 1, 400)] });
+		record({ spentOn: '2026-11-12', lines: [stock(flour, 1, 600)] });
+		expect(getItem(db, flour.id)!.avgCostCentsPerBase).toBeCloseTo(
+			(400 / (5 * LB) + 600 / (5 * LB)) / 2,
+			12
+		);
+	});
+});
+
+describe('voidExpense', () => {
+	it('keeps a later count and drops the purchase from the average', () => {
+		record({ spentOn: '2026-11-10', lines: [stock(flour, 1, 400)] });
+		const { id } = record({ amountCents: 2000, lines: [stock(flour, 2, 1000)] });
+		expect(getItem(db, flour.id)!.onHandBase).toBeCloseTo(15 * LB);
+		recordCount(db, {
+			occurredAt: NOW + 1000,
+			userId: null,
+			counts: [{ itemId: flour.id, actualBase: 4 * LB, reason: 'counted' }]
+		});
+
+		const purchase = listMovements(db, flour.id).find((m) => m.type === 'purchase')!;
+		expect(fieldsOf(() => voidMovement(db, purchase.id, 'typo', NOW)).movement).toBe(
+			'This came from an expense - void the expense instead'
+		);
+		expect(fieldsOf(() => voidExpense(db, id, '  ', NOW))).toEqual({
+			reason: 'Give a reason for voiding'
+		});
+
+		voidExpense(db, id, ' entered twice ', NOW + 2000);
+		const item = getItem(db, flour.id)!;
+		expect(item.onHandBase).toBeCloseTo(4 * LB);
+		expect(item.avgCostCentsPerBase).toBeCloseTo(400 / (5 * LB), 12);
+		expect(getExpense(db, id)).toMatchObject({ voided: true, voidReason: 'entered twice' });
+		expect(
+			listMovements(db, flour.id, { includeVoided: true }).find((m) => m.id === purchase.id)
+		).toMatchObject({ voided: true, voidReason: 'entered twice' });
+
+		voidExpense(db, id, 'again', NOW + 3000);
+		expect(getExpense(db, id)!.voidReason).toBe('entered twice');
+	});
+});
+
+describe('reading', () => {
+	it('remembers the last price per package and payee', () => {
+		const first = record({ spentOn: '2026-11-10', payee: 'Costco', lines: [stock(flour, 1, 400)] });
+		const { id: walmart } = record({
+			spentOn: '2026-11-12',
+			payee: 'Walmart',
+			lines: [stock(flour, 1, 450)]
+		});
+		const costco = getExpense(db, first.id)!.payee.id;
+		const walmartPayee = getExpense(db, walmart)!.payee.id;
+		const hint = (payeeId: string | null) =>
+			lastPrices(db).find((p) => p.packageId === flour.pkg && p.payeeId === payeeId)
+				?.priceEachCents;
+		expect(hint(costco)).toBe(400);
+		expect(hint(walmartPayee)).toBe(450);
+		expect(hint(null)).toBe(450);
+		voidExpense(db, walmart, 'wrong', NOW);
+		expect(hint(null)).toBe(400);
+		expect(hint(walmartPayee)).toBeUndefined();
+	});
+
+	it('uses the later entry when two purchases share a day', () => {
+		record({ lines: [stock(flour, 1, 400)] });
+		record({ lines: [stock(flour, 1, 425)] });
+		expect(lastPrices(db).find((p) => p.payeeId === null)!.priceEachCents).toBe(425);
+	});
+
+	it('totals business spending by category, skipping voided and personal amounts', () => {
+		record({ amountCents: 1250, payee: 'Farmers market', categoryId: cat('Booth & event fees') });
+		record({ amountCents: 2500, adjustmentCents: -10, lines: tripLines() });
+		const { id: voided } = record({ amountCents: 700, categoryId: cat('Other') });
+		voidExpense(db, voided, 'duplicate', NOW);
+		record({ spentOn: '2026-10-31', amountCents: 900, categoryId: cat('Other') });
+
+		expect(expenseTotals(db, { from: '2026-11-01', to: '2026-11-30' })).toEqual({
+			businessCents: 2240,
+			personalCents: 1510,
+			byCategory: [
+				{ categoryId: cat('Ingredients'), name: 'Ingredients', cents: 990 },
+				{ categoryId: cat('Booth & event fees'), name: 'Booth & event fees', cents: 1250 }
+			]
+		});
+		expect(expenseTotals(db, { from: '2026-10-31', to: '2026-10-31' }).businessCents).toBe(900);
+	});
+
+	it('lists a month newest first', () => {
+		const a = record({ spentOn: '2026-11-03', categoryId: cat('Other'), receipt: JPEG });
+		const b = record({
+			spentOn: '2026-11-05',
+			amountCents: 1500,
+			lines: [
+				stock(flour, 1, 400),
+				{ kind: 'other', description: 'Flyers', categoryId: cat('Marketing'), amountCents: 600 }
+			]
+		});
+		const c = record({ spentOn: '2026-11-05', categoryId: cat('Other') });
+		record({ spentOn: '2026-10-30', categoryId: cat('Other') });
+		voidExpense(db, c.id, 'oops', NOW);
+
+		const rows = listExpenses(db, { month: '2026-11' });
+		expect(rows.map((r) => r.id)).toEqual([b.id, a.id]);
+		expect(rows[0]).toMatchObject({
+			spentOn: '2026-11-05',
+			payeeName: 'Costco',
+			amountCents: 1500,
+			businessCents: 1000,
+			categoryText: '2 categories',
+			hasReceipt: false,
+			voided: false
+		});
+		expect(rows[1]).toMatchObject({ categoryText: 'Other', hasReceipt: true });
+		const all = listExpenses(db, { month: '2026-11', includeVoided: true });
+		expect(all.map((r) => r.id)).toEqual([c.id, b.id, a.id]);
+		expect(all[0].voided).toBe(true);
+	});
+
+	it('links purchase rows to their expense', () => {
+		const { id } = record({ amountCents: 2500, payee: 'Costco', lines: tripLines() });
+		const m = listMovements(db, butter.id)[0];
+		const sources = purchaseSources(db, [m.id, 'unknown']);
+		expect(sources.get(m.id)).toEqual({ expenseId: id, payeeName: 'Costco' });
+		expect(sources.size).toBe(1);
+		expect(purchaseSources(db, []).size).toBe(0);
+		expect(getExpense(db, 'missing')).toBeNull();
+	});
+});

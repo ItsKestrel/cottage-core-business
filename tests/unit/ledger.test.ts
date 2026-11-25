@@ -8,8 +8,10 @@ import {
 	recomputeAll,
 	recordCount,
 	recordOpening,
+	recordPurchase,
 	replayLedger,
 	voidMovement,
+	voidPurchases,
 	type LedgerEntry
 } from '../../src/lib/server/inventory/ledger';
 
@@ -21,6 +23,7 @@ function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEn
 		qtyBase: 0,
 		unitCostCents: null,
 		countedBase: null,
+		expenseLineId: null,
 		occurredAt: seq,
 		createdAt: seq,
 		...over
@@ -505,5 +508,56 @@ describe('window', () => {
 		recomputeAll(db);
 		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0.9);
 		expect(getItem(db, sugarId)!.avgCostCentsPerBase).toBe(0.9);
+	});
+});
+
+describe('purchases', () => {
+	const buy = (itemId: string, qtyBase: number, totalCents: number, lineId: string, at = T) =>
+		recordPurchase(db, {
+			itemId,
+			qtyBase,
+			totalCents,
+			occurredAt: at,
+			userId: null,
+			expenseLineId: lineId
+		});
+
+	it('recordPurchase stores unit cost from the total and feeds the average', () => {
+		const m = buy(flourId, 1000, 250, 'line-1');
+		expect(m).toMatchObject({ type: 'purchase', qtyBase: 1000, expenseLineId: 'line-1' });
+		expect(m.unitCostCents).toBe(0.25);
+		buy(flourId, 500, 250, 'line-2', T + day);
+		const item = getItem(db, flourId)!;
+		expect(item.onHandBase).toBe(1500);
+		expect(item.avgCostCentsPerBase).toBeCloseTo((0.25 + 0.5) / 2);
+		expect(listMovements(db, flourId)[0].expenseLineId).toBe('line-2');
+	});
+
+	it('voidMovement refuses a row that came from an expense', () => {
+		const m = buy(flourId, 1000, 250, 'line-1');
+		let caught: unknown;
+		try {
+			voidMovement(db, m.id, 'typo', T);
+		} catch (e) {
+			caught = e;
+		}
+		expect((caught as ValidationError).fields.movement).toBe(
+			'This came from an expense - void the expense instead'
+		);
+		expect(getItem(db, flourId)!.onHandBase).toBe(1000);
+	});
+
+	it('voidPurchases voids the lines rows and recomputes each item', () => {
+		buy(flourId, 1000, 200, 'line-1');
+		buy(flourId, 400, 200, 'line-2', T + day);
+		buy(sugarId, 300, 300, 'line-3');
+		expect(() => voidPurchases(db, ['line-2', 'line-3'], ' ', T)).toThrow(ValidationError);
+		voidPurchases(db, ['line-2', 'line-3'], 'wrong store', T + 2 * day);
+		expect(getItem(db, flourId)).toMatchObject({ onHandBase: 1000, avgCostCentsPerBase: 0.2 });
+		expect(getItem(db, sugarId)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
+		expect(
+			listMovements(db, flourId, { includeVoided: true }).find((m) => m.expenseLineId === 'line-2')
+		).toMatchObject({ voided: true, voidReason: 'wrong store' });
+		voidPurchases(db, [], 'nothing', T);
 	});
 });

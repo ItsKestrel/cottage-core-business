@@ -84,7 +84,10 @@ export const stockMovements = sqliteTable(
 		voidReason: text('void_reason'),
 		expenseLineId: text('expense_line_id')
 	},
-	(t) => [index('stock_movements_item_occurred').on(t.itemId, t.occurredAt)]
+	(t) => [
+		index('stock_movements_item_occurred').on(t.itemId, t.occurredAt),
+		index('stock_movements_expense_line').on(t.expenseLineId)
+	]
 );
 
 export const expenseCategories = sqliteTable('expense_categories', {
@@ -131,24 +134,28 @@ export const expenses = sqliteTable(
 	(t) => [index('expenses_spent_on').on(t.spentOn)]
 );
 
-export const expenseLines = sqliteTable('expense_lines', {
-	id: text('id').primaryKey(),
-	expenseId: text('expense_id')
-		.notNull()
-		.references(() => expenses.id),
-	position: integer('position').notNull(),
-	kind: text('kind', { enum: ['stock', 'other'] }).notNull(),
-	categoryId: text('category_id')
-		.notNull()
-		.references(() => expenseCategories.id),
-	description: text('description'),
-	itemId: text('item_id'),
-	packageId: text('package_id'),
-	count: real('count'),
-	qtyBase: real('qty_base'),
-	priceEachCents: integer('price_each_cents'),
-	/** The amount as typed: count x price each, rounded, for stock lines. */
-	lineCents: integer('line_cents').notNull(),
-	/** The line amount after tax and discounts. */
-	allocatedCents: integer('allocated_cents').notNull()
-});
+export const expenseLines = sqliteTable(
+	'expense_lines',
+	{
+		id: text('id').primaryKey(),
+		expenseId: text('expense_id')
+			.notNull()
+			.references(() => expenses.id),
+		position: integer('position').notNull(),
+		kind: text('kind', { enum: ['stock', 'other'] }).notNull(),
+		categoryId: text('category_id')
+			.notNull()
+			.references(() => expenseCategories.id),
+		description: text('description'),
+		itemId: text('item_id'),
+		packageId: text('package_id'),
+		count: real('count'),
+		qtyBase: real('qty_base'),
+		priceEachCents: integer('price_each_cents'),
+		/** The amount as typed: count x price each, rounded, for stock lines. */
+		lineCents: integer('line_cents').notNull(),
+		/** The line amount after tax and discounts. */
+		allocatedCents: integer('allocated_cents').notNull()
+	},
+	(t) => [index('expense_lines_expense').on(t.expenseId)]
+);

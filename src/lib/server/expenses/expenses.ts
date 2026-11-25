@@ -1,0 +1,684 @@
+import { and, asc, desc, eq, gte, inArray, isNull, lte, max } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import {
+	expenseCategories,
+	expenseLines,
+	expenses,
+	items,
+	packages,
+	payees,
+	stockMovements
+} from '../db/schema';
+import { ValidationError } from '../errors';
+import { getSettings } from '../settings';
+import { businessDate } from '../../dates';
+import { summarizeExpense } from '../../expense-math';
+import { formatMoney } from '../../money';
+import { UNITS, UnitConversionError, toBase, type UnitId } from '../../units';
+import { parseOccurredAt } from '../inventory/form';
+import {
+	ARCHIVED_NAME,
+	addPackage,
+	createItem,
+	getItem,
+	nameKey,
+	type ItemKind
+} from '../inventory/items';
+import { recordPurchase, voidPurchases } from '../inventory/ledger';
+import { categoryForKind } from './categories';
+import { findOrCreatePayee, type Payee } from './payees';
+import { sniffReceipt, writeReceipt } from './receipts';
+
+export type StockLineInput = {
+	kind: 'stock';
+	itemId?: string;
+	newItem?: { name: string; itemKind: ItemKind };
+	packageId?: string;
+	newPackage?: { size: number; unit: UnitId };
+	count: number;
+	priceEachCents: number;
+};
+
+export type OtherLineInput = {
+	kind: 'other';
+	description: string;
+	categoryId: string;
+	amountCents: number;
+};
+
+export type ExpenseInput = {
+	/** YYYY-MM-DD; '' means today. */
+	spentOn: string;
+	amountCents: number;
+	/** Used only when lines is empty. */
+	categoryId: string | null;
+	payee: string;
+	paymentMethod?: string;
+	note?: string;
+	adjustmentCents?: number;
+	lines: (StockLineInput | OtherLineInput)[];
+	receipt?: Uint8Array | null;
+	userId: string | null;
+};
+
+export type ExpenseLineDetail = {
+	id: string;
+	kind: 'stock' | 'other';
+	categoryId: string;
+	categoryName: string;
+	description: string | null;
+	itemId: string | null;
+	itemName: string | null;
+	packageId: string | null;
+	packageLabel: string | null;
+	count: number | null;
+	priceEachCents: number | null;
+	lineCents: number;
+	allocatedCents: number;
+};
+
+export type ExpenseDetail = {
+	id: string;
+	spentOn: string;
+	amountCents: number;
+	adjustmentCents: number;
+	businessCents: number;
+	personalCents: number;
+	payee: Payee;
+	paymentMethod: string | null;
+	note: string | null;
+	receiptFile: string | null;
+	receiptMime: string | null;
+	voided: boolean;
+	voidReason: string | null;
+	lines: ExpenseLineDetail[];
+};
+
+export type ExpenseRow = {
+	id: string;
+	spentOn: string;
+	payeeName: string;
+	amountCents: number;
+	businessCents: number;
+	categoryText: string;
+	hasReceipt: boolean;
+	voided: boolean;
+};
+
+const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
+const ITEM_EXISTS = 'An item with this name already exists';
+
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const clean = (s: string | undefined) => s?.trim().replace(/\s+/g, ' ') || null;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** A line after validation, ready to write. */
+type PlannedLine = {
+	kind: 'stock' | 'other';
+	categoryId: string;
+	description: string | null;
+	lineCents: number;
+	stock?: {
+		itemId: string | null;
+		newItem: { name: string; kind: ItemKind; unit: UnitId } | null;
+		packageId: string | null;
+		newPackage: { size: number; unit: UnitId } | null;
+		sizeBase: number;
+		count: number;
+		priceEachCents: number;
+	};
+};
+
+function checkCategory(db: AppDb, id: string | null): string | null {
+	if (!id) return 'Choose a category';
+	const row = db
+		.select({ archivedAt: expenseCategories.archivedAt })
+		.from(expenseCategories)
+		.where(eq(expenseCategories.id, id))
+		.get();
+	if (!row) return 'Choose a category';
+	return row.archivedAt !== null ? 'This category is archived' : null;
+}
+
+function planStockLine(
+	db: AppDb,
+	line: StockLineInput,
+	key: (field: string) => string,
+	errors: Record<string, string>,
+	newNames: Set<string>
+): PlannedLine | null {
+	let kind: ItemKind | null = null;
+	let units: Parameters<typeof toBase>[2] | null = null;
+	let newItem: NonNullable<PlannedLine['stock']>['newItem'] = null;
+	if (line.itemId) {
+		const item = getItem(db, line.itemId);
+		if (!item) errors[key('item')] = 'Choose an item';
+		else if (item.archived) errors[key('item')] = 'This item is archived';
+		else {
+			kind = item.kind;
+			units = item;
+		}
+	} else if (line.newItem) {
+		const name = clean(line.newItem.name) ?? '';
+		const k = nameKey(name);
+		const dupe =
+			name.length > 0 &&
+			db.select({ archivedAt: items.archivedAt }).from(items).where(eq(items.nameKey, k)).get();
+		if (name.length < 1 || name.length > 80)
+			errors[key('item')] = 'Name must be 1 to 80 characters';
+		else if (dupe) errors[key('item')] = dupe.archivedAt !== null ? ARCHIVED_NAME : ITEM_EXISTS;
+		else if (newNames.has(k)) errors[key('item')] = 'This new item is already on another line';
+		else if (!KINDS.includes(line.newItem.itemKind))
+			errors[key('item')] = 'Choose ingredient, packaging or supply';
+		else {
+			newNames.add(k);
+			kind = line.newItem.itemKind;
+		}
+	} else {
+		errors[key('item')] = 'Choose an item';
+	}
+
+	let packageId: string | null = null;
+	let newPackage: { size: number; unit: UnitId } | null = null;
+	let sizeBase = 0;
+	if (line.packageId) {
+		const pkg = line.itemId
+			? db
+					.select({ sizeBase: packages.sizeBase })
+					.from(packages)
+					.where(and(eq(packages.id, line.packageId), eq(packages.itemId, line.itemId)))
+					.get()
+			: undefined;
+		if (!pkg) errors[key('package')] = 'Choose a package for this item';
+		else {
+			packageId = line.packageId;
+			sizeBase = pkg.sizeBase;
+		}
+	} else if (line.newPackage) {
+		const { size, unit } = line.newPackage;
+		if (!(isNum(size) && size > 0)) errors[key('package')] = 'Size must be greater than 0';
+		else if (!Object.hasOwn(UNITS, unit)) errors[key('package')] = 'Choose a unit';
+		else {
+			newPackage = { size, unit };
+			if (line.newItem && kind) {
+				newItem = { name: clean(line.newItem.name)!, kind, unit };
+				units = { dimension: UNITS[unit].dimension, gramsPerMl: null, gramsPerEach: null };
+			}
+			if (units) {
+				try {
+					sizeBase = toBase(size, unit, units);
+				} catch (e) {
+					if (!(e instanceof UnitConversionError)) throw e;
+					errors[key('package')] = e.message;
+				}
+			}
+		}
+	} else {
+		errors[key('package')] = 'Choose a package for this item';
+	}
+
+	if (!(isNum(line.count) && line.count > 0)) errors[key('count')] = 'Count must be greater than 0';
+	if (!(isInt(line.priceEachCents) && line.priceEachCents >= 0))
+		errors[key('price')] = 'Price must be 0 or more';
+
+	if (!kind || sizeBase <= 0 || errors[key('count')] || errors[key('price')]) return null;
+	return {
+		kind: 'stock',
+		categoryId: categoryForKind(db, kind).id,
+		description: null,
+		lineCents: Math.round(line.count * line.priceEachCents),
+		stock: {
+			itemId: line.itemId ?? null,
+			newItem,
+			packageId,
+			newPackage,
+			sizeBase,
+			count: line.count,
+			priceEachCents: line.priceEachCents
+		}
+	};
+}
+
+function planOtherLine(
+	db: AppDb,
+	line: OtherLineInput,
+	key: (field: string) => string,
+	errors: Record<string, string>
+): PlannedLine | null {
+	const description = clean(line.description);
+	if (!description) errors[key('description')] = 'Enter a description';
+	else if (description.length > 120)
+		errors[key('description')] = 'Description must be 120 characters or less';
+	const categoryError = checkCategory(db, line.categoryId);
+	if (categoryError) errors[key('category')] = categoryError;
+	if (!(isInt(line.amountCents) && line.amountCents >= 0))
+		errors[key('amount')] = 'Amount must be 0 or more';
+	if (!description || description.length > 120 || categoryError || errors[key('amount')])
+		return null;
+	return { kind: 'other', categoryId: line.categoryId, description, lineCents: line.amountCents };
+}
+
+/** Re-keys a service's field errors onto one form field, keeping the message. */
+function rekey<T>(field: string, fn: () => T): T {
+	try {
+		return fn();
+	} catch (e) {
+		if (!(e instanceof ValidationError)) throw e;
+		throw new ValidationError({ [field]: Object.values(e.fields)[0] ?? e.message });
+	}
+}
+
+/** Validates everything, then writes the expense, its lines, stock and receipt in one transaction. */
+export function recordExpense(
+	db: AppDb,
+	input: ExpenseInput,
+	opts: { timeZone: string; now?: number; receiptsDir: string }
+): { id: string } {
+	const now = opts.now ?? Date.now();
+	const errors: Record<string, string> = {};
+
+	const spentOnInput = input.spentOn?.trim() ?? '';
+	let occurredAt = now;
+	let spentOn = spentOnInput;
+	try {
+		occurredAt = parseOccurredAt(spentOnInput, opts.timeZone, now);
+		if (spentOnInput === '') {
+			const d = businessDate(new Date(now), opts.timeZone);
+			spentOn = `${d.year}-${pad(d.month)}-${pad(d.day)}`;
+		}
+	} catch (e) {
+		if (!(e instanceof ValidationError)) throw e;
+		errors.spentOn = e.fields.occurredAt ?? e.message;
+	}
+
+	const amountOk = isInt(input.amountCents) && input.amountCents > 0;
+	if (!amountOk) errors.amount = 'Amount must be greater than 0';
+
+	const payeeName = clean(input.payee) ?? '';
+	if (payeeName.length < 1 || payeeName.length > 60) errors.payee = 'Enter who was paid';
+
+	const adjustmentCents = input.adjustmentCents ?? 0;
+	if (!isInt(adjustmentCents)) errors.adjustment = 'Enter an amount like 4.99';
+
+	const lines = input.lines ?? [];
+	const planned: (PlannedLine | null)[] = [];
+	if (lines.length === 0) {
+		const categoryError = checkCategory(db, input.categoryId);
+		if (categoryError) errors.category = categoryError;
+		if (adjustmentCents !== 0 && !errors.adjustment)
+			errors.adjustment = 'Add items to spread tax or discounts';
+		if (amountOk && !categoryError)
+			planned.push({
+				kind: 'other',
+				categoryId: input.categoryId!,
+				description: null,
+				lineCents: input.amountCents
+			});
+	} else {
+		const newNames = new Set<string>();
+		lines.forEach((line, i) => {
+			const key = (field: string) => `lines.${i}.${field}`;
+			if (line?.kind === 'stock') planned.push(planStockLine(db, line, key, errors, newNames));
+			else if (line?.kind === 'other') planned.push(planOtherLine(db, line, key, errors));
+			else {
+				errors.lines = 'Each line must be an item or other';
+				planned.push(null);
+			}
+		});
+	}
+
+	const receipt = input.receipt && input.receipt.length > 0 ? input.receipt : null;
+	if (receipt) {
+		try {
+			sniffReceipt(receipt);
+		} catch (e) {
+			if (!(e instanceof ValidationError)) throw e;
+			Object.assign(errors, e.fields);
+		}
+	}
+
+	const ready = planned.filter((l): l is PlannedLine => l !== null);
+	let summary: ReturnType<typeof summarizeExpense> | null = null;
+	if (amountOk && !errors.adjustment && ready.length === planned.length && ready.length > 0) {
+		const lineCents = ready.map((l) => l.lineCents);
+		const subtotal = lineCents.reduce((a, b) => a + b, 0);
+		const adjustment = lines.length ? adjustmentCents : 0;
+		if (subtotal + adjustment < 0) errors.adjustment = "Discounts can't be more than the lines";
+		else if (subtotal === 0 && adjustment !== 0)
+			errors.adjustment = 'Add line amounts to spread tax or discounts';
+		else {
+			summary = summarizeExpense(input.amountCents, lineCents, adjustment);
+			if (summary.personalCents < 0) {
+				const currency = getSettings(db)?.currency ?? 'USD';
+				errors.amount = `The lines come to ${formatMoney(summary.businessCents, currency, 'en-US')}, more than the amount paid`;
+			}
+		}
+	}
+
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	if (!summary) throw new Error('Expense validation did not produce totals');
+	const totals = summary;
+
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const payee = findOrCreatePayee(t, payeeName);
+
+		const resolved = ready.map((line, i) => {
+			const s = line.stock;
+			if (!s) return { line, itemId: null, packageId: null };
+			let itemId = s.itemId;
+			if (s.newItem) {
+				const { name, kind, unit } = s.newItem;
+				const dimension = UNITS[unit].dimension;
+				itemId = rekey(
+					`lines.${i}.item`,
+					() =>
+						createItem(t, {
+							name,
+							kind,
+							dimension,
+							displayUnit: dimension === 'count' ? 'each' : unit,
+							category: null
+						}).id
+				);
+			}
+			let packageId = s.packageId;
+			if (s.newPackage) {
+				const pkg = s.newPackage;
+				packageId = rekey(`lines.${i}.package`, () => addPackage(t, itemId!, pkg).id);
+			}
+			return { line, itemId, packageId };
+		});
+
+		const id = crypto.randomUUID();
+		const latest = t
+			.select({ v: max(expenses.createdAt) })
+			.from(expenses)
+			.get()?.v;
+		// Strictly after the newest expense, so same-millisecond entries keep their order.
+		const createdAt = Math.max(now, (latest ?? -Infinity) + 1);
+		t.insert(expenses)
+			.values({
+				id,
+				spentOn,
+				occurredAt,
+				amountCents: input.amountCents,
+				adjustmentCents: totals.adjustmentCents,
+				businessCents: totals.businessCents,
+				payeeId: payee.id,
+				paymentMethod: clean(input.paymentMethod),
+				note: input.note?.trim() || null,
+				createdAt,
+				createdBy: input.userId
+			})
+			.run();
+
+		resolved.forEach(({ line, itemId, packageId }, i) => {
+			const lineId = crypto.randomUUID();
+			const allocatedCents = totals.lineTotals[i];
+			const qtyBase = line.stock ? line.stock.count * line.stock.sizeBase : null;
+			t.insert(expenseLines)
+				.values({
+					id: lineId,
+					expenseId: id,
+					position: i,
+					kind: line.kind,
+					categoryId: line.categoryId,
+					description: line.description,
+					itemId,
+					packageId,
+					count: line.stock?.count ?? null,
+					qtyBase,
+					priceEachCents: line.stock?.priceEachCents ?? null,
+					lineCents: line.lineCents,
+					allocatedCents
+				})
+				.run();
+			if (line.stock && itemId && qtyBase !== null) {
+				recordPurchase(t, {
+					itemId,
+					qtyBase,
+					totalCents: allocatedCents,
+					occurredAt,
+					userId: input.userId,
+					expenseLineId: lineId
+				});
+			}
+		});
+
+		// Last, so a failed write rolls back everything above.
+		if (receipt) {
+			const { file, mime } = writeReceipt(opts.receiptsDir, id, receipt);
+			t.update(expenses)
+				.set({ receiptFile: file, receiptMime: mime })
+				.where(eq(expenses.id, id))
+				.run();
+		}
+		return { id };
+	});
+}
+
+export function voidExpense(db: AppDb, id: string, reason: string, now: number): void {
+	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const row = t
+			.select({ voidedAt: expenses.voidedAt })
+			.from(expenses)
+			.where(eq(expenses.id, id))
+			.get();
+		if (!row) throw new ValidationError({ expense: 'Expense not found' });
+		if (row.voidedAt !== null) return;
+		t.update(expenses)
+			.set({ voidedAt: now, voidReason: reason.trim() })
+			.where(eq(expenses.id, id))
+			.run();
+		const lineIds = t
+			.select({ id: expenseLines.id })
+			.from(expenseLines)
+			.where(eq(expenseLines.expenseId, id))
+			.all()
+			.map((l) => l.id);
+		voidPurchases(t, lineIds, reason, now);
+	});
+}
+
+export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
+	const row = db
+		.select({ e: expenses, payee: { id: payees.id, name: payees.name } })
+		.from(expenses)
+		.innerJoin(payees, eq(payees.id, expenses.payeeId))
+		.where(eq(expenses.id, id))
+		.get();
+	if (!row) return null;
+	const { e } = row;
+	const lines = db
+		.select({
+			id: expenseLines.id,
+			kind: expenseLines.kind,
+			categoryId: expenseLines.categoryId,
+			categoryName: expenseCategories.name,
+			description: expenseLines.description,
+			itemId: expenseLines.itemId,
+			itemName: items.name,
+			packageId: expenseLines.packageId,
+			packageLabel: packages.label,
+			count: expenseLines.count,
+			priceEachCents: expenseLines.priceEachCents,
+			lineCents: expenseLines.lineCents,
+			allocatedCents: expenseLines.allocatedCents
+		})
+		.from(expenseLines)
+		.innerJoin(expenseCategories, eq(expenseCategories.id, expenseLines.categoryId))
+		.leftJoin(items, eq(items.id, expenseLines.itemId))
+		.leftJoin(packages, eq(packages.id, expenseLines.packageId))
+		.where(eq(expenseLines.expenseId, id))
+		.orderBy(asc(expenseLines.position))
+		.all();
+	return {
+		id: e.id,
+		spentOn: e.spentOn,
+		amountCents: e.amountCents,
+		adjustmentCents: e.adjustmentCents,
+		businessCents: e.businessCents,
+		personalCents: e.amountCents - e.businessCents,
+		payee: row.payee,
+		paymentMethod: e.paymentMethod,
+		note: e.note,
+		receiptFile: e.receiptFile,
+		receiptMime: e.receiptMime,
+		voided: e.voidedAt !== null,
+		voidReason: e.voidReason,
+		lines
+	};
+}
+
+export function listExpenses(
+	db: AppDb,
+	opts: { month: string; includeVoided?: boolean }
+): ExpenseRow[] {
+	const inMonth = and(
+		gte(expenses.spentOn, `${opts.month}-01`),
+		lte(expenses.spentOn, `${opts.month}-31`)
+	);
+	const rows = db
+		.select({ e: expenses, payeeName: payees.name })
+		.from(expenses)
+		.innerJoin(payees, eq(payees.id, expenses.payeeId))
+		.where(opts.includeVoided ? inMonth : and(inMonth, isNull(expenses.voidedAt)))
+		.orderBy(desc(expenses.spentOn), desc(expenses.createdAt))
+		.all();
+	if (rows.length === 0) return [];
+	const lineCats = db
+		.selectDistinct({
+			expenseId: expenseLines.expenseId,
+			categoryId: expenseLines.categoryId,
+			name: expenseCategories.name
+		})
+		.from(expenseLines)
+		.innerJoin(expenseCategories, eq(expenseCategories.id, expenseLines.categoryId))
+		.where(
+			inArray(
+				expenseLines.expenseId,
+				rows.map((r) => r.e.id)
+			)
+		)
+		.all();
+	const names = new Map<string, string[]>();
+	for (const l of lineCats) names.set(l.expenseId, [...(names.get(l.expenseId) ?? []), l.name]);
+	return rows.map(({ e, payeeName }) => {
+		const cats = names.get(e.id) ?? [];
+		return {
+			id: e.id,
+			spentOn: e.spentOn,
+			payeeName,
+			amountCents: e.amountCents,
+			businessCents: e.businessCents,
+			categoryText: cats.length === 1 ? cats[0] : `${cats.length} categories`,
+			hasReceipt: e.receiptFile !== null,
+			voided: e.voidedAt !== null
+		};
+	});
+}
+
+/** Business and personal totals for non-voided expenses dated from..to (inclusive). */
+export function expenseTotals(
+	db: AppDb,
+	opts: { from: string; to: string }
+): {
+	businessCents: number;
+	personalCents: number;
+	byCategory: { categoryId: string; name: string; cents: number }[];
+} {
+	const live = and(
+		gte(expenses.spentOn, opts.from),
+		lte(expenses.spentOn, opts.to),
+		isNull(expenses.voidedAt)
+	);
+	const heads = db
+		.select({ amountCents: expenses.amountCents, businessCents: expenses.businessCents })
+		.from(expenses)
+		.where(live)
+		.all();
+	const lines = db
+		.select({
+			categoryId: expenseLines.categoryId,
+			name: expenseCategories.name,
+			sortOrder: expenseCategories.sortOrder,
+			cents: expenseLines.allocatedCents
+		})
+		.from(expenseLines)
+		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
+		.innerJoin(expenseCategories, eq(expenseCategories.id, expenseLines.categoryId))
+		.where(live)
+		.all();
+	const byId = new Map<string, { categoryId: string; name: string; cents: number; sort: number }>();
+	for (const l of lines) {
+		const cur = byId.get(l.categoryId) ?? {
+			categoryId: l.categoryId,
+			name: l.name,
+			cents: 0,
+			sort: l.sortOrder
+		};
+		cur.cents += l.cents;
+		byId.set(l.categoryId, cur);
+	}
+	const byCategory = [...byId.values()]
+		.filter((c) => c.cents !== 0)
+		.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'en'))
+		.map(({ categoryId, name, cents }) => ({ categoryId, name, cents }));
+	return {
+		businessCents: lines.reduce((sum, l) => sum + l.cents, 0),
+		personalCents: heads.reduce((sum, h) => sum + h.amountCents - h.businessCents, 0),
+		byCategory
+	};
+}
+
+/** Newest non-voided price each per package and payee, plus per package at any payee (payeeId null). */
+export function lastPrices(
+	db: AppDb
+): { packageId: string; payeeId: string | null; priceEachCents: number }[] {
+	const rows = db
+		.select({
+			packageId: expenseLines.packageId,
+			payeeId: expenses.payeeId,
+			priceEachCents: expenseLines.priceEachCents
+		})
+		.from(expenseLines)
+		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
+		.where(and(eq(expenseLines.kind, 'stock'), isNull(expenses.voidedAt)))
+		.orderBy(desc(expenses.spentOn), desc(expenses.createdAt), desc(expenseLines.position))
+		.all();
+	const seen = new Set<string>();
+	const out: { packageId: string; payeeId: string | null; priceEachCents: number }[] = [];
+	for (const r of rows) {
+		if (r.packageId === null || r.priceEachCents === null) continue;
+		for (const payeeId of [r.payeeId, null]) {
+			const k = `${r.packageId}|${payeeId ?? ''}`;
+			if (seen.has(k)) continue;
+			seen.add(k);
+			out.push({ packageId: r.packageId, payeeId, priceEachCents: r.priceEachCents });
+		}
+	}
+	return out;
+}
+
+/** The expense behind each purchase row, for linking from the item page. */
+export function purchaseSources(
+	db: AppDb,
+	movementIds: string[]
+): Map<string, { expenseId: string; payeeName: string }> {
+	const out = new Map<string, { expenseId: string; payeeName: string }>();
+	if (movementIds.length === 0) return out;
+	const rows = db
+		.select({ movementId: stockMovements.id, expenseId: expenses.id, payeeName: payees.name })
+		.from(stockMovements)
+		.innerJoin(expenseLines, eq(expenseLines.id, stockMovements.expenseLineId))
+		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
+		.innerJoin(payees, eq(payees.id, expenses.payeeId))
+		.where(inArray(stockMovements.id, movementIds))
+		.all();
+	for (const r of rows) out.set(r.movementId, { expenseId: r.expenseId, payeeName: r.payeeName });
+	return out;
+}

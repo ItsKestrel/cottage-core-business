@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, max } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
@@ -13,6 +13,8 @@ export type LedgerEntry = {
 	unitCostCents: number | null;
 	/** Set on count rows: on hand is this amount at this point in the ledger. */
 	countedBase: number | null;
+	/** Set on purchase rows: the expense line that bought this stock. */
+	expenseLineId: string | null;
 	occurredAt: number;
 	createdAt: number;
 };
@@ -85,6 +87,7 @@ function toEntry(r: Row): LedgerEntry {
 		qtyBase: r.qtyBase,
 		unitCostCents: r.unitCostCents,
 		countedBase: r.countedBase,
+		expenseLineId: r.expenseLineId,
 		occurredAt: r.occurredAt,
 		createdAt: r.createdAt
 	};
@@ -151,6 +154,7 @@ function insertMovement(
 		occurredAt: number;
 		createdBy: string | null;
 		note?: string | null;
+		expenseLineId?: string | null;
 	}
 ): Movement {
 	const id = crypto.randomUUID();
@@ -197,6 +201,36 @@ export function recordOpening(
 			createdBy: input.userId,
 			note: input.note
 		});
+	});
+}
+
+/** Stock bought on an expense line. Runs inside the caller's transaction. */
+export function recordPurchase(
+	db: AppDb,
+	input: {
+		itemId: string;
+		qtyBase: number;
+		totalCents: number;
+		occurredAt: number;
+		userId: string | null;
+		expenseLineId: string;
+	}
+): Movement {
+	const errors: Record<string, string> = {};
+	if (!(isNum(input.qtyBase) && input.qtyBase > 0)) errors.qty = 'Quantity must be greater than 0';
+	if (!(isNum(input.totalCents) && input.totalCents >= 0))
+		errors.unitCost = 'Cost must be 0 or more';
+	if (!isNum(input.occurredAt)) errors.occurredAt = 'Enter a valid date';
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	requireItem(db, input.itemId);
+	return insertMovement(db, {
+		itemId: input.itemId,
+		type: 'purchase',
+		qtyBase: input.qtyBase,
+		unitCostCents: input.totalCents / input.qtyBase,
+		occurredAt: input.occurredAt,
+		createdBy: input.userId,
+		expenseLineId: input.expenseLineId
 	});
 }
 
@@ -278,12 +312,38 @@ export function voidMovement(db: AppDb, id: string, reason: string, now: number)
 		const t = tx as unknown as AppDb;
 		const row = t.select().from(stockMovements).where(eq(stockMovements.id, id)).get();
 		if (!row) throw new ValidationError({ movement: 'Entry not found' });
+		if (row.expenseLineId !== null)
+			throw new ValidationError({
+				movement: 'This came from an expense - void the expense instead'
+			});
 		if (row.voidedAt !== null) return;
 		t.update(stockMovements)
 			.set({ voidedAt: now, voidReason: reason.trim() })
 			.where(eq(stockMovements.id, id))
 			.run();
 		recomputeItem(t, row.itemId);
+	});
+}
+
+/** Voids the purchase rows of these expense lines, recomputing each affected item once. */
+export function voidPurchases(
+	db: AppDb,
+	expenseLineIds: string[],
+	reason: string,
+	now: number
+): void {
+	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
+	if (expenseLineIds.length === 0) return;
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const live = and(
+			inArray(stockMovements.expenseLineId, expenseLineIds),
+			isNull(stockMovements.voidedAt)
+		);
+		const rows = t.select({ itemId: stockMovements.itemId }).from(stockMovements).where(live).all();
+		if (rows.length === 0) return;
+		t.update(stockMovements).set({ voidedAt: now, voidReason: reason.trim() }).where(live).run();
+		for (const itemId of new Set(rows.map((r) => r.itemId))) recomputeItem(t, itemId);
 	});
 }
 
