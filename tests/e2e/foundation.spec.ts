@@ -36,6 +36,26 @@ test('setup is closed once an owner exists', async ({ page }) => {
 	await expect(page).toHaveURL(/\/$/);
 });
 
+test('a username typed before the sign-in page finishes loading is kept', async ({ page }) => {
+	// Hold the page's scripts back so the typing lands before hydration.
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/_app/**/*.js', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto('/login', { waitUntil: 'domcontentloaded' });
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	release();
+	await page.waitForLoadState('networkidle');
+	await page.unroute('**/_app/**/*.js');
+
+	await expect(page.getByLabel('Username')).toHaveValue('Owner');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+});
+
 test('helper: create, sign in, set PIN, forbidden from settings', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/settings/users');

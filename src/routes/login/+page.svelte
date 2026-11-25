@@ -2,6 +2,9 @@
 	import { enhance } from '$app/forms';
 
 	let { data, form } = $props();
+	// Bound, so a username typed before the page's script loads survives hydration.
+	// svelte-ignore state_referenced_locally
+	let username = $state(form?.username ?? '');
 </script>
 
 <h1>Sign in</h1>
@@ -20,7 +23,7 @@
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
 	<label>
 		Username
-		<input name="username" autocomplete="username" required value={form?.username ?? ''} />
+		<input name="username" autocomplete="username" required bind:value={username} />
 	</label>
 	<label>
 		Password
