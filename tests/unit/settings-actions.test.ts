@@ -10,6 +10,18 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
+const recompute = vi.hoisted(() => ({ fail: false }));
+vi.mock('../../src/lib/server/inventory/ledger', async (orig) => {
+	const real = await orig<typeof import('../../src/lib/server/inventory/ledger')>();
+	return {
+		...real,
+		recomputeAll: (d: AppDb) => {
+			if (recompute.fail) throw new Error('recompute failed');
+			real.recomputeAll(d);
+		}
+	};
+});
+
 import { actions as settingsActions } from '../../src/routes/(app)/settings/+page.server';
 import {
 	actions as userActions,
@@ -232,6 +244,16 @@ describe('devices', () => {
 });
 
 describe('settings cost window recompute', () => {
+	it('rolls the settings change back when the recompute fails', async () => {
+		recompute.fail = true;
+		try {
+			await expect(saveSettings({ costWindow: '1' })).rejects.toThrow('recompute failed');
+		} finally {
+			recompute.fail = false;
+		}
+		expect(getSettings(db)!.costWindow).toBe(3);
+	});
+
 	it('recomputes item caches when the business costWindow changes', async () => {
 		const { createItem, getItem } = await import('../../src/lib/server/inventory/items');
 		const { recordOpening } = await import('../../src/lib/server/inventory/ledger');
