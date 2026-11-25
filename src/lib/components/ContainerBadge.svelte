@@ -1,0 +1,105 @@
+<script lang="ts">
+	type BadgeOption = {
+		value: string;
+		label: string;
+		number?: number;
+		kind?: 'oven' | 'new' | 'none';
+	};
+
+	type Props = {
+		value: string;
+		options: BadgeOption[];
+		label?: string;
+		onchange?: (value: string) => void;
+	};
+
+	let { value = $bindable(''), options, label = 'Container', onchange }: Props = $props();
+
+	const current = $derived(options.find((o) => o.value === value));
+	const face = $derived.by((): 'number' | 'oven' | 'new' | 'none' => {
+		if (current?.kind) return current.kind;
+		return current?.number != null ? 'number' : 'none';
+	});
+	const fill = $derived(
+		face === 'number' && current?.number != null
+			? `var(--badge-${((((current.number - 1) % 8) + 8) % 8) + 1})`
+			: undefined
+	);
+</script>
+
+<span class="badge" class:dashed={face !== 'number'} style:--fill={fill}>
+	<span class="face" aria-hidden="true">
+		{#if face === 'number'}
+			{current?.number}
+		{:else if face === 'oven'}
+			&#9832;
+		{:else if face === 'new'}
+			+
+		{:else}
+			-
+		{/if}
+	</span>
+	<select aria-label={label} data-grid-cell bind:value onchange={() => onchange?.(value)}>
+		{#each options as option (option.value)}
+			<option value={option.value}>{option.label}</option>
+		{/each}
+	</select>
+</span>
+
+<style>
+	.badge {
+		position: relative;
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+	}
+	.face {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		background: var(--fill);
+		color: var(--badge-text);
+		font-family: system-ui, sans-serif;
+		font-size: 0.75rem;
+		font-weight: 700;
+		line-height: 1;
+	}
+	.dashed .face {
+		border: 1.5px dashed var(--text-dim);
+		background: transparent;
+		color: var(--text-dim);
+		font-size: 0.85rem;
+	}
+	select {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		min-height: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		opacity: 0;
+		cursor: pointer;
+		/* 16px keeps iOS from zooming in when the picker opens. */
+		font-size: 16px;
+	}
+	.badge:focus-within {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	@media (pointer: coarse) {
+		.badge {
+			width: 44px;
+			height: 44px;
+		}
+	}
+</style>
