@@ -129,8 +129,7 @@ export const load: PageServerLoad = ({ url }) => {
 		),
 		prices: lastPrices(db),
 		barcodes: barcodeMap(db),
-		// Task 7 sets this from settings.
-		lookupEnabled: false,
+		lookupEnabled: s?.barcodeLookup ?? false,
 		prefill: source ? prefillFrom(source) : null,
 		// "Correct this expense": saving voids this one in the same step.
 		replacing:

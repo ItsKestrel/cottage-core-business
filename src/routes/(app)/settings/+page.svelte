@@ -77,6 +77,12 @@
 	</label>
 	{#if form?.fields?.costWindow}<p role="alert">{form.fields.costWindow}</p>{/if}
 
+	<label class="check">
+		<input type="checkbox" name="barcodeLookup" checked={s.barcodeLookup ?? false} />
+		Suggest names for unknown barcodes (Open Food Facts)
+	</label>
+	<small>Off by default. Only the barcode is sent.</small>
+
 	<button type="submit">Save</button>
 </form>
 

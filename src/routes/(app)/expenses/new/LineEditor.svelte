@@ -185,6 +185,8 @@
 		/** Package barcodes the app knows, by canonical code. */
 		barcodes: BarcodeHit[];
 		currency: string;
+		/** Whether to ask Open Food Facts (through the server) to name unknown barcodes. */
+		lookupEnabled?: boolean;
 		/** Header-level errors (the adjustment). */
 		fields: Record<string, string> | undefined;
 		lineErrors: LineErrors;
@@ -201,6 +203,7 @@
 		prices,
 		barcodes,
 		currency,
+		lookupEnabled = false,
 		fields,
 		lineErrors = $bindable()
 	}: Props = $props();
@@ -317,6 +320,32 @@
 			? l.newName.trim() || 'New barcode'
 			: (items.find((it) => it.id === l.itemId)?.name ?? 'New barcode');
 
+	/** Suggested names from the lookup, by line key. A failed lookup adds nothing. */
+	let suggestions = $state<Record<number, string>>({});
+
+	async function suggest(key: number, code: string) {
+		try {
+			const res = await fetch(`/inventory/barcode-name?code=${encodeURIComponent(code)}`);
+			if (!res.ok) return;
+			const { name } = (await res.json()) as { name: string | null };
+			if (name) suggestions[key] = name;
+		} catch {
+			// Never blocks: no suggestion is shown.
+		}
+	}
+
+	function useSuggestion(i: number) {
+		const l = lines[i] as StockLine;
+		const name = suggestions[l.key];
+		if (!name) return;
+		l.itemId = NEW;
+		l.newName = name;
+		l.packageId = NEW;
+		l.newUnit = defaultUnit(l.newKind);
+		fillPrice(l);
+		focus(l.key, 'size');
+	}
+
 	function onscan(code: string) {
 		// A blank line (opened but untouched) gives way to the scanned ones.
 		const kept = lines.filter((l) => !isBlankLine(l));
@@ -331,6 +360,8 @@
 		}
 		if (r.result === 'unknown') {
 			focus(r.key - 1, 'item');
+			// Not awaited, so the prompt shows first.
+			if (lookupEnabled) void suggest(r.key - 1, code);
 			return { message: 'New barcode - which item, and what size package?', keepOpen: false };
 		}
 		const l = lines.find(
@@ -411,6 +442,11 @@
 					<p class="hint">
 						New barcode {displayBarcode(l.barcodes[0])} - which item, and what size package?
 					</p>
+					{#if suggestions[l.key] && l.itemId === ''}
+						<button type="button" class="suggest" onclick={() => useSuggestion(i)}>
+							Use "{suggestions[l.key]}" as a new item
+						</button>
+					{/if}
 				{/if}
 				{#if err(l.key, 'barcode')}<p role="alert" class="barcode-error">
 						{err(l.key, 'barcode')}
@@ -579,6 +615,10 @@
 	legend {
 		color: var(--text-dim);
 		padding: 0 0.25rem;
+	}
+	.suggest {
+		min-height: 44px;
+		margin: 0 0 0.5rem;
 	}
 	.hint {
 		margin: 0 0 0.5rem;

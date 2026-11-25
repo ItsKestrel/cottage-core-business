@@ -9,13 +9,14 @@ export type Settings = {
 	timezone: string;
 	autoLockMinutes: number;
 	costWindow: number;
+	barcodeLookup: boolean;
 };
 
 export function getSettings(db: AppDb): Settings | null {
 	const row = db.select().from(settings).where(eq(settings.id, 1)).get();
 	if (!row) return null;
-	const { businessName, currency, timezone, autoLockMinutes, costWindow } = row;
-	return { businessName, currency, timezone, autoLockMinutes, costWindow };
+	const { businessName, currency, timezone, autoLockMinutes, costWindow, barcodeLookup } = row;
+	return { businessName, currency, timezone, autoLockMinutes, costWindow, barcodeLookup };
 }
 
 export function hasOwner(db: AppDb): boolean {
@@ -68,13 +69,15 @@ function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings
 		if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 10)
 			errors.costWindow = 'Cost window must be a whole number from 1 to 10';
 	}
+	if (present('barcodeLookup') && typeof merged.barcodeLookup !== 'boolean')
+		errors.barcodeLookup = 'Barcode lookup must be on or off';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	return merged as Settings;
 }
 
 /** Throws ValidationError if the patch (applied over defaults) is invalid. */
 export function checkSettings(patch: Partial<Settings>): void {
-	validate({ autoLockMinutes: 5, costWindow: 3, ...patch }, patch);
+	validate({ autoLockMinutes: 5, costWindow: 3, barcodeLookup: false, ...patch }, patch);
 }
 
 export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
@@ -84,12 +87,16 @@ export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
 		'currency',
 		'timezone',
 		'autoLockMinutes',
-		'costWindow'
+		'costWindow',
+		'barcodeLookup'
 	] as const) {
 		if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
 	}
 	const current = getSettings(db);
-	const merged = validate({ autoLockMinutes: 5, costWindow: 3, ...current, ...clean }, clean);
+	const merged = validate(
+		{ autoLockMinutes: 5, costWindow: 3, barcodeLookup: false, ...current, ...clean },
+		clean
+	);
 	const row = { id: 1, ...merged, updatedAt: Date.now() };
 	db.insert(settings).values(row).onConflictDoUpdate({ target: settings.id, set: row }).run();
 	return merged;

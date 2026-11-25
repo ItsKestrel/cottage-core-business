@@ -20,7 +20,8 @@ it('updateSettings creates row with autoLock default 5', () => {
 		currency: 'USD',
 		timezone: 'America/Chicago',
 		autoLockMinutes: 5,
-		costWindow: 3
+		costWindow: 3,
+		barcodeLookup: false
 	});
 });
 it.each([
@@ -54,7 +55,18 @@ it('updateSettings ignores unknown keys', () => {
 		currency: 'USD',
 		timezone: 'UTC',
 		autoLockMinutes: 5,
-		costWindow: 3
+		costWindow: 3,
+		barcodeLookup: false
 	});
 	expect(getSettings(d)).toEqual(s);
+});
+
+it('barcodeLookup defaults to false and round-trips', () => {
+	const d = db();
+	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	expect(getSettings(d)!.barcodeLookup).toBe(false);
+	updateSettings(d, { barcodeLookup: true });
+	expect(getSettings(d)!.barcodeLookup).toBe(true);
+	updateSettings(d, { barcodeLookup: false });
+	expect(getSettings(d)!.barcodeLookup).toBe(false);
 });

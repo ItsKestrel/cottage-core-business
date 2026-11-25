@@ -185,9 +185,18 @@ test('idle lock fires after the configured minutes', async ({ page }) => {
 	await page.getByRole('button', { name: 'Unlock' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await page.goto('/settings');
+	// The Open Food Facts box keeps its state, then goes back off for later specs.
+	const lookup = page.getByLabel('Suggest names for unknown barcodes (Open Food Facts)');
+	await expect(lookup).not.toBeChecked();
+	await lookup.check();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+	await expect(lookup).toBeChecked();
+	await lookup.uncheck();
 	await page.getByLabel('Auto-lock after (minutes)').fill('5');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
+	await expect(lookup).not.toBeChecked();
 });
 
 test('saving settings keeps every field filled in', async ({ page }) => {

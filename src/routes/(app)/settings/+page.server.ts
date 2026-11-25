@@ -25,6 +25,7 @@ export const actions: Actions = {
 			currency: str(data, 'currency').trim().toUpperCase(),
 			timezone: str(data, 'timezone'),
 			autoLockMinutes: minutes === '' ? NaN : Number(minutes),
+			barcodeLookup: data.get('barcodeLookup') === 'on',
 			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window)
 		};
 		try {

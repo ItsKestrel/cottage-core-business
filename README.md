@@ -51,6 +51,12 @@ Only do this on a trusted home network. Do not use it on the internet.
 
 Coming in stage 7.
 
+## Barcode scanning
+
+Scan barcodes in Add expense with the camera, or type them in. The camera needs the app's https:// address (see HTTPS above); localhost also works. USB and Bluetooth scanners work too, since they type the code and press Enter.
+
+Suggested names for unknown barcodes come from Open Food Facts. This is off by default: turn it on in Settings. When on, only the barcode is sent, and it is sent from the server, not from your phone.
+
 ## For developers
 
 ```

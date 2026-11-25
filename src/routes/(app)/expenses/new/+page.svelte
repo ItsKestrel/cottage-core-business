@@ -231,6 +231,7 @@
 				categories={data.categories}
 				prices={data.prices}
 				barcodes={data.barcodes}
+				lookupEnabled={data.lookupEnabled}
 				currency={data.currency}
 				fields={form?.fields}
 			/>

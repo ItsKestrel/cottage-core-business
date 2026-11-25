@@ -96,6 +96,15 @@ describe('settings', () => {
 	});
 });
 
+describe('barcode lookup setting', () => {
+	it('stores a ticked box as true and an unchecked one as false', async () => {
+		await saveSettings({ barcodeLookup: 'on' });
+		expect(getSettings(db)!.barcodeLookup).toBe(true);
+		await saveSettings({});
+		expect(getSettings(db)!.barcodeLookup).toBe(false);
+	});
+});
+
 describe('users', () => {
 	const create = (over: Record<string, string> = {}) =>
 		outcome(
