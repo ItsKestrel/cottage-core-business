@@ -25,6 +25,8 @@ docker compose cp app:/data ./backup
 docker compose start
 ```
 
+Receipt photos live in the `receipts/` folder of that volume and are part of backups.
+
 Never run `docker compose down -v` on a real install. The `-v` deletes your data.
 
 ## Opening the app from other devices

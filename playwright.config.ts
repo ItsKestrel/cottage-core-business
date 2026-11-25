@@ -12,7 +12,12 @@ export default defineConfig({
 		url: 'http://localhost:4173/health',
 		reuseExistingServer: false,
 		timeout: 180_000,
-		env: { DATA_DIR: dataDir, PORT: '4173', ORIGIN: 'http://localhost:4173' }
+		env: {
+			DATA_DIR: dataDir,
+			PORT: '4173',
+			ORIGIN: 'http://localhost:4173',
+			BODY_SIZE_LIMIT: '12M'
+		}
 	},
 	testDir: 'tests/e2e',
 	workers: 1,

@@ -8,6 +8,7 @@ services:
     environment:
       ORIGIN: ${ORIGIN:-http://localhost:3000}
       ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
+      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-12M}
     restart: unless-stopped
 
 volumes:
