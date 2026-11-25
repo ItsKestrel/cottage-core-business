@@ -184,18 +184,18 @@
 		<label>
 			Measured by
 			<select
-				name={data.hasMovements ? undefined : 'dimension'}
+				name={data.dimensionLocked ? undefined : 'dimension'}
 				value={editDimension}
 				onchange={pickDimension}
-				disabled={data.hasMovements}
+				disabled={data.dimensionLocked}
 			>
 				{#each dimensions as d (d.id)}
 					<option value={d.id}>{d.label}</option>
 				{/each}
 			</select>
-			{#if data.hasMovements}
+			{#if data.dimensionLocked}
 				<input type="hidden" name="dimension" value={data.edit.dimension} />
-				<small>Can't change after stock has been recorded</small>
+				<small>Can't change once stock or packages are recorded</small>
 			{/if}
 		</label>
 		{#if errs('save').dimension}<p role="alert">{errs('save').dimension}</p>{/if}

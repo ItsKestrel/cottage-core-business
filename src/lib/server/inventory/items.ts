@@ -188,21 +188,29 @@ export function createItem(db: AppDb, input: ItemInput): Item {
 	return getItem(db, id)!;
 }
 
+const DIMENSION_LOCKED = "Measured-by can't change once stock or packages are recorded";
+
+/** Ledger rows and package sizes are stored in the base unit, so the dimension is fixed once either exists. */
+export function isDimensionLocked(db: AppDb, id: string): boolean {
+	const moved = db
+		.select({ id: stockMovements.id })
+		.from(stockMovements)
+		.where(eq(stockMovements.itemId, id))
+		.get();
+	const packaged = db
+		.select({ id: packages.id })
+		.from(packages)
+		.where(eq(packages.itemId, id))
+		.get();
+	return !!(moved || packaged);
+}
+
 export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 	const current = db.select().from(items).where(eq(items.id, id)).get();
 	if (!current) throw new ValidationError({ item: 'Item not found' });
 	const values = prepare(db, input, id);
-	if (values.dimension !== current.dimension) {
-		const used = db
-			.select({ id: stockMovements.id })
-			.from(stockMovements)
-			.where(eq(stockMovements.itemId, id))
-			.get();
-		if (used)
-			throw new ValidationError({
-				dimension: "Measured-by can't change after stock has been recorded"
-			});
-	}
+	if (values.dimension !== current.dimension && isDimensionLocked(db, id))
+		throw new ValidationError({ dimension: DIMENSION_LOCKED });
 	db.transaction((tx) => {
 		tx.update(items).set(values).where(eq(items.id, id)).run();
 		if (values.costWindow !== current.costWindow) recomputeItem(tx as unknown as AppDb, id);

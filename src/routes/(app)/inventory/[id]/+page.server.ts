@@ -8,6 +8,7 @@ import {
 	archiveItem,
 	archivePackage,
 	getItem,
+	isDimensionLocked,
 	listCategories,
 	listPackages,
 	restoreItem,
@@ -74,7 +75,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const view = itemView(item, currency);
 	const units = unitsFor(item);
 	const state = costState(db, item.id);
-	const hasMovements = listMovements(db, item.id, { includeVoided: true }).length > 0;
+	const dimensionLocked = isDimensionLocked(db, item.id);
 	const showVoided = url?.searchParams.get('voided') === '1';
 	const unit = item.displayUnit;
 	const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
@@ -127,7 +128,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 			voidReason: m.voidReason
 		})),
 		showVoided,
-		hasMovements
+		dimensionLocked
 	};
 };
 
