@@ -140,6 +140,7 @@
 	import { onMount, tick } from 'svelte';
 	import {
 		costRecipe,
+		marginOf,
 		qtyBaseOf,
 		recipeWarnings,
 		type CostLine,
@@ -152,6 +153,8 @@
 	import type { MatchOption } from '../../../lib/item-match';
 	import ItemCombobox from '../../../lib/components/ItemCombobox.svelte';
 	import ContainerBadge from '../../../lib/components/ContainerBadge.svelte';
+	import RecipeSidePanel from '../../../lib/components/RecipeSidePanel.svelte';
+	import ViewSwitch from '../../../lib/components/ViewSwitch.svelte';
 	import { readViewPref, writeViewPref, type ViewPref } from '../../../lib/view-pref';
 
 	type Props = {
@@ -243,10 +246,6 @@
 		if (ingredientsEl?.contains(document.activeElement)) return;
 		view = readViewPref();
 	});
-	function setView(v: ViewPref) {
-		view = v;
-		writeViewPref(v);
-	}
 
 	/** Rows are named by list position in both views, so names and errors stay the same. */
 	const ingredientNumber = $derived(new Map(ingredientLines.map((l, i) => [l.key, i + 1])));
@@ -613,6 +612,20 @@
 	}
 
 	const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
+
+	/** The margin on the chosen product's price; '-' until the price and the cost are known. */
+	const liveMargin = $derived.by(() => {
+		if (!productId) return null;
+		const price =
+			productId === NEW
+				? parseMoney(productPrice)
+				: (products.find((p) => p.id === productId)?.priceCents ?? null);
+		if (price === null || live.cost.missingCost || !yieldOk)
+			return { text: '-', percent: null, low: false };
+		const m = marginOf(price, live.cost.perItemCents);
+		const percent = m.marginPercent === null ? null : `${Math.round(m.marginPercent)}%`;
+		return { text: money(m.marginCents), percent, low: false };
+	});
 	const badgeFill = (n: number) => `var(--badge-${((n - 1) % 8) + 1})`;
 	const errId = (key: string, field: string) => `err-${key}-${field}`;
 	/** The ids of a row's errors for the given fields, for aria-describedby. */
@@ -850,14 +863,7 @@
 	<section class="sheet ingredients" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
 		<div class="section-head">
 			<h2 id="ingredients-h">Ingredients</h2>
-			<div class="views" role="group" aria-label="Ingredients view">
-				<button type="button" aria-pressed={view === 'list'} onclick={() => setView('list')}>
-					List
-				</button>
-				<button type="button" aria-pressed={view === 'grouped'} onclick={() => setView('grouped')}>
-					Grouped
-				</button>
-			</div>
+			<ViewSwitch bind:view onchange={writeViewPref} />
 		</div>
 
 		{#if view === 'list'}
@@ -947,23 +953,17 @@
 		{/if}
 	</section>
 
-	<div class="summary" role="status" aria-live="polite" aria-label="Recipe cost">
-		<dl>
-			<dt>Batch cost</dt>
-			<dd>{money(live.cost.batchCents)}</dd>
-			<dt>Cost per item</dt>
-			<dd>{yieldOk ? money(live.cost.perItemCents) : '-'}</dd>
-		</dl>
-		{#if live.cost.missingCost}
-			<p class="warning">
-				Cost incomplete - {listFormat.format(live.missing)} can't be costed yet
-			</p>
-		{/if}
-		{#if live.warnings.length}
-			<ul class="warning">
-				{#each live.warnings as w, i (i)}<li>{w.message}</li>{/each}
-			</ul>
-		{/if}
+	<div class="summary">
+		<RecipeSidePanel
+			live
+			batch={money(live.cost.batchCents)}
+			perItem={yieldOk ? money(live.cost.perItemCents) : '-'}
+			margin={liveMargin}
+			costIncomplete={live.cost.missingCost
+				? `Cost incomplete - ${listFormat.format(live.missing)} can't be costed yet`
+				: null}
+			warnings={live.warnings.map((w) => ({ message: w.message }))}
+		/>
 	</div>
 
 	<section class="sheet packaging" aria-labelledby="packaging-h">
@@ -1138,24 +1138,6 @@
 	}
 	.section-head h2 {
 		margin: 0;
-	}
-	.views {
-		display: inline-flex;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		overflow: hidden;
-	}
-	.views button {
-		min-height: 32px;
-		padding: 0.2rem 0.8rem;
-		border-radius: 0;
-		background: transparent;
-		color: var(--text);
-		font-weight: 500;
-	}
-	.views button[aria-pressed='true'] {
-		background: var(--accent);
-		color: var(--accent-text);
 	}
 
 	/* Containers strip. */
@@ -1413,29 +1395,6 @@
 	   220px column squeezes the Item column too thin to read item names. */
 	.summary {
 		margin: 1rem 0 0.25rem;
-		padding: 0.75rem;
-		background: var(--surface-alt);
-		border-radius: 8px;
-	}
-	.summary dl {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 0.25rem 1rem;
-		margin: 0;
-	}
-	.summary dt,
-	.summary dd {
-		margin: 0;
-	}
-	.summary dd {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-	}
-	.summary .warning {
-		margin: 0.5rem 0 0;
-	}
-	.summary ul.warning {
-		padding-left: 1.75rem;
 	}
 	@media (min-width: 1100px) {
 		.editor {
@@ -1468,7 +1427,6 @@
 		.c input,
 		.c select,
 		.c :global(input),
-		.views button,
 		.chip input,
 		.small,
 		.rm {
@@ -1510,7 +1468,6 @@
 		.c input,
 		.c select,
 		.c :global(input),
-		.views button,
 		.chip input,
 		.small {
 			min-height: 44px;

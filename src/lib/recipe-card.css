@@ -1,0 +1,269 @@
+/*
+ * The recipe card: the read-only recipe page and the editor share this look (the approved
+ * mockup, recipe-layout-v2). Every selector sits under .recipe-page, .recipe-card or
+ * .recipe-side so nothing leaks into other pages.
+ */
+
+/* Recipe pages may widen the shell's content column to fit the card and the side panel. */
+.shell .content:has(.recipe-page) {
+	max-width: 76rem;
+}
+
+/* The card, then the side panel: beside it (sticky) from 1100px, under it below that. */
+.recipe-page {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1rem;
+	align-items: start;
+}
+@media (min-width: 1100px) {
+	.recipe-page {
+		grid-template-columns: minmax(0, 1fr) 260px;
+		gap: 14px;
+	}
+	.recipe-page > .recipe-side {
+		position: sticky;
+		top: 1rem;
+	}
+}
+
+.recipe-card {
+	min-width: 0;
+	box-sizing: border-box;
+	padding: 18px 22px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font-recipe);
+}
+
+/* Title and meta line on the left, the List / Grouped switch on the right. */
+.recipe-card .rc-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+}
+.recipe-card .rc-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 0.5rem;
+}
+.recipe-card h1 {
+	margin: 0 0 2px;
+	font-size: 1.6rem;
+	line-height: 1.2;
+	overflow-wrap: anywhere;
+}
+.recipe-card .rc-meta {
+	margin: 0 0 10px;
+	font-family: system-ui, sans-serif;
+	font-size: 0.875rem;
+	color: var(--text-dim);
+	overflow-wrap: anywhere;
+}
+
+/* Small amber tag after a name: "(archived)", warnings on a row. */
+.recipe-card .rc-tag {
+	margin-left: 6px;
+	padding: 1px 6px;
+	border-radius: 3px;
+	font-family: system-ui, sans-serif;
+	font-size: 0.75rem;
+	font-weight: 400;
+	letter-spacing: normal;
+	text-transform: none;
+	color: var(--warn);
+	background: var(--warn-soft);
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+/* Section headings: small caps-style labels in the accent colour. */
+.recipe-card .rc-section-h {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	margin: 14px 0 4px;
+	font-family: system-ui, sans-serif;
+	font-size: 0.8rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--accent);
+}
+.recipe-card .rc-section-h > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+/* The containers strip in List view. */
+.recipe-card .rc-ctrs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem 0.75rem;
+	margin: 6px 0 2px;
+	font-family: system-ui, sans-serif;
+	font-size: 0.875rem;
+}
+.recipe-card .rc-ctrs > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+/* A container badge as plain text: the editor's ContainerBadge look, without the select. */
+.recipe-card .rc-badge {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: var(--fill, var(--badge-1));
+	color: var(--badge-text);
+	font-family: system-ui, sans-serif;
+	font-size: 0.75rem;
+	font-weight: 700;
+	line-height: 1;
+	letter-spacing: normal;
+}
+.recipe-card .rc-badge.dashed {
+	border: 1.5px dashed var(--text-dim);
+	background: transparent;
+	color: var(--text-dim);
+	font-size: 0.85rem;
+}
+
+/* Rows: badge, amount, unit, name, cost; dashed rules between, like the mockup's table. */
+.recipe-card .rc-rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 0.95rem;
+}
+.recipe-card .rc-row {
+	display: grid;
+	grid-template-columns: 2.25rem 3.5rem 3rem minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: 6px;
+	padding: 5px 6px;
+	border-bottom: 1px dashed var(--border);
+}
+.recipe-card .rc-rows.no-ctr .rc-row {
+	grid-template-columns: 3.5rem 3rem minmax(0, 1fr) auto;
+}
+.recipe-card .rc-row .ctr {
+	display: flex;
+	justify-content: center;
+}
+.recipe-card .rc-row .amt {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.recipe-card .rc-row .unit {
+	color: var(--text-dim);
+}
+.recipe-card .rc-row .name {
+	overflow-wrap: anywhere;
+}
+.recipe-card .rc-row .name .rc-tag {
+	display: inline-block;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+.recipe-card .rc-row .name small {
+	color: var(--text-dim);
+}
+.recipe-card .rc-row .cost {
+	min-width: 4rem;
+	text-align: right;
+	font-family: system-ui, sans-serif;
+	font-size: 0.85rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-dim);
+}
+.recipe-card .rc-row .cost.none {
+	color: var(--warn);
+}
+.recipe-card .rc-empty {
+	margin: 0;
+	padding: 5px 6px;
+	color: var(--text-dim);
+	font-style: italic;
+}
+
+/* The faint italic add row at the end of a section (the editor's add rows). */
+.recipe-card .rc-addrow {
+	display: block;
+	width: 100%;
+	min-height: 32px;
+	padding: 5px 6px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--text-dim);
+	font: inherit;
+	font-style: italic;
+	font-weight: 400;
+	text-align: left;
+	cursor: pointer;
+}
+.recipe-card .rc-addrow:hover,
+.recipe-card .rc-addrow:focus-visible {
+	color: var(--accent);
+}
+
+.recipe-card .rc-steps {
+	margin: 4px 0 0 20px;
+	padding: 0;
+	font-size: 0.95rem;
+	line-height: 1.6;
+}
+.recipe-card .rc-notes {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	font-size: 0.95rem;
+}
+
+.recipe-page .sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+	.recipe-card .rc-addrow {
+		min-height: 44px;
+	}
+}
+
+/* Phones: a tighter card and narrower amount columns. */
+@media (max-width: 30rem) {
+	.recipe-card {
+		padding: 14px 12px;
+	}
+	.recipe-card .rc-row {
+		grid-template-columns: 2rem 3rem 2.5rem minmax(0, 1fr) auto;
+		padding: 5px 2px;
+	}
+	.recipe-card .rc-rows.no-ctr .rc-row {
+		grid-template-columns: 3rem 2.5rem minmax(0, 1fr) auto;
+	}
+	.recipe-card .rc-row .cost {
+		min-width: 0;
+	}
+}

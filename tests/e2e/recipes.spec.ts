@@ -25,6 +25,7 @@ async function pickItem(row: Locator, name: string) {
 	await expect(itemCell(row)).toHaveValue(name);
 }
 const summary = (page: Page) => page.getByRole('status', { name: 'Recipe cost' });
+const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'Cost and warnings' });
 const beforeYouBake = (page: Page) => page.getByRole('region', { name: 'Before you bake' });
 const FLOUR_CUP = 'Flour, all-purpose: Add how much 1 cup weighs to use volume units for this item';
 
@@ -94,13 +95,65 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chocolate chip cookies');
+	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
+	await viewButton(page, 'Grouped').click();
 	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: '2: Sugar' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
+	await viewButton(page, 'List').click();
 	await expect(
 		page.getByRole('link', { name: 'Chocolate chip cookie', exact: true })
 	).toBeVisible();
 	await expect(page.getByText('$5.45')).toBeVisible();
+});
+
+test('the recipe page is the recipe card with a side panel and a view switch', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
+
+	const panel = sidePanel(page);
+	await expect(panel).toContainText('Batch cost');
+	await expect(panel).toContainText('Per item');
+	await expect(panel).toContainText('Margin');
+	await expect(
+		page.getByText(/Makes 24 · Product: Chocolate chip cookie \(\$3\.00\)/)
+	).toBeVisible();
+
+	const h1 = await page.getByRole('heading', { level: 1 }).boundingBox();
+	const side = await panel.boundingBox();
+	expect(side!.x).toBeGreaterThan(h1!.x + h1!.width);
+
+	const list = viewButton(page, 'List');
+	const grouped = viewButton(page, 'Grouped');
+	await expect(list).toHaveAttribute('aria-pressed', 'true');
+	const rows = page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem');
+	await expect(rows.first()).toContainText('500 g');
+	await expect(rows.first()).toContainText('Flour, all-purpose');
+	await expect(rows.first()).toContainText('1: Dry mix');
+	await expect(rows.nth(2)).toContainText('During baking');
+
+	await grouped.click();
+	await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();
+	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
+	await page.reload();
+	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();
+	await viewButton(page, 'List').click();
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+
+	await expect(panel.getByRole('button', { name: 'Bake' })).toBeVisible();
+	await expect(panel.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
+
+	await page.setViewportSize({ width: 390, height: 800 });
+	await noSideScroll(page);
+	const card = await page.locator('.recipe-card').boundingBox();
+	const below = await panel.boundingBox();
+	expect(below!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
 });
 
 test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
@@ -240,7 +293,9 @@ test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', 
 	await page.keyboard.press('Control+Enter');
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter key bars');
-	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
+	await expect(
+		page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem').first()
+	).toContainText('1: Dry mix');
 });
 
 test('arrow keys on a closed badge never make a new container', async ({ page }) => {
@@ -541,7 +596,7 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await saved;
 
 	await page.goto(recipeUrl);
-	await expect(page.getByRole('heading', { name: 'Cost', exact: true })).toBeVisible();
+	await expect(sidePanel(page)).toContainText('Batch cost');
 	await expect(page.getByText(FLOUR_CUP)).toHaveCount(0);
 	await expect(page.getByText('Cost incomplete')).toHaveCount(0);
 
@@ -674,7 +729,10 @@ test('an ingredient with no cost marks the cost incomplete', async ({ page }) =>
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(recipeUrl);
 
-	const line = page.getByRole('listitem').filter({ hasText: /^Vanilla/ });
+	const line = page
+		.getByRole('list', { name: 'Ingredients' })
+		.getByRole('listitem')
+		.filter({ hasText: 'Vanilla' });
 	await expect(line).toContainText('No cost yet');
 	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
 
