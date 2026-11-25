@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
+import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -249,5 +250,90 @@ describe('purchases from an expense', () => {
 		const r = await act('void', { id: row.id, reason: 'oops' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.movement).toMatch(/void the expense instead/);
+	});
+});
+
+describe('package barcodes', () => {
+	const otherItem = () =>
+		createItem(db, { name: 'Flour', kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' }).id;
+
+	it('addBarcode attaches and the page lists it', async () => {
+		const pkg = addPackage(db, itemId, { size: 4, unit: 'lb' }).id;
+		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291452' });
+		expect(r).toEqual({ action: 'addBarcode', ok: true });
+		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(pkg);
+		const d = await page();
+		expect(d.packages[0].barcodes).toEqual([{ code: '0036000291452', text: '036000291452' }]);
+	});
+
+	it('addBarcode refuses a bad code with fields.barcode', async () => {
+		const pkg = addPackage(db, itemId, { size: 4, unit: 'lb' }).id;
+		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291453' });
+		expect(r.status).toBe(400);
+		expect(r.data).toMatchObject({
+			action: 'addBarcode',
+			fields: { barcode: "That barcode didn't read right - try again" },
+			values: { packageId: pkg, barcode: '036000291453' }
+		});
+	});
+
+	it("addBarcode for another item's package fails with Not found", async () => {
+		const pkg = addPackage(db, otherItem(), { size: 5, unit: 'lb' }).id;
+		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291452' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.id).toBe('Not found');
+		expect(findByBarcode(db, '0036000291452')).toBeNull();
+	});
+
+	it('addPackage with a barcode attaches it', async () => {
+		const r = await act('addPackage', {
+			size: '10',
+			unit: 'lb',
+			label: '',
+			barcode: '4006381333931'
+		});
+		expect(r).toEqual({ action: 'addPackage', ok: true });
+		const d = await page();
+		expect(d.packages).toHaveLength(1);
+		expect(d.packages[0].barcodes).toEqual([{ code: '4006381333931', text: '4006381333931' }]);
+	});
+
+	it('addPackage with a taken barcode fails with fields.barcode and creates no package', async () => {
+		const flourPkg = addPackage(db, otherItem(), { size: 5, unit: 'lb' }).id;
+		attachBarcode(db, flourPkg, '036000291452');
+		const r = await act('addPackage', {
+			size: '10',
+			unit: 'lb',
+			label: '',
+			barcode: '036000291452'
+		});
+		expect(r.status).toBe(400);
+		expect(r.data.action).toBe('addPackage');
+		expect(r.data.fields.barcode).toBe('This barcode is already on Flour, 5 lb');
+		expect((await page()).packages).toHaveLength(0);
+	});
+
+	it('addPackage with a blank barcode just adds the package', async () => {
+		const r = await act('addPackage', { size: '10', unit: 'lb', label: '', barcode: ' ' });
+		expect(r).toEqual({ action: 'addPackage', ok: true });
+		expect((await page()).packages[0].barcodes).toEqual([]);
+	});
+
+	it('removeBarcode detaches', async () => {
+		const pkg = addPackage(db, itemId, { size: 4, unit: 'lb' }).id;
+		attachBarcode(db, pkg, '036000291452');
+		const r = await act('removeBarcode', { packageId: pkg, code: '0036000291452' });
+		expect(r).toEqual({ action: 'removeBarcode', ok: true });
+		expect(findByBarcode(db, '0036000291452')).toBeNull();
+		expect((await page()).packages[0].barcodes).toEqual([]);
+	});
+
+	it("removeBarcode for another item's package fails with Not found", async () => {
+		const pkg = addPackage(db, otherItem(), { size: 5, unit: 'lb' }).id;
+		attachBarcode(db, pkg, '036000291452');
+		const r = await act('removeBarcode', { packageId: pkg, code: '0036000291452' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.id).toBe('Not found');
+		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(pkg);
 	});
 });

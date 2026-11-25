@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
 	import type { PageProps } from './$types';
 
@@ -18,6 +19,21 @@
 		(form && 'action' in form && form.action === action && 'fields' in form
 			? (form.fields as Record<string, string>)
 			: {}) as Record<string, string>;
+
+	// Barcode errors show only under the package whose form produced them, and go away once
+	// that form is edited again (so a stale "already on ..." never sits beside a new message).
+	let dismissed = $state.raw<unknown>(null);
+	const barcodeErr = (action: string, packageId?: string) =>
+		form === dismissed ||
+		(packageId !== undefined &&
+			!(
+				form &&
+				'values' in form &&
+				(form.values as Record<string, string>).packageId === packageId
+			))
+			? {}
+			: errs(action);
+	const barcodeForms: Record<string, HTMLFormElement> = {};
 
 	// svelte-ignore state_referenced_locally
 	let editDimension = $state<Dimension>(data.edit.dimension);
@@ -144,11 +160,47 @@
 						<input type="hidden" name="id" value={p.id} />
 						<button type="submit">Archive</button>
 					</form>
+					{#if p.barcodes.length}
+						<ul class="barcodes">
+							{#each p.barcodes as b (b.code)}
+								<li>
+									Barcode {b.text}
+									<form method="post" action="?/removeBarcode" use:enhance class="inline">
+										<input type="hidden" name="packageId" value={p.id} />
+										<input type="hidden" name="code" value={b.code} />
+										<button type="submit">Remove</button>
+									</form>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					<form
+						method="post"
+						action="?/addBarcode"
+						use:enhance
+						bind:this={barcodeForms[p.id]}
+						oninput={() => (dismissed = form)}
+					>
+						<input type="hidden" name="packageId" value={p.id} />
+						<BarcodeScanner
+							id="barcode-{p.id}"
+							name="barcode"
+							label="Add barcode to {p.label}"
+							onscan={() => barcodeForms[p.id]?.requestSubmit()}
+						/>
+						{#if barcodeErr('addBarcode', p.id).barcode}<p role="alert">
+								{barcodeErr('addBarcode', p.id).barcode}
+							</p>{/if}
+						{#if barcodeErr('addBarcode', p.id).id}<p role="alert">
+								{barcodeErr('addBarcode', p.id).id}
+							</p>{/if}
+						<button type="submit">Add</button>
+					</form>
 				</li>
 			{/each}
 		</ul>
 	{/if}
-	<form method="post" action="?/addPackage" use:enhance>
+	<form method="post" action="?/addPackage" use:enhance oninput={() => (dismissed = form)}>
 		<label>
 			Size
 			<input name="size" inputmode="decimal" required />
@@ -167,6 +219,15 @@
 			Label <small>(optional)</small>
 			<input name="label" autocomplete="off" />
 		</label>
+		<BarcodeScanner
+			id="new-package-barcode"
+			name="barcode"
+			label="Barcode (optional)"
+			onscan={() => ({ message: 'Got it - press Add package' })}
+		/>
+		{#if barcodeErr('addPackage').barcode}<p role="alert">
+				{barcodeErr('addPackage').barcode}
+			</p>{/if}
 		<button type="submit">Add package</button>
 	</form>
 </section>

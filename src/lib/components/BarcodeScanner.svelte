@@ -1,0 +1,235 @@
+<script lang="ts">
+	import { flushSync, tick } from 'svelte';
+	import { BAD_BARCODE, displayBarcode, normalizeBarcode, type BarcodeFormat } from '../barcodes';
+	import { NO_CAMERA_HTTPS, cameraErrorMessage, createDeduper, loadDetector } from '../scanner';
+
+	type ScanReply = { message?: string; keepOpen?: boolean } | void;
+
+	let {
+		label = 'Barcode',
+		name,
+		value = $bindable(''),
+		continuous = false,
+		id,
+		onscan
+	}: {
+		label?: string;
+		/** When set, the field submits with the surrounding form and keeps the scanned code. */
+		name?: string;
+		value?: string;
+		continuous?: boolean;
+		id: string;
+		onscan: (code: string) => ScanReply;
+	} = $props();
+
+	let status = $state('');
+	let error = $state('');
+	let open = $state(false);
+	let video = $state<HTMLVideoElement>();
+	let doneButton = $state<HTMLButtonElement>();
+	let input = $state<HTMLInputElement>();
+
+	let stream: MediaStream | null = null;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Bumped on every open and close, so a slow camera start or detect after Done is dropped.
+	let session = 0;
+
+	/** Hands an accepted code to the parent; returns whether the camera may stay open. */
+	function accept(code: string): boolean {
+		error = '';
+		if (name) {
+			value = displayBarcode(code);
+			// The field's DOM value must be current before onscan submits the form.
+			flushSync();
+		}
+		const reply = onscan(code);
+		status = reply?.message ?? '';
+		if (!name) value = '';
+		return Boolean(reply?.keepOpen);
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'Enter') return;
+		e.preventDefault();
+		if (value.trim() === '') return;
+		const code = normalizeBarcode(value);
+		if (!code) {
+			status = '';
+			error = BAD_BARCODE;
+			return;
+		}
+		accept(code);
+	}
+
+	function stopCamera() {
+		session++;
+		clearTimeout(timer);
+		timer = undefined;
+		for (const track of stream?.getTracks() ?? []) track.stop();
+		stream = null;
+		if (video) video.srcObject = null;
+		open = false;
+	}
+
+	export async function openCamera(): Promise<void> {
+		error = '';
+		if (!navigator.mediaDevices?.getUserMedia) {
+			error = NO_CAMERA_HTTPS;
+			return;
+		}
+		if (open) return;
+		const mine = ++session;
+		open = true;
+		status = '';
+		try {
+			const s = await navigator.mediaDevices.getUserMedia({
+				video: { facingMode: 'environment' }
+			});
+			if (mine !== session) {
+				for (const track of s.getTracks()) track.stop();
+				return;
+			}
+			stream = s;
+			await tick();
+			doneButton?.focus();
+			if (!video) return;
+			video.srcObject = s;
+			await video.play();
+			const detector = await loadDetector();
+			if (mine !== session) return;
+			const seen = createDeduper();
+			const frame = async () => {
+				if (mine !== session || !video) return;
+				try {
+					if (video.readyState >= 2) {
+						const results = await detector.detect(video);
+						if (mine !== session) return;
+						for (const r of results) {
+							const code = normalizeBarcode(r.rawValue, r.format as BarcodeFormat);
+							if (!code) continue;
+							// Only the first good code in a frame, so two codes in view don't alternate.
+							if (seen(code, performance.now())) {
+								navigator.vibrate?.(50);
+								const keepOpen = accept(code);
+								if (!(continuous && keepOpen)) {
+									stopCamera();
+									return;
+								}
+							}
+							break;
+						}
+					}
+				} catch {
+					// A frame that fails to decode is skipped; the next one tries again.
+				}
+				if (mine === session) timer = setTimeout(frame, 150);
+			};
+			frame();
+		} catch (e) {
+			if (mine !== session) return;
+			stopCamera();
+			error = cameraErrorMessage(e);
+		}
+	}
+
+	// A form reset (after a successful submit) also clears the old message.
+	$effect(() => {
+		const form = input?.form;
+		if (!form) return;
+		const onReset = () => {
+			status = '';
+			error = '';
+		};
+		form.addEventListener('reset', onReset);
+		return () => form.removeEventListener('reset', onReset);
+	});
+
+	$effect(() => {
+		const onVisibility = () => {
+			if (document.visibilityState === 'hidden') stopCamera();
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		return () => {
+			document.removeEventListener('visibilitychange', onVisibility);
+			stopCamera();
+		};
+	});
+</script>
+
+<div class="scanner">
+	<label for={id}>{label}</label>
+	<div class="row">
+		<input
+			{id}
+			{name}
+			bind:this={input}
+			bind:value
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck="false"
+			enterkeyhint="enter"
+			{onkeydown}
+		/>
+		<button type="button" onclick={openCamera}>Scan</button>
+	</div>
+	<p role="status" class="status">{status}</p>
+	{#if error}<p role="alert">{error}</p>{/if}
+</div>
+
+{#if open}
+	<div class="panel" role="dialog" aria-modal="true" aria-label="Scan a barcode">
+		<!-- svelte-ignore a11y_media_has_caption -->
+		<video bind:this={video} playsinline muted></video>
+		<p class="panel-status">{status || 'Point the camera at a barcode'}</p>
+		<button type="button" bind:this={doneButton} onclick={stopCamera}>Done</button>
+	</div>
+{/if}
+
+<style>
+	.scanner {
+		margin-bottom: 0.75rem;
+	}
+	.scanner label {
+		margin-bottom: 0.25rem;
+	}
+	.row {
+		display: flex;
+		gap: 0.5rem;
+		align-items: stretch;
+	}
+	.row input {
+		flex: 1;
+		min-width: 0;
+	}
+	.status {
+		margin: 0.25rem 0 0;
+		min-height: 1.4em;
+	}
+	.panel {
+		position: fixed;
+		inset: 0;
+		z-index: 100;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 1rem;
+		padding: 1rem;
+		background: #000;
+		color: #fff;
+	}
+	.panel video {
+		width: 100%;
+		max-width: 40rem;
+		max-height: 70vh;
+		object-fit: cover;
+		background: #111;
+	}
+	.panel-status {
+		margin: 0;
+		text-align: center;
+	}
+	.panel button {
+		min-width: 8rem;
+	}
+</style>

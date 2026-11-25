@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { getDb } from '../../../../lib/server/db';
+import { getDb, type AppDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { getSettings } from '../../../../lib/server/settings';
 import { num, parseOccurredAt, str } from '../../../../lib/server/inventory/form';
@@ -27,6 +27,12 @@ import {
 } from '../../../../lib/server/inventory/ledger';
 import { purchaseSources } from '../../../../lib/server/expenses/expenses';
 import { itemView } from '../../../../lib/server/inventory/present';
+import {
+	attachBarcode,
+	barcodesFor,
+	detachBarcode
+} from '../../../../lib/server/inventory/barcodes';
+import { displayBarcode } from '../../../../lib/barcodes';
 import { formatUnitPrice } from '../../../../lib/money';
 import {
 	UNITS,
@@ -93,6 +99,12 @@ export const load: PageServerLoad = ({ params, url }) => {
 			? `${view.costText}, no purchases yet`
 			: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
 
+	const packageList = listPackages(db, item.id);
+	const codes = barcodesFor(
+		db,
+		packageList.map((p) => p.id)
+	);
+
 	return {
 		item: view,
 		edit: {
@@ -120,10 +132,11 @@ export const load: PageServerLoad = ({ params, url }) => {
 			expenseId: sources.get(e.id)?.expenseId ?? null,
 			text: perUnitText(e.unitCostCents ?? 0, unit, item, currency)
 		})),
-		packages: listPackages(db, item.id).map((p) => ({
+		packages: packageList.map((p) => ({
 			id: p.id,
 			label: p.label,
-			sizeText: qty(p.sizeBase)
+			sizeText: qty(p.sizeBase),
+			barcodes: (codes.get(p.id) ?? []).map((code) => ({ code, text: displayBarcode(code) }))
 		})),
 		movements: movementList.map((m) => ({
 			id: m.id,
@@ -166,6 +179,13 @@ function handler(
 			throw e;
 		}
 	};
+}
+
+/** The package id when it is an active package of this item; otherwise fields.id = 'Not found'. */
+function ownPackage(itemId: string, packageId: string): string {
+	if (!listPackages(getDb(), itemId).some((p) => p.id === packageId))
+		throw new ValidationError({ id: 'Not found' });
+	return packageId;
 }
 
 const parseUnit = (s: string): UnitId => (Object.hasOwn(UNITS, s) ? (s as UnitId) : ('' as UnitId));
@@ -216,18 +236,32 @@ export const actions: Actions = {
 
 	addPackage: handler('addPackage', ({ params }, data) => {
 		const size = num(str(data, 'size'));
-		addPackage(getDb(), params.id, {
-			size: size ?? NaN,
-			unit: parseUnit(str(data, 'unit')),
-			label: str(data, 'label')
+		const barcode = str(data, 'barcode');
+		// One transaction: a barcode that is taken or misread leaves no package behind.
+		getDb().transaction((tx) => {
+			const t = tx as unknown as AppDb;
+			const pkg = addPackage(t, params.id, {
+				size: size ?? NaN,
+				unit: parseUnit(str(data, 'unit')),
+				label: str(data, 'label')
+			});
+			if (barcode) attachBarcode(t, pkg.id, barcode);
 		});
 	}),
 
 	archivePackage: handler('archivePackage', ({ params }, data) => {
-		const id = str(data, 'id');
-		if (!listPackages(getDb(), params.id).some((p) => p.id === id))
-			throw new ValidationError({ id: 'Not found' });
+		const id = ownPackage(params.id, str(data, 'id'));
 		archivePackage(getDb(), id);
+	}),
+
+	addBarcode: handler('addBarcode', ({ params }, data) => {
+		const id = ownPackage(params.id, str(data, 'packageId'));
+		attachBarcode(getDb(), id, str(data, 'barcode'));
+	}),
+
+	removeBarcode: handler('removeBarcode', ({ params }, data) => {
+		const id = ownPackage(params.id, str(data, 'packageId'));
+		detachBarcode(getDb(), id, str(data, 'code'));
 	}),
 
 	opening: handler('opening', ({ params, locals }, data, item) => {
