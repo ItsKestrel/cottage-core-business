@@ -133,3 +133,19 @@ test('the camera reads a barcode and turns off', async ({ page, browserName }) =
 	if (!(await nativeEan13(page)))
 		expect(wasm).toEqual([expect.stringMatching(/zxing_reader.*\.wasm$/)]);
 });
+
+test('scanning in a count jumps to the item', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/count');
+	await page.getByLabel(/^Sugar/).fill('8');
+	const scan = page.getByLabel('Scan or type a barcode');
+	await scan.fill('036000291452');
+	await scan.press('Enter');
+	await expect(page.getByLabel(/^Flour, all-purpose/)).toBeFocused();
+	await expect(page.getByLabel(/^Sugar/)).toHaveValue('8');
+
+	await page.goto('/inventory/count?kind=packaging');
+	await page.getByLabel('Scan or type a barcode').fill('036000291452');
+	await page.getByLabel('Scan or type a barcode').press('Enter');
+	await expect(page.getByText('Flour, all-purpose is on the All tab')).toBeVisible();
+});

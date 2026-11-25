@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -14,6 +15,16 @@
 	const fields = $derived(
 		(form && 'fields' in form ? form.fields : {}) as Record<string, string | undefined>
 	);
+	let scanned = $state('');
+	function onscan(code: string) {
+		const hit = data.barcodes.find((b) => b.code === code);
+		if (!hit) return { message: 'Unknown barcode - add it to a package on the item page' };
+		const input = document.getElementById(`c-${hit.itemId}`);
+		if (!input) return { message: `${hit.itemName} is on the All tab` };
+		input.focus();
+		input.scrollIntoView({ block: 'center' });
+		return { message: hit.itemName };
+	}
 	const adjusted = $derived(form && 'adjusted' in form ? form.adjusted : null);
 </script>
 
@@ -33,6 +44,8 @@
 		Saved. {adjusted === 1 ? '1 item' : `${adjusted} items`} adjusted.
 	</p>
 {/if}
+
+<BarcodeScanner id="count-scan" label="Scan or type a barcode" bind:value={scanned} {onscan} />
 
 {#if data.count === 0}
 	<p>No items to count.</p>

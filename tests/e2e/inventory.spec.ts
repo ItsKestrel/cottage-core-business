@@ -71,7 +71,9 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await page.goto('/inventory/count');
 	await page.getByLabel(/Flour, all-purpose/).fill('8');
 	await page.getByRole('button', { name: 'Save count' }).click();
-	await expect(page.getByRole('status')).toContainText('Saved. 1 item adjusted.');
+	await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toContainText(
+		'Saved. 1 item adjusted.'
+	);
 	await page.goto('/inventory');
 	await expect(page.locator('ul.items > li', { hasText: 'Flour, all-purpose' })).toContainText(
 		'8 lb'

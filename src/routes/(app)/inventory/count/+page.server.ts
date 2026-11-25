@@ -3,6 +3,7 @@ import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { getSettings } from '../../../../lib/server/settings';
 import { num, parseOccurredAt, str } from '../../../../lib/server/inventory/form';
+import { barcodeMap } from '../../../../lib/server/inventory/barcodes';
 import { listItems, type ItemKind } from '../../../../lib/server/inventory/items';
 import { recordCount } from '../../../../lib/server/inventory/ledger';
 import { itemView } from '../../../../lib/server/inventory/present';
@@ -44,7 +45,19 @@ export const load: PageServerLoad = ({ url }) => {
 		label: KIND_LABELS[g],
 		items: rows.filter((r) => r.kind === g)
 	})).filter((g) => g.items.length > 0);
-	return { groups, kind: kind ?? null, defaultReason: DEFAULT_REASON, count: rows.length };
+	// Codes for every active item, not just this tab, so a scan can say which tab holds it.
+	const names = new Map(listItems(db).map((i) => [i.id, i.name]));
+	const barcodes = barcodeMap(db).flatMap((b) => {
+		const itemName = names.get(b.itemId);
+		return itemName === undefined ? [] : [{ code: b.code, itemId: b.itemId, itemName }];
+	});
+	return {
+		groups,
+		kind: kind ?? null,
+		defaultReason: DEFAULT_REASON,
+		count: rows.length,
+		barcodes
+	};
 };
 
 export const actions: Actions = {

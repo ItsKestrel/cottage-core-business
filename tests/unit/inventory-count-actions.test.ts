@@ -1,10 +1,11 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
+import { addPackage, archiveItem, createItem, getItem } from '../../src/lib/server/inventory/items';
 import { recordOpening, listMovements } from '../../src/lib/server/inventory/ledger';
 import { toBase } from '../../src/lib/units';
 import { businessDate } from '../../src/lib/dates';
 import { sql } from 'drizzle-orm';
+import { attachBarcode } from '../../src/lib/server/inventory/barcodes';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -161,5 +162,15 @@ describe('count matches the shown expected amount', () => {
 		expect(await save({ [`count:${id}`]: '2.00' })).toEqual({ adjusted: 0 });
 		expect(listMovements(db, id)).toHaveLength(1);
 		expect(await save({ [`count:${id}`]: '1.99' })).toEqual({ adjusted: 1 });
+	});
+});
+
+describe('stock count barcodes', () => {
+	it('returns codes with item names, leaving out archived items', async () => {
+		attachBarcode(db, addPackage(db, flourId, { size: 5, unit: 'lb' }).id, '036000291452');
+		attachBarcode(db, addPackage(db, sugarId, { size: 4, unit: 'lb' }).id, '4006381333931');
+		archiveItem(db, sugarId);
+		const d = await page('?kind=packaging');
+		expect(d.barcodes).toEqual([{ code: '0036000291452', itemId: flourId, itemName: 'Flour' }]);
 	});
 });
