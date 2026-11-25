@@ -88,6 +88,19 @@
 
 	const plusCount = (count: string, n: number) => String((Number(count) || 0) + n);
 
+	/** A looked-up name, remembered with the code it was looked up for. */
+	export type Suggestion = { code: string; name: string };
+
+	/** The name to offer on a line: only one looked up for the line's own barcode, while it has no item. */
+	export function suggestionFor(
+		line: Line,
+		suggestions: Record<number, Suggestion | undefined>
+	): string | null {
+		if (line.kind !== 'stock' || line.itemId !== '') return null;
+		const s = suggestions[line.key];
+		return s && line.barcodes[0] === s.code ? s.name : null;
+	}
+
 	/**
 	 * Puts one scanned code onto the lines: a known code fills or counts its package's line, an
 	 * unknown one gets a line that asks which item it is (once; scanning it again counts it).
@@ -321,14 +334,14 @@
 			: (items.find((it) => it.id === l.itemId)?.name ?? 'New barcode');
 
 	/** Suggested names from the lookup, by line key. A failed lookup adds nothing. */
-	let suggestions = $state<Record<number, string>>({});
+	let suggestions = $state<Record<number, Suggestion | undefined>>({});
 
 	async function suggest(key: number, code: string) {
 		try {
 			const res = await fetch(`/inventory/barcode-name?code=${encodeURIComponent(code)}`);
 			if (!res.ok) return;
 			const { name } = (await res.json()) as { name: string | null };
-			if (name) suggestions[key] = name;
+			if (name) suggestions[key] = { code, name };
 		} catch {
 			// Never blocks: no suggestion is shown.
 		}
@@ -336,7 +349,7 @@
 
 	function useSuggestion(i: number) {
 		const l = lines[i] as StockLine;
-		const name = suggestions[l.key];
+		const name = suggestionFor(l, suggestions);
 		if (!name) return;
 		l.itemId = NEW;
 		l.newName = name;
@@ -442,9 +455,9 @@
 					<p class="hint">
 						New barcode {displayBarcode(l.barcodes[0])} - which item, and what size package?
 					</p>
-					{#if suggestions[l.key] && l.itemId === ''}
+					{#if suggestionFor(l, suggestions)}
 						<button type="button" class="suggest" onclick={() => useSuggestion(i)}>
-							Use "{suggestions[l.key]}" as a new item
+							Use "{suggestionFor(l, suggestions)}" as a new item
 						</button>
 					{/if}
 				{/if}

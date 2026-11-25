@@ -4,6 +4,9 @@
 
 	let { data, form }: PageProps = $props();
 	const s = $derived({ ...data.settings, ...form?.values });
+	// Bound, so a tick made before the page's script loads survives hydration.
+	// svelte-ignore state_referenced_locally
+	let barcodeLookup = $state(s.barcodeLookup ?? false);
 	// Keep the saved zone selectable even if the runtime list omits it (e.g. "UTC").
 	const zones = $derived(
 		s.timezone && !data.timeZones.includes(s.timezone)
@@ -78,7 +81,7 @@
 	{#if form?.fields?.costWindow}<p role="alert">{form.fields.costWindow}</p>{/if}
 
 	<label class="check">
-		<input type="checkbox" name="barcodeLookup" checked={s.barcodeLookup ?? false} />
+		<input type="checkbox" name="barcodeLookup" bind:checked={barcodeLookup} />
 		Suggest names for unknown barcodes (Open Food Facts)
 	</label>
 	<small>Off by default. Only the barcode is sent.</small>

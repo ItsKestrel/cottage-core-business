@@ -5,6 +5,7 @@ import {
 	mergeLines,
 	newStockLine,
 	NEW,
+	suggestionFor,
 	toDraft
 } from '../../src/routes/(app)/expenses/new/LineEditor.svelte';
 
@@ -82,5 +83,21 @@ describe('applyScan', () => {
 		expect(isBlankLine(l)).toBe(false);
 		expect(toDraft(l)).toMatchObject({ barcodes: ['4006381333931'] });
 		expect(toDraft(newStockLine(1))).not.toHaveProperty('barcodes');
+	});
+});
+
+describe('suggestionFor', () => {
+	const line = (over = {}) => ({ ...newStockLine(0), barcodes: ['B'], ...over });
+	it('offers a name looked up for its own barcode while it has no item', () => {
+		expect(suggestionFor(line(), { 0: { code: 'B', name: 'Flour' } })).toBe('Flour');
+	});
+	it('does not offer a stale name when a key is reused by another barcode', () => {
+		expect(suggestionFor(line(), { 0: { code: 'A', name: 'Sugar' } })).toBeNull();
+	});
+	it('offers nothing once an item is chosen, or without a suggestion', () => {
+		expect(
+			suggestionFor(line({ itemId: 'flour' }), { 0: { code: 'B', name: 'Flour' } })
+		).toBeNull();
+		expect(suggestionFor(line(), {})).toBeNull();
 	});
 });
