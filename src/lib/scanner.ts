@@ -73,14 +73,20 @@ async function makeDetector(): Promise<Detector> {
 			// Fall through to the ponyfill.
 		}
 	}
-	const { BarcodeDetector, prepareZXingModule, purgeZXingModule } =
+	const { BarcodeDetector, prepareZXingModule, purgeZXingModule, setZXingModuleOverrides } =
 		await import('barcode-detector/ponyfill');
+	// A purge also forgets the overrides, and the default fetches the wasm from a CDN. So every
+	// purge sets them again.
+	const purge = () => {
+		purgeZXingModule();
+		setZXingModuleOverrides(ZXING_OVERRIDES);
+	};
 	// Load the wasm now, so a failed fetch or instantiate rejects here. The ponyfill's own
 	// constructor swallows that rejection and every later detect() would fail instead.
 	try {
 		await prepareZXingModule({ overrides: ZXING_OVERRIDES, fireImmediately: true });
 	} catch (e) {
-		purgeZXingModule();
+		purge();
 		throw e;
 	}
 	const ponyfill = new BarcodeDetector({ formats: SCAN_FORMATS });
@@ -92,7 +98,7 @@ async function makeDetector(): Promise<Detector> {
 				// "Barcode detection service unavailable": drop the broken module so the next
 				// open of the camera loads it again.
 				if (e instanceof DOMException && e.name === 'NotSupportedError') {
-					purgeZXingModule();
+					purge();
 					const cached = await detectorPromise?.catch(() => null);
 					if (cached === detector) detectorPromise = null;
 				}

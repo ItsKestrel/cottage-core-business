@@ -1,11 +1,13 @@
 const zxing = vi.hoisted(() => ({
 	prepare: vi.fn(),
 	purge: vi.fn(),
+	setOverrides: vi.fn(),
 	detect: vi.fn()
 }));
 vi.mock('barcode-detector/ponyfill', () => ({
 	prepareZXingModule: zxing.prepare,
 	purgeZXingModule: zxing.purge,
+	setZXingModuleOverrides: zxing.setOverrides,
 	BarcodeDetector: class {
 		detect = zxing.detect;
 	}
@@ -128,6 +130,7 @@ describe('loadDetector (ponyfill path)', () => {
 	beforeEach(() => {
 		zxing.prepare.mockReset();
 		zxing.purge.mockReset();
+		zxing.setOverrides.mockReset();
 		zxing.detect.mockReset();
 	});
 
@@ -140,6 +143,11 @@ describe('loadDetector (ponyfill path)', () => {
 		expect(opts.overrides.locateFile('other.js', '/x/')).toBe('/x/other.js');
 		// The failed module is purged and not cached, so the next open tries again.
 		expect(zxing.purge).toHaveBeenCalled();
+		// The purge also drops the overrides; they are set again, so nothing falls back to a CDN.
+		expect(zxing.setOverrides).toHaveBeenCalledWith(opts.overrides);
+		expect(zxing.setOverrides.mock.invocationCallOrder[0]).toBeGreaterThan(
+			zxing.purge.mock.invocationCallOrder[0]
+		);
 		zxing.prepare.mockResolvedValueOnce({});
 		zxing.detect.mockResolvedValue([{ rawValue: '4006381333931', format: 'ean_13' }]);
 		const detector = await loadDetector();
@@ -155,6 +163,9 @@ describe('loadDetector (ponyfill path)', () => {
 			name: 'NotSupportedError'
 		});
 		expect(zxing.purge).toHaveBeenCalled();
+		const [overrides] = zxing.setOverrides.mock.calls[0];
+		expect(overrides.locateFile('zxing_reader.wasm', '/x/')).toMatch(/zxing_reader.*\.wasm/);
+		expect(overrides.locateFile('zxing_reader.wasm', '/x/')).not.toMatch(/^https?:/);
 		const second = await loadDetector();
 		expect(second).not.toBe(first);
 	});

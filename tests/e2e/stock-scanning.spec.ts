@@ -80,6 +80,10 @@ test('a decoder that fails to load turns the camera off and says so', async ({
 }) => {
 	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
 	await watchStreams(page);
+	const thirdParty: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).hostname !== 'localhost') thirdParty.push(r.url());
+	});
 	let blocked = 0;
 	await page.route(/zxing_reader.*\.wasm$/, (route) => {
 		blocked++;
@@ -100,6 +104,8 @@ test('a decoder that fails to load turns the camera off and says so', async ({
 	expect(states.every((s) => s === 'ended')).toBe(true);
 	expect(blocked).toBeGreaterThan(0);
 	await expect(addForm.getByLabel('Barcode (optional)')).toHaveValue('');
+	// Even after the failed load is purged, nothing falls back to a CDN.
+	expect(thirdParty).toEqual([]);
 });
 
 test('the camera reads a barcode and turns off', async ({ page, browserName }) => {
