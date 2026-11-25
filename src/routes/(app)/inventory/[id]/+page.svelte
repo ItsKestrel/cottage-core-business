@@ -34,6 +34,7 @@
 			? {}
 			: errs(action);
 	const barcodeForms: Record<string, HTMLFormElement> = {};
+	const barcodeScanners: Record<string, ReturnType<typeof BarcodeScanner>> = {};
 
 	// svelte-ignore state_referenced_locally
 	let editDimension = $state<Dimension>(data.edit.dimension);
@@ -177,12 +178,18 @@
 					<form
 						method="post"
 						action="?/addBarcode"
-						use:enhance
+						use:enhance={() =>
+							async ({ update }) => {
+								await update();
+								// The answer (added, or an alert) replaces "Adding barcode...".
+								barcodeScanners[p.id]?.clearStatus();
+							}}
 						bind:this={barcodeForms[p.id]}
 						oninput={() => (dismissed = form)}
 					>
 						<input type="hidden" name="packageId" value={p.id} />
 						<BarcodeScanner
+							bind:this={barcodeScanners[p.id]}
 							id="barcode-{p.id}"
 							name="barcode"
 							label="Add barcode to {p.label}"

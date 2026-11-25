@@ -66,6 +66,11 @@
 		accept(code);
 	}
 
+	/** Clears the progress line, e.g. once the form the scan submitted has its answer. */
+	export function clearStatus() {
+		status = '';
+	}
+
 	function stopCamera() {
 		session++;
 		seen.close(performance.now());

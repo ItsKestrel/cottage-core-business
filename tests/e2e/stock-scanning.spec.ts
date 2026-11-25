@@ -33,6 +33,12 @@ test('a package barcode is added by typing and refused on a second package', asy
 	await expect(page.getByRole('alert')).toHaveText(
 		'This barcode is already on Flour, all-purpose, 5 lb'
 	);
+	// The refusal replaces the "Adding barcode..." progress line.
+	const sugarStatus = page
+		.locator('form[action="?/addBarcode"]')
+		.filter({ has: sugarField })
+		.getByRole('status');
+	await expect(sugarStatus).toHaveText('');
 
 	await sugarField.fill('036000291453');
 	await sugarField.press('Enter');
