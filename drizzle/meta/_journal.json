@@ -15,6 +15,13 @@
       "when": 1795559284765,
       "tag": "0001_secret_luke_cage",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795565473341,
+      "tag": "0002_long_marvel_zombies",
+      "breakpoints": true
     }
   ]
 }

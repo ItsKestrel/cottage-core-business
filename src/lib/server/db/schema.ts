@@ -74,6 +74,8 @@ export const stockMovements = sqliteTable(
 		type: text('type', { enum: ['opening', 'adjustment', 'cost_override'] }).notNull(),
 		qtyBase: real('qty_base').notNull(),
 		unitCostCents: real('unit_cost_cents'),
+		/** Set on count adjustments: on hand becomes this amount at occurredAt. */
+		countedBase: real('counted_base'),
 		occurredAt: integer('occurred_at').notNull(),
 		createdAt: integer('created_at').notNull(),
 		createdBy: text('created_by'),

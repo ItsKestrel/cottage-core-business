@@ -20,6 +20,7 @@ function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEn
 		id: `e${String(seq).padStart(3, '0')}`,
 		qtyBase: 0,
 		unitCostCents: null,
+		countedBase: null,
 		occurredAt: seq,
 		createdAt: seq,
 		...over
@@ -28,6 +29,8 @@ function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEn
 const open = (qty: number, cost: number, over: Partial<LedgerEntry> = {}) =>
 	entry({ type: 'opening', qtyBase: qty, unitCostCents: cost, ...over });
 const adj = (qty: number) => entry({ type: 'adjustment', qtyBase: qty });
+const cnt = (counted: number, delta = 0) =>
+	entry({ type: 'adjustment', qtyBase: delta, countedBase: counted });
 const ovr = (cost: number) => entry({ type: 'cost_override', unitCostCents: cost });
 
 describe('replayLedger', () => {
@@ -75,6 +78,21 @@ describe('replayLedger', () => {
 		const s = replayLedger([a, b, early], 1);
 		expect(s.avgCostCentsPerBase).toBe(0.5);
 		expect(replayLedger([early, a, b], 3).costBasis.at(-1)).toBe(early);
+	});
+
+	it('a count sets on hand to the counted amount instead of adding its delta', () => {
+		const s = replayLedger([open(1000, 0.2), cnt(300, -700)], 3);
+		expect(s.onHandBase).toBe(300);
+		// The stored delta is stale when an earlier row changes; the count still wins.
+		expect(replayLedger([open(400, 0.2), cnt(300, -700)], 3).onHandBase).toBe(300);
+		// Later rows add on top of the count.
+		expect(replayLedger([open(1000, 0.2), cnt(300, -700), adj(-50)], 3).onHandBase).toBe(250);
+	});
+
+	it('a count is not a purchase and leaves the average alone', () => {
+		const s = replayLedger([open(10, 0.2), cnt(500, 490)], 3);
+		expect(s.avgCostCentsPerBase).toBe(0.2);
+		expect(s.costBasis).toHaveLength(1);
 	});
 
 	it('breaks ties by createdAt then id', () => {
@@ -256,6 +274,72 @@ describe('ledger writes', () => {
 			});
 			expect(listMovements(db, flourId).find((m) => m.type === 'adjustment')!.qtyBase).toBe(-100);
 			expect(getItem(db, flourId)!.onHandBase).toBe(1400);
+		});
+
+		it('stores the counted amount and the delta at entry time', () => {
+			seed(600);
+			recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 200, reason: 'count' }]
+			});
+			expect(listMovements(db, flourId)[0]).toMatchObject({ qtyBase: -400, countedBase: 200 });
+		});
+
+		it('voiding a typo opening before a count keeps the counted amount', () => {
+			const lb = 453.59237;
+			const typo = seed(100 * lb);
+			recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 8 * lb, reason: 'count' }]
+			});
+			voidMovement(db, typo.id, 'typo', T + 2 * day);
+			expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(8 * lb);
+		});
+
+		it('a backdated opening before a count does not change on hand after it', () => {
+			seed(600);
+			recordCount(db, {
+				occurredAt: T + 5 * day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
+			});
+			recordOpening(db, {
+				itemId: flourId,
+				qtyBase: 1000,
+				unitCostCents: 0.2,
+				occurredAt: T + 2 * day,
+				userId: null
+			});
+			expect(getItem(db, flourId)!.onHandBase).toBe(250);
+		});
+
+		it('voiding the count restores the pre-count quantity', () => {
+			seed(600);
+			recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
+			});
+			const count = listMovements(db, flourId)[0];
+			voidMovement(db, count.id, 'wrong', T + 2 * day);
+			expect(getItem(db, flourId)!.onHandBase).toBe(600);
+		});
+
+		it('expected on hand for a new count respects an earlier count', () => {
+			seed(600);
+			recordCount(db, {
+				occurredAt: T + day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
+			});
+			const r = recordCount(db, {
+				occurredAt: T + 2 * day,
+				userId: null,
+				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
+			});
+			expect(r.adjusted).toBe(0);
 		});
 
 		it('is atomic and requires a reason when adjusting', () => {

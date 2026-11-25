@@ -138,6 +138,8 @@ describe('applyImport', () => {
 		const after = getItem(db, flour.id)!;
 		expect(after.onHandBase).toBeCloseTo(20 * 453.59237, 6);
 		expect(after.avgCostCentsPerBase).toBeCloseTo((0.2 + 100 / 453.59237) / 2, 6);
+		const count = listMovements(db, flour.id).find((m) => m.type === 'adjustment')!;
+		expect(count.countedBase).toBeCloseTo(20 * 453.59237, 6);
 	});
 
 	it('imports valid rows, then re-imports as an update', () => {

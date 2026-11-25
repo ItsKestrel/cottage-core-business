@@ -8,8 +8,11 @@ export type MovementType = 'opening' | 'adjustment' | 'cost_override';
 export type LedgerEntry = {
 	id: string;
 	type: MovementType;
+	/** Change in on hand; for a count, the difference at the time it was entered (display only). */
 	qtyBase: number;
 	unitCostCents: number | null;
+	/** Set on count rows: on hand is this amount at this point in the ledger. */
+	countedBase: number | null;
 	occurredAt: number;
 	createdAt: number;
 };
@@ -45,6 +48,11 @@ export function replayLedger(entries: LedgerEntry[], window: number): StockState
 	let onHandBase = 0;
 	const purchases: LedgerEntry[] = [];
 	for (const e of sorted) {
+		// Counts are absolute: a count row sets on hand, so earlier edits don't shift it.
+		if (e.countedBase !== null) {
+			onHandBase = e.countedBase;
+			continue;
+		}
 		onHandBase += e.qtyBase;
 		if (e.type === 'cost_override' || (e.qtyBase > 0 && e.unitCostCents !== null)) {
 			purchases.push(e);
@@ -76,6 +84,7 @@ function toEntry(r: Row): LedgerEntry {
 		type: r.type,
 		qtyBase: r.qtyBase,
 		unitCostCents: r.unitCostCents,
+		countedBase: r.countedBase,
 		occurredAt: r.occurredAt,
 		createdAt: r.createdAt
 	};
@@ -138,6 +147,7 @@ function insertMovement(
 		type: MovementType;
 		qtyBase: number;
 		unitCostCents: number | null;
+		countedBase?: number | null;
 		occurredAt: number;
 		createdBy: string | null;
 		note?: string | null;
@@ -235,13 +245,14 @@ export function recordCount(
 		for (const c of input.counts) {
 			if (!isNum(c.actualBase)) throw new ValidationError({ actual: 'Enter a valid number' });
 			requireItem(t, c.itemId);
-			const expected = t
-				.select({ qtyBase: stockMovements.qtyBase, occurredAt: stockMovements.occurredAt })
+			const asOf = t
+				.select()
 				.from(stockMovements)
 				.where(and(eq(stockMovements.itemId, c.itemId), isNull(stockMovements.voidedAt)))
 				.all()
 				.filter((r) => r.occurredAt <= input.occurredAt)
-				.reduce((sum, r) => sum + r.qtyBase, 0);
+				.map(toEntry);
+			const expected = replayLedger(asOf, 0).onHandBase;
 			const diff = c.actualBase - expected;
 			if (Math.abs(diff) <= EPSILON) continue;
 			if (!c.reason?.trim()) throw new ValidationError({ reason: 'Give a reason for the change' });
@@ -250,6 +261,7 @@ export function recordCount(
 				type: 'adjustment',
 				qtyBase: diff,
 				unitCostCents: null,
+				countedBase: c.actualBase,
 				occurredAt: input.occurredAt,
 				createdBy: input.userId,
 				note: c.reason
