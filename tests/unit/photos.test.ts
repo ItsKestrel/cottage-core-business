@@ -2,8 +2,15 @@ import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { MAX_RECEIPT_BYTES } from '../../src/lib/server/expenses/receipts';
 import { ValidationError } from '../../src/lib/server/errors';
-import { photosDir, readPhoto, removePhoto, savePhoto } from '../../src/lib/server/photos';
+import {
+	readPhotoUpload,
+	photosDir,
+	readPhoto,
+	removePhoto,
+	savePhoto
+} from '../../src/lib/server/photos';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -59,5 +66,37 @@ describe('photos', () => {
 
 	it('does not read unsafe names', () => {
 		expect(readPhoto('../secret.jpg')).toBeNull();
+	});
+
+	describe('readPhotoUpload', () => {
+		const form = (file?: File) => {
+			const f = new FormData();
+			if (file) f.set('photo', file);
+			return f;
+		};
+		const photoError = async (f: FormData) => {
+			try {
+				await readPhotoUpload(f);
+				return null;
+			} catch (e) {
+				return (e as ValidationError).fields;
+			}
+		};
+
+		it('reads a normal file', async () => {
+			const bytes = await readPhotoUpload(form(new File([JPEG], 'a.jpg')));
+			expect(bytes).toEqual(JPEG);
+		});
+
+		it('refuses a file over 10 MB before reading it', async () => {
+			const big = new File([new Uint8Array(MAX_RECEIPT_BYTES + 1)], 'big.jpg');
+			expect(await photoError(form(big))).toEqual({ photo: 'Photo must be 10 MB or less' });
+		});
+
+		it('refuses an empty or missing file with the choose-a-photo copy', async () => {
+			const choose = { photo: 'Choose a photo (JPEG, PNG, WebP or HEIC)' };
+			expect(await photoError(form(new File([], 'empty.jpg')))).toEqual(choose);
+			expect(await photoError(form())).toEqual(choose);
+		});
 	});
 });

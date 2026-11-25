@@ -279,6 +279,7 @@ describe('baking area', () => {
 		for (const [path, method] of [
 			['/bake/abc', 'GET'],
 			['/bake/keepalive', 'POST'],
+			['/bake/abc/photo', 'GET'],
 			['/bake', 'GET']
 		])
 			expect((await call(path, token, method).res).status).toBe(403);

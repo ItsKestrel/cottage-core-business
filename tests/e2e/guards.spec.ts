@@ -35,4 +35,6 @@ test('a helper cannot open the baking view or its keepalive', async ({ page }) =
 	expect(res.status()).toBe(403);
 	const ping = await page.request.post('/bake/keepalive', { maxRedirects: 0 });
 	expect(ping.status()).toBe(403);
+	const photo = await page.request.get('/bake/x/photo', { maxRedirects: 0 });
+	expect(photo.status()).toBe(403);
 });

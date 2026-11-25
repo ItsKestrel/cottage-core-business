@@ -317,11 +317,20 @@ test('a recipe photo shows on the recipe page and the baking view, and can be re
 	await expect(img).toBeVisible();
 	expect(await img.getAttribute('src')).toMatch(/\/recipes\/[0-9a-f-]{36}\/photo$/);
 
-	await page.goto(recipeUrl.replace('/recipes/', '/bake/'));
+	const requested: string[] = [];
+	page.on('request', (r) => requested.push(new URL(r.url()).pathname));
+	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
 	const baked = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
 	await expect(baked).toBeVisible();
 	expect(await baked.getAttribute('src')).toMatch(/^\/bake\/[0-9a-f-]{36}\/photo$/);
 	expect(await baked.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+	// The baking view must stay in the baking area: an app-area request would lock a baker mid-bake.
+	const bakeId = recipeUrl.split('/').pop();
+	expect(requested).toContain(`/bake/${bakeId}/photo`);
+	expect(requested.filter((p) => p.startsWith('/recipes') || p.startsWith('/products'))).toEqual(
+		[]
+	);
+	page.removeAllListeners('request');
 
 	await page.goto(recipeUrl);
 	await page.getByRole('button', { name: 'Remove photo' }).click();
