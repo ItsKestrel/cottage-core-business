@@ -66,14 +66,14 @@ type Prefill = {
 	lines: LineDraft[];
 };
 
-/** An earlier expense (voided or not) in the form's shape, dated today. */
-function prefillFrom(db: AppDb, id: string, today: string): Prefill | null {
+/** An earlier expense (voided or not) in the form's shape, keeping its date. */
+function prefillFrom(db: AppDb, id: string): Prefill | null {
 	const e = getExpense(db, id);
 	if (!e) return null;
 	// A simple expense is stored as one 'other' line with no description.
 	const simple = e.lines.length === 1 && e.lines[0].kind === 'other' && !e.lines[0].description;
 	return {
-		spentOn: today,
+		spentOn: e.spentOn,
 		amount: moneyInput(e.amountCents),
 		categoryId: simple ? e.lines[0].categoryId : '',
 		payee: e.payee.name,
@@ -127,7 +127,7 @@ export const load: PageServerLoad = ({ url }) => {
 			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
 		),
 		prices: lastPrices(db),
-		prefill: from ? prefillFrom(db, from, today) : null
+		prefill: from ? prefillFrom(db, from) : null
 	};
 };
 

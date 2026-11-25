@@ -276,7 +276,7 @@ describe('add expense load', () => {
 		);
 	});
 
-	it('prefills from an earlier, voided expense with today as the date', async () => {
+	it('prefills from an earlier, voided expense keeping its date', async () => {
 		const { id } = recordExpense(
 			db,
 			{
@@ -304,7 +304,7 @@ describe('add expense load', () => {
 		voidExpense(db, id, 'Typo', Date.now());
 		const data = await page('?from=' + id);
 		expect(data.prefill).toEqual({
-			spentOn: today(),
+			spentOn: '2026-01-05',
 			amount: '20.00',
 			categoryId: '',
 			payee: 'Costco',
