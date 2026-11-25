@@ -304,3 +304,54 @@ test('the baking view scales amounts and shows no money', async ({ page }) => {
 	await expect(beforeYouBake(page)).toContainText('Short on Flour, all-purpose');
 	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).not.toBeChecked();
 });
+
+test('the baking view outlasts the main auto-lock, and leaving it asks for the PIN', async ({
+	page
+}) => {
+	// The server's clock can't be faked, so this waits out a real 1-minute main auto-lock.
+	test.setTimeout(150_000);
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/settings');
+	await page.getByLabel('Auto-lock after (minutes)').fill('1');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+
+	await openRecipe(page, 'Chocolate chip cookies');
+	const recipeUrl = page.url();
+	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
+	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
+	await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
+
+	const appData: string[] = [];
+	page.on('request', (r) => {
+		const u = new URL(r.url());
+		if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/bake/'))
+			appData.push(u.pathname);
+	});
+
+	await page.waitForTimeout(65_000);
+
+	// Hovering or touching a link must not preload an app page: that would lock the session.
+	const back = page.getByRole('link', { name: 'Back to recipe' });
+	const ping = page.waitForResponse((r) => r.url().endsWith('/bake/keepalive'));
+	await back.hover();
+	await back.dispatchEvent('touchstart');
+	expect((await ping).status()).toBe(204);
+	await page.waitForTimeout(500);
+	expect(appData).toEqual([]);
+	await page.reload();
+	await expect(page).toHaveURL(/\/bake\//);
+	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
+
+	// Leaving checks the main auto-lock.
+	await page.getByRole('link', { name: 'Back to recipe' }).click();
+	await expect(page).toHaveURL(/\/unlock$/);
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Unlock' }).click();
+	await expect(page).not.toHaveURL(/\/unlock$/);
+
+	await page.goto('/settings');
+	await page.getByLabel('Auto-lock after (minutes)').fill('5');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+});

@@ -176,7 +176,7 @@ describe('bake load', () => {
 		expect(bakeLoad(id, '?batches=2').warnings).toEqual([]);
 		const five = bakeLoad(id, '?batches=5').warnings;
 		expect(five).toHaveLength(1);
-		expect(five[0]).toMatch(/^Short on Flour: need 2500 g, have 2267.96 g$/);
+		expect(five[0]).toBe('Short on Flour: need 2500 g, have 2267.96 g');
 	});
 
 	it('shows a line with no conversion yet in its typed unit, and warns', () => {
