@@ -386,11 +386,14 @@
 		const keys = lines.map((l) => l.key);
 		const cKeys = containers.map((c) => c.key);
 		return async ({ update, result, formElement }) => {
-			await update({ reset: false });
-			saving = false;
+			// Before the new errors arrive, so they never map onto the previous keys.
 			if (result.type === 'failure') {
 				sentLines = keys;
 				sentContainers = cKeys;
+			}
+			await update({ reset: false });
+			saving = false;
+			if (result.type === 'failure') {
 				await tick();
 				formElement.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
 			}

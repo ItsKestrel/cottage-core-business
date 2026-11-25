@@ -14,7 +14,7 @@
 <div class="region" aria-live="polite">
 	{#if toast.current}
 		{@const t = toast.current}
-		<div class="toast" class:warning={t.tone === 'warning'} role="status" aria-live="polite">
+		<div class="toast" class:warning={t.tone === 'warning'} role="status">
 			<div class="body">
 				<p class="message">{t.message}</p>
 				{#if t.details?.length}

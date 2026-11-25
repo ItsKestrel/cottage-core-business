@@ -178,3 +178,30 @@ test('a recipe can use an ingredient you have not bought yet', async ({ page }) 
 	await page.goto('/inventory');
 	await expect(page.getByRole('link', { name: 'Almond extract', exact: true })).toBeVisible();
 });
+
+test('opening a saved recipe URL directly shows the toast once and drops saved', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Almond cookies');
+	const recipeUrl = page.url();
+
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('console', (m) => {
+		if (m.type() === 'error') errors.push(m.text());
+	});
+
+	// A full page load, as after a save without JavaScript: replaceState runs during first hydration.
+	await page.goto(`${recipeUrl}?saved=1`);
+	const toast = page.getByRole('status').filter({ hasText: 'check before baking' });
+	await expect(toast).toContainText('Short on Almond extract: need 1 tsp, have 0 tsp');
+	await expect(page).toHaveURL(recipeUrl);
+	expect(errors).toEqual([]);
+
+	// A reload does not repeat it.
+	await page.reload();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Almond cookies');
+	await expect(page.getByText('check before baking')).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
