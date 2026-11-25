@@ -65,6 +65,8 @@ export const actions: Actions = {
 				fields[`count:${item.id}`] = 'Enter a number';
 				continue;
 			}
+			// Typing back the expected amount as shown (rounded) is not a change.
+			if (formatQty(n) === formatQty(fromBase(item.onHandBase, item.displayUnit, item))) continue;
 			counts.push({
 				itemId: item.id,
 				actualBase: toBase(n, item.displayUnit, item),

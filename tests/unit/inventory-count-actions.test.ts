@@ -139,3 +139,27 @@ describe('count date', () => {
 		});
 	});
 });
+
+describe('count matches the shown expected amount', () => {
+	it('skips an item when the typed value equals the shown expected text', async () => {
+		const id = createItem(db, {
+			name: 'Cocoa',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		}).id;
+		recordOpening(db, {
+			itemId: id,
+			qtyBase: lb(2.004),
+			unitCostCents: 0.2,
+			occurredAt: Date.now() - 86_400_000,
+			userId: null
+		});
+		const shown = (await page()).groups[0].items.find((i: any) => i.id === id).expected;
+		expect(shown).toBe('2');
+		expect(await save({ [`count:${id}`]: '2' })).toEqual({ adjusted: 0 });
+		expect(await save({ [`count:${id}`]: '2.00' })).toEqual({ adjusted: 0 });
+		expect(listMovements(db, id)).toHaveLength(1);
+		expect(await save({ [`count:${id}`]: '1.99' })).toEqual({ adjusted: 1 });
+	});
+});
