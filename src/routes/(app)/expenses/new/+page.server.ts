@@ -15,6 +15,7 @@ import {
 } from '../../../../lib/server/expenses/expenses';
 import { listPayees } from '../../../../lib/server/expenses/payees';
 import { MAX_RECEIPT_BYTES, receiptsDir } from '../../../../lib/server/expenses/receipts';
+import { barcodeMap } from '../../../../lib/server/inventory/barcodes';
 import { str } from '../../../../lib/server/inventory/form';
 import {
 	listItems,
@@ -127,6 +128,9 @@ export const load: PageServerLoad = ({ url }) => {
 			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
 		),
 		prices: lastPrices(db),
+		barcodes: barcodeMap(db),
+		// Task 7 sets this from settings.
+		lookupEnabled: false,
 		prefill: source ? prefillFrom(source) : null,
 		// "Correct this expense": saving voids this one in the same step.
 		replacing:
@@ -151,6 +155,7 @@ function isDraft(v: unknown): v is LineDraft {
 		optStr(v.packageId) &&
 		isStr(v.count) &&
 		isStr(v.price) &&
+		(v.barcodes === undefined || Array.isArray(v.barcodes)) &&
 		(newItem === undefined || (isObj(newItem) && isStr(newItem.name) && isStr(newItem.kind))) &&
 		(newPackage === undefined ||
 			(isObj(newPackage) && isStr(newPackage.size) && isStr(newPackage.unit)))
@@ -174,6 +179,12 @@ function money(
 		fields[field] = e.message;
 		return NaN;
 	}
+}
+
+/** Keeps at most 10 strings of at most 64 characters; anything else is dropped. */
+function cleanBarcodes(v: unknown): string[] {
+	if (!Array.isArray(v)) return [];
+	return v.filter((c): c is string => isStr(c) && c.length <= 64).slice(0, 10);
 }
 
 function toLine(
@@ -200,6 +211,7 @@ function toLine(
 				}
 			: undefined,
 		packageId: d.packageId || undefined,
+		barcodes: cleanBarcodes(d.barcodes),
 		newPackage: d.newPackage
 			? { size: number(d.newPackage.size), unit: d.newPackage.unit as UnitId }
 			: undefined,

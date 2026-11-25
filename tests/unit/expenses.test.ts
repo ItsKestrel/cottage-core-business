@@ -37,7 +37,9 @@ import {
 	getItem,
 	listPackages
 } from '../../src/lib/server/inventory/items';
+import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 import { listMovements, recordCount, voidMovement } from '../../src/lib/server/inventory/ledger';
+import { BAD_BARCODE } from '../../src/lib/barcodes';
 import { localNoonUtc } from '../../src/lib/dates';
 
 const LB = 453.59237;
@@ -587,5 +589,106 @@ describe('reading', () => {
 		expect(sources.size).toBe(1);
 		expect(purchaseSources(db, []).size).toBe(0);
 		expect(getExpense(db, 'missing')).toBeNull();
+	});
+});
+
+describe('barcodes on lines', () => {
+	it('an unknown barcode on a new package is remembered on save', () => {
+		const { id } = record({
+			amountCents: 500,
+			lines: [
+				{
+					kind: 'stock',
+					itemId: flour.id,
+					newPackage: { size: 4, unit: 'lb' },
+					barcodes: ['036000291452'],
+					count: 1,
+					priceEachCents: 500
+				}
+			]
+		});
+		const line = getExpense(db, id)!.lines[0];
+		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(line.packageId);
+		expect(line.packageId).not.toBe(flour.pkg);
+	});
+
+	it('a barcode on an existing package line attaches to it', () => {
+		record({
+			amountCents: 500,
+			lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }]
+		});
+		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(flour.pkg);
+	});
+
+	it('a code already on the same package is fine', () => {
+		attachBarcode(db, flour.pkg, '036000291452');
+		record({ amountCents: 500, lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }] });
+		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(flour.pkg);
+	});
+
+	it('a barcode owned by another package is refused and nothing is saved', () => {
+		attachBarcode(db, sugar.pkg, '036000291452');
+		const before = snapshot();
+		const fields = fieldsOf(() =>
+			record({
+				amountCents: 500,
+				lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }]
+			})
+		);
+		expect(fields['lines.0.barcode']).toMatch(/^This barcode is already on /);
+		expect(snapshot()).toEqual(before);
+	});
+
+	it('a new package cannot take an owned code', () => {
+		attachBarcode(db, flour.pkg, '036000291452');
+		const fields = fieldsOf(() =>
+			record({
+				amountCents: 500,
+				lines: [
+					{
+						kind: 'stock',
+						itemId: flour.id,
+						newPackage: { size: 4, unit: 'lb' },
+						barcodes: ['036000291452'],
+						count: 1,
+						priceEachCents: 500
+					}
+				]
+			})
+		);
+		expect(fields['lines.0.barcode']).toMatch(/^This barcode is already on /);
+	});
+
+	it('the same barcode on two lines is refused', () => {
+		const fields = fieldsOf(() =>
+			record({
+				amountCents: 1000,
+				lines: [
+					{ ...stock(flour, 1, 500), barcodes: ['036000291452'] },
+					{ ...stock(sugar, 1, 500), barcodes: ['0036000291452'] }
+				]
+			})
+		);
+		expect(fields['lines.1.barcode']).toBe('This barcode is on two lines');
+		expect(fields['lines.0.barcode']).toBeUndefined();
+	});
+
+	it('a bad barcode is refused', () => {
+		const fields = fieldsOf(() =>
+			record({
+				amountCents: 500,
+				lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291453'] }]
+			})
+		);
+		expect(fields['lines.0.barcode']).toBe(BAD_BARCODE);
+	});
+
+	it('a voided expense keeps its barcodes', () => {
+		const { id } = record({
+			amountCents: 500,
+			lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }]
+		});
+		voidExpense(db, id, 'oops', NOW);
+		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(flour.pkg);
 	});
 });

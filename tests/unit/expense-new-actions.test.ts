@@ -9,6 +9,7 @@ import { expenses } from '../../src/lib/server/db/schema';
 import { addPackage, createItem } from '../../src/lib/server/inventory/items';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
+import { barcodesFor, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 import { businessDate } from '../../src/lib/dates';
 
 let db: AppDb;
@@ -418,5 +419,30 @@ describe('add expense load', () => {
 
 	it('ignores an unknown ?from id', async () => {
 		expect((await page('?from=nope')).prefill).toBeNull();
+	});
+
+	it('passes barcodes through and drops an 11th', async () => {
+		const ean = (body: string) => {
+			let sum = 0;
+			for (let i = 0; i < body.length; i++) sum += Number(body[i]) * (i % 2 === 0 ? 1 : 3);
+			return body + String((10 - (sum % 10)) % 10);
+		};
+		const codes = Array.from({ length: 11 }, (_, n) => ean(`50000000${String(1000 + n)}`));
+		await saved({
+			amount: '12.49',
+			payee: 'Costco',
+			linesJson: JSON.stringify([
+				{
+					kind: 'stock',
+					itemId: flour.id,
+					packageId: flour.pkg,
+					count: '1',
+					price: '12.49',
+					barcodes: [...codes, 42, 'x'.repeat(65)]
+				}
+			])
+		});
+		expect(barcodesFor(db, [flour.pkg]).get(flour.pkg)).toHaveLength(10);
+		expect(findByBarcode(db, codes[10])).toBeNull();
 	});
 });

@@ -11,6 +11,8 @@ export type StockDraft = {
 	newPackage?: { size: string; unit: string };
 	count: string;
 	price: string;
+	/** Scanned codes riding on this line; remembered on its package at save. */
+	barcodes?: string[];
 };
 
 export type OtherDraft = {

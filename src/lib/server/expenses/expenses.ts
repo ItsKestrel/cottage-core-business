@@ -9,12 +9,14 @@ import {
 	payees,
 	stockMovements
 } from '../db/schema';
+import { BAD_BARCODE, normalizeBarcode } from '../../barcodes';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
 import { businessDate } from '../../dates';
 import { summarizeExpense } from '../../expense-math';
 import { formatMoney } from '../../money';
 import { UNITS, UnitConversionError, toBase, type UnitId } from '../../units';
+import { attachBarcode, barcodeOwnerMessage } from '../inventory/barcodes';
 import { parseOccurredAt } from '../inventory/form';
 import {
 	ARCHIVED_NAME,
@@ -37,6 +39,8 @@ export type StockLineInput = {
 	newPackage?: { size: number; unit: UnitId };
 	count: number;
 	priceEachCents: number;
+	/** Scanned codes to remember on this line's package once the expense saves. */
+	barcodes?: string[];
 };
 
 export type OtherLineInput = {
@@ -131,6 +135,7 @@ type PlannedLine = {
 		sizeBase: number;
 		count: number;
 		priceEachCents: number;
+		barcodes: string[];
 	};
 };
 
@@ -150,7 +155,8 @@ function planStockLine(
 	line: StockLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>,
-	newNames: Set<string>
+	newNames: Set<string>,
+	seenCodes: Set<string>
 ): PlannedLine | null {
 	let kind: ItemKind | null = null;
 	let units: Parameters<typeof toBase>[2] | null = null;
@@ -236,6 +242,28 @@ function planStockLine(
 		errors[key('package')] = 'Choose a package for this item';
 	}
 
+	const barcodes: string[] = [];
+	for (const raw of line.barcodes ?? []) {
+		const code = typeof raw === 'string' ? normalizeBarcode(raw) : null;
+		if (!code) {
+			errors[key('barcode')] = BAD_BARCODE;
+			break;
+		}
+		if (barcodes.includes(code)) continue;
+		if (seenCodes.has(code)) {
+			errors[key('barcode')] = 'This barcode is on two lines';
+			break;
+		}
+		// A line with no resolved package (a new one) can't own any already-owned code.
+		const owner = barcodeOwnerMessage(db, code, packageId ?? undefined);
+		if (owner) {
+			errors[key('barcode')] = owner;
+			break;
+		}
+		barcodes.push(code);
+	}
+	for (const code of barcodes) seenCodes.add(code);
+
 	if (!(isNum(line.count) && line.count > 0)) errors[key('count')] = 'Count must be greater than 0';
 	if (!(isInt(line.priceEachCents) && line.priceEachCents >= 0))
 		errors[key('price')] = 'Price must be 0 or more';
@@ -253,7 +281,8 @@ function planStockLine(
 			newPackage,
 			sizeBase,
 			count: line.count,
-			priceEachCents: line.priceEachCents
+			priceEachCents: line.priceEachCents,
+			barcodes
 		}
 	};
 }
@@ -335,9 +364,11 @@ export function recordExpense(
 			});
 	} else {
 		const newNames = new Set<string>();
+		const seenCodes = new Set<string>();
 		lines.forEach((line, i) => {
 			const key = (field: string) => `lines.${i}.${field}`;
-			if (line?.kind === 'stock') planned.push(planStockLine(db, line, key, errors, newNames));
+			if (line?.kind === 'stock')
+				planned.push(planStockLine(db, line, key, errors, newNames, seenCodes));
 			else if (line?.kind === 'other') planned.push(planOtherLine(db, line, key, errors));
 			else {
 				errors.lines = 'Each line must be an item or other';
@@ -427,6 +458,8 @@ export function recordExpense(
 				const pkg = s.newPackage;
 				packageId = rekey(`lines.${i}.package`, () => addPackage(t, itemId!, pkg).id);
 			}
+			for (const code of s.barcodes)
+				rekey(`lines.${i}.barcode`, () => attachBarcode(t, packageId!, code));
 			return { line, itemId, packageId };
 		});
 
