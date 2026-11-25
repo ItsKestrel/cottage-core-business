@@ -1,0 +1,99 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page: Page, username: string, password: string) {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+}
+
+test('import the cost list, track stock, count, shopping list', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+
+	// 1. Import
+	await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
+	await page.getByRole('link', { name: 'Import your cost list' }).click();
+	await expect(page).toHaveURL(/\/inventory\/import$/);
+	await page
+		.getByLabel('CSV file')
+		.setInputFiles(path.join(import.meta.dirname, 'fixtures', 'cost-list.csv'));
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect(page.locator('.badge.new')).toHaveCount(3);
+	await expect(page.locator('.badge.error')).toHaveCount(1);
+	await expect(page.getByRole('row', { name: /Sugar/ })).toContainText('4 lb');
+	await page.getByRole('button', { name: /^Import 3 items/ }).click();
+	await expect(page).toHaveURL(/\/inventory\?imported=/);
+	await expect(page.getByRole('status')).toContainText('Imported: 3 new, 0 updated');
+	await expect(page.locator('ul.items > li')).toHaveCount(3);
+	await expect(page.locator('ul.items > li', { hasText: 'Sugar' })).toContainText('$0.80 / lb');
+
+	// 2. Sugar: minimum, then stock
+	await page.getByRole('link', { name: 'Sugar' }).click();
+	await page.getByLabel(/^Minimum to keep/).fill('4');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByText('Minimum: 4 lb')).toBeVisible();
+	await expect(page.getByLabel(/^Minimum to keep/)).toHaveValue('4');
+	await expect(page.getByLabel('Name')).toHaveValue('Sugar');
+
+	await page.getByLabel('Quantity').fill('2');
+	await page.getByLabel('Cost per unit').fill('0.80');
+	await page.getByRole('button', { name: 'Add stock' }).click();
+	const summary = page.getByRole('region', { name: 'Summary' });
+	await expect(summary).toContainText('2 lb');
+	await expect(summary.getByText('Low')).toBeVisible();
+
+	// 3. Home and shopping list
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Running low' }).locator('..')).toContainText(
+		'Sugar'
+	);
+	await page.getByRole('link', { name: 'View shopping list' }).click();
+	await expect(page).toHaveURL(/\/inventory\/shopping$/);
+	await expect(page.getByText('Need 2 lb')).toBeVisible();
+	await expect(page.getByText('Buy 1 × 4 lb')).toBeVisible();
+
+	// 4. Count
+	await page.goto('/inventory/count');
+	await page.getByLabel(/Flour, all-purpose/).fill('8');
+	await page.getByRole('button', { name: 'Save count' }).click();
+	await expect(page.getByRole('status')).toContainText('Saved. 1 item adjusted.');
+	await page.goto('/inventory');
+	await expect(page.locator('ul.items > li', { hasText: 'Flour, all-purpose' })).toContainText(
+		'8 lb'
+	);
+
+	// 5. Eggs
+	await page.getByRole('link', { name: 'Add item' }).click();
+	await page.getByLabel('Name').fill('Eggs');
+	await page.getByLabel('Measured by').selectOption('count');
+	await page.getByLabel('Unit').selectOption('each');
+	await page.getByLabel(/^Minimum to keep/).fill('24');
+	await page.getByLabel(/^On hand now/).fill('12');
+	await page.getByLabel(/^Cost per/).fill('0.25');
+	await page.getByText('More options').click();
+	await page.getByLabel('One weighs (g)').fill('50');
+	await page.getByRole('button', { name: 'Add item' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	const eggs = page.getByRole('region', { name: 'Summary' });
+	await expect(eggs).toContainText('12 each');
+	await expect(eggs.getByText('Low')).toBeVisible();
+
+	// 6. Cup without a density
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Flour, all-purpose' }).click();
+	const opening = page.locator('form[action="?/opening"]');
+	await opening.getByLabel('Quantity').fill('1');
+	await opening.getByLabel('Cost per unit').fill('1');
+	// The form hides units the item cannot convert to, so a cup choice can only
+	// arrive from a stale page; add the option to exercise the server error.
+	await opening.locator('select[name="unit"]').evaluate((el: HTMLSelectElement) => {
+		el.add(new Option('cup', 'cup'));
+		el.value = 'cup';
+	});
+	await opening.getByRole('button', { name: 'Add stock' }).click();
+	await expect(page.getByRole('alert').first()).toContainText('1 cup weighs');
+});
