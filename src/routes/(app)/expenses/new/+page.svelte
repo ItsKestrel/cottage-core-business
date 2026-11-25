@@ -54,6 +54,7 @@
 	let hydrated = $state(false);
 	let saving = $state(false);
 	let editor = $state<HTMLElement>();
+	let lineEditor = $state<ReturnType<typeof LineEditor>>();
 	/** Set when the browser refuses a photo before sending it. */
 	let receiptError = $state<string | null>(null);
 
@@ -71,6 +72,12 @@
 		if (lines.length === 0) lines.push(newStockLine(0));
 		await tick();
 		editor?.querySelector('select')?.focus();
+	}
+
+	async function scanItems() {
+		itemized = true;
+		await tick();
+		lineEditor?.openCamera();
 	}
 </script>
 
@@ -213,6 +220,7 @@
 		<section class="items" bind:this={editor} aria-label="Items from this purchase">
 			<h2>Items from this purchase</h2>
 			<LineEditor
+				bind:this={lineEditor}
 				bind:lines
 				bind:adjustment
 				bind:lineErrors
@@ -222,13 +230,17 @@
 				packages={data.packages}
 				categories={data.categories}
 				prices={data.prices}
+				barcodes={data.barcodes}
 				currency={data.currency}
 				fields={form?.fields}
 			/>
 		</section>
 	{:else if hydrated}
 		<!-- Needs the page's script, so it only appears once that has loaded. -->
-		<button type="button" class="alt" onclick={addItems}>Add items from this purchase</button>
+		<div class="start-items">
+			<button type="button" class="alt" onclick={addItems}>Add items from this purchase</button>
+			<button type="button" class="alt" onclick={scanItems}>Scan items</button>
+		</div>
 	{/if}
 
 	<div class="submit">
@@ -293,6 +305,14 @@
 		margin-bottom: 0.75rem;
 		background: var(--accent-soft);
 		color: var(--text);
+	}
+	.start-items {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 0.5rem;
+	}
+	.start-items .alt {
+		width: auto;
 	}
 	.submit {
 		display: flex;

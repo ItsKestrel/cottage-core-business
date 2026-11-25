@@ -99,6 +99,8 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await check('/settings/categories');
 
 	await page.goto('/expenses/new');
+	await expect(page.getByRole('button', { name: 'Scan items' })).toBeVisible();
+	await check('/expenses/new');
 	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
 	await page.getByRole('button', { name: 'Add other' }).click();
 	await expect(page.getByRole('group', { name: /Other 2/ })).toBeVisible();

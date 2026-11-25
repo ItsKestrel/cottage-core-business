@@ -149,3 +149,102 @@ test('scanning in a count jumps to the item', async ({ page }) => {
 	await page.getByLabel('Scan or type a barcode').press('Enter');
 	await expect(page.getByText('Flour, all-purpose is on the All tab')).toBeVisible();
 });
+
+const items = (page: Page) => page.getByRole('region', { name: 'Items from this purchase' });
+const stockLines = (page: Page) => items(page).getByRole('group', { name: /^Stock item/ });
+const chosen = (select: ReturnType<Page['locator']>) => select.locator('option:checked');
+
+test('scanning builds an itemized expense and remembers a new barcode', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('20.00');
+	await page.getByLabel('Paid to').fill('Scan Mart');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+
+	const scan = page.getByLabel('Scan or type a barcode');
+	const status = items(page).getByRole('status');
+	// The EAN-13 form of the UPC-A that was attached to Flour's 5 lb package.
+	await scan.fill('0036000291452');
+	await scan.press('Enter');
+	await expect(status).toHaveText('Added Flour, all-purpose, 5 lb');
+	await expect(stockLines(page)).toHaveCount(1);
+	await expect(chosen(stockLines(page).first().getByLabel('Item'))).toHaveText(
+		'Flour, all-purpose'
+	);
+	await expect(scan).toHaveValue('');
+
+	await scan.fill('036000291452');
+	await scan.press('Enter');
+	await expect(status).toHaveText('Flour, all-purpose - now 2');
+	await expect(stockLines(page)).toHaveCount(1);
+	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('2');
+
+	await scan.fill('96385074');
+	await scan.press('Enter');
+	await expect(status).toHaveText('New barcode - which item, and what size package?');
+	await expect(stockLines(page)).toHaveCount(2);
+	const second = stockLines(page).nth(1);
+	await expect(
+		second.getByText('New barcode 96385074 - which item, and what size package?')
+	).toBeVisible();
+	await expect(second.getByLabel('Item')).toBeFocused();
+
+	// Flour has one size, so choosing the item picks 5 lb and merges into the first line.
+	await second.getByLabel('Item').selectOption({ label: 'Flour, all-purpose' });
+	await expect(stockLines(page)).toHaveCount(1);
+	const line = stockLines(page).first();
+	await expect(chosen(line.getByLabel('Package'))).toHaveText('5 lb');
+	await expect(line.getByLabel('How many')).toHaveValue('3');
+
+	await line.getByLabel('Price each').fill('4.00');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+
+	// The new code is remembered on the package, and the price comes from this store.
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Scan Mart');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await scan.fill('96385074');
+	await scan.press('Enter');
+	await expect(status).toHaveText('Added Flour, all-purpose, 5 lb');
+	await expect(stockLines(page)).toHaveCount(1);
+	await expect(chosen(stockLines(page).first().getByLabel('Item'))).toHaveText(
+		'Flour, all-purpose'
+	);
+	await expect(chosen(stockLines(page).first().getByLabel('Package'))).toHaveText('5 lb');
+	await expect(stockLines(page).first().getByLabel('Price each')).toHaveValue('4.00');
+});
+
+test('Scan items opens itemized entry and the camera', async ({ page, browserName }) => {
+	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+	await watchStreams(page);
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/expenses/new');
+	await page.getByRole('button', { name: 'Scan items' }).click();
+
+	// The fake camera keeps showing Sugar's 10 lb barcode.
+	await expect(items(page).getByRole('status')).toHaveText('Added Sugar, 10 lb', {
+		timeout: 20_000
+	});
+	// Held in view, the same code is counted once, not once per frame.
+	await page.waitForTimeout(3000);
+	await page.getByRole('button', { name: 'Done' }).click();
+	await expect(stockLines(page)).toHaveCount(1);
+	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('1');
+
+	// Leaving the page with the camera open turns it off.
+	await items(page).getByRole('button', { name: 'Scan', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+	await expect(items(page).getByRole('status')).toHaveText('Sugar - now 2', { timeout: 20_000 });
+	// The camera panel covers the page, so the nav link is clicked directly.
+	await page
+		.getByRole('link', { name: 'Inventory', exact: true })
+		.first()
+		.evaluate((a) => {
+			(a as HTMLAnchorElement).click();
+		});
+	await expect(page).toHaveURL(/\/inventory$/);
+	const states = await trackStates(page);
+	expect(states.length).toBeGreaterThanOrEqual(2);
+	expect(states.every((s) => s === 'ended')).toBe(true);
+});

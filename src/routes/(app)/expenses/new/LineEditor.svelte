@@ -19,6 +19,8 @@
 		price: string;
 		/** True once the person typed a price, so pre-fill leaves it alone. */
 		priceTyped: boolean;
+		/** Canonical codes scanned onto this line; remembered on its package at save. */
+		barcodes: string[];
 	};
 
 	export type OtherLine = {
@@ -45,7 +47,8 @@
 			newUnit: 'lb',
 			count: '1',
 			price: '',
-			priceTyped: false
+			priceTyped: false,
+			barcodes: []
 		};
 	}
 
@@ -63,7 +66,8 @@
 			newUnit: d.newPackage?.unit ?? defaultUnit(kind),
 			count: d.count,
 			price: d.price,
-			priceTyped: d.price !== ''
+			priceTyped: d.price !== '',
+			barcodes: [...(d.barcodes ?? [])]
 		};
 	}
 
@@ -74,8 +78,47 @@
 			l.itemId === '' &&
 			l.newName.trim() === '' &&
 			l.price.trim() === '' &&
-			l.count.trim() === '1'
+			l.count.trim() === '1' &&
+			l.barcodes.length === 0
 		);
+	}
+
+	export type BarcodeHit = { code: string; packageId: string; itemId: string };
+	export type ScanResult = 'added' | 'more' | 'unknown' | 'unknown-again';
+
+	const plusCount = (count: string, n: number) => String((Number(count) || 0) + n);
+
+	/**
+	 * Puts one scanned code onto the lines: a known code fills or counts its package's line, an
+	 * unknown one gets a line that asks which item it is (once; scanning it again counts it).
+	 * Pure: returns a new array, with a copy of any line it changed.
+	 */
+	export function applyScan(
+		lines: Line[],
+		code: string,
+		hits: BarcodeHit[],
+		nextKey: number
+	): { lines: Line[]; key: number; result: ScanResult } {
+		const hit = hits.find((h) => h.code === code);
+		const at = lines.findIndex((l) =>
+			l.kind !== 'stock' ? false : hit ? l.packageId === hit.packageId : l.barcodes.includes(code)
+		);
+		if (at >= 0) {
+			const l = lines[at] as StockLine;
+			const out = [...lines];
+			out[at] = { ...l, barcodes: [...l.barcodes], count: plusCount(l.count, 1) };
+			return { lines: out, key: nextKey, result: hit ? 'more' : 'unknown-again' };
+		}
+		const line = hit
+			? { ...newStockLine(nextKey), itemId: hit.itemId, packageId: hit.packageId }
+			: { ...newStockLine(nextKey), barcodes: [code] };
+		return { lines: [...lines, line], key: nextKey + 1, result: hit ? 'added' : 'unknown' };
+	}
+
+	/** Counts `source` on `target` (same package): adds the counts and keeps every barcode. */
+	export function mergeLines(target: StockLine, source: StockLine): void {
+		target.count = plusCount(target.count, Number(source.count) || 0);
+		for (const c of source.barcodes) if (!target.barcodes.includes(c)) target.barcodes.push(c);
 	}
 
 	/** Field errors per line, keyed by the line's stable key so they never move to another line. */
@@ -114,13 +157,16 @@
 					? { packageId: l.packageId }
 					: {}),
 			count: l.count,
-			price: l.price
+			price: l.price,
+			...(l.barcodes.length ? { barcodes: [...l.barcodes] } : {})
 		};
 	}
 </script>
 
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
+	import { displayBarcode } from '../../../../lib/barcodes';
 	import { summarizeExpense } from '../../../../lib/expense-math';
 	import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
 	import { UNITS, type UnitId } from '../../../../lib/units';
@@ -136,6 +182,8 @@
 		packages: { id: string; itemId: string; label: string }[];
 		categories: { id: string; name: string }[];
 		prices: { packageId: string; payeeId: string | null; priceEachCents: number }[];
+		/** Package barcodes the app knows, by canonical code. */
+		barcodes: BarcodeHit[];
 		currency: string;
 		/** Header-level errors (the adjustment). */
 		fields: Record<string, string> | undefined;
@@ -151,6 +199,7 @@
 		packages,
 		categories,
 		prices,
+		barcodes,
 		currency,
 		fields,
 		lineErrors = $bindable()
@@ -223,9 +272,9 @@
 					k !== i && o.kind === 'stock' && o.itemId === l.itemId && o.packageId === packageId
 			);
 			if (j >= 0) {
-				// Same package twice: count it on the existing line instead.
+				// Same package twice: count it on the existing line instead, keeping any barcode.
 				const dupe = lines[j] as StockLine;
-				dupe.count = String((Number(dupe.count) || 0) + 1);
+				mergeLines(dupe, l);
 				remove(i);
 				focus(dupe.key, 'count');
 				return;
@@ -254,6 +303,44 @@
 			fillPrice(l);
 			focus(l.key, 'package');
 		}
+	}
+
+	let scanner = $state<ReturnType<typeof BarcodeScanner>>();
+
+	/** Opens the camera for continuous scanning onto the lines. */
+	export function openCamera() {
+		return scanner?.openCamera();
+	}
+
+	const nameOf = (l: StockLine) =>
+		l.itemId === NEW
+			? l.newName.trim() || 'New barcode'
+			: (items.find((it) => it.id === l.itemId)?.name ?? 'New barcode');
+
+	function onscan(code: string) {
+		// A blank line (opened but untouched) gives way to the scanned ones.
+		const kept = lines.filter((l) => !isBlankLine(l));
+		const r = applyScan(kept, code, barcodes, Math.max(-1, ...lines.map((l) => l.key)) + 1);
+		if (kept.length !== lines.length) lineErrors = {};
+		lines = r.lines;
+		if (r.result === 'added') {
+			const l = lines[lines.length - 1] as StockLine;
+			fillPrice(l);
+			const label = packages.find((p) => p.id === l.packageId)?.label ?? '';
+			return { message: `Added ${nameOf(l)}, ${label}`, keepOpen: true };
+		}
+		if (r.result === 'unknown') {
+			focus(r.key - 1, 'item');
+			return { message: 'New barcode - which item, and what size package?', keepOpen: false };
+		}
+		const l = lines.find(
+			(o) =>
+				o.kind === 'stock' &&
+				(r.result === 'more'
+					? o.packageId === barcodes.find((h) => h.code === code)?.packageId
+					: o.barcodes.includes(code))
+		) as StockLine;
+		return { message: `${nameOf(l)} - now ${l.count}`, keepOpen: true };
 	}
 
 	function pickNewKind(l: StockLine, kind: ItemKind) {
@@ -308,10 +395,26 @@
 </script>
 
 <div class="editor">
+	<BarcodeScanner
+		bind:this={scanner}
+		id="expense-scan"
+		label="Scan or type a barcode"
+		continuous
+		{onscan}
+	/>
+
 	{#each lines as l, i (l.key)}
 		<fieldset class="line">
 			<legend>{l.kind === 'stock' ? 'Stock item' : 'Other'} {i + 1}</legend>
 			{#if l.kind === 'stock'}
+				{#if l.barcodes.length && l.itemId === ''}
+					<p class="hint">
+						New barcode {displayBarcode(l.barcodes[0])} - which item, and what size package?
+					</p>
+				{/if}
+				{#if err(l.key, 'barcode')}<p role="alert" class="barcode-error">
+						{err(l.key, 'barcode')}
+					</p>{/if}
 				<label>
 					Item
 					<select
@@ -477,6 +580,10 @@
 		color: var(--text-dim);
 		padding: 0 0.25rem;
 	}
+	.hint {
+		margin: 0 0 0.5rem;
+		font-weight: 600;
+	}
 	input,
 	select {
 		width: 100%;
@@ -506,6 +613,9 @@
 	}
 	[role='alert'] {
 		margin: -0.5rem 0 0.75rem;
+	}
+	.barcode-error {
+		margin: 0 0 0.5rem;
 	}
 	label [role='alert'] {
 		display: block;
