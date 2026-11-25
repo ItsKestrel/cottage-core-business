@@ -3,7 +3,7 @@ import type { AppDb } from '../db';
 import { items, products, recipeContainers, recipeLines, recipes } from '../db/schema';
 import { ValidationError } from '../errors';
 import { ARCHIVED_NAME, createItem, getItem, nameKey, type Item } from '../inventory/items';
-import { createProduct } from '../products/products';
+import { ARCHIVED_PRODUCT_NAME, createProduct } from '../products/products';
 import { parseMoney } from '../../money';
 import type { RecipeDraft, RecipeLineDraft } from '../../recipe-draft';
 import {
@@ -81,6 +81,7 @@ type PlannedLine =
 			unit: UnitId;
 			containerKey: string | null;
 			per: 'batch' | 'item' | null;
+			at: number;
 	  }
 	| { kind: 'extra'; description: string; costCents: number; per: 'batch' | 'item' };
 
@@ -100,11 +101,15 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 	if (name.length < 1 || name.length > 80) errors.name = 'Enter a name';
 	else {
 		const dupe = db
-			.select({ id: recipes.id })
+			.select({ id: recipes.id, archivedAt: recipes.archivedAt })
 			.from(recipes)
 			.where(eq(recipes.nameKey, nameKey(name)))
 			.get();
-		if (dupe && dupe.id !== id) errors.name = 'A recipe already has this name';
+		if (dupe && dupe.id !== id)
+			errors.name =
+				dupe.archivedAt !== null
+					? 'An archived recipe has this name - restore it from Archived'
+					: 'A recipe already has this name';
 	}
 
 	const yieldText = clean(draft.yieldCount);
@@ -123,6 +128,18 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		} catch (e) {
 			if (!(e instanceof RangeError)) throw e;
 			errors.product = 'Price must be 0 or more';
+		}
+		const pName = clean(np.name);
+		if (!pName || pName.length > 80) errors.product = 'Enter a name';
+		else {
+			const dupe = db
+				.select({ archivedAt: products.archivedAt })
+				.from(products)
+				.where(eq(products.nameKey, nameKey(pName)))
+				.get();
+			if (dupe)
+				errors.product =
+					dupe.archivedAt !== null ? ARCHIVED_PRODUCT_NAME : 'A product already has this name';
 		}
 		newProduct = { name: np.name ?? '', priceCents };
 	} else if (draft.productId) {
@@ -147,8 +164,8 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 
 	const planned: PlannedLine[] = [];
 	const newNames = new Map<string, 'ingredient' | 'packaging'>();
-	const lines = draft.lines.filter((l) => !lineIsEmpty(l));
-	lines.forEach((line, i) => {
+	draft.lines.forEach((line, i) => {
+		if (lineIsEmpty(line)) return;
 		const key = (field: string) => `lines.${i}.${field}`;
 		if (line.kind === 'extra') {
 			const description = clean(line.description);
@@ -220,7 +237,8 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			qty,
 			unit: line.unit as UnitId,
 			containerKey,
-			per: line.kind === 'packaging' ? (line.per === 'item' ? 'item' : 'batch') : null
+			per: line.kind === 'packaging' ? (line.per === 'item' ? 'item' : 'batch') : null,
+			at: i
 		});
 	});
 
@@ -243,14 +261,14 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 
 		// A repeated new name is created once, by the first line that uses it.
 		const created = new Map<string, string>();
-		const resolved = planned.map((p, i) => {
+		const resolved = planned.map((p) => {
 			if (p.kind === 'extra' || !p.newItem) return p;
 			const k = nameKey(p.newItem.name);
 			let itemId = created.get(k);
 			if (!itemId) {
 				const { name: itemName, unit, kind } = p.newItem;
 				const dimension = UNITS[unit].dimension;
-				itemId = rekey(`lines.${i}.item`, () =>
+				itemId = rekey(`lines.${p.at}.item`, () =>
 					createItem(t, {
 						name: itemName,
 						kind,

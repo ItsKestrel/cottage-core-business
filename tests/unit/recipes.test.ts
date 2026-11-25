@@ -421,6 +421,49 @@ describe('saveRecipe', () => {
 		);
 	});
 
+	it('keys errors by the original line index after a blank row', () => {
+		expect(
+			fieldsOf(() =>
+				saveRecipe(db, draft({ lines: [ing({ itemId: '', amount: '' }), ing({ amount: '0' })] }))
+			)
+		).toEqual({ 'lines.1.amount': 'Amount must be greater than 0' });
+	});
+
+	it('reports new-product errors together with line errors', () => {
+		createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		expect(
+			fieldsOf(() =>
+				saveRecipe(
+					db,
+					draft({ newProduct: { name: 'cookie', price: '3' }, lines: [ing({ amount: '0' })] })
+				)
+			)
+		).toEqual({
+			product: 'A product already has this name',
+			'lines.0.amount': 'Amount must be greater than 0'
+		});
+		expect(
+			fieldsOf(() => saveRecipe(db, draft({ newProduct: { name: ' ', price: '3' } })))
+		).toEqual({
+			product: 'Enter a name'
+		});
+		for (const price of ['abc', '-1'])
+			expect(fieldsOf(() => saveRecipe(db, draft({ newProduct: { name: 'New', price } })))).toEqual(
+				{
+					product: 'Price must be 0 or more'
+				}
+			);
+		const id = saveRecipe(db, draft({ newProduct: { name: 'Free', price: '' } }));
+		expect(get(id).product!.priceCents).toBe(0);
+	});
+
+	it('an archived recipe name gets the archived message', () => {
+		archiveRecipe(db, saveRecipe(db, draft()));
+		expect(fieldsOf(() => saveRecipe(db, draft()))).toEqual({
+			name: 'An archived recipe has this name - restore it from Archived'
+		});
+	});
+
 	it('archives and restores, listing only active by default', () => {
 		const id = saveRecipe(db, draft());
 		archiveRecipe(db, id);
