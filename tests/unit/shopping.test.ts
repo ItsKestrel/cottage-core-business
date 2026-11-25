@@ -3,8 +3,10 @@ import {
 	addPackage,
 	archiveItem,
 	createItem,
+	getItem,
 	type ItemInput
 } from '../../src/lib/server/inventory/items';
+import { itemView } from '../../src/lib/server/inventory/present';
 import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
 import { shoppingList } from '../../src/lib/server/inventory/shopping';
 import { toBase } from '../../src/lib/units';
@@ -65,4 +67,28 @@ it('orders by kind then name', () => {
 	createItem(db, { ...flourInput, name: 'Zest' });
 	createItem(db, { ...flourInput, name: 'Apple' });
 	expect(shoppingList(db).map((l) => l.item.name)).toEqual(['Apple', 'Zest', 'Bags']);
+});
+
+it('treats float noise at the minimum as at the minimum, not low', () => {
+	const g = createItem(db, { ...flourInput, displayUnit: 'g', minimum: 0.8 });
+	for (const qty of [0.1, 0.7])
+		recordOpening(db, {
+			itemId: g.id,
+			qtyBase: qty,
+			unitCostCents: 1,
+			occurredAt: 1,
+			userId: null
+		});
+	const item = getItem(db, g.id)!;
+	expect(item.onHandBase).toBeLessThan(0.8); // 0.7999999999999999
+	expect(item.isLow).toBe(false);
+	expect(shoppingList(db)).toHaveLength(0);
+	expect(itemView(item, 'USD').isLow).toBe(false);
+});
+
+it('does not flag float noise just below zero as negative', () => {
+	const g = createItem(db, { ...flourInput, minimum: null });
+	const view = itemView({ ...getItem(db, g.id)!, onHandBase: -1e-12 }, 'USD');
+	expect(view.isNegative).toBe(false);
+	expect(itemView({ ...getItem(db, g.id)!, onHandBase: -0.5 }, 'USD').isNegative).toBe(true);
 });

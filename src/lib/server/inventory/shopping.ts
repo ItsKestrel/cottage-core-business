@@ -1,5 +1,5 @@
 import type { AppDb } from '../db';
-import { listItems, listPackages, type Item, type ItemKind } from './items';
+import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
 
 export type ShoppingLine = {
 	item: Item;
@@ -14,7 +14,7 @@ const EPS = 1e-9;
 export function shoppingList(db: AppDb): ShoppingLine[] {
 	const lines: ShoppingLine[] = [];
 	for (const item of listItems(db)) {
-		if (item.minimumBase === null || !(item.onHandBase < item.minimumBase)) continue;
+		if (item.minimumBase === null || !isBelowMinimum(item.onHandBase, item.minimumBase)) continue;
 		const neededBase = item.minimumBase - item.onHandBase;
 		let best: { label: string; count: number; total: number } | null = null;
 		for (const p of listPackages(db, item.id)) {

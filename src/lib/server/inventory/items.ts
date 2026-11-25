@@ -64,6 +64,16 @@ export function nameKey(name: string): string {
 
 type Row = typeof items.$inferSelect;
 
+/** Tolerance for float noise from unit conversions, scaled to the minimum. */
+export function qtyEpsilon(minimumBase: number | null): number {
+	return 1e-9 * Math.max(1, Math.abs(minimumBase ?? 0));
+}
+
+/** Below the minimum by more than float noise. */
+export function isBelowMinimum(onHandBase: number, minimumBase: number | null): boolean {
+	return minimumBase !== null && onHandBase < minimumBase - qtyEpsilon(minimumBase);
+}
+
 function toItem(r: Row): Item {
 	return {
 		id: r.id,
@@ -77,7 +87,7 @@ function toItem(r: Row): Item {
 		minimumBase: r.minimumBase,
 		onHandBase: r.onHandBase,
 		avgCostCentsPerBase: r.avgCostCentsPerBase,
-		isLow: r.minimumBase !== null && r.onHandBase < r.minimumBase,
+		isLow: isBelowMinimum(r.onHandBase, r.minimumBase),
 		archived: r.archivedAt !== null,
 		costWindow: r.costWindow
 	};

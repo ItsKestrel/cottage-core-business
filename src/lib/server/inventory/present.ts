@@ -1,6 +1,6 @@
 import { UNITS, fromBase, formatQty, toBase, type UnitId } from '../../units';
 import { formatUnitPrice } from '../../money';
-import type { Item, ItemKind } from './items';
+import { qtyEpsilon, type Item, type ItemKind } from './items';
 
 export type ItemView = {
 	id: string;
@@ -34,7 +34,7 @@ export function itemView(item: Item, currency: string): ItemView {
 		minimumText: item.minimumBase === null ? null : qty(item.minimumBase),
 		costText: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
 		isLow: item.isLow,
-		isNegative: item.onHandBase < 0,
+		isNegative: item.onHandBase < -qtyEpsilon(item.minimumBase),
 		archived: item.archived
 	};
 }
