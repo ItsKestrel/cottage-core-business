@@ -31,6 +31,7 @@ import {
 	ARCHIVED_NAME,
 	addPackage,
 	archiveItem,
+	archivePackage,
 	createItem,
 	findItemByName,
 	getItem,
@@ -197,6 +198,31 @@ describe('recordExpense', () => {
 		const boxes = findItemByName(db, 'Cake boxes')!;
 		expect(boxes).toMatchObject({ kind: 'packaging', dimension: 'count', displayUnit: 'each' });
 		expect(boxes.onHandBase).toBe(12);
+	});
+
+	it('reuses a live package of the same size instead of adding another', () => {
+		const line = {
+			kind: 'stock' as const,
+			itemId: flour.id,
+			newPackage: { size: 80, unit: 'oz' as const },
+			count: 1,
+			priceEachCents: 400
+		};
+		const { id } = record({ amountCents: 400, lines: [line] });
+		expect(listPackages(db, flour.id, { includeArchived: true }).map((p) => p.id)).toEqual([
+			flour.pkg
+		]);
+		expect(getExpense(db, id)!.lines[0]).toMatchObject({
+			packageId: flour.pkg,
+			packageLabel: '5 lb'
+		});
+		expect(getItem(db, flour.id)!.onHandBase).toBeCloseTo(5 * LB);
+
+		// An archived package of that size is not reused.
+		archivePackage(db, flour.pkg);
+		record({ amountCents: 400, lines: [{ ...line, newPackage: { size: 5, unit: 'lb' } }] });
+		expect(listPackages(db, flour.id).map((p) => p.label)).toEqual(['5 lb']);
+		expect(listPackages(db, flour.id)[0].id).not.toBe(flour.pkg);
 	});
 
 	it('saves a receipt photo', () => {

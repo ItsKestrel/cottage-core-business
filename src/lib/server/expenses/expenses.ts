@@ -109,6 +109,8 @@ export type ExpenseRow = {
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
 const ITEM_EXISTS = 'An item with this name already exists';
+/** Two package sizes in base units this close are the same size. */
+const SAME_SIZE = 1e-9;
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -214,6 +216,20 @@ function planStockLine(
 					if (!(e instanceof UnitConversionError)) throw e;
 					errors[key('package')] = e.message;
 				}
+			}
+			// A "new" size the item already has (say 80 oz for a 5 lb bag) is that package.
+			const same =
+				line.itemId && sizeBase > 0
+					? db
+							.select({ id: packages.id, sizeBase: packages.sizeBase })
+							.from(packages)
+							.where(and(eq(packages.itemId, line.itemId), isNull(packages.archivedAt)))
+							.all()
+							.find((p) => Math.abs(p.sizeBase - sizeBase) <= SAME_SIZE)
+					: undefined;
+			if (same) {
+				packageId = same.id;
+				newPackage = null;
 			}
 		}
 	} else {
