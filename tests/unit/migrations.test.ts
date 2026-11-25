@@ -1,0 +1,61 @@
+import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { openDb } from '../../src/lib/server/db';
+
+const MIGRATIONS = resolve(process.cwd(), 'drizzle');
+
+it('upgrades a Stage 1 database in place', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		// A migrations folder holding only the Stage 1 migration (0000) and its journal entry.
+		const stage1 = join(dir, 'stage1');
+		mkdirSync(join(stage1, 'meta'), { recursive: true });
+		const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
+		const first = journal.entries[0];
+		expect(first.tag).toMatch(/^0000_/);
+		writeFileSync(
+			join(stage1, 'meta', '_journal.json'),
+			JSON.stringify({ ...journal, entries: [first] })
+		);
+		copyFileSync(join(MIGRATIONS, `${first.tag}.sql`), join(stage1, `${first.tag}.sql`));
+
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		migrate(drizzle(sqlite), { migrationsFolder: stage1 });
+		sqlite
+			.prepare(
+				`insert into settings (id, business_name, currency, timezone, auto_lock_minutes, updated_at)
+				 values (1, 'Old Bakery', 'USD', 'UTC', 5, 1)`
+			)
+			.run();
+		sqlite.close();
+
+		const db = openDb(file);
+		const raw = (db as unknown as { $client: Database.Database }).$client;
+		try {
+			const s = raw.prepare('select business_name, cost_window from settings').get() as {
+				business_name: string;
+				cost_window: number;
+			};
+			expect(s).toEqual({ business_name: 'Old Bakery', cost_window: 3 });
+			const tables = (
+				raw.prepare("select name from sqlite_master where type = 'table'").all() as {
+					name: string;
+				}[]
+			).map((t) => t.name);
+			expect(tables).toEqual(expect.arrayContaining(['items', 'packages', 'stock_movements']));
+			const cols = (
+				raw.prepare('pragma table_info(stock_movements)').all() as { name: string }[]
+			).map((c) => c.name);
+			expect(cols).toContain('counted_base');
+		} finally {
+			raw.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
