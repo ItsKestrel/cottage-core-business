@@ -53,7 +53,7 @@
 		<button type="submit" disabled={preview.totals.new + preview.totals.update === 0}>
 			Import {preview.totals.new + preview.totals.update} items
 		</button>
-		<a href="/inventory/import">Start over</a>
+		<a class="textlink" href="/inventory/import">Start over</a>
 	</form>
 {:else}
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
@@ -78,7 +78,7 @@
 		</label>
 		{#if fieldError}<p role="alert">{fieldError}</p>{/if}
 		<button type="submit">Preview</button>
-		<a href="/inventory">Cancel</a>
+		<a class="textlink" href="/inventory">Cancel</a>
 	</form>
 {/if}
 
@@ -111,8 +111,7 @@
 	pre {
 		overflow-x: auto;
 	}
-	button,
-	a {
+	button {
 		min-height: 44px;
 	}
 </style>

@@ -20,7 +20,7 @@
 <svelte:head><title>Stock count</title></svelte:head>
 
 <h1>Stock count</h1>
-<p><a href="/inventory">Back to inventory</a></p>
+<p><a class="textlink" href="/inventory">Back to inventory</a></p>
 
 <nav class="tabs" aria-label="Item kind">
 	{#each tabs as t (t.label)}

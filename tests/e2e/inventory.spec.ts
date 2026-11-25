@@ -40,7 +40,11 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await expect(page.getByLabel('Name')).toHaveValue('Sugar');
 
 	await page.getByLabel('Quantity').fill('2');
-	await page.getByLabel('Cost per unit').fill('0.80');
+	const stockForm = page.locator('form[action="?/opening"]');
+	await stockForm.locator('select[name="unit"]').selectOption('oz');
+	await expect(stockForm.getByLabel('Cost per oz')).toBeVisible();
+	await stockForm.locator('select[name="unit"]').selectOption('lb');
+	await stockForm.getByLabel('Cost per lb').fill('0.80');
 	await page.getByRole('button', { name: 'Add stock' }).click();
 	const summary = page.getByRole('region', { name: 'Summary' });
 	await expect(summary).toContainText('2 lb');
@@ -48,12 +52,19 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 
 	// 3. Home and shopping list
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'Running low' }).locator('..')).toContainText(
-		'Sugar'
+	const runningLow = page.getByRole('heading', { name: 'Running low' }).locator('..');
+	await expect(runningLow).toContainText('Sugar');
+	await expect(runningLow.getByRole('link', { name: 'Sugar' })).toHaveAttribute(
+		'href',
+		/^\/inventory\/[^/]+$/
 	);
 	await page.getByRole('link', { name: 'View shopping list' }).click();
 	await expect(page).toHaveURL(/\/inventory\/shopping$/);
 	await expect(page.getByText('Need 2 lb')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Sugar' })).toHaveAttribute(
+		'href',
+		/^\/inventory\/[^/]+$/
+	);
 	await expect(page.getByText('Buy 1 × 4 lb')).toBeVisible();
 
 	// 4. Count
@@ -87,7 +98,7 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await page.getByRole('link', { name: 'Flour, all-purpose' }).click();
 	const opening = page.locator('form[action="?/opening"]');
 	await opening.getByLabel('Quantity').fill('1');
-	await opening.getByLabel('Cost per unit').fill('1');
+	await opening.getByLabel('Cost per lb').fill('1');
 	// The form hides units the item cannot convert to, so a cup choice can only
 	// arrive from a stale page; add the option to exercise the server error.
 	await opening.locator('select[name="unit"]').evaluate((el: HTMLSelectElement) => {

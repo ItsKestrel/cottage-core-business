@@ -30,6 +30,10 @@
 	const unitLabel = $derived(UNITS[editUnit as UnitId]?.label ?? 'unit');
 
 	// svelte-ignore state_referenced_locally
+	let stockUnit = $state<string>(data.edit.displayUnit);
+	const stockUnitLabel = $derived(UNITS[stockUnit as UnitId]?.label ?? 'unit');
+
+	// svelte-ignore state_referenced_locally
 	let costUnit = $state<string>(data.item.displayUnit);
 	const costShown = $derived(
 		data.costPerUnit.find((c) => c.unit === costUnit)?.text ?? data.item.costText
@@ -38,7 +42,7 @@
 
 <svelte:head><title>{data.item.name}</title></svelte:head>
 
-<p><a href="/inventory">Back to Inventory</a></p>
+<p><a class="textlink" href="/inventory">Back to Inventory</a></p>
 <h1>{data.item.name}</h1>
 
 <section aria-labelledby="summary">
@@ -75,7 +79,12 @@
 <section aria-labelledby="stock">
 	<h2 id="stock">Add stock or set cost</h2>
 
-	<form method="post" action="?/opening" use:enhance>
+	<form
+		method="post"
+		action="?/opening"
+		use:enhance
+		onreset={() => (stockUnit = data.edit.displayUnit)}
+	>
 		<h3>Add stock</h3>
 		<label>
 			Quantity
@@ -84,7 +93,10 @@
 		{#if errs('opening').qty}<p role="alert">{errs('opening').qty}</p>{/if}
 		<label>
 			Unit
-			<select name="unit">
+			<select
+				name="unit"
+				onchange={(e) => (stockUnit = (e.currentTarget as HTMLSelectElement).value)}
+			>
 				{#each data.units as u (u.id)}
 					<option value={u.id} selected={u.id === data.edit.displayUnit}>{u.label}</option>
 				{/each}
@@ -92,7 +104,7 @@
 		</label>
 		{#if errs('opening').unit}<p role="alert">{errs('opening').unit}</p>{/if}
 		<label>
-			Cost per unit
+			Cost per {stockUnitLabel}
 			<input name="cost" inputmode="decimal" required />
 		</label>
 		{#if errs('opening').cost}<p role="alert">{errs('opening').cost}</p>{/if}
@@ -243,13 +255,14 @@
 		{#if errs('save').gramsPerEach}<p role="alert">{errs('save').gramsPerEach}</p>{/if}
 
 		<label>
-			Average over the last [ ] purchases <small>(optional)</small>
+			Purchases averaged for cost <small>(optional)</small>
 			<input
 				name="costWindow"
 				inputmode="numeric"
-				placeholder={`Business default: ${data.edit.defaultWindow}`}
+				placeholder={String(data.edit.defaultWindow)}
 				value={data.edit.costWindow}
 			/>
+			<small>Leave blank to use the business setting ({data.edit.defaultWindow})</small>
 		</label>
 		{#if errs('save').costWindow}<p role="alert">{errs('save').costWindow}</p>{/if}
 

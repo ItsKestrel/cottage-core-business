@@ -50,7 +50,9 @@
 		{#if data.runningLowCount > 0}
 			<ul class="low">
 				{#each data.runningLow as l (l.id)}
-					<li>{l.name}: {l.onHandText} (min {l.minimumText})</li>
+					<li>
+						<a class="textlink" href="/inventory/{l.id}">{l.name}</a>: {l.onHandText} (min {l.minimumText})
+					</li>
 				{/each}
 			</ul>
 			<a class="more" href="/inventory/shopping">View shopping list</a>

@@ -28,7 +28,7 @@
 						<label>
 							<input type="checkbox" />
 							<span class="text">
-								<span class="name">{line.name}</span>
+								<a class="name textlink" href="/inventory/{line.id}">{line.name}</a>
 								<span class="need">{line.needText}</span>
 								{#if line.suggestionText}<span class="buy">{line.suggestionText}</span>{/if}
 							</span>

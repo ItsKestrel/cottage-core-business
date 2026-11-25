@@ -33,6 +33,12 @@ body {
 a {
 	color: var(--accent);
 }
+/* Inline text links still need a 44px tap target. */
+.textlink {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+}
 input,
 select,
 textarea,

@@ -67,7 +67,8 @@
 	<p>
 		No items yet. Add your first ingredient or import your cost list.
 		<br />
-		<a href="/inventory/new">Add item</a> · <a href="/inventory/import">Import</a>
+		<a class="textlink" href="/inventory/new">Add item</a> ·
+		<a class="textlink" href="/inventory/import">Import</a>
 	</p>
 {:else if data.items.length === 0}
 	<p>{data.archived && !data.q ? 'No archived items.' : 'No items match.'}</p>

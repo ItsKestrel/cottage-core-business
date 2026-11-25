@@ -125,5 +125,5 @@
 	</details>
 
 	<button type="submit">Add item</button>
-	<a href="/inventory">Cancel</a>
+	<a class="textlink" href="/inventory">Cancel</a>
 </form>
