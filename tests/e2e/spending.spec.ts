@@ -216,9 +216,9 @@ test('correcting an expense replaces it and keeps stock right', async ({ page })
 	await page.goto(costcoUrl);
 	await page.getByRole('link', { name: 'Correct this expense' }).click();
 
-	await expect(
-		page.getByText(/Correcting the expense from .+ at Costco\. Saving replaces it\./)
-	).toBeVisible();
+	await expect(page.getByText('Correcting the expense from')).toContainText(
+		'at Costco. Saving replaces it.'
+	);
 	await expect(page.getByLabel('Paid to')).toHaveValue('Costco');
 	await expect(page.getByLabel('Date')).toHaveValue(costcoDate);
 	const amount = page.getByLabel('Amount', { exact: true }).first();

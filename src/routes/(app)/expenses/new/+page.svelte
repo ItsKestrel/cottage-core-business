@@ -33,6 +33,9 @@
 		}
 	}
 
+	// Bound, so a date typed before the page's script loads survives hydration.
+	// svelte-ignore state_referenced_locally
+	let spentOn = $state(start?.spentOn || data.today);
 	let amount = $state(start?.amount ?? '');
 	let payee = $state(start?.payee ?? '');
 	let committedPayee = $state(start?.payee ?? '');
@@ -130,13 +133,7 @@
 
 	<label>
 		Date
-		<input
-			name="spentOn"
-			type="date"
-			max={data.today}
-			required
-			value={v?.spentOn || data.prefill?.spentOn || data.today}
-		/>
+		<input name="spentOn" type="date" max={data.today} required bind:value={spentOn} />
 	</label>
 	{#if form?.fields?.spentOn}<p role="alert">{form.fields.spentOn}</p>{/if}
 
