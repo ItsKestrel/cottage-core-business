@@ -1,4 +1,4 @@
-import { formatMoney } from '../../src/lib/money';
+import { formatMoney, formatUnitPrice } from '../../src/lib/money';
 import { businessDate, monthLabel, relativeTime } from '../../src/lib/dates';
 
 describe('formatMoney', () => {
@@ -41,5 +41,17 @@ describe('relativeTime', () => {
 	});
 	it('treats future timestamps as just now', () => {
 		expect(relativeTime(now + 5000, now)).toBe('just now');
+	});
+});
+
+describe('formatUnitPrice', () => {
+	it('rounds to cents from 10 cents up and keeps sub-cent precision below', () => {
+		expect(formatUnitPrice(0.1764, 'USD')).toBe('$0.0018');
+		expect(formatUnitPrice(22.05, 'USD')).toBe('$0.22');
+		expect(formatUnitPrice(0, 'USD')).toBe('$0.00');
+		expect(formatUnitPrice(5, 'USD')).toBe('$0.05');
+		expect(formatUnitPrice(80, 'USD')).toBe('$0.80');
+		expect(formatUnitPrice(12345.6, 'USD')).toBe('$123.46');
+		expect(formatUnitPrice(-12345.6, 'USD')).toBe('-$123.46');
 	});
 });

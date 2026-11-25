@@ -9,6 +9,14 @@ describe('placeholder [section] load', () => {
 		expect(run('orders')).toEqual({ title: 'Orders' });
 		expect(run('batches-new')).toEqual({ title: 'Record batch' });
 	});
+	it('no longer treats inventory as a placeholder', () => {
+		try {
+			run('inventory');
+			expect.unreachable();
+		} catch (e) {
+			expect(isHttpError(e) && e.status).toBe(404);
+		}
+	});
 	it('throws 404 for unknown params', () => {
 		for (const bad of ['nope', 'toString', '__proto__']) {
 			try {

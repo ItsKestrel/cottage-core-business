@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
-import { getDb } from '../../../lib/server/db';
+import { getDb, type AppDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
+import { recomputeAll } from '../../../lib/server/inventory/ledger';
 import { getSettings, updateSettings } from '../../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -18,14 +19,22 @@ export const actions: Actions = {
 	default: async ({ request }) => {
 		const data = await request.formData();
 		const minutes = str(data, 'autoLockMinutes').trim();
+		const window = str(data, 'costWindow').trim();
 		const values = {
 			businessName: str(data, 'businessName'),
 			currency: str(data, 'currency').trim().toUpperCase(),
 			timezone: str(data, 'timezone'),
-			autoLockMinutes: minutes === '' ? NaN : Number(minutes)
+			autoLockMinutes: minutes === '' ? NaN : Number(minutes),
+			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window)
 		};
 		try {
-			updateSettings(getDb(), values);
+			// One transaction, so a failed recompute leaves the old setting in place.
+			getDb().transaction((tx) => {
+				const db = tx as unknown as AppDb;
+				const before = getSettings(db)?.costWindow;
+				const after = updateSettings(db, values).costWindow;
+				if (before !== after) recomputeAll(db);
+			});
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;

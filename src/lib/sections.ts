@@ -3,7 +3,6 @@ export const sections: Record<string, string> = {
 	recipes: 'Recipes',
 	prep: 'Prep',
 	batches: 'Batches',
-	inventory: 'Inventory',
 	sales: 'Sales',
 	expenses: 'Expenses',
 	calendar: 'Calendar',

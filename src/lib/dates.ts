@@ -26,3 +26,21 @@ export function relativeTime(then: number, now: number): string {
 	const days = Math.floor(hours / 24);
 	return `${days} ${days === 1 ? 'day' : 'days'} ago`;
 }
+
+/** UTC ms for local noon on a calendar date in the given time zone (avoids midnight/DST edges). */
+export function localNoonUtc(year: number, month: number, day: number, timeZone: string): number {
+	const guess = Date.UTC(year, month - 1, day, 12);
+	const p = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric'
+	}).formatToParts(new Date(guess));
+	const g = (t: string) => Number(p.find((x) => x.type === t)!.value);
+	const asUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second'));
+	return guess - (asUtc - guess);
+}

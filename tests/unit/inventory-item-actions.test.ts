@@ -1,0 +1,222 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createOwner } from '../../src/lib/server/users';
+import { sql } from 'drizzle-orm';
+import { stockMovements } from '../../src/lib/server/db/schema';
+import { createItem, getItem } from '../../src/lib/server/inventory/items';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions, load } from '../../src/routes/(app)/inventory/[id]/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+
+function form(values: Record<string, string>) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return new Request('http://localhost/x', { method: 'POST', body: fd });
+}
+
+let ownerId: string;
+let itemId: string;
+beforeEach(async () => {
+	db = openDb(':memory:');
+	ownerId = (
+		await createOwner(db, {
+			username: 'quinn',
+			displayName: 'Quinn',
+			password: 'password123',
+			pin: '1234',
+			businessName: 'Quinn Bakes',
+			currency: 'USD',
+			timezone: 'UTC'
+		})
+	).id;
+	itemId = createItem(db, {
+		name: 'Sugar',
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'lb'
+	}).id;
+});
+
+const act = (name: string, values: Record<string, string>, id = itemId) =>
+	(actions[name] as unknown as Fn)({
+		request: form(values),
+		params: { id },
+		locals: { user: { id: ownerId } }
+	});
+const page = async (query = '', id = itemId) =>
+	(load as unknown as Fn)({
+		params: { id },
+		url: new URL('http://localhost/inventory/' + id + query)
+	});
+/** Purchases ordered by time need distinct millisecond timestamps. */
+const tick = () => new Promise((r) => setTimeout(r, 3));
+const opening = (over: Record<string, string> = {}) =>
+	act('opening', { qty: '10', unit: 'lb', cost: '0.80', ...over });
+const saveValues = (over: Record<string, string> = {}) => ({
+	name: 'Sugar',
+	kind: 'ingredient',
+	category: '',
+	dimension: 'mass',
+	displayUnit: 'lb',
+	gramsPerCup: '',
+	gramsPerEach: '',
+	minimum: '',
+	costWindow: '',
+	...over
+});
+
+describe('item detail', () => {
+	it('404s for an unknown id', async () => {
+		await expect(page('', 'nope')).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('rejects cups on a mass item without density', async () => {
+		const r = await opening({ qty: '2', unit: 'cup' });
+		expect(r.status).toBe(400);
+		expect(r.data.action).toBe('opening');
+		expect(r.data.fields.unit).toMatch(/1 cup weighs/);
+	});
+
+	it('averages opening and set-cost purchases, newest first', async () => {
+		await opening();
+		await tick();
+		await act('setCost', { cost: '1.00' });
+		const d = await page();
+		expect(d.item.costText).toBe('$0.90 / lb');
+		expect(d.costExplanation).toBe('$0.90 / lb, average of the last 2 purchases');
+		expect(d.movements).toHaveLength(2);
+		expect(d.movements[0].type).toBe('Cost set by hand');
+		expect(d.movements[1].type).toBe('Opening stock');
+		expect(d.dimensionLocked).toBe(true);
+		expect(d.costBasis).toHaveLength(2);
+	});
+
+	it('does not round per-unit costs before converting', async () => {
+		await opening({ qty: '1', unit: 'oz', cost: '0.045' });
+		const row = getItem(db, itemId)!;
+		expect(row.avgCostCentsPerBase).toBeCloseTo(4.5 / 28.349523125, 10);
+	});
+
+	it('save with the cost window changes the average', async () => {
+		await opening();
+		await tick();
+		await act('setCost', { cost: '1.00' });
+		const r = await act('save', saveValues({ costWindow: '1' }));
+		expect(r?.status).toBeUndefined();
+		const d = await page();
+		expect(d.item.costText).toBe('$1.00 / lb');
+		expect(d.costExplanation).toBe('$1.00 / lb, average of the last purchase');
+		expect(d.edit.costWindow).toBe('1');
+	});
+
+	it('void needs a reason, then restores the cost and shows voided rows on request', async () => {
+		await opening();
+		await tick();
+		await act('setCost', { cost: '1.00' });
+		const id = (await page()).movements[0].id;
+		const bad = await act('void', { id, reason: '  ' });
+		expect(bad.status).toBe(400);
+		expect(bad.data.fields).toHaveProperty('reason');
+		await act('void', { id, reason: 'typo' });
+		const d = await page();
+		expect(d.item.costText).toBe('$0.80 / lb');
+		expect(d.movements).toHaveLength(1);
+		const all = await page('?voided=1');
+		expect(all.movements).toHaveLength(2);
+		expect(all.movements.find((m: any) => m.voided)).toMatchObject({ voidReason: 'typo' });
+	});
+
+	it('adds and archives packages, and archives the item', async () => {
+		await act('addPackage', { size: '25', unit: 'lb', label: '' });
+		let d = await page();
+		expect(d.packages.map((p: any) => p.label)).toEqual(['25 lb']);
+		await act('archivePackage', { id: d.packages[0].id });
+		d = await page();
+		expect(d.packages).toHaveLength(0);
+		await act('archive', {});
+		expect((await page()).item.archived).toBe(true);
+		await act('restore', {});
+		expect((await page()).item.archived).toBe(false);
+	});
+
+	it('shows cost in every usable unit', async () => {
+		await act('save', saveValues({ gramsPerCup: '125' }));
+		await opening();
+		const d = await page();
+		expect(d.edit.gramsPerCup).toBe('125');
+		const by = Object.fromEntries(d.costPerUnit.map((c: any) => [c.unit, c.text]));
+		expect(by.cup).toBe('$0.22 / cup');
+		expect(by.g).toBe('$0.0018 / g');
+		expect(by.lb).toBe('$0.80 / lb');
+	});
+
+	it('refuses to change dimension after movements', async () => {
+		await opening();
+		const r = await act('save', saveValues({ dimension: 'count', displayUnit: 'each' }));
+		expect(r.status).toBe(400);
+		expect(r.data.action).toBe('save');
+		expect(r.data.fields).toHaveProperty('dimension');
+	});
+
+	it('locks the dimension in the form once a package exists', async () => {
+		expect((await page()).dimensionLocked).toBe(false);
+		await act('addPackage', { size: '5', unit: 'lb' });
+		expect((await page()).dimensionLocked).toBe(true);
+		const r = await act('save', saveValues({ dimension: 'count', displayUnit: 'each' }));
+		expect(r.status).toBe(400);
+		expect(r.data.fields).toHaveProperty('dimension');
+	});
+
+	it('rejects an opening date in the future', async () => {
+		const r = await opening({ date: '2999-01-01' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.occurredAt).toBe("Date can't be in the future");
+		expect(getItem(db, itemId)!.onHandBase).toBe(0);
+	});
+
+	it('stores a chosen opening date as local noon in the business time zone', async () => {
+		db.run(sql`update settings set timezone = 'America/New_York'`);
+		await opening({ date: '2026-01-15' });
+		const d = await page();
+		expect(d.movements[0].date).toBe('Jan 15, 2026');
+		const row = db.select().from(stockMovements).get()!;
+		expect(row.occurredAt).toBe(Date.UTC(2026, 0, 15, 17));
+		expect((await opening({ date: '2026-02-30' })).data.fields).toHaveProperty('occurredAt');
+	});
+
+	it('rejects a bad density without saving anything', async () => {
+		await act('save', saveValues({ gramsPerCup: '125' }));
+		const r = await act('save', saveValues({ name: 'Renamed', gramsPerCup: 'abc', minimum: '5' }));
+		expect(r.status).toBe(400);
+		expect(r.data.fields).toHaveProperty('gramsPerCup');
+		const item = getItem(db, itemId)!;
+		expect(item.name).toBe('Sugar');
+		expect(item.minimumBase).toBeNull();
+		expect(item.gramsPerMl).not.toBeNull();
+	});
+
+	it('will not void a movement or archive a package of another item', async () => {
+		const other = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		}).id;
+		await act('opening', { qty: '1', unit: 'lb', cost: '1' }, other);
+		await act('addPackage', { size: '5', unit: 'lb', label: '' }, other);
+		const od = await page('', other);
+		const v = await act('void', { id: od.movements[0].id, reason: 'x' });
+		expect(v.status).toBe(400);
+		expect(v.data.fields).toHaveProperty('id');
+		const a = await act('archivePackage', { id: od.packages[0].id });
+		expect(a.status).toBe(400);
+		expect((await page('', other)).movements).toHaveLength(1);
+		expect((await page('', other)).packages).toHaveLength(1);
+	});
+});
