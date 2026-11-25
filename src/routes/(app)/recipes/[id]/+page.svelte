@@ -198,6 +198,7 @@
 	h1 {
 		margin-bottom: 0.25rem;
 		overflow-wrap: anywhere;
+		font-family: var(--font-recipe);
 	}
 	h2 {
 		font-size: 1.15rem;
@@ -239,6 +240,7 @@
 		width: 100%;
 	}
 	.rows {
+		font-family: var(--font-recipe);
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -251,6 +253,9 @@
 		padding: 0.4rem 0;
 		border-bottom: 1px solid var(--border);
 		overflow-wrap: anywhere;
+	}
+	.money {
+		font-family: system-ui, sans-serif;
 	}
 	.money,
 	.cost dd {

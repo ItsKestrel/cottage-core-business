@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -10,7 +10,18 @@ async function signIn(page: Page, username: string, password: string) {
 	await expect(page).not.toHaveURL(/\/login/);
 }
 
-const ingredient = (page: Page, n: number) => page.getByRole('group', { name: `Ingredient ${n}` });
+const ingredient = (page: Page, n: number) =>
+	page.getByRole('group', { name: `Ingredient ${n}`, exact: true });
+const itemCell = (row: Locator) => row.getByRole('combobox', { name: 'Item', exact: true });
+const containerCell = (row: Locator) =>
+	row.getByRole('combobox', { name: 'Container', exact: true });
+
+/** Types the start of an item's name into a row's Item cell and picks it from the list. */
+async function pickItem(row: Locator, name: string) {
+	await itemCell(row).fill(name.slice(0, 4));
+	await row.getByRole('option', { name, exact: true }).click();
+	await expect(itemCell(row)).toHaveValue(name);
+}
 const summary = (page: Page) => page.getByRole('status', { name: 'Recipe cost' });
 const beforeYouBake = (page: Page) => page.getByRole('region', { name: 'Before you bake' });
 const FLOUR_CUP = 'Flour, all-purpose: Add how much 1 cup weighs to use volume units for this item';
@@ -39,9 +50,7 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 	await page.getByLabel('Container 1 name').fill('Dry mix');
 
 	const flour = ingredient(page, 1);
-	await flour
-		.getByRole('combobox', { name: 'Item', exact: true })
-		.selectOption({ label: 'Flour, all-purpose' });
+	await pickItem(flour, 'Flour, all-purpose');
 	await flour.getByLabel('Amount').fill('500');
 	await flour.getByRole('combobox', { name: 'Unit' }).selectOption('g');
 	await flour
@@ -50,7 +59,7 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 
 	await page.getByRole('button', { name: 'Add ingredient' }).click();
 	const sugar = ingredient(page, 2);
-	await sugar.getByRole('combobox', { name: 'Item', exact: true }).selectOption({ label: 'Sugar' });
+	await pickItem(sugar, 'Sugar');
 	await sugar.getByLabel('Amount').fill('200');
 	await sugar.getByRole('combobox', { name: 'Unit' }).selectOption('g');
 	await sugar
@@ -64,9 +73,7 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 
 	await page.getByRole('button', { name: 'Add ingredient' }).click();
 	const chips = ingredient(page, 3);
-	await chips
-		.getByRole('combobox', { name: 'Item', exact: true })
-		.selectOption({ label: 'Chocolate chips' });
+	await pickItem(chips, 'Chocolate chips');
 	await chips.getByLabel('Amount').fill('12');
 	await chips.getByRole('combobox', { name: 'Unit' }).selectOption('oz');
 	await expect(
@@ -92,6 +99,95 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 		page.getByRole('link', { name: 'Chocolate chip cookie', exact: true })
 	).toBeVisible();
 	await expect(page.getByText('$5.45')).toBeVisible();
+});
+
+test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	const first = ingredient(page, 1);
+	await first.getByLabel('Amount').focus();
+	await page.keyboard.type('500');
+	await page.keyboard.press('Tab');
+	const unit = first.getByRole('combobox', { name: 'Unit' });
+	await expect(unit).toBeFocused();
+	await unit.press('g');
+	await expect(unit).toHaveValue('g');
+	await page.keyboard.press('Tab');
+	await expect(itemCell(first)).toBeFocused();
+	await page.keyboard.type('Flou');
+	// Typing highlights the first match (Task 3 ruling), so Enter alone picks it;
+	// ArrowDown here would move to "Add 'Flou' as a new item".
+	await expect(page.getByRole('option', { name: 'Flour, all-purpose' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await page.keyboard.press('Enter');
+	await expect(itemCell(first)).toHaveValue('Flour, all-purpose');
+	// Enter picked the suggestion: no new row, and focus stays on this row.
+	await expect(ingredient(page, 2)).toHaveCount(0);
+	await expect(itemCell(first)).toBeFocused();
+	// The unit typed before the item is kept, since flour can use it.
+	await expect(unit).toHaveValue('g');
+
+	await page.keyboard.press('Tab');
+	await expect(containerCell(first)).toBeFocused();
+	await page.keyboard.press('Enter');
+	const second = ingredient(page, 2);
+	await expect(second).toBeVisible();
+	await expect(second.getByLabel('Amount')).toBeFocused();
+	await page.keyboard.type('200');
+	await expect(second.getByLabel('Amount')).toHaveValue('200');
+	// round(500 * 499 / 2267.96) = 110
+	await expect(summary(page)).toContainText('Batch cost');
+	await expect(summary(page)).toContainText('$1.10');
+	await expect(first.getByText('$1.10')).toBeVisible();
+});
+
+test('containers are assigned from the badge and removing one sends its rows to during baking', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	const [one, two, three] = [1, 2, 3].map((n) => containerCell(ingredient(page, n)));
+
+	await one.selectOption({ label: 'New container...' });
+	await expect(page.getByLabel('Container 1 name')).toBeFocused();
+	await page.getByLabel('Container 1 name').fill('Dry mix');
+	await expect(one.locator('option:checked')).toHaveText('1: Dry mix');
+	await two.selectOption({ label: '1: Dry mix' });
+
+	await page.getByRole('button', { name: 'Add container' }).click();
+	await page.getByLabel('Container 2 name').fill('Sugar');
+	await three.selectOption({ label: '2: Sugar' });
+
+	await page.getByRole('button', { name: 'Remove container 1' }).click();
+	await expect(one.locator('option:checked')).toHaveText('During baking');
+	await expect(two.locator('option:checked')).toHaveText('During baking');
+	// The one left renumbers, and its row follows.
+	await expect(page.getByLabel('Container 1 name')).toHaveValue('Sugar');
+	await expect(page.getByLabel('Container 2 name')).toHaveCount(0);
+	await expect(three.locator('option:checked')).toHaveText('1: Sugar');
+});
+
+test('typed text that matches an item picks it, and anything else becomes a new item', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	const first = ingredient(page, 1);
+	await itemCell(first).fill('sugar');
+	await itemCell(first).press('Tab');
+	await expect(itemCell(first)).toHaveValue('Sugar');
+	await expect(first.getByText('New item', { exact: true })).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	const second = ingredient(page, 2);
+	await itemCell(second).fill('Vanila');
+	await itemCell(second).press('Tab');
+	await expect(itemCell(second)).toHaveValue('Vanila');
+	await expect(second.getByText('New item', { exact: true })).toBeVisible();
 });
 
 test('a unit with no conversion yet saves with a warning, and adding it clears the warning', async ({
@@ -156,10 +252,9 @@ test('a recipe can use an ingredient you have not bought yet', async ({ page }) 
 	await page.getByLabel('Name', { exact: true }).fill('Almond cookies');
 	await page.getByLabel('Makes how many (yield)').fill('12');
 	const line = ingredient(page, 1);
-	await line
-		.getByRole('combobox', { name: 'Item', exact: true })
-		.selectOption({ label: 'New item...' });
-	await line.getByLabel('New item name').fill('Almond extract');
+	await itemCell(line).fill('Almond extract');
+	await line.getByRole('option', { name: "Add 'Almond extract' as a new item" }).click();
+	await expect(line.getByText('New item', { exact: true })).toBeVisible();
 	await line.getByLabel('Amount').fill('1');
 	await line.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
 	await expect(line.locator('.warning')).toContainText(
@@ -255,9 +350,7 @@ test('an ingredient with no cost marks the cost incomplete', async ({ page }) =>
 	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await page.getByRole('button', { name: 'Add ingredient' }).click();
 	const vanilla = ingredient(page, 4);
-	await vanilla
-		.getByRole('combobox', { name: 'Item', exact: true })
-		.selectOption({ label: 'Vanilla' });
+	await pickItem(vanilla, 'Vanilla');
 	await vanilla.getByLabel('Amount').fill('1');
 	await vanilla.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
 	await expect(

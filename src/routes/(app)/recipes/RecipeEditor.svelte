@@ -101,6 +101,39 @@
 		}
 		return out;
 	}
+
+	/**
+	 * The unit a typed prefix means: an exact label first, so "g" is grams and not "gal", then the
+	 * first label that starts with it. Case is ignored. Null when nothing matches.
+	 */
+	export function unitTypeahead(
+		typed: string,
+		units: { id: string; label: string }[]
+	): string | null {
+		const t = typed.toLowerCase();
+		if (!t) return null;
+		const exact = units.find((u) => u.label.toLowerCase() === t);
+		return (exact ?? units.find((u) => u.label.toLowerCase().startsWith(t)))?.id ?? null;
+	}
+
+	export type ContainerOption = {
+		value: string;
+		label: string;
+		number?: number;
+		kind?: 'oven' | 'new';
+	};
+
+	/** The container badge's choices: each container by number, then during baking, then a new one. */
+	export function containerOptions(containers: { key: string; name: string }[]): ContainerOption[] {
+		return [
+			...containers.map((c, i) => {
+				const name = c.name.trim();
+				return { value: c.key, label: name ? `${i + 1}: ${name}` : `${i + 1}`, number: i + 1 };
+			}),
+			{ value: '', label: 'During baking', kind: 'oven' },
+			{ value: NEW, label: 'New container...', kind: 'new' }
+		];
+	}
 </script>
 
 <script lang="ts">
@@ -116,6 +149,10 @@
 	import { parseAmount } from '../../../lib/amount';
 	import { formatMoney, parseMoney } from '../../../lib/money';
 	import { UNITS } from '../../../lib/units';
+	import { gridKeys } from '../../../lib/grid-keys';
+	import type { MatchOption } from '../../../lib/item-match';
+	import ItemCombobox from '../../../lib/components/ItemCombobox.svelte';
+	import ContainerBadge from '../../../lib/components/ContainerBadge.svelte';
 
 	type Props = {
 		items: EditorItem[];
@@ -189,10 +226,25 @@
 	const recipeJson = $derived(JSON.stringify(draft));
 
 	const itemById = $derived(new Map(items.map((i) => [i.id, i])));
-	const ingredients = $derived(items.filter((i) => i.kind === 'ingredient'));
-	const packagingItems = $derived(items.filter((i) => i.kind === 'packaging'));
-	const supplyItems = $derived(items.filter((i) => i.kind === 'supply'));
-	const itemLabel = (i: EditorItem) => (i.archived ? `${i.name} (archived)` : i.name);
+	const ingredientLines = $derived(lines.filter((l): l is ItemLine => l.kind === 'ingredient'));
+	const packagingLines = $derived(lines.filter((l): l is ItemLine => l.kind === 'packaging'));
+	const extraLines = $derived(lines.filter((l): l is ExtraLine => l.kind === 'extra'));
+	const ctrOptions = $derived(containerOptions(containers));
+
+	const GROUP = { ingredient: undefined, packaging: 'Packaging', supply: 'Supplies' } as const;
+	const toOption = (i: EditorItem): MatchOption => ({
+		id: i.id,
+		label: i.name,
+		group: GROUP[i.kind],
+		note: i.archived ? '(archived)' : undefined
+	});
+	/** The item cell's choices. Archived items show only on a row that already uses them. */
+	function itemOptions(l: ItemLine): MatchOption[] {
+		const kinds = l.kind === 'ingredient' ? ['ingredient'] : ['packaging', 'supply'];
+		return items
+			.filter((i) => kinds.includes(i.kind) && (!i.archived || i.id === l.itemId))
+			.map(toOption);
+	}
 
 	/** Convertible units first; the rest need a conversion. A new item can use any unit. */
 	function unitGroups(l: ItemLine) {
@@ -209,15 +261,41 @@
 		if (select) el?.select();
 	}
 
-	function pickItem(l: ItemLine, value: string) {
-		l.itemId = value;
-		if (value === NEW) {
-			focus(`line-${l.key}-name`);
-			return;
+	// Rows whose unit the owner chose (or that came saved). Amount and unit come before the item
+	// in the grid, so picking an item keeps a chosen unit the item can use without a conversion.
+	const unitChosen = new Set<string>((s?.lines ?? []).map((l) => l.key));
+
+	function setUnit(l: ItemLine, value: string) {
+		l.unit = value;
+		unitChosen.add(l.key);
+	}
+
+	let unitTyped = '';
+	let unitTypedAt = 0;
+	/** Typing in a closed unit select: "g" picks grams (a native select would cycle to "gal"). */
+	function unitKeydown(l: ItemLine, e: KeyboardEvent & { currentTarget: HTMLSelectElement }) {
+		if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1) return;
+		if (e.key === ' ') return;
+		if (e.timeStamp - unitTypedAt > 1000) unitTyped = '';
+		unitTypedAt = e.timeStamp;
+		const units = [...e.currentTarget.options].map((o) => ({ id: o.value, label: o.label }));
+		let id = unitTypeahead(unitTyped + e.key, units);
+		if (id) unitTyped += e.key;
+		else {
+			unitTyped = e.key;
+			id = unitTypeahead(e.key, units);
 		}
+		if (!id) return;
+		e.preventDefault();
+		setUnit(l, id);
+	}
+
+	/** Called after the item cell set `itemId`. A new item keeps the unit. */
+	function pickItem(l: ItemLine, value: string) {
 		const item = itemById.get(value);
-		if (item) l.unit = item.displayUnit;
-		if (value) focus(`line-${l.key}-amount`);
+		if (!item) return;
+		const usable = item.unitOptions.some((u) => u.id === l.unit);
+		if (!unitChosen.has(l.key) || !usable) l.unit = item.displayUnit;
 	}
 
 	function addContainer(): string {
@@ -235,6 +313,8 @@
 		const key = containers[i].key;
 		for (const l of lines) if (l.kind === 'ingredient' && l.container === key) l.container = '';
 		containers.splice(i, 1);
+		const next = containers[i] ?? containers[i - 1];
+		focus(next ? `container-${next.key}` : 'add-container');
 	}
 
 	function pickProduct(value: string) {
@@ -247,19 +327,44 @@
 		if (productId === NEW && !productNameTyped) productName = name;
 	}
 
-	function addLine(kind: Line['kind']) {
+	const firstCell = (l: Line) => `line-${l.key}-${l.kind === 'extra' ? 'description' : 'amount'}`;
+
+	function pushLine(kind: Line['kind']): Line {
 		const l: Line =
 			kind === 'extra'
 				? { key: newKey('n'), kind: 'extra', description: '', cost: '', per: 'batch' }
 				: blankItemLine(kind);
 		lines.push(l);
-		focus(`line-${l.key}-${kind === 'extra' ? 'description' : 'item'}`);
+		return l;
+	}
+
+	function addLine(kind: Line['kind']) {
+		focus(firstCell(pushLine(kind)));
 	}
 
 	function removeLine(key: string) {
 		const i = lines.findIndex((l) => l.key === key);
 		if (i >= 0) lines.splice(i, 1);
 	}
+
+	/** The remove button: focus moves to the row that took its place, else the one above. */
+	function removeRow(section: Line[], n: number) {
+		const key = section[n]?.key;
+		if (!key) return;
+		const next = section[n + 1] ?? section[n - 1];
+		const kind = section[n].kind;
+		removeLine(key);
+		focus(next ? firstCell(next) : `add-${kind}`);
+	}
+
+	/** gridKeys handlers for one section; the action moves focus itself. */
+	const keysFor = (kind: Line['kind'], section: () => Line[]) => ({
+		onAddRow: () => void pushLine(kind),
+		onRemoveRow: (row: number) => {
+			const key = section()[row]?.key;
+			if (key) removeLine(key);
+		}
+	});
 
 	// ---- Live costing and warnings, from the same math the server uses ----
 
@@ -373,9 +478,26 @@
 		return [...own, ...short].map((w) => w.message);
 	}
 
+	/** A row's cost cell: its share of the batch, "No cost yet", or "-" while incomplete. */
+	function costText(key: string): string {
+		const v = live.byKey.get(key);
+		if (!v || v.cost.kind === 'extra') return '-';
+		if (!v.cost.hasCost || v.cost.qtyBase === null) return 'No cost yet';
+		return money(costRecipe([v.cost], live.y).lineCents[0]);
+	}
+
 	const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
-	const containerLabel = (i: number, c: { name: string }) =>
-		`${i + 1}: ${c.name.trim() || 'Unnamed'}`;
+	const badgeFill = (n: number) => `var(--badge-${((n - 1) % 8) + 1})`;
+	const errId = (key: string, field: string) => `err-${key}-${field}`;
+	/** The ids of a row's errors for the given fields, for aria-describedby. */
+	function describedBy(key: string, ...fields: string[]): string | undefined {
+		return (
+			fields
+				.filter((f) => err(key, f))
+				.map((f) => errId(key, f))
+				.join(' ') || undefined
+		);
+	}
 </script>
 
 <form
@@ -402,234 +524,201 @@
 	}}
 >
 	<input type="hidden" name="recipeJson" value={recipeJson} />
-	{#if fields?.form}<p role="alert">{fields.form}</p>{/if}
 
-	<label>
-		Name
-		<input autocomplete="off" required bind:value={name} oninput={typedName} />
-	</label>
-	{#if fields?.name}<p role="alert">{fields.name}</p>{/if}
+	<div class="basics">
+		{#if fields?.form}<p role="alert">{fields.form}</p>{/if}
+		<label class="title">
+			Name
+			<input autocomplete="off" required bind:value={name} oninput={typedName} />
+		</label>
+		{#if fields?.name}<p role="alert">{fields.name}</p>{/if}
 
-	<label>
-		Makes how many (yield)
-		<input inputmode="numeric" autocomplete="off" bind:value={yieldCount} />
-	</label>
-	{#if fields?.yieldCount}<p role="alert">{fields.yieldCount}</p>{/if}
-
-	<label>
-		Makes product
-		<select bind:value={() => productId, pickProduct}>
-			<option value="">None</option>
-			{#each products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-			<option value={NEW}>New product...</option>
-		</select>
-	</label>
-	{#if productId === NEW}
-		<div class="pair">
-			<label>
-				Product name
-				<input
-					id="new-product-name"
-					autocomplete="off"
-					bind:value={productName}
-					oninput={() => (productNameTyped = true)}
-				/>
-			</label>
-			<label>
-				Price
-				<input
-					inputmode="decimal"
-					autocomplete="off"
-					placeholder="0.00"
-					bind:value={productPrice}
-				/>
-			</label>
-		</div>
-	{/if}
-	{#if fields?.product}<p role="alert">{fields.product}</p>{/if}
-
-	<section aria-labelledby="containers-h">
-		<h2 id="containers-h">Prep containers</h2>
-		<p class="hint">Ingredients you measure ahead go in numbered containers.</p>
-		{#each containers as c, i (c.key)}
-			<div class="container-row">
-				<label>
-					Container {i + 1} name
-					<input id="container-{c.key}" autocomplete="off" bind:value={c.name} />
-				</label>
-				<button type="button" class="alt" onclick={() => removeContainer(i)}>Remove</button>
-			</div>
-			{#if containerErrors[c.key]?.name}<p role="alert">{containerErrors[c.key].name}</p>{/if}
-		{/each}
-		<button type="button" class="alt add" onclick={addContainer}>Add container</button>
-	</section>
-
-	{#snippet itemFields(l: ItemLine)}
-		{@const g = unitGroups(l)}
 		<label>
-			Item
-			<select id="line-{l.key}-item" bind:value={() => l.itemId, (v) => pickItem(l, v)}>
-				<option value="" disabled>Choose an item</option>
-				{#if l.kind === 'ingredient'}
-					{#each ingredients as it (it.id)}<option value={it.id}>{itemLabel(it)}</option>{/each}
-				{:else}
-					{#if packagingItems.length}
-						<optgroup label="Packaging">
-							{#each packagingItems as it (it.id)}<option value={it.id}>
-									{itemLabel(it)}
-								</option>{/each}
-						</optgroup>
-					{/if}
-					{#if supplyItems.length}
-						<optgroup label="Supplies">
-							{#each supplyItems as it (it.id)}<option value={it.id}>{itemLabel(it)}</option>{/each}
-						</optgroup>
-					{/if}
-				{/if}
-				<option value={NEW}>New item...</option>
+			Makes how many (yield)
+			<input inputmode="numeric" autocomplete="off" bind:value={yieldCount} />
+		</label>
+		{#if fields?.yieldCount}<p role="alert">{fields.yieldCount}</p>{/if}
+
+		<label>
+			Makes product
+			<select bind:value={() => productId, pickProduct}>
+				<option value="">None</option>
+				{#each products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+				<option value={NEW}>New product...</option>
 			</select>
 		</label>
-		{#if l.itemId === NEW}
-			<label>
-				New item name
-				<input id="line-{l.key}-name" autocomplete="off" bind:value={l.newName} />
-			</label>
+		{#if productId === NEW}
+			<div class="pair">
+				<label>
+					Product name
+					<input
+						id="new-product-name"
+						autocomplete="off"
+						bind:value={productName}
+						oninput={() => (productNameTyped = true)}
+					/>
+				</label>
+				<label>
+					Price
+					<input
+						inputmode="decimal"
+						autocomplete="off"
+						placeholder="0.00"
+						bind:value={productPrice}
+					/>
+				</label>
+			</div>
 		{/if}
-		{#if err(l.key, 'item')}<p role="alert">{err(l.key, 'item')}</p>{/if}
-		<div class="pair">
-			<label>
-				Amount
-				<input
-					id="line-{l.key}-amount"
-					inputmode="decimal"
-					autocomplete="off"
-					bind:value={l.amount}
-				/>
-				{#if err(l.key, 'amount')}<span role="alert">{err(l.key, 'amount')}</span>{/if}
-			</label>
-			<label>
-				Unit
-				<select bind:value={l.unit}>
-					{#each g.ok as u (u.id)}<option value={u.id}>{u.label}</option>{/each}
-					{#if g.other.length}
-						<optgroup label="Needs a conversion">
-							{#each g.other as u (u.id)}<option value={u.id}>{u.label}</option>{/each}
-						</optgroup>
-					{/if}
-				</select>
-				{#if err(l.key, 'unit')}<span role="alert">{err(l.key, 'unit')}</span>{/if}
-			</label>
+		{#if fields?.product}<p role="alert">{fields.product}</p>{/if}
+	</div>
+
+	{#snippet removeIcon()}
+		<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+			<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.75" fill="none" />
+		</svg>
+	{/snippet}
+
+	{#snippet rowErrors(key: string)}
+		{#if lineErrors[key]}
+			<div class="row-errors">
+				{#each Object.entries(lineErrors[key]) as [field, message] (field)}
+					<p role="alert" id={errId(key, field)}>{message}</p>
+				{/each}
+			</div>
+		{/if}
+	{/snippet}
+
+	{#snippet amountUnit(l: ItemLine)}
+		{@const g = unitGroups(l)}
+		<div class="c amt">
+			<input
+				id="line-{l.key}-amount"
+				aria-label="Amount"
+				autocomplete="off"
+				data-grid-cell
+				aria-invalid={!!err(l.key, 'amount') || undefined}
+				aria-describedby={describedBy(l.key, 'amount')}
+				bind:value={l.amount}
+			/>
+		</div>
+		<div class="c unit">
+			<select
+				aria-label="Unit"
+				data-grid-cell
+				aria-invalid={!!err(l.key, 'unit') || undefined}
+				aria-describedby={describedBy(l.key, 'unit')}
+				bind:value={() => l.unit, (v) => setUnit(l, v)}
+				onkeydown={(e) => unitKeydown(l, e)}
+			>
+				{#each g.ok as u (u.id)}<option value={u.id}>{u.label}</option>{/each}
+				{#if g.other.length}
+					<optgroup label="Needs a conversion">
+						{#each g.other as u (u.id)}<option value={u.id}>{u.label}</option>{/each}
+					</optgroup>
+				{/if}
+			</select>
 		</div>
 	{/snippet}
 
-	{#snippet warnings(key: string)}
-		{#each lineWarnings(key) as w, i (i)}<p class="warning line-warning">{w}</p>{/each}
+	{#snippet itemCell(l: ItemLine)}
+		<div class="c item">
+			<span class="combo">
+				<ItemCombobox
+					id="line-{l.key}-item"
+					options={itemOptions(l)}
+					bind:value={l.itemId}
+					bind:newName={l.newName}
+					invalid={!!err(l.key, 'item')}
+					describedBy={describedBy(l.key, 'item')}
+					onpick={(v) => pickItem(l, v)}
+				/>
+			</span>
+			{#each lineWarnings(l.key) as w, i (i)}<span class="tag warning">{w}</span>{/each}
+		</div>
 	{/snippet}
 
-	<section aria-labelledby="ingredients-h">
-		<h2 id="ingredients-h">Ingredients</h2>
-		{#each lines as l, i (l.key)}
-			{#if l.kind === 'ingredient'}
-				<fieldset class="line">
-					<legend>
-						Ingredient {lines.slice(0, i + 1).filter((o) => o.kind === 'ingredient').length}
-					</legend>
-					{@render itemFields(l)}
-					<label>
-						Container
-						<select bind:value={() => l.container, (v) => pickContainer(l, v)}>
-							<option value="">During baking</option>
-							{#each containers as c, ci (c.key)}<option value={c.key}>
-									{containerLabel(ci, c)}
-								</option>{/each}
-							<option value={NEW}>New container...</option>
-						</select>
-					</label>
-					{#if err(l.key, 'container')}<p role="alert">{err(l.key, 'container')}</p>{/if}
-					{@render warnings(l.key)}
-					<button type="button" class="alt" onclick={() => removeLine(l.key)}>Remove</button>
-				</fieldset>
+	{#snippet perCell(l: ItemLine | ExtraLine)}
+		<div class="c per">
+			<select aria-label="Per" data-grid-cell bind:value={l.per}>
+				<option value="batch">per batch</option>
+				<option value="item">per item</option>
+			</select>
+		</div>
+	{/snippet}
+
+	{#snippet removeButton(label: string, section: Line[], n: number)}
+		<button type="button" class="rm" aria-label={label} onclick={() => removeRow(section, n)}>
+			{@render removeIcon()}<span class="rm-text">Remove</span>
+		</button>
+	{/snippet}
+
+	<section class="sheet ingredients" aria-labelledby="ingredients-h">
+		<div class="section-head">
+			<h2 id="ingredients-h">Ingredients</h2>
+			<div class="views" role="group" aria-label="Ingredients view">
+				<button type="button" aria-pressed="true">List</button>
+				<button type="button" aria-pressed="false" disabled>Grouped</button>
+			</div>
+		</div>
+
+		<div class="containers">
+			<span class="containers-label">Containers:</span>
+			{#each containers as c, i (c.key)}
+				<span class="chip">
+					<span class="dot" style:background={badgeFill(i + 1)} aria-hidden="true">{i + 1}</span>
+					<input
+						id="container-{c.key}"
+						aria-label="Container {i + 1} name"
+						autocomplete="off"
+						aria-invalid={!!containerErrors[c.key]?.name || undefined}
+						aria-describedby={containerErrors[c.key]?.name ? `err-${c.key}-name` : undefined}
+						bind:value={c.name}
+					/>
+					<button
+						type="button"
+						class="rm chip-rm"
+						aria-label="Remove container {i + 1}"
+						onclick={() => removeContainer(i)}
+					>
+						{@render removeIcon()}
+					</button>
+				</span>
+			{/each}
+			<button type="button" id="add-container" class="alt small" onclick={addContainer}>
+				Add container
+			</button>
+		</div>
+		{#each containers as c, i (c.key)}
+			{#if containerErrors[c.key]?.name}
+				<p role="alert" id="err-{c.key}-name">Container {i + 1}: {containerErrors[c.key].name}</p>
 			{/if}
 		{/each}
-		<button type="button" class="alt add" onclick={() => addLine('ingredient')}>
+
+		<div class="grid ing" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
+			<div class="cols" aria-hidden="true">
+				<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">Item</span>
+				<span class="ctr">Container</span><span class="cost">Cost</span>
+			</div>
+			{#each ingredientLines as l, n (l.key)}
+				<div class="row" role="group" aria-label="Ingredient {n + 1}" data-grid-row>
+					{@render amountUnit(l)}
+					{@render itemCell(l)}
+					<div class="c ctr">
+						<ContainerBadge
+							options={ctrOptions}
+							bind:value={() => l.container, (v) => pickContainer(l, v)}
+						/>
+					</div>
+					<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
+					{@render removeButton(`Remove ingredient ${n + 1}`, ingredientLines, n)}
+					{@render rowErrors(l.key)}
+				</div>
+			{/each}
+		</div>
+		<button type="button" id="add-ingredient" class="alt add" onclick={() => addLine('ingredient')}>
 			Add ingredient
 		</button>
 	</section>
-
-	<section aria-labelledby="packaging-h">
-		<h2 id="packaging-h">Packaging</h2>
-		{#each lines as l, i (l.key)}
-			{#if l.kind === 'packaging'}
-				<fieldset class="line">
-					<legend>
-						Packaging {lines.slice(0, i + 1).filter((o) => o.kind === 'packaging').length}
-					</legend>
-					{@render itemFields(l)}
-					<label>
-						Per
-						<select bind:value={l.per}>
-							<option value="batch">per batch</option>
-							<option value="item">per item</option>
-						</select>
-					</label>
-					{@render warnings(l.key)}
-					<button type="button" class="alt" onclick={() => removeLine(l.key)}>Remove</button>
-				</fieldset>
-			{/if}
-		{/each}
-		<button type="button" class="alt add" onclick={() => addLine('packaging')}>
-			Add packaging
-		</button>
-	</section>
-
-	<section aria-labelledby="extras-h">
-		<h2 id="extras-h">Extras</h2>
-		<p class="hint">Fixed costs like oven gas or electricity.</p>
-		{#each lines as l, i (l.key)}
-			{#if l.kind === 'extra'}
-				<fieldset class="line">
-					<legend>Extra {lines.slice(0, i + 1).filter((o) => o.kind === 'extra').length}</legend>
-					<label>
-						Description
-						<input id="line-{l.key}-description" autocomplete="off" bind:value={l.description} />
-					</label>
-					{#if err(l.key, 'description')}<p role="alert">{err(l.key, 'description')}</p>{/if}
-					<div class="pair">
-						<label>
-							Cost
-							<input
-								inputmode="decimal"
-								autocomplete="off"
-								placeholder="0.00"
-								bind:value={l.cost}
-							/>
-							{#if err(l.key, 'cost')}<span role="alert">{err(l.key, 'cost')}</span>{/if}
-						</label>
-						<label>
-							Per
-							<select bind:value={l.per}>
-								<option value="batch">per batch</option>
-								<option value="item">per item</option>
-							</select>
-						</label>
-					</div>
-					<button type="button" class="alt" onclick={() => removeLine(l.key)}>Remove</button>
-				</fieldset>
-			{/if}
-		{/each}
-		<button type="button" class="alt add" onclick={() => addLine('extra')}>Add extra</button>
-	</section>
-
-	<label>
-		Method
-		<textarea rows="6" bind:value={method}></textarea>
-		<small>One step per line</small>
-	</label>
-
-	<label>
-		Notes
-		<textarea rows="3" bind:value={notes}></textarea>
-	</label>
 
 	<div class="summary" role="status" aria-live="polite" aria-label="Recipe cost">
 		<dl>
@@ -650,6 +739,90 @@
 		{/if}
 	</div>
 
+	<section class="sheet packaging" aria-labelledby="packaging-h">
+		<h2 id="packaging-h">Packaging</h2>
+		<div class="grid pkg" use:gridKeys={keysFor('packaging', () => packagingLines)}>
+			{#if packagingLines.length}
+				<div class="cols" aria-hidden="true">
+					<span class="amt">Amount</span><span class="unit">Unit</span><span class="item">
+						Item
+					</span>
+					<span class="per">Per</span><span class="cost">Cost</span>
+				</div>
+			{/if}
+			{#each packagingLines as l, n (l.key)}
+				<div class="row" role="group" aria-label="Packaging {n + 1}" data-grid-row>
+					{@render amountUnit(l)}
+					{@render itemCell(l)}
+					{@render perCell(l)}
+					<div class="c cost"><span class="vh">Cost: </span>{costText(l.key)}</div>
+					{@render removeButton(`Remove packaging ${n + 1}`, packagingLines, n)}
+					{@render rowErrors(l.key)}
+				</div>
+			{/each}
+		</div>
+		<button type="button" id="add-packaging" class="alt add" onclick={() => addLine('packaging')}>
+			Add packaging
+		</button>
+	</section>
+
+	<section class="sheet extras" aria-labelledby="extras-h">
+		<h2 id="extras-h">Extras</h2>
+		<p class="hint">Fixed costs like oven gas or electricity.</p>
+		<div class="grid ext" use:gridKeys={keysFor('extra', () => extraLines)}>
+			{#if extraLines.length}
+				<div class="cols" aria-hidden="true">
+					<span class="desc">Description</span><span class="per">Per</span>
+					<span class="cost">Cost</span>
+				</div>
+			{/if}
+			{#each extraLines as l, n (l.key)}
+				<div class="row" role="group" aria-label="Extra {n + 1}" data-grid-row>
+					<div class="c desc">
+						<input
+							id="line-{l.key}-description"
+							aria-label="Description"
+							autocomplete="off"
+							data-grid-cell
+							aria-invalid={!!err(l.key, 'description') || undefined}
+							aria-describedby={describedBy(l.key, 'description')}
+							bind:value={l.description}
+						/>
+					</div>
+					{@render perCell(l)}
+					<div class="c cost">
+						<input
+							aria-label="Cost"
+							inputmode="decimal"
+							autocomplete="off"
+							placeholder="0.00"
+							data-grid-cell
+							aria-invalid={!!err(l.key, 'cost') || undefined}
+							aria-describedby={describedBy(l.key, 'cost')}
+							bind:value={l.cost}
+						/>
+					</div>
+					{@render removeButton(`Remove extra ${n + 1}`, extraLines, n)}
+					{@render rowErrors(l.key)}
+				</div>
+			{/each}
+		</div>
+		<button type="button" id="add-extra" class="alt add" onclick={() => addLine('extra')}>
+			Add extra
+		</button>
+	</section>
+
+	<label class="long">
+		Method
+		<textarea rows="6" bind:value={method}></textarea>
+		<small>One step per line</small>
+	</label>
+
+	<label class="long">
+		Notes
+		<textarea rows="3" bind:value={notes}></textarea>
+	</label>
+
 	<div class="submit">
 		<button type="submit" disabled={saving}>{saving ? 'Saving...' : submitLabel}</button>
 		<a class="textlink" href={cancelHref}>Cancel</a>
@@ -658,16 +831,36 @@
 
 <style>
 	.editor {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		max-width: 56rem;
+	}
+	.editor > * {
+		grid-column: 1;
+		min-width: 0;
+	}
+	.basics {
 		max-width: 32rem;
 	}
-	.editor input:not([type='hidden']),
-	.editor select,
-	.editor textarea {
+	.basics input,
+	.basics select,
+	.long textarea {
 		width: 100%;
 		max-width: 100%;
 	}
+	.long {
+		max-width: 40rem;
+	}
+	.title input {
+		font-family: var(--font-recipe);
+		font-size: 1.25rem;
+	}
 	h2 {
-		font-size: 1.1rem;
+		font-size: 0.8rem;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--accent);
 		margin: 1.25rem 0 0.5rem;
 	}
 	.hint,
@@ -675,17 +868,6 @@
 		display: block;
 		color: var(--text-dim);
 		margin: 0 0 0.5rem;
-	}
-	.line {
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		margin: 0 0 0.75rem;
-		padding: 0.5rem 0.75rem 0.75rem;
-		min-width: 0;
-	}
-	legend {
-		color: var(--text-dim);
-		padding: 0 0.25rem;
 	}
 	.pair {
 		display: grid;
@@ -695,37 +877,282 @@
 	.pair > * {
 		min-width: 0;
 	}
-	.container-row {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		align-items: end;
-		gap: 0.5rem;
-	}
-	.container-row button {
-		margin-bottom: 0.75rem;
-	}
 	.alt {
 		background: var(--accent-soft);
 		color: var(--text);
 	}
 	.add {
 		width: 100%;
+		margin-top: 0.5rem;
+	}
+	.vh {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	/* Section head: title and the List / Grouped switch. */
+	.section-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin: 1.25rem 0 0.5rem;
+	}
+	.section-head h2 {
+		margin: 0;
+	}
+	.views {
+		display: inline-flex;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		overflow: hidden;
+	}
+	.views button {
+		min-height: 32px;
+		padding: 0.2rem 0.8rem;
+		border-radius: 0;
+		background: transparent;
+		color: var(--text);
+		font-weight: 500;
+	}
+	.views button[aria-pressed='true'] {
+		background: var(--accent);
+		color: var(--accent-text);
+	}
+	.views button:disabled {
+		color: var(--text-dim);
+		cursor: default;
+	}
+
+	/* Containers strip. */
+	.containers {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem 0.75rem;
+		margin: 0 0 0.5rem;
+		font-size: 0.9rem;
+	}
+	.containers-label {
+		color: var(--text-dim);
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		max-width: 100%;
+	}
+	.dot {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		color: var(--badge-text);
+		font-size: 0.75rem;
+		font-weight: 700;
+	}
+	.chip input {
+		width: 9rem;
+		min-width: 0;
+		min-height: 32px;
+		padding: 0.2rem 0.4rem;
+	}
+	.small {
+		min-height: 32px;
+		padding: 0.2rem 0.75rem;
+		font-size: 0.9rem;
+	}
+
+	/* The grid. Each section sets its own columns and areas. */
+	.grid {
+		--cols: 4rem 4.75rem minmax(0, 1fr) 2.25rem 4.75rem 2rem;
+		--areas: 'amt unit item ctr cost rm' 'err err err err err err';
+		font-family: var(--font-recipe);
+	}
+	.grid.pkg {
+		--cols: 4rem 4.75rem minmax(0, 1fr) 6.5rem 4.75rem 2rem;
+		--areas: 'amt unit item per cost rm' 'err err err err err err';
+	}
+	.grid.ext {
+		--cols: minmax(0, 1fr) 6.5rem 6rem 2rem;
+		--areas: 'desc per cost rm' 'err err err err';
+	}
+	.cols,
+	.row {
+		display: grid;
+		grid-template-columns: var(--cols);
+		grid-template-areas: var(--areas);
+		column-gap: 0.4rem;
+		align-items: center;
+	}
+	.cols {
+		padding: 0 0 0.2rem;
+		border-bottom: 1px solid var(--border);
+		color: var(--text-dim);
+		font-family: system-ui, sans-serif;
+		font-size: 0.75rem;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	.cols .amt,
+	.cols .cost {
+		text-align: right;
+	}
+	.cols .ctr {
+		display: flex;
+		justify-content: center;
+		white-space: nowrap;
+	}
+	.row {
+		padding: 0.15rem 0;
+		border-bottom: 1px dashed var(--border);
+	}
+	.row:focus-within {
+		background: var(--surface-alt);
+	}
+	.amt {
+		grid-area: amt;
+	}
+	.unit {
+		grid-area: unit;
+	}
+	.item {
+		grid-area: item;
+	}
+	.ctr {
+		grid-area: ctr;
+	}
+	.per {
+		grid-area: per;
+	}
+	.cost {
+		grid-area: cost;
+	}
+	.desc {
+		grid-area: desc;
+	}
+	.c {
+		min-width: 0;
+	}
+	.c input,
+	.c select,
+	.c :global(input) {
+		width: 100%;
+		min-height: 36px;
+		padding: 0.2rem 0.4rem;
+		border-color: transparent;
+		background: transparent;
+	}
+	.c input:hover,
+	.c select:hover,
+	.c :global(input:hover),
+	.c input:focus,
+	.c select:focus,
+	.c :global(input:focus) {
+		border-color: var(--border);
+		background: var(--bg);
+	}
+	.c [aria-invalid='true'],
+	.c :global([aria-invalid='true']) {
+		border-color: var(--warn);
+	}
+	.amt input {
+		text-align: right;
+	}
+	.unit select {
+		color: var(--text-dim);
+	}
+	.item {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.2rem 0.4rem;
+	}
+	.combo {
+		flex: 1 1 9rem;
+		min-width: 0;
+	}
+	.tag.warning {
+		margin: 0;
+		padding: 0.05rem 0.4rem;
+		border: 0;
+		border-radius: 3px;
+		background: var(--warn-soft);
+		color: var(--warn);
+		font-family: system-ui, sans-serif;
+		font-size: 0.75rem;
+		line-height: 1.35;
+	}
+	.ctr {
+		display: flex;
+		justify-content: center;
+	}
+	.c.cost {
+		text-align: right;
+		color: var(--text-dim);
+		font-family: system-ui, sans-serif;
+		font-size: 0.85rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.ext .c.cost input {
+		text-align: right;
+		color: var(--text);
+	}
+	.rm {
+		grid-area: rm;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4rem;
+		min-height: 32px;
+		padding: 0.2rem;
+		background: transparent;
+		color: var(--text-dim);
+		opacity: 0;
+	}
+	.row:hover .rm,
+	.row:focus-within .rm,
+	.chip .rm,
+	.rm:focus-visible {
+		opacity: 1;
+	}
+	.rm:hover {
+		color: var(--warn);
+	}
+	.rm-text {
+		display: none;
+	}
+	.chip-rm {
+		width: 28px;
+		min-height: 28px;
+	}
+	.row-errors {
+		grid-area: err;
+		font-family: system-ui, sans-serif;
+		font-size: 0.9rem;
+	}
+	.row-errors p {
+		margin: 0.1rem 0 0.25rem;
 	}
 	[role='alert'] {
-		margin: -0.5rem 0 0.75rem;
-	}
-	label [role='alert'] {
-		display: block;
-		margin: 0.25rem 0 0;
-	}
-	.line-warning {
 		margin: 0 0 0.75rem;
 	}
+
+	/* Summary: below the ingredients; beside the form, sticky, on wide screens. */
 	.summary {
-		margin: 1rem 0 0.75rem;
+		margin: 1rem 0 0.25rem;
 		padding: 0.75rem;
 		background: var(--surface-alt);
-		border-radius: 6px;
+		border-radius: 8px;
 	}
 	.summary dl {
 		display: grid;
@@ -747,13 +1174,117 @@
 	.summary ul.warning {
 		padding-left: 1.75rem;
 	}
+	@media (min-width: 900px) {
+		.editor {
+			grid-template-columns: minmax(0, 1fr) 220px;
+			column-gap: 1.5rem;
+		}
+		.summary {
+			grid-column: 2;
+			grid-row: 1 / span 20;
+			align-self: start;
+			position: sticky;
+			top: 1rem;
+			margin: 0;
+		}
+	}
+
 	.submit {
 		display: flex;
 		align-items: center;
 		gap: 1rem;
 		margin-top: 0.5rem;
+		max-width: 32rem;
 	}
 	.submit button {
 		flex: 1;
+	}
+
+	/* Touch: every control keeps a 44px target and the remove buttons stay visible. */
+	@media (pointer: coarse) {
+		.c input,
+		.c select,
+		.c :global(input),
+		.views button,
+		.chip input,
+		.small,
+		.rm {
+			min-height: 44px;
+		}
+		.chip-rm {
+			width: 44px;
+		}
+		.rm {
+			min-width: 44px;
+			opacity: 1;
+		}
+	}
+
+	/* Phones: each row is a stacked card with the same cells in the same order. */
+	@media (max-width: 639.98px) {
+		.cols {
+			display: none;
+		}
+		.grid,
+		.grid.pkg,
+		.grid.ext {
+			--cols: minmax(0, 1fr) minmax(0, 1fr);
+			--areas: 'amt unit' 'item item' 'ctr cost' 'rm rm' 'err err';
+		}
+		.grid.pkg {
+			--areas: 'amt unit' 'item item' 'per cost' 'rm rm' 'err err';
+		}
+		.grid.ext {
+			--areas: 'desc desc' 'per cost' 'rm rm' 'err err';
+		}
+		.row {
+			row-gap: 0.4rem;
+			margin: 0 0 0.6rem;
+			padding: 0.6rem;
+			border: 1px solid var(--border);
+			border-radius: 8px;
+		}
+		.c input,
+		.c select,
+		.c :global(input),
+		.views button,
+		.chip input,
+		.small {
+			min-height: 44px;
+			border-color: var(--border);
+			background: var(--bg);
+		}
+		.amt input {
+			text-align: left;
+		}
+		.ctr {
+			justify-content: flex-start;
+		}
+		.ctr :global(.badge) {
+			width: 44px;
+			height: 44px;
+		}
+		.rm {
+			width: 100%;
+			min-height: 44px;
+			opacity: 1;
+			background: var(--accent-soft);
+			color: var(--text);
+		}
+		.chip .rm {
+			width: 44px;
+			background: transparent;
+			color: var(--text-dim);
+		}
+		.rm-text {
+			display: inline;
+		}
+		.chip {
+			flex: 1 1 100%;
+		}
+		.chip input {
+			flex: 1;
+			width: auto;
+		}
 	}
 </style>
