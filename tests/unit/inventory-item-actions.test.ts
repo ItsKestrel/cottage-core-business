@@ -173,6 +173,13 @@ describe('item detail', () => {
 		expect(r.data.fields).toHaveProperty('dimension');
 	});
 
+	it('rejects an opening date in the future', async () => {
+		const r = await opening({ date: '2999-01-01' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.occurredAt).toBe("Date can't be in the future");
+		expect(getItem(db, itemId)!.onHandBase).toBe(0);
+	});
+
 	it('stores a chosen opening date as local noon in the business time zone', async () => {
 		db.run(sql`update settings set timezone = 'America/New_York'`);
 		await opening({ date: '2026-01-15' });

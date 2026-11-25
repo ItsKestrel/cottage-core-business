@@ -3,6 +3,8 @@ import { createOwner } from '../../src/lib/server/users';
 import { createItem, getItem } from '../../src/lib/server/inventory/items';
 import { recordOpening, listMovements } from '../../src/lib/server/inventory/ledger';
 import { toBase } from '../../src/lib/units';
+import { businessDate } from '../../src/lib/dates';
+import { sql } from 'drizzle-orm';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -113,5 +115,27 @@ describe('stock count load', () => {
 	it('filters by kind', async () => {
 		expect((await page('?kind=packaging')).groups).toEqual([]);
 		expect((await page('?kind=ingredient')).groups).toHaveLength(1);
+	});
+});
+
+describe('count date', () => {
+	const ymd = (ms: number, timeZone: string) => {
+		const d = businessDate(new Date(ms), timeZone);
+		return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+	};
+	it('rejects a date after today in the business time zone', async () => {
+		db.run(sql`update settings set timezone = 'Pacific/Kiritimati'`);
+		const tz = 'Pacific/Kiritimati';
+		const r = await save({
+			[`count:${flourId}`]: '8',
+			date: ymd(Date.now() + 86_400_000, tz)
+		});
+		expect(r.status).toBe(400);
+		expect(r.data.fields.occurredAt).toBe("Date can't be in the future");
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10));
+		// Today there (already tomorrow in UTC for part of the day) is fine.
+		expect(await save({ [`count:${flourId}`]: '8', date: ymd(Date.now(), tz) })).toEqual({
+			adjusted: 1
+		});
 	});
 });

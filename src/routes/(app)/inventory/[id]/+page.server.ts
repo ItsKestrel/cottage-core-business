@@ -2,7 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { getSettings } from '../../../../lib/server/settings';
-import { num, str } from '../../../../lib/server/inventory/form';
+import { num, parseOccurredAt, str } from '../../../../lib/server/inventory/form';
 import {
 	addPackage,
 	archiveItem,
@@ -26,7 +26,6 @@ import {
 	type MovementType
 } from '../../../../lib/server/inventory/ledger';
 import { itemView } from '../../../../lib/server/inventory/present';
-import { businessDate, localNoonUtc } from '../../../../lib/dates';
 import { formatUnitPrice } from '../../../../lib/money';
 import {
 	UNITS,
@@ -161,20 +160,7 @@ function handler(
 const parseUnit = (s: string): UnitId => (Object.hasOwn(UNITS, s) ? (s as UnitId) : ('' as UnitId));
 
 /** Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today. */
-function occurredAtFrom(dateStr: string): number {
-	const now = Date.now();
-	if (dateStr === '') return now;
-	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-	if (!m) throw new ValidationError({ occurredAt: 'Enter a valid date' });
-	const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-	const check = new Date(Date.UTC(y, mo - 1, d));
-	if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d)
-		throw new ValidationError({ occurredAt: 'Enter a valid date' });
-	const { timezone } = settingsOrDefault();
-	const today = businessDate(new Date(now), timezone);
-	if (today.year === y && today.month === mo && today.day === d) return now;
-	return localNoonUtc(y, mo, d, timezone);
-}
+const occurredAtFrom = (dateStr: string) => parseOccurredAt(dateStr, settingsOrDefault().timezone);
 
 /** Cents per base unit from a price typed per `unit`; not rounded. */
 function centsPerBase(costText: string, unit: UnitId, item: Item, field = 'cost'): number {
