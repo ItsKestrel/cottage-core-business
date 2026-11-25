@@ -23,7 +23,12 @@ test('phone layout: inventory pages do not scroll sideways', async ({ page }) =>
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/$/);
 
-	for (const url of ['/inventory', '/inventory/count']) {
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Sugar', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	const itemUrl = new URL(page.url()).pathname;
+
+	for (const url of ['/inventory', '/inventory/count', itemUrl]) {
 		await page.goto(url);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 		const fits = await page.evaluate(
@@ -106,4 +111,12 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await expect(page.getByRole('group', { name: /Other 2/ })).toBeVisible();
 	expect(await page.locator('main input, main select, main button').count()).toBeGreaterThan(10);
 	await check('/expenses/new');
+
+	// An item page has a barcode scanner per package.
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Sugar', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page.getByLabel('Add barcode to 4 lb')).toBeVisible();
+	expect(await page.getByRole('button', { name: 'Scan' }).count()).toBeGreaterThan(1);
+	await check(new URL(page.url()).pathname);
 });
