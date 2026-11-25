@@ -186,7 +186,10 @@
 							id="barcode-{p.id}"
 							name="barcode"
 							label="Add barcode to {p.label}"
-							onscan={() => barcodeForms[p.id]?.requestSubmit()}
+							onscan={() => {
+								barcodeForms[p.id]?.requestSubmit();
+								return { message: 'Adding barcode...' };
+							}}
 						/>
 						{#if barcodeErr('addBarcode', p.id).barcode}<p role="alert">
 								{barcodeErr('addBarcode', p.id).barcode}

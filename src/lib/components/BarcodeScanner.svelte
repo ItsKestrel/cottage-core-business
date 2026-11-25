@@ -3,6 +3,8 @@
 	import { BAD_BARCODE, displayBarcode, normalizeBarcode, type BarcodeFormat } from '../barcodes';
 	import { NO_CAMERA_HTTPS, cameraErrorMessage, createDeduper, loadDetector } from '../scanner';
 
+	const MAX_FAILURES = 20;
+
 	type ScanReply = { message?: string; keepOpen?: boolean } | void;
 
 	let {
@@ -98,29 +100,35 @@
 			const detector = await loadDetector();
 			if (mine !== session) return;
 			const seen = createDeduper();
+			let failures = 0;
 			const frame = async () => {
 				if (mine !== session || !video) return;
 				try {
 					if (video.readyState >= 2) {
 						const results = await detector.detect(video);
 						if (mine !== session) return;
+						failures = 0;
 						for (const r of results) {
 							const code = normalizeBarcode(r.rawValue, r.format as BarcodeFormat);
-							if (!code) continue;
-							// Only the first good code in a frame, so two codes in view don't alternate.
-							if (seen(code, performance.now())) {
-								navigator.vibrate?.(50);
-								const keepOpen = accept(code);
-								if (!(continuous && keepOpen)) {
-									stopCamera();
-									return;
-								}
+							if (!code || !seen(code, performance.now())) continue;
+							navigator.vibrate?.(50);
+							const keepOpen = accept(code);
+							if (!(continuous && keepOpen)) {
+								stopCamera();
+								return;
 							}
-							break;
 						}
 					}
-				} catch {
-					// A frame that fails to decode is skipped; the next one tries again.
+				} catch (e) {
+					if (mine !== session) return;
+					// A frame that fails to decode is skipped. A detector that is gone (the wasm
+					// did not load) or keeps failing for about 3 seconds ends the camera with a message.
+					const gone = e instanceof DOMException && e.name === 'NotSupportedError';
+					if (gone || ++failures >= MAX_FAILURES) {
+						stopCamera();
+						error = cameraErrorMessage(e);
+						return;
+					}
 				}
 				if (mine === session) timer = setTimeout(frame, 150);
 			};

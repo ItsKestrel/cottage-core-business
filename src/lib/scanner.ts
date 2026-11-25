@@ -8,17 +8,16 @@ export const NO_CAMERA_HTTPS =
 	"The camera needs the app's https:// address - type the barcode instead.";
 
 /**
- * Accepts a code once while it stays in view. A different code is accepted at once; the same
- * code only after it has gone unseen for more than `gapMs`. Every call updates the last-seen time.
+ * Accepts a code once while it stays in view: a code is accepted only if that same code has not
+ * been seen in the last `gapMs`. Every call updates that code's last-seen time, so two codes in
+ * view at once are each accepted once, not every frame.
  */
 export function createDeduper(gapMs = 1000): (code: string, now: number) => boolean {
-	let last: string | null = null;
-	let lastSeen = -Infinity;
+	const lastSeen = new Map<string, number>();
 	return (code, now) => {
-		const accept = code !== last || now - lastSeen > gapMs;
-		last = code;
-		lastSeen = now;
-		return accept;
+		const prev = lastSeen.get(code);
+		lastSeen.set(code, now);
+		return prev === undefined || now - prev > gapMs;
 	};
 }
 
@@ -52,15 +51,40 @@ async function makeDetector(): Promise<Detector> {
 			// Fall through to the ponyfill.
 		}
 	}
-	const { BarcodeDetector, prepareZXingModule } = await import('barcode-detector/ponyfill');
-	prepareZXingModule({
-		overrides: {
-			locateFile: (path: string, prefix: string) =>
-				path.endsWith('.wasm') ? wasmUrl : prefix + path
+	const { BarcodeDetector, prepareZXingModule, purgeZXingModule } =
+		await import('barcode-detector/ponyfill');
+	// Load the wasm now, so a failed fetch or instantiate rejects here. The ponyfill's own
+	// constructor swallows that rejection and every later detect() would fail instead.
+	try {
+		await prepareZXingModule({ overrides: ZXING_OVERRIDES, fireImmediately: true });
+	} catch (e) {
+		purgeZXingModule();
+		throw e;
+	}
+	const ponyfill = new BarcodeDetector({ formats: SCAN_FORMATS });
+	const detector: Detector = {
+		async detect(source) {
+			try {
+				return await ponyfill.detect(source);
+			} catch (e) {
+				// "Barcode detection service unavailable": drop the broken module so the next
+				// open of the camera loads it again.
+				if (e instanceof DOMException && e.name === 'NotSupportedError') {
+					purgeZXingModule();
+					const cached = await detectorPromise?.catch(() => null);
+					if (cached === detector) detectorPromise = null;
+				}
+				throw e;
+			}
 		}
-	});
-	return new BarcodeDetector({ formats: SCAN_FORMATS });
+	};
+	return detector;
 }
+
+// One object, so the ponyfill's shallow equality check reuses the module it already loaded.
+const ZXING_OVERRIDES = {
+	locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? wasmUrl : prefix + path)
+};
 
 /** The native detector when it reads EAN-13, otherwise the self-hosted zxing ponyfill. Browser only. */
 export function loadDetector(): Promise<Detector> {

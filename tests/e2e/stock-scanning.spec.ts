@@ -39,8 +39,8 @@ test('a package barcode is added by typing and refused on a second package', asy
 	await expect(page.getByRole('alert')).toHaveText("That barcode didn't read right - try again");
 });
 
-test('the camera reads a barcode and turns off', async ({ page, browserName }) => {
-	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+/** Collects every camera stream the page opens on window.__streams. */
+async function watchStreams(page: Page) {
 	await page.addInitScript(() => {
 		const w = window as unknown as { __streams: MediaStream[] };
 		w.__streams = [];
@@ -51,6 +51,54 @@ test('the camera reads a barcode and turns off', async ({ page, browserName }) =
 			return stream;
 		};
 	});
+}
+
+const trackStates = (page: Page) =>
+	page.evaluate(() =>
+		(window as unknown as { __streams: MediaStream[] }).__streams.flatMap((s) =>
+			s.getTracks().map((t) => t.readyState)
+		)
+	);
+
+const nativeEan13 = (page: Page) =>
+	page.evaluate(async () => {
+		const BD = (
+			window as unknown as { BarcodeDetector?: { getSupportedFormats(): Promise<string[]> } }
+		).BarcodeDetector;
+		return BD ? (await BD.getSupportedFormats()).includes('ean_13') : false;
+	});
+
+test('a decoder that fails to load turns the camera off and says so', async ({
+	page,
+	browserName
+}) => {
+	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+	await watchStreams(page);
+	let blocked = 0;
+	await page.route(/zxing_reader.*\.wasm$/, (route) => {
+		blocked++;
+		return route.abort();
+	});
+
+	await signIn(page, 'Owner', 'correct horse');
+	await openItem(page, 'Sugar');
+	test.skip(await nativeEan13(page), 'This browser decodes natively, without the wasm');
+	const addForm = page.locator('form[action="?/addPackage"]');
+	await addForm.getByRole('button', { name: 'Scan' }).click();
+	await expect(addForm.getByRole('alert')).toHaveText(
+		"The camera didn't start - type the barcode instead."
+	);
+	await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
+	const states = await trackStates(page);
+	expect(states.length).toBeGreaterThan(0);
+	expect(states.every((s) => s === 'ended')).toBe(true);
+	expect(blocked).toBeGreaterThan(0);
+	await expect(addForm.getByLabel('Barcode (optional)')).toHaveValue('');
+});
+
+test('the camera reads a barcode and turns off', async ({ page, browserName }) => {
+	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+	await watchStreams(page);
 	const thirdParty: string[] = [];
 	const wasm: string[] = [];
 	page.on('request', (r) => {
@@ -69,11 +117,7 @@ test('the camera reads a barcode and turns off', async ({ page, browserName }) =
 	});
 	await expect(addForm.getByRole('status')).toHaveText('Got it - press Add package');
 
-	const states = await page.evaluate(() =>
-		(window as unknown as { __streams: MediaStream[] }).__streams.flatMap((s) =>
-			s.getTracks().map((t) => t.readyState)
-		)
-	);
+	const states = await trackStates(page);
 	expect(states.length).toBeGreaterThan(0);
 	expect(states.every((s) => s === 'ended')).toBe(true);
 	await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
@@ -86,11 +130,6 @@ test('the camera reads a barcode and turns off', async ({ page, browserName }) =
 
 	// Without a native EAN-13 detector (Chromium on Windows and Linux), the zxing wasm the app
 	// serves itself did the decoding.
-	const native = await page.evaluate(async () => {
-		const BD = (
-			window as unknown as { BarcodeDetector?: { getSupportedFormats(): Promise<string[]> } }
-		).BarcodeDetector;
-		return BD ? (await BD.getSupportedFormats()).includes('ean_13') : false;
-	});
-	if (!native) expect(wasm).toEqual([expect.stringMatching(/zxing_reader.*\.wasm$/)]);
+	if (!(await nativeEan13(page)))
+		expect(wasm).toEqual([expect.stringMatching(/zxing_reader.*\.wasm$/)]);
 });
