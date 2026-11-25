@@ -143,6 +143,8 @@
 					<ul class="rc-rows" aria-labelledby="ingredients-h">
 						{#each data.ingredients as r, i (i)}
 							<li class="rc-row">
+								{@render amountCells(r.amountText)}
+								{@render itemName(r)}
 								<span class="ctr">
 									{#if r.containerNumber !== null}
 										{@render numberBadge(r.containerNumber)}
@@ -152,8 +154,6 @@
 										<span class="sr-only">During baking</span>
 									{/if}
 								</span>
-								{@render amountCells(r.amountText)}
-								{@render itemName(r)}
 								{@render costCell(r.costText)}
 							</li>
 						{/each}

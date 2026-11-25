@@ -24,6 +24,8 @@
 	.recipe-page > .recipe-side {
 		position: sticky;
 		top: 1rem;
+		max-height: calc(100dvh - 2rem);
+		overflow-y: auto;
 	}
 }
 
@@ -148,7 +150,7 @@
 	color: var(--accent);
 }
 
-/* Rows: badge, amount, unit, name, cost; dashed rules between, like the mockup's table. */
+/* Rows: amount, unit, name, badge, cost; dashed rules between, like the mockup's table. */
 .recipe-card .rc-rows {
 	margin: 0;
 	padding: 0;
@@ -157,7 +159,7 @@
 }
 .recipe-card .rc-row {
 	display: grid;
-	grid-template-columns: 2.25rem 3.5rem 3rem minmax(0, 1fr) auto;
+	grid-template-columns: 3.5rem 3rem minmax(0, 1fr) 2.25rem auto;
 	align-items: center;
 	column-gap: 6px;
 	padding: 5px 6px;
@@ -262,7 +264,7 @@
 		padding: 14px 12px;
 	}
 	.recipe-card .rc-row {
-		grid-template-columns: 2rem 3rem 2.5rem minmax(0, 1fr) auto;
+		grid-template-columns: 3rem 2.5rem minmax(0, 1fr) 2rem auto;
 		padding: 5px 2px;
 	}
 	.recipe-card .rc-rows.no-ctr .rc-row {

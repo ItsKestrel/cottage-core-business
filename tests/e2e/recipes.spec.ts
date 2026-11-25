@@ -134,6 +134,14 @@ test('the recipe page is the recipe card with a side panel and a view switch', a
 	await expect(rows.first()).toContainText('1: Dry mix');
 	await expect(rows.nth(2)).toContainText('During baking');
 
+	// Row order matches the editor: amount, unit, item, container badge, cost (rightmost).
+	const first = rows.first();
+	const nameBox = await first.locator('.name').boundingBox();
+	const badgeBox = await first.locator('.ctr').boundingBox();
+	const costBox = await first.locator('.cost').boundingBox();
+	expect(badgeBox!.x).toBeGreaterThan(nameBox!.x);
+	expect(costBox!.x).toBeGreaterThan(badgeBox!.x);
+
 	await grouped.click();
 	await expect(grouped).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();

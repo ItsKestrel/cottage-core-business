@@ -1145,7 +1145,6 @@
 	}
 	.ip::placeholder {
 		color: var(--text-dim);
-		opacity: 0.75;
 	}
 	.ip:hover {
 		outline-color: var(--border);
@@ -1543,6 +1542,8 @@
 		.side-col {
 			position: sticky;
 			top: 1rem;
+			max-height: calc(100dvh - 2rem);
+			overflow-y: auto;
 		}
 		.submit {
 			order: 0;

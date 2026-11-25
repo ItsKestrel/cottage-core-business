@@ -16,7 +16,7 @@
 
 <div class="shell">
 	<header class="topbar">{businessName}</header>
-	<aside class="sidebar">
+	<aside class="sidebar" aria-label="Sidebar">
 		<div class="biz">{businessName}</div>
 		<nav aria-label="Main">
 			{#each topItems as item (item.href)}
