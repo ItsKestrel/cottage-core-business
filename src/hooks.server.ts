@@ -9,11 +9,13 @@ import {
 	validateSessionToken
 } from './lib/server/auth/session';
 import { getDb } from './lib/server/db';
+import { THEME_COOKIE, parseTheme } from './lib/theme';
 import { bakeReturnOf, unlockUrl } from './lib/return-to';
 import { getSettings, hasOwner } from './lib/server/settings';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const db = getDb();
+	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	const now = Date.now();
 	const token = event.cookies.get(SESSION_COOKIE);
 	const s = token ? getSettings(db) : null;
@@ -62,7 +64,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			headers: { 'Cache-Control': 'no-store' }
 		});
 
-	const response = await resolve(event);
+	const response = await resolve(event, {
+		transformPageChunk: ({ html }) => html.replace('%theme%', theme)
+	});
 	if (found) response.headers.set('Cache-Control', 'no-store');
 	return response;
 };

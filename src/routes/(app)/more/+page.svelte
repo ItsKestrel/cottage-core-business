@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ThemeToggle from '../../../lib/components/ThemeToggle.svelte';
 	import { kitchenItems, businessItems, settingsItem } from '../../../lib/nav';
 </script>
 
@@ -14,6 +15,7 @@
 	</ul>
 {/each}
 <div class="acct">
+	<ThemeToggle />
 	<form method="post" action="/lock"><button type="submit">Lock</button></form>
 	<form method="post" action="/logout"><button type="submit">Sign out</button></form>
 </div>

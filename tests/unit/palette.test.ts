@@ -16,7 +16,7 @@ function block(re: RegExp, what: string): string {
 	return m[1];
 }
 const lightBlock = block(/:root\s*\{([^}]*)\}/, 'light :root');
-const darkBlock = block(/prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/, 'dark :root');
+const darkBlock = block(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/, 'dark :root');
 const themes: Record<string, Record<string, string>> = {
 	light: parseTokens(lightBlock),
 	dark: parseTokens(darkBlock)

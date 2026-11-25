@@ -20,31 +20,30 @@
 	--badge-7: #a04a2a;
 	--badge-8: #5f6470;
 	--font-recipe: Georgia, 'Times New Roman', serif;
-	color-scheme: light dark;
+	color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-	:root {
-		--bg: #1c1815;
-		--surface-alt: #272019;
-		--text: #f1e8dc;
-		--text-dim: #b3a392;
-		--border: #3d342b;
-		--accent: #d2a06b;
-		--accent-text: #1c1209;
-		--accent-soft: #3a2d20;
-		--accent-2: #7fb0cf;
-		--warn: #e6b366;
-		--warn-soft: #3b2c12;
-		--badge-text: #ffffff;
-		--badge-1: #95612e;
-		--badge-2: #427292;
-		--badge-3: #5c7a34;
-		--badge-4: #a05470;
-		--badge-5: #2f7a6e;
-		--badge-6: #7c5ea3;
-		--badge-7: #b0512e;
-		--badge-8: #676c79;
-	}
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--bg: #1c1815;
+	--surface-alt: #272019;
+	--text: #f1e8dc;
+	--text-dim: #b3a392;
+	--border: #3d342b;
+	--accent: #d2a06b;
+	--accent-text: #1c1209;
+	--accent-soft: #3a2d20;
+	--accent-2: #7fb0cf;
+	--warn: #e6b366;
+	--warn-soft: #3b2c12;
+	--badge-text: #ffffff;
+	--badge-1: #95612e;
+	--badge-2: #427292;
+	--badge-3: #5c7a34;
+	--badge-4: #a05470;
+	--badge-5: #2f7a6e;
+	--badge-6: #7c5ea3;
+	--badge-7: #b0512e;
+	--badge-8: #676c79;
 }
 body {
 	margin: 0;
