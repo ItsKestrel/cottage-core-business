@@ -5,6 +5,8 @@ import { ValidationError } from '../errors';
 import { getItem } from '../inventory/items';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { getRecipe, type RecipeDetail, type RecipeDetailLine } from '../recipes/recipes';
+import { getSettings } from '../settings';
+import { businessDate } from '../../dates';
 import { recipeWarnings } from '../../recipe-cost';
 import { UNITS, UnitConversionError, formatQty, toBase, type UnitId } from '../../units';
 
@@ -374,14 +376,32 @@ export function waitingKitsFor(db: AppDb, recipeId: string): KitSummary[] {
 	return listKits(db, { status: 'waiting', recipeId });
 }
 
-function waitingKit(db: AppDb, id: string, message: string, occurredAt: number): KitRow {
+/**
+ * When something done with a kit may be recorded. Its business day may not be before the kit's;
+ * on the same day it is kept just after the kit (a backdated day is noon, the kit may be later),
+ * so the ledger always reads prep, then what followed.
+ */
+export function notBeforeKit(db: AppDb, kitAt: number, at: number, message: string): number {
+	const timeZone = getSettings(db)?.timezone ?? 'UTC';
+	const day = (ms: number) => {
+		const d = businessDate(new Date(ms), timeZone);
+		return d.year * 10000 + d.month * 100 + d.day;
+	};
+	if (day(at) < day(kitAt)) throw new ValidationError({ occurredAt: message });
+	return Math.max(at, kitAt + 1);
+}
+
+function waitingKit(
+	db: AppDb,
+	id: string,
+	message: string,
+	occurredAt: number
+): { kit: KitRow; at: number } {
 	const kit = db.select().from(prepKits).where(eq(prepKits.id, id)).get();
 	if (!kit) throw new ValidationError({ kit: 'Kit not found' });
 	if (kit.status !== 'waiting' || kit.voidedAt !== null)
 		throw new ValidationError({ kit: message });
-	if (occurredAt < kit.occurredAt)
-		throw new ValidationError({ occurredAt: "Can't be before the prep date" });
-	return kit;
+	return { kit, at: notBeforeKit(db, kit.occurredAt, occurredAt, "Can't be before the prep date") };
 }
 
 export function returnKit(
@@ -392,7 +412,7 @@ export function returnKit(
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		waitingKit(t, id, 'Only a waiting kit can be returned', input.occurredAt);
+		const { at } = waitingKit(t, id, 'Only a waiting kit can be returned', input.occurredAt);
 		for (const line of kitLinesOf(t, id)) {
 			if (line.itemId === null || line.qtyBase === null || !(line.qtyBase > 0)) continue;
 			// Same kit line id as its prep row; at the kit's cost, never feeding the average.
@@ -401,15 +421,12 @@ export function returnKit(
 				type: 'kit_return',
 				qtyBase: line.qtyBase,
 				unitCostCents: line.unitCostCents,
-				occurredAt: input.occurredAt,
+				occurredAt: at,
 				createdBy: input.userId,
 				prepKitLineId: line.id
 			});
 		}
-		t.update(prepKits)
-			.set({ status: 'returned', closedAt: input.occurredAt })
-			.where(eq(prepKits.id, id))
-			.run();
+		t.update(prepKits).set({ status: 'returned', closedAt: at }).where(eq(prepKits.id, id)).run();
 	});
 }
 
@@ -421,7 +438,7 @@ export function tossKit(
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		const kit = waitingKit(t, id, 'Only a waiting kit can be tossed', input.occurredAt);
+		const { kit, at } = waitingKit(t, id, 'Only a waiting kit can be tossed', input.occurredAt);
 		t.insert(writeOffs)
 			.values({
 				id: crypto.randomUUID(),
@@ -432,15 +449,12 @@ export function tossKit(
 				costCents: kit.costCents,
 				retailCents: null,
 				reason: input.reason?.trim() ?? '',
-				occurredAt: input.occurredAt,
+				occurredAt: at,
 				createdAt: Date.now(),
 				createdBy: input.userId
 			})
 			.run();
-		t.update(prepKits)
-			.set({ status: 'tossed', closedAt: input.occurredAt })
-			.where(eq(prepKits.id, id))
-			.run();
+		t.update(prepKits).set({ status: 'tossed', closedAt: at }).where(eq(prepKits.id, id)).run();
 	});
 }
 

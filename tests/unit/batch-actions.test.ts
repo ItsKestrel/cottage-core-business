@@ -196,6 +196,18 @@ describe('/batches/new', () => {
 		expect(stale.values.kitIds).toEqual([]);
 		expect(stale.values.batches).toBe('1');
 	});
+
+	it('an unusable ?batches= falls back to the last multiplier before pre-checking', async () => {
+		bake(2);
+		const kits = prep(2);
+		for (const bad of ['abc', '0', '101', '1.5', '-1']) {
+			const d = await loadAt(newLoad, `?recipe=${recipeId}&batches=${bad}`);
+			expect(d.values.batches, bad).toBe('2');
+			expect(d.values.kitIds, bad).toEqual(kits);
+		}
+		const one = await loadAt(newLoad, `?recipe=${recipeId}&batches=1`);
+		expect(one.values.kitIds).toEqual([kits[0]]);
+	});
 });
 
 describe('Record batch helpers', () => {

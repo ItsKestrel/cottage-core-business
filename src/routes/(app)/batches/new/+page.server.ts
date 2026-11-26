@@ -90,7 +90,9 @@ export const load: PageServerLoad = ({ url }) => {
 	});
 	const chosen = recipes.find((r) => r.id === values.recipe);
 	if (!chosen) values.recipe = '';
-	if (!values.batches) values.batches = String(chosen?.multiplier ?? 1);
+	// A missing or unusable ?batches= falls back to the recipe's last multiplier.
+	const asked = wholeNumber(values.batches);
+	if (!(asked >= 1 && asked <= 100)) values.batches = String(chosen?.multiplier ?? 1);
 	values.kitIds = chosen ? preCheckKits(chosen.kits, Number(values.batches), values.kitIds) : [];
 	return { recipes, values, currency: s?.currency ?? 'USD' };
 };

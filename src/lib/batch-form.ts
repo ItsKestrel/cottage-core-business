@@ -33,6 +33,8 @@ export function preCheckKits(
 ): string[] {
 	const wanted = kits.filter((k) => asked.includes(k.id)).map((k) => k.id);
 	if (wanted.length) return wanted;
+	// Ruling: a kit is ticked while the sum is still short, even if it then overshoots the
+	// multiplier (a 2-batch kit for a multiplier of 1). The user can untick it.
 	const out: string[] = [];
 	let sum = 0;
 	for (const k of kits) {

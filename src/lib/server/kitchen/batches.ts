@@ -5,7 +5,7 @@ import { ValidationError } from '../errors';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { recordBatchStock, voidProductMovementsForBatch } from '../products/stock';
 import { getRecipe } from '../recipes/recipes';
-import { getKit, lineWarning } from './prep';
+import { getKit, lineWarning, notBeforeKit } from './prep';
 import { batchesText } from './present';
 import { UNITS, formatQty, type UnitId } from '../../units';
 
@@ -97,13 +97,19 @@ export function recordBatch(
 		const recipe = getRecipe(t, input.recipeId);
 		if (!recipe) throw new ValidationError({ recipe: 'Recipe not found' });
 
+		let at = input.occurredAt;
 		const kits = kitIds.map((id) => {
 			const kit = t.select().from(prepKits).where(eq(prepKits.id, id)).get();
 			if (!kit) throw new ValidationError({ kit: 'Kit not found' });
 			if (kit.status !== 'waiting' || kit.voidedAt !== null || kit.recipeId !== recipe.id)
 				throw new ValidationError({ kit: 'This kit is no longer waiting' });
-			if (kit.occurredAt > input.occurredAt)
-				throw new ValidationError({ occurredAt: "A prep kit can't be newer than the batch" });
+			const after = notBeforeKit(
+				t,
+				kit.occurredAt,
+				input.occurredAt,
+				"A prep kit can't be newer than the batch"
+			);
+			at = Math.max(at, after);
 			return kit;
 		});
 		const mult = kits.length ? kits.reduce((sum, k) => sum + k.batches, 0) : input.batches;
@@ -125,7 +131,7 @@ export function recordBatch(
 
 		const unitCosts = new Map<string, number>();
 		const costOf = (itemId: string) => {
-			if (!unitCosts.has(itemId)) unitCosts.set(itemId, avgCostAt(t, itemId, input.occurredAt));
+			if (!unitCosts.has(itemId)) unitCosts.set(itemId, avgCostAt(t, itemId, at));
 			return unitCosts.get(itemId)!;
 		};
 		for (const line of recipe.lines) {
@@ -189,7 +195,7 @@ export function recordBatch(
 				costCents,
 				perItemCents,
 				costIncomplete: incomplete,
-				occurredAt: input.occurredAt,
+				occurredAt: at,
 				createdAt,
 				createdBy: input.userId
 			})
@@ -203,7 +209,7 @@ export function recordBatch(
 				type: 'batch',
 				qtyBase: -line.qtyBase,
 				unitCostCents: line.unitCostCents ?? null,
-				occurredAt: input.occurredAt,
+				occurredAt: at,
 				createdBy: input.userId,
 				batchLineId: line.id
 			});
@@ -211,7 +217,7 @@ export function recordBatch(
 
 		if (kits.length)
 			t.update(prepKits)
-				.set({ status: 'used', usedByBatchId: batchId, closedAt: input.occurredAt })
+				.set({ status: 'used', usedByBatchId: batchId, closedAt: at })
 				.where(inArray(prepKits.id, kitIds))
 				.run();
 
@@ -222,7 +228,7 @@ export function recordBatch(
 				fresh: made - input.frozenCount,
 				frozen: input.frozenCount,
 				unitCostCents: perItemCents,
-				occurredAt: input.occurredAt,
+				occurredAt: at,
 				userId: input.userId
 			});
 		return batchId;

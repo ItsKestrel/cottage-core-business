@@ -249,8 +249,38 @@ describe('batches', () => {
 		);
 		expect(getKit(db, kit)!.status).toBe('waiting');
 		expect(listBatches(db, { includeVoided: true })).toHaveLength(0);
-		// The same moment as the prep is fine.
-		expect(() => bake({ kitIds: [kit], occurredAt: T })).not.toThrow();
+		// The same moment as the prep is fine, kept just after it.
+		const id = bake({ kitIds: [kit], occurredAt: T });
+		expect(getBatch(db, id)!.occurredAt).toBe(T + 1);
+	});
+
+	it('a batch on the kit day but earlier than the kit time is kept just after the kit', () => {
+		const h = 3_600_000;
+		// Kit at 15:00, batch backdated to that day (noon).
+		const [kit] = markPrepped(db, {
+			recipeId,
+			batches: 1,
+			combined: false,
+			occurredAt: T + 15 * h,
+			userId: null
+		});
+		const [later] = markPrepped(db, {
+			recipeId,
+			batches: 1,
+			combined: false,
+			occurredAt: T + 15 * h,
+			userId: null
+		});
+		const id = bake({ kitIds: [kit], occurredAt: T + 12 * h });
+		const batch = getBatch(db, id)!;
+		expect(batch.occurredAt).toBe(T + 15 * h + 1);
+		expect(getKit(db, kit)!.closedAt).toBe(T + 15 * h + 1);
+		expect(batchRows(chips)[0].occurredAt).toBe(T + 15 * h + 1);
+		expect(db.select().from(productMovements).all()[0].occurredAt).toBe(T + 15 * h + 1);
+		// The day before the kit is refused.
+		expect(fieldsOf(() => bake({ kitIds: [later], occurredAt: T - 12 * h })).occurredAt).toBe(
+			"A prep kit can't be newer than the batch"
+		);
 	});
 
 	it('per-item packaging and extras follow the made count', () => {

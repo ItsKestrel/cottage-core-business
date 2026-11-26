@@ -345,6 +345,25 @@ describe('prep kits', () => {
 		expect(getKit(db, a)!.status).toBe('waiting');
 	});
 
+	it('returning on the prep day but earlier than the prep time is kept just after it', () => {
+		const h = 3_600_000;
+		const [a, b, c] = prep({ batches: 3, occurredAt: T + 15 * h });
+		// A backdated day is noon: same business day, earlier clock time.
+		returnKit(db, a, { occurredAt: T + 12 * h, userId: null });
+		const kit = getKit(db, a)!;
+		expect(kit.status).toBe('returned');
+		expect(kit.closedAt).toBe(T + 15 * h + 1);
+		const back = listMovements(db, flour).find((m) => m.type === 'kit_return')!;
+		expect(back.occurredAt).toBe(T + 15 * h + 1);
+		tossKit(db, b, { occurredAt: T + 12 * h, userId: null, reason: '' });
+		expect(getKit(db, b)!.closedAt).toBe(T + 15 * h + 1);
+		// The day before the prep is refused.
+		expect(() => returnKit(db, c, { occurredAt: T - 12 * h, userId: null })).toThrow(
+			"Can't be before the prep date"
+		);
+		expect(getKit(db, c)!.status).toBe('waiting');
+	});
+
 	it('a used kit is voided by voiding its batch', () => {
 		const [id] = prep();
 		const raw = (db as unknown as { $client: import('better-sqlite3').Database }).$client;

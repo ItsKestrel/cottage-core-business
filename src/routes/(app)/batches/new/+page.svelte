@@ -14,6 +14,8 @@
 	// svelte-ignore state_referenced_locally
 	const start = restored ?? data.values;
 	// What was picked or typed before the page went live; hydrating would put the server's back.
+	// This works because the script runs before Svelte reconciles the DOM, and only while
+	// id="batchform" is unique (on client navigation from another page it is absent: null).
 	const early = (() => {
 		if (typeof document === 'undefined') return null;
 		const f = document.getElementById('batchform');
@@ -39,25 +41,29 @@
 	const first = early ?? start;
 	// Untouched defaults follow the recipe and batches; typed values are kept.
 	let batchesTyped = $state(!!restored || first.batches !== start.batches);
-	let madeTyped = $state(!!first.madeCount);
 	// A recipe picked before the page went live gets its own defaults and kits now.
 	const repicked = first.recipe !== start.recipe;
 	// svelte-ignore state_referenced_locally
 	const firstRecipe = data.recipes.find((r) => r.id === first.recipe);
-	let recipe = $state(first.recipe);
-	let batches = $state(
+	const firstKits = firstRecipe?.kits ?? [];
+	const firstBatches =
 		// svelte-ignore state_referenced_locally
-		repicked && !batchesTyped && firstRecipe ? String(firstRecipe.multiplier) : first.batches
-	);
-	let checked = $state<string[]>(
-		!repicked
-			? [...first.kitIds]
-			: firstRecipe
-				? // svelte-ignore state_referenced_locally
-					preCheckKits(firstRecipe.kits, Number(batches) || 1)
-				: []
-	);
+		repicked && !batchesTyped && firstRecipe ? String(firstRecipe.multiplier) : first.batches;
+	// Kits no longer waiting (used meanwhile, or from a refused save) are dropped.
+	const firstChecked = repicked
+		? preCheckKits(firstKits, Number(firstBatches) || 1)
+		: first.kitIds.filter((id) => firstKits.some((k) => k.id === id));
+	// A restored made count that is just the default keeps following the batches.
+	const firstUsed = firstKits.filter((k) => firstChecked.includes(k.id));
+	const firstMult = firstUsed.length
+		? firstUsed.reduce((sum, k) => sum + k.batches, 0)
+		: Number(firstBatches);
+	const firstDefault = firstRecipe ? String(firstRecipe.yieldCount * firstMult) : '';
+	let recipe = $state(first.recipe);
+	let batches = $state(firstBatches);
+	let checked = $state<string[]>(firstChecked);
 	let made = $state(first.madeCount);
+	let madeTyped = $state(first.madeCount !== '' && first.madeCount !== firstDefault);
 	let frozen = $state(first.frozenCount);
 	let date = $state(first.date);
 	// A refused save comes back on step 2 with everything that was sent.
@@ -67,7 +73,7 @@
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
-		if (repicked) syncUrl();
+		if (repicked || checked.length !== first.kitIds.length) syncUrl();
 	});
 
 	const whole = (text: string) => (/^[0-9]+$/.test(text.trim()) ? Number(text) : NaN);
@@ -95,7 +101,8 @@
 		const url = new URL(page.url.href);
 		url.search = '';
 		if (recipe) url.searchParams.set('recipe', recipe);
-		for (const id of checked) url.searchParams.append('kit', id);
+		// Only kits still on the list; a stale id would come back on reload otherwise.
+		for (const k of usedKits) url.searchParams.append('kit', k.id);
 		if (url.href !== page.url.href) goto(url, { state: page.state, shallow: true, replace: true });
 	}
 
