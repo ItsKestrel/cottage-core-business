@@ -193,3 +193,16 @@ it('rejects an unknown package unit', () => {
 		'unit'
 	);
 });
+
+it('refuses a package on a made item', () => {
+	const d = openDb(':memory:');
+	const m = createItem(d, {
+		name: 'Cookies',
+		kind: 'made',
+		dimension: 'batch',
+		displayUnit: 'batch'
+	});
+	expect(fieldsOf(() => addPackage(d, m.id, { size: 1, unit: 'batch' }))).toEqual({
+		item: 'Made items have no packages'
+	});
+});

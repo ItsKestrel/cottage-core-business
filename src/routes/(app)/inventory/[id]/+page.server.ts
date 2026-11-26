@@ -227,6 +227,9 @@ export const actions: Actions = {
 					? densityFromCupGrams(gramsPerCup)
 					: null,
 			gramsPerEach: num(str(data, 'gramsPerEach')),
+			// Made items' batch factor has no form field yet; keep what is stored.
+			basePerBatch: item.basePerBatch,
+			countLabel: item.countLabel,
 			minimum: num(str(data, 'minimum')),
 			costWindow: num(str(data, 'costWindow'))
 		};

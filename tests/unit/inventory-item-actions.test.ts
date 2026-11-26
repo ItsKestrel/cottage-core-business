@@ -81,6 +81,26 @@ const saveValues = (over: Record<string, string> = {}) => ({
 	...over
 });
 
+describe('made items', () => {
+	it('editing a made item keeps basePerBatch and countLabel', async () => {
+		const made = createItem(db, {
+			name: 'Cookies',
+			kind: 'made',
+			dimension: 'count',
+			displayUnit: 'each',
+			basePerBatch: 48,
+			countLabel: 'cookie'
+		});
+		const r = await act(
+			'save',
+			saveValues({ name: 'Cookies', kind: 'made', dimension: 'count', displayUnit: 'each' }),
+			made.id
+		);
+		expect(r?.status).toBeUndefined();
+		expect(getItem(db, made.id)).toMatchObject({ basePerBatch: 48, countLabel: 'cookie' });
+	});
+});
+
 describe('item detail', () => {
 	it('404s for an unknown id', async () => {
 		await expect(page('', 'nope')).rejects.toMatchObject({ status: 404 });
