@@ -262,3 +262,73 @@ it('keeps Stage 4 rows through the Stage 5a migration', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('keeps Stage 5a rows through the Stage 5b migration', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const old = join(dir, 'old');
+		mkdirSync(join(old, 'meta'), { recursive: true });
+		const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
+		const before = journal.entries.slice(0, 7);
+		expect(before[6].tag).toMatch(/^0006_/);
+		writeFileSync(
+			join(old, 'meta', '_journal.json'),
+			JSON.stringify({ ...journal, entries: before })
+		);
+		for (const e of before)
+			copyFileSync(join(MIGRATIONS, `${e.tag}.sql`), join(old, `${e.tag}.sql`));
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		migrate(drizzle(sqlite), { migrationsFolder: old });
+		sqlite
+			.prepare(
+				`insert into items (id, name, name_key, kind, dimension, display_unit, on_hand_base, avg_cost_cents_per_base, created_at)
+				 values ('i1', 'Flour', 'flour', 'ingredient', 'mass', 'g', 5, 1, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into products (id, name, name_key, price_cents, created_at)
+				 values ('p1', 'Cookie', 'cookie', 300, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into recipes (id, name, name_key, yield_count, created_at, updated_at)
+				 values ('r1', 'Cookies', 'cookies', 12, 1, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into stock_movements (id, item_id, type, qty_base, occurred_at, created_at)
+				 values ('m1', 'i1', 'opening', 5, 1, 1)`
+			)
+			.run();
+		sqlite.close();
+
+		const db = openDb(file);
+		const raw = (db as unknown as { $client: Database.Database }).$client;
+		try {
+			expect(
+				raw.prepare('select fresh_qty, frozen_qty, avg_cost_cents from products').get()
+			).toEqual({ fresh_qty: 0, frozen_qty: 0, avg_cost_cents: 0 });
+			expect(
+				raw.prepare('select prep_kit_line_id, batch_line_id from stock_movements').get()
+			).toEqual({ prep_kit_line_id: null, batch_line_id: null });
+			expect(raw.prepare('select name from recipes').get()).toEqual({ name: 'Cookies' });
+			for (const t of [
+				'prep_kits',
+				'prep_kit_lines',
+				'batches',
+				'batch_lines',
+				'product_movements',
+				'write_offs'
+			])
+				expect(raw.prepare(`select count(*) as n from ${t}`).get()).toEqual({ n: 0 });
+		} finally {
+			raw.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

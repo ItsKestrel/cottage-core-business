@@ -3,10 +3,12 @@ import { ValidationError } from '../../src/lib/server/errors';
 import { updateSettings } from '../../src/lib/server/settings';
 import { createItem, getItem, updateItem } from '../../src/lib/server/inventory/items';
 import {
+	avgCostAt,
 	listMovements,
 	overrideAverageCost,
 	recomputeAll,
 	recordCount,
+	recordDerivedMovement,
 	recordOpening,
 	recordPurchase,
 	replayLedger,
@@ -24,6 +26,8 @@ function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEn
 		unitCostCents: null,
 		countedBase: null,
 		expenseLineId: null,
+		prepKitLineId: null,
+		batchLineId: null,
 		occurredAt: seq,
 		createdAt: seq,
 		...over
@@ -559,5 +563,63 @@ describe('purchases', () => {
 			listMovements(db, flourId, { includeVoided: true }).find((m) => m.expenseLineId === 'line-2')
 		).toMatchObject({ voided: true, voidReason: 'wrong store' });
 		voidPurchases(db, [], 'nothing', T);
+	});
+});
+
+describe('cost basis excludes derived rows', () => {
+	it('a returned kit adds stock but does not move the average', () => {
+		const ret = entry({ type: 'kit_return', qtyBase: 500, unitCostCents: 0.5 });
+		const s = replayLedger([open(1000, 0.2), ret], 3);
+		expect(s.onHandBase).toBe(1500);
+		expect(s.avgCostCentsPerBase).toBe(0.2);
+	});
+
+	it('prep and batch deductions do not move the average', () => {
+		const prep = entry({ type: 'prep', qtyBase: -200, unitCostCents: 0.9 });
+		const batch = entry({ type: 'batch', qtyBase: -100, unitCostCents: 0.9 });
+		const s = replayLedger([open(1000, 0.2), prep, batch], 3);
+		expect(s.onHandBase).toBe(700);
+		expect(s.avgCostCentsPerBase).toBe(0.2);
+	});
+
+	it('avgCostAt sees only rows up to that date', () => {
+		for (const [d, c] of [
+			[1, 0.2],
+			[5, 0.4]
+		])
+			recordPurchase(db, {
+				itemId: flourId,
+				qtyBase: 100,
+				totalCents: 100 * c,
+				occurredAt: T + d * day,
+				userId: null,
+				expenseLineId: `l${d}`
+			});
+		expect(avgCostAt(db, flourId, T + 3 * day)).toBeCloseTo(0.2);
+		expect(avgCostAt(db, flourId, T + 6 * day)).toBeCloseTo(0.3);
+	});
+
+	it('recordDerivedMovement links lines and refuses basis types', () => {
+		const m = recordDerivedMovement(db, {
+			itemId: flourId,
+			type: 'kit_return',
+			qtyBase: 50,
+			unitCostCents: 0.5,
+			occurredAt: T,
+			createdBy: null,
+			prepKitLineId: 'pl1'
+		});
+		expect(m.prepKitLineId).toBe('pl1');
+		expect(getItem(db, flourId)!.onHandBase).toBe(50);
+		expect(() =>
+			recordDerivedMovement(db, {
+				itemId: flourId,
+				type: 'purchase' as never,
+				qtyBase: 1,
+				unitCostCents: 1,
+				occurredAt: T,
+				createdBy: null
+			})
+		).toThrow();
 	});
 });

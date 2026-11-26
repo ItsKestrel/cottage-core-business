@@ -53,7 +53,10 @@ const TYPE_LABELS: Record<MovementType, string> = {
 	opening: 'Opening stock',
 	adjustment: 'Count adjustment',
 	cost_override: 'Cost set by hand',
-	purchase: 'Purchase'
+	purchase: 'Purchase',
+	prep: 'Prep kit',
+	kit_return: 'Kit returned',
+	batch: 'Batch'
 };
 
 function settingsOrDefault() {

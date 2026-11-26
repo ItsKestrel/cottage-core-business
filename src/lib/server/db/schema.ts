@@ -87,7 +87,9 @@ export const stockMovements = sqliteTable(
 		itemId: text('item_id')
 			.notNull()
 			.references(() => items.id),
-		type: text('type', { enum: ['opening', 'adjustment', 'cost_override', 'purchase'] }).notNull(),
+		type: text('type', {
+			enum: ['opening', 'adjustment', 'cost_override', 'purchase', 'prep', 'kit_return', 'batch']
+		}).notNull(),
 		qtyBase: real('qty_base').notNull(),
 		unitCostCents: real('unit_cost_cents'),
 		/** Set on count adjustments: on hand becomes this amount at occurredAt. */
@@ -98,11 +100,15 @@ export const stockMovements = sqliteTable(
 		note: text('note'),
 		voidedAt: integer('voided_at'),
 		voidReason: text('void_reason'),
-		expenseLineId: text('expense_line_id')
+		expenseLineId: text('expense_line_id'),
+		prepKitLineId: text('prep_kit_line_id'),
+		batchLineId: text('batch_line_id')
 	},
 	(t) => [
 		index('stock_movements_item_occurred').on(t.itemId, t.occurredAt),
-		index('stock_movements_expense_line').on(t.expenseLineId)
+		index('stock_movements_expense_line').on(t.expenseLineId),
+		index('stock_movements_prep_kit_line').on(t.prepKitLineId),
+		index('stock_movements_batch_line').on(t.batchLineId)
 	]
 );
 
@@ -186,6 +192,9 @@ export const products = sqliteTable('products', {
 	sortOrder: integer('sort_order').notNull().default(0),
 	color: text('color'),
 	photo: text('photo'),
+	freshQty: integer('fresh_qty').notNull().default(0),
+	frozenQty: integer('frozen_qty').notNull().default(0),
+	avgCostCents: real('avg_cost_cents').notNull().default(0),
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });
@@ -238,3 +247,140 @@ export const recipeLines = sqliteTable(
 	},
 	(t) => [index('recipe_lines_recipe').on(t.recipeId)]
 );
+
+export const prepKits = sqliteTable(
+	'prep_kits',
+	{
+		id: text('id').primaryKey(),
+		recipeId: text('recipe_id')
+			.notNull()
+			.references(() => recipes.id),
+		recipeName: text('recipe_name').notNull(),
+		batches: integer('batches').notNull(),
+		combined: integer('combined', { mode: 'boolean' }).notNull(),
+		status: text('status', { enum: ['waiting', 'used', 'returned', 'tossed'] })
+			.notNull()
+			.default('waiting'),
+		costCents: real('cost_cents').notNull(),
+		costIncomplete: integer('cost_incomplete', { mode: 'boolean' }).notNull(),
+		usedByBatchId: text('used_by_batch_id'),
+		occurredAt: integer('occurred_at').notNull(),
+		closedAt: integer('closed_at'),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		voidedAt: integer('voided_at'),
+		voidReason: text('void_reason'),
+		/** Reserved for Stage 8 (orders). */
+		orderId: text('order_id')
+	},
+	(t) => [index('prep_kits_status_recipe').on(t.status, t.recipeId)]
+);
+
+export const prepKitLines = sqliteTable(
+	'prep_kit_lines',
+	{
+		id: text('id').primaryKey(),
+		kitId: text('kit_id')
+			.notNull()
+			.references(() => prepKits.id),
+		position: integer('position').notNull(),
+		containerNumber: integer('container_number'),
+		containerName: text('container_name'),
+		itemId: text('item_id').references(() => items.id),
+		itemName: text('item_name').notNull(),
+		qty: real('qty').notNull(),
+		unit: text('unit').notNull(),
+		/** Null when the unit can't be converted yet. */
+		qtyBase: real('qty_base'),
+		unitCostCents: real('unit_cost_cents'),
+		costCents: real('cost_cents')
+	},
+	(t) => [index('prep_kit_lines_kit').on(t.kitId)]
+);
+
+export const batches = sqliteTable(
+	'batches',
+	{
+		id: text('id').primaryKey(),
+		recipeId: text('recipe_id')
+			.notNull()
+			.references(() => recipes.id),
+		recipeName: text('recipe_name').notNull(),
+		productId: text('product_id').references(() => products.id),
+		batches: integer('batches').notNull(),
+		/** Recipe yield x batches. */
+		expectedYield: integer('expected_yield').notNull(),
+		madeCount: integer('made_count').notNull(),
+		frozenCount: integer('frozen_count').notNull(),
+		costCents: real('cost_cents').notNull(),
+		/** Null when nothing was made. */
+		perItemCents: real('per_item_cents'),
+		costIncomplete: integer('cost_incomplete', { mode: 'boolean' }).notNull(),
+		occurredAt: integer('occurred_at').notNull(),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		voidedAt: integer('voided_at'),
+		voidReason: text('void_reason')
+	},
+	(t) => [index('batches_recipe_occurred').on(t.recipeId, t.occurredAt)]
+);
+
+export const batchLines = sqliteTable(
+	'batch_lines',
+	{
+		id: text('id').primaryKey(),
+		batchId: text('batch_id')
+			.notNull()
+			.references(() => batches.id),
+		position: integer('position').notNull(),
+		kind: text('kind', { enum: ['ingredient', 'packaging', 'extra', 'kit'] }).notNull(),
+		itemId: text('item_id').references(() => items.id),
+		itemName: text('item_name'),
+		prepKitId: text('prep_kit_id').references(() => prepKits.id),
+		description: text('description'),
+		qty: real('qty'),
+		unit: text('unit'),
+		qtyBase: real('qty_base'),
+		unitCostCents: real('unit_cost_cents'),
+		costCents: real('cost_cents')
+	},
+	(t) => [index('batch_lines_batch').on(t.batchId)]
+);
+
+export const productMovements = sqliteTable(
+	'product_movements',
+	{
+		id: text('id').primaryKey(),
+		productId: text('product_id')
+			.notNull()
+			.references(() => products.id),
+		type: text('type', { enum: ['opening', 'batch', 'freeze', 'thaw'] }).notNull(),
+		freshDelta: integer('fresh_delta').notNull(),
+		frozenDelta: integer('frozen_delta').notNull(),
+		unitCostCents: real('unit_cost_cents'),
+		batchId: text('batch_id').references(() => batches.id),
+		occurredAt: integer('occurred_at').notNull(),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		note: text('note'),
+		voidedAt: integer('voided_at'),
+		voidReason: text('void_reason')
+	},
+	(t) => [index('product_movements_product_occurred').on(t.productId, t.occurredAt)]
+);
+
+export const writeOffs = sqliteTable('write_offs', {
+	id: text('id').primaryKey(),
+	/** 'donated' can be added later (spec 7.12). */
+	kind: text('kind', { enum: ['tossed', 'given_away'] }).notNull(),
+	subject: text('subject', { enum: ['prep_kit', 'product'] }).notNull(),
+	prepKitId: text('prep_kit_id').references(() => prepKits.id),
+	productId: text('product_id').references(() => products.id),
+	qty: real('qty').notNull(),
+	costCents: real('cost_cents').notNull(),
+	retailCents: integer('retail_cents'),
+	reason: text('reason').notNull(),
+	occurredAt: integer('occurred_at').notNull(),
+	createdAt: integer('created_at').notNull(),
+	createdBy: text('created_by')
+});

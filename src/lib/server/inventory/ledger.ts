@@ -3,7 +3,11 @@ import type { AppDb } from '../db';
 import { items, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 
-export type MovementType = 'opening' | 'adjustment' | 'cost_override' | 'purchase';
+export type MovementType =
+	'opening' | 'adjustment' | 'cost_override' | 'purchase' | 'prep' | 'kit_return' | 'batch';
+
+/** Only these rows feed the average cost; kit returns and prep/batch deductions never do. */
+export const COST_BASIS_TYPES: MovementType[] = ['opening', 'purchase', 'cost_override'];
 
 export type LedgerEntry = {
 	id: string;
@@ -15,6 +19,10 @@ export type LedgerEntry = {
 	countedBase: number | null;
 	/** Set on purchase rows: the expense line that bought this stock. */
 	expenseLineId: string | null;
+	/** Set on prep and kit_return rows: the kit line they came from. */
+	prepKitLineId: string | null;
+	/** Set on batch rows: the batch line they came from. */
+	batchLineId: string | null;
 	occurredAt: number;
 	createdAt: number;
 };
@@ -56,6 +64,7 @@ export function replayLedger(entries: LedgerEntry[], window: number): StockState
 			continue;
 		}
 		onHandBase += e.qtyBase;
+		if (!COST_BASIS_TYPES.includes(e.type)) continue;
 		if (e.type === 'cost_override' || (e.qtyBase > 0 && e.unitCostCents !== null)) {
 			purchases.push(e);
 		}
@@ -88,6 +97,8 @@ function toEntry(r: Row): LedgerEntry {
 		unitCostCents: r.unitCostCents,
 		countedBase: r.countedBase,
 		expenseLineId: r.expenseLineId,
+		prepKitLineId: r.prepKitLineId,
+		batchLineId: r.batchLineId,
 		occurredAt: r.occurredAt,
 		createdAt: r.createdAt
 	};
@@ -112,6 +123,17 @@ export function costState(db: AppDb, itemId: string): StockState {
 		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
 		.all();
 	return replayLedger(rows.map(toEntry), effectiveWindow(db, itemId));
+}
+
+/** The item's average cost as it stood at a date, from its live rows up to then. */
+export function avgCostAt(db: AppDb, itemId: string, at: number): number {
+	const rows = db
+		.select()
+		.from(stockMovements)
+		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
+		.all()
+		.filter((r) => r.occurredAt <= at);
+	return replayLedger(rows.map(toEntry), effectiveWindow(db, itemId)).avgCostCentsPerBase;
 }
 
 export function recomputeItem(db: AppDb, itemId: string): StockState {
@@ -155,6 +177,8 @@ function insertMovement(
 		createdBy: string | null;
 		note?: string | null;
 		expenseLineId?: string | null;
+		prepKitLineId?: string | null;
+		batchLineId?: string | null;
 	}
 ): Movement {
 	const id = crypto.randomUUID();
@@ -170,6 +194,29 @@ function insertMovement(
 		.run();
 	recomputeItem(db, row.itemId);
 	return toMovement(db.select().from(stockMovements).where(eq(stockMovements.id, id)).get()!);
+}
+
+/** Stock rows written by prep kits and batches. Never part of the cost basis. */
+export function recordDerivedMovement(
+	db: AppDb,
+	row: {
+		itemId: string;
+		type: 'prep' | 'kit_return' | 'batch';
+		qtyBase: number;
+		unitCostCents: number | null;
+		occurredAt: number;
+		createdBy: string | null;
+		note?: string | null;
+		prepKitLineId?: string | null;
+		batchLineId?: string | null;
+	}
+): Movement {
+	if (!['prep', 'kit_return', 'batch'].includes(row.type))
+		throw new Error(`recordDerivedMovement cannot write ${row.type} rows`);
+	if (!isNum(row.qtyBase) || !isNum(row.occurredAt))
+		throw new ValidationError({ qty: 'Enter a valid number' });
+	requireItem(db, row.itemId);
+	return insertMovement(db, row);
 }
 
 export function recordOpening(
