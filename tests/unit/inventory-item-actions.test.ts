@@ -1,17 +1,19 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { sql } from 'drizzle-orm';
-import { stockMovements } from '../../src/lib/server/db/schema';
+import {
+	makeSessionLines,
+	makeSessions,
+	packLines,
+	packs,
+	stockMovements
+} from '../../src/lib/server/db/schema';
 import { addPackage, createItem, getItem } from '../../src/lib/server/inventory/items';
 import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { markPrepped } from '../../src/lib/server/kitchen/prep';
-import { recordBatch } from '../../src/lib/server/kitchen/batches';
-import type { RecipeDraft } from '../../src/lib/recipe-draft';
 import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 
 let db: AppDb;
@@ -110,7 +112,7 @@ describe('item detail', () => {
 		expect((await page()).item.isNegative).toBe(false);
 		recordDerivedMovement(db, {
 			itemId,
-			type: 'prep',
+			type: 'make',
 			qtyBase: -5,
 			unitCostCents: null,
 			occurredAt: Date.now(),
@@ -291,47 +293,83 @@ describe('purchases from an expense', () => {
 	});
 });
 
-describe('rows from prep kits and batches', () => {
-	it('link to their kit or batch instead of offering a void', async () => {
+describe('rows from make sessions and packs', () => {
+	it('link to their session or pack instead of offering a void', async () => {
 		await opening();
-		const recipeId = saveRecipe(db, {
-			name: 'Fudge',
-			yieldCount: '10',
-			productId: '',
-			method: '',
-			notes: '',
-			containers: [{ key: 'c1', name: 'Dry' }],
-			lines: [
-				{ key: 'a', kind: 'ingredient', itemId, amount: '1', unit: 'lb', container: 'c1' },
-				{ key: 'b', kind: 'ingredient', itemId, amount: '1', unit: 'lb', container: null }
-			]
-		} as unknown as RecipeDraft);
-		const [kitId] = markPrepped(db, {
-			recipeId,
-			batches: 1,
-			combined: false,
+		const sessionId = crypto.randomUUID();
+		const packId = crypto.randomUUID();
+		const makeLineId = crypto.randomUUID();
+		const packLineId = crypto.randomUUID();
+		// The rows read here only need ids; skip the recipe and product they would point at.
+		db.run(sql`pragma foreign_keys = OFF`);
+		db.insert(makeSessions)
+			.values({
+				id: sessionId,
+				recipeId: 'r',
+				recipeName: 'Fudge',
+				batches: 1,
+				costCents: 0,
+				costIncomplete: false,
+				occurredAt: 1,
+				createdAt: 1
+			})
+			.run();
+		db.insert(makeSessionLines)
+			.values({ id: makeLineId, sessionId, position: 0, kind: 'ingredient' })
+			.run();
+		db.insert(packs)
+			.values({
+				id: packId,
+				productId: 'p',
+				productName: 'Fudge',
+				packs: 1,
+				location: 'fresh',
+				costCents: 0,
+				costIncomplete: false,
+				occurredAt: 1,
+				createdAt: 1
+			})
+			.run();
+		db.insert(packLines)
+			.values({
+				id: packLineId,
+				packId,
+				position: 0,
+				kind: 'content',
+				itemName: 'x',
+				qty: 1,
+				unit: 'g'
+			})
+			.run();
+		db.run(sql`pragma foreign_keys = ON`);
+		recordDerivedMovement(db, {
+			itemId,
+			type: 'make',
+			qtyBase: -10,
+			unitCostCents: null,
 			occurredAt: Date.now(),
-			userId: null
+			createdBy: null,
+			makeLineId
 		});
-		const batchId = recordBatch(db, {
-			recipeId,
-			batches: 1,
-			kitIds: [kitId],
-			madeCount: 10,
-			frozenCount: 0,
+		recordDerivedMovement(db, {
+			itemId,
+			type: 'pack',
+			qtyBase: -5,
+			unitCostCents: null,
 			occurredAt: Date.now(),
-			userId: null
+			createdBy: null,
+			packLineId
 		});
 		const data = await page();
-		const kitRow = data.movements.find((m: any) => m.type === 'Prep kit');
-		const batchRow = data.movements.find((m: any) => m.type === 'Batch');
-		expect(kitRow).toMatchObject({ kitId, batchId: null });
-		expect(batchRow).toMatchObject({ kitId: null, batchId });
-		const r = await act('void', { id: kitRow.id, reason: 'oops' });
+		const makeRow = data.movements.find((m: any) => m.type === 'Used in a make session');
+		const packRow = data.movements.find((m: any) => m.type === 'Packed');
+		expect(makeRow).toMatchObject({ sessionId, packId: null });
+		expect(packRow).toMatchObject({ sessionId: null, packId });
+		const r = await act('void', { id: makeRow.id, reason: 'oops' });
 		expect(r.status).toBe(400);
-		expect(r.data.fields.movement).toBe('This came from a prep kit - void the kit instead');
-		const b = await act('void', { id: batchRow.id, reason: 'oops' });
-		expect(b.data.fields.movement).toBe('This came from a batch - void the batch instead');
+		expect(r.data.fields.movement).toBe('This came from a make session - void the session instead');
+		const b = await act('void', { id: packRow.id, reason: 'oops' });
+		expect(b.data.fields.movement).toBe('This came from a pack - void the pack instead');
 	});
 });
 

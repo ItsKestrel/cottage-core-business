@@ -14,7 +14,6 @@ import {
 	archiveRecipe,
 	getRecipe,
 	listRecipes,
-	recipeForProduct,
 	restoreRecipe,
 	saveRecipe,
 	toDraft
@@ -96,7 +95,6 @@ describe('saveRecipe', () => {
 				containers: [{ key: 'c1', name: 'Dry mix' }],
 				lines: [
 					ing({ container: 'c1' }),
-					{ key: 'p', kind: 'packaging', itemId: bags, amount: '1', unit: 'each', per: 'item' },
 					{ key: 'x', kind: 'extra', description: 'Oven gas', cost: '0.50', per: 'batch' }
 				]
 			})
@@ -106,7 +104,7 @@ describe('saveRecipe', () => {
 		const line = r.lines[0];
 		expect(line.kind).toBe('ingredient');
 		if (line.kind !== 'extra') expect(line.containerId).toBe(r.containers[0].id);
-		expect(r.cost.batchCents).toBeCloseTo(500 * (499 / 2267.96) + 12 * 5 + 50, 2);
+		expect(r.cost.batchCents).toBeCloseTo(500 * (499 / 2267.96) + 50, 2);
 		expect(r.cost.missingCost).toBe(false);
 	});
 
@@ -184,26 +182,6 @@ describe('saveRecipe', () => {
 		expect(a[0].kind !== 'extra' && a[0].itemId).toBe(a[1].kind !== 'extra' && a[1].itemId);
 	});
 
-	it('creates a packaging item for a new packaging line', () => {
-		saveRecipe(
-			db,
-			draft({
-				lines: [
-					{
-						key: 'p',
-						kind: 'packaging',
-						itemId: '',
-						newItem: { name: 'Ribbon' },
-						amount: '1',
-						unit: 'each',
-						per: 'item'
-					}
-				]
-			})
-		);
-		expect(findItemByName(db, 'Ribbon')).toMatchObject({ kind: 'packaging', dimension: 'count' });
-	});
-
 	it('a new item name that matches an existing item uses it', () => {
 		const id = saveRecipe(
 			db,
@@ -227,30 +205,6 @@ describe('saveRecipe', () => {
 		expect(r.warnings.map((w) => w.message)).toEqual([
 			'Short on Flour: need 3000 g, have 2267.96 g'
 		]);
-	});
-
-	it('creates a new product with the recipe', () => {
-		const id = saveRecipe(db, draft({ newProduct: { name: 'Cookie', price: '3.00' } }));
-		const r = get(id);
-		expect(r.product).toMatchObject({ name: 'Cookie', priceCents: 300, archived: false });
-		expect(getProduct(db, r.product!.id)!.recipeId).toBe(id);
-		expect(recipeForProduct(db, r.product!.id)!.id).toBe(id);
-		expect(recipeForProduct(db, 'nope')).toBeNull();
-	});
-
-	it('re-keys new product errors to product, and rolls back', () => {
-		createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
-		const f = fieldsOf(() => saveRecipe(db, draft({ newProduct: { name: 'Cookie', price: '3' } })));
-		expect(f).toEqual({ product: 'A product already has this name' });
-		expect(listRecipes(db)).toEqual([]);
-	});
-
-	it('one recipe per product', () => {
-		const p = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true });
-		saveRecipe(db, draft({ productId: p.id }));
-		expect(fieldsOf(() => saveRecipe(db, draft({ name: 'Other', productId: p.id })))).toEqual({
-			product: 'This product is already made by Cookies'
-		});
 	});
 
 	it('editing replaces lines and containers', () => {
@@ -334,60 +288,49 @@ describe('saveRecipe', () => {
 		expect(r.lines).toHaveLength(1);
 	});
 
-	it('refuses a packaging item on an ingredient line, and the reverse', () => {
+	it('refuses a packaging item on an ingredient line', () => {
 		expect(
 			fieldsOf(() => saveRecipe(db, draft({ lines: [ing({ itemId: bags, unit: 'each' })] })))
 		).toEqual({
 			'lines.0.item': 'Choose an item'
 		});
-		const sugar = createItem(db, {
-			name: 'Sugar',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		});
+	});
+
+	it('does not save packaging lines on a recipe', () => {
+		const id = saveRecipe(
+			db,
+			draft({
+				lines: [
+					ing(),
+					{ key: 'p', kind: 'packaging', itemId: bags, amount: '1', unit: 'each', per: 'item' }
+				]
+			})
+		);
+		expect(get(id).lines).toHaveLength(1);
+	});
+
+	it('gives every recipe one default stage', () => {
+		const id = saveRecipe(
+			db,
+			draft({ method: 'Mix.\nBake', containers: [{ key: 'c', name: 'Dry' }] })
+		);
+		const raw = (db as unknown as { $client: import('better-sqlite3').Database }).$client;
 		expect(
-			fieldsOf(() =>
-				saveRecipe(
-					db,
-					draft({
-						lines: [
-							{
-								key: 'p',
-								kind: 'packaging',
-								itemId: sugar.id,
-								amount: '1',
-								unit: 'g',
-								per: 'batch'
-							}
-						]
-					})
+			raw.prepare('select name, stores, unit_kind from recipe_stages where recipe_id = ?').all(id)
+		).toEqual([{ name: 'Make', stores: 1, unit_kind: 'count' }]);
+		expect(
+			raw
+				.prepare(
+					'select count(*) n from recipe_lines l join recipe_stages s on s.id = l.stage_id where l.recipe_id = ?'
 				)
-			)
-		).toEqual({ 'lines.0.item': 'Choose an item' });
-		const tape = createItem(db, {
-			name: 'Tape',
-			kind: 'supply',
-			dimension: 'count',
-			displayUnit: 'each'
-		});
-		expect(() =>
-			saveRecipe(
-				db,
-				draft({
-					lines: [
-						{
-							key: 'p',
-							kind: 'packaging',
-							itemId: tape.id,
-							amount: '1',
-							unit: 'each',
-							per: 'batch'
-						}
-					]
-				})
-			)
-		).not.toThrow();
+				.get(id)
+		).toEqual({ n: 1 });
+		saveRecipe(db, draft({ name: 'Cookies' }), id);
+		expect(raw.prepare('select count(*) n from recipe_stages where recipe_id = ?').get(id)).toEqual(
+			{
+				n: 1
+			}
+		);
 	});
 
 	it('validates fields and writes nothing on error', () => {
@@ -437,34 +380,6 @@ describe('saveRecipe', () => {
 				saveRecipe(db, draft({ lines: [ing({ itemId: '', amount: '' }), ing({ amount: '0' })] }))
 			)
 		).toEqual({ 'lines.1.amount': 'Amount must be greater than 0' });
-	});
-
-	it('reports new-product errors together with line errors', () => {
-		createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
-		expect(
-			fieldsOf(() =>
-				saveRecipe(
-					db,
-					draft({ newProduct: { name: 'cookie', price: '3' }, lines: [ing({ amount: '0' })] })
-				)
-			)
-		).toEqual({
-			product: 'A product already has this name',
-			'lines.0.amount': 'Amount must be greater than 0'
-		});
-		expect(
-			fieldsOf(() => saveRecipe(db, draft({ newProduct: { name: ' ', price: '3' } })))
-		).toEqual({
-			product: 'Enter a name'
-		});
-		for (const price of ['abc', '-1'])
-			expect(fieldsOf(() => saveRecipe(db, draft({ newProduct: { name: 'New', price } })))).toEqual(
-				{
-					product: 'Price must be 0 or more'
-				}
-			);
-		const id = saveRecipe(db, draft({ newProduct: { name: 'Free', price: '' } }));
-		expect(get(id).product!.priceCents).toBe(0);
 	});
 
 	it('an archived recipe name gets the archived message', () => {

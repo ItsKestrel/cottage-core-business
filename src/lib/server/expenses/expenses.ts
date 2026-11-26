@@ -438,7 +438,7 @@ export function recordExpense(
 
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		// Items whose later kits and batches need re-costing, and the earliest date involved.
+		// Items whose later make sessions and packs need re-costing, and the earliest date involved.
 		const costed = new Set<string>();
 		let costedFrom = occurredAt;
 		// Void the original first, so its purchase rows are gone before the new ones go in.
@@ -607,7 +607,7 @@ export function voidExpense(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const voided = voidIn(t, id, reason, now);
-		if (!voided) return { cascade: { kits: 0, batches: 0 } };
+		if (!voided) return { cascade: { sessions: 0, packs: 0 } };
 		return { cascade: cascadeCosts(t, voided.itemIds, voided.occurredAt) };
 	});
 }

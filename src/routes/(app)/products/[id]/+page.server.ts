@@ -11,9 +11,8 @@ import {
 	updateProduct
 } from '../../../../lib/server/products/products';
 import { readProductForm, toProductInput } from '../../../../lib/server/products/form';
-import { recipeForProduct } from '../../../../lib/server/recipes/recipes';
 import { getSettings } from '../../../../lib/server/settings';
-import { isLowMargin, marginOf } from '../../../../lib/recipe-cost';
+import { marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
 import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import {
@@ -28,7 +27,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 const MOVE_LABEL = {
 	opening: 'Added by hand',
-	batch: 'Batch',
+	pack: 'Packed',
 	freeze: 'Frozen',
 	thaw: 'Thawed'
 } as const;
@@ -54,10 +53,8 @@ export const load: PageServerLoad = ({ params }) => {
 		new Intl.DateTimeFormat('en-US', { timeZone: timezone, month: 'short', day: 'numeric' }).format(
 			new Date(ms)
 		);
-	const recipe = recipeForProduct(db, p.id);
-	const cost = recipe?.cost ?? null;
-	const known = cost !== null && !cost.missingCost;
-	const margin = known ? marginOf(p.priceCents, cost.perItemCents) : null;
+	// Cost is the average over what has been packed; none until something is.
+	const margin = st.avgCostCents > 0 ? marginOf(p.priceCents, st.avgCostCents) : null;
 	return {
 		product: {
 			id: p.id,
@@ -74,27 +71,22 @@ export const load: PageServerLoad = ({ params }) => {
 			summary: `Fresh ${st.fresh} · Frozen ${st.frozen} · Average cost ${money(st.avgCostCents)}`,
 			history: listProductMovements(db, p.id, 20).map((m) => ({
 				id: m.id,
-				batchId: m.batchId,
-				voidable: m.type !== 'batch' && m.batchId === null,
+				packId: m.packId,
+				voidable: m.type !== 'pack' && m.packId === null,
 				text: `${dateText(m.occurredAt)} - ${MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
 					m.unitCostCents !== null ? ` at ${money(m.unitCostCents)} each` : ''
 				}`
 			}))
 		},
 		colors: PRODUCT_COLORS,
-		recipe: recipe
-			? {
-					id: recipe.id,
-					name: recipe.name,
-					archived: recipe.archived,
-					costText: money(recipe.cost.perItemCents),
-					costIncomplete: recipe.cost.missingCost
-				}
-			: null,
+		costText: st.avgCostCents > 0 ? money(st.avgCostCents) : null,
 		marginText: margin ? money(margin.marginCents) : null,
 		marginPercentText:
 			margin && margin.marginPercent !== null ? `${Math.round(margin.marginPercent)}%` : null,
-		lowMargin: cost ? isLowMargin(p.priceCents, cost, s?.marginWarningPercent ?? 30) : false
+		lowMargin:
+			margin !== null &&
+			margin.marginPercent !== null &&
+			margin.marginPercent < (s?.marginWarningPercent ?? 30)
 	};
 };
 

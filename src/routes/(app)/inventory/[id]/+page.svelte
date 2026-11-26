@@ -15,7 +15,7 @@
 	const unitsByDimension = (d: Dimension) =>
 		(Object.keys(UNITS) as UnitId[]).filter((u) => UNITS[u].dimension === d);
 
-	// A backdated opening, a set cost or a void that re-costed later kits and batches.
+	// A backdated opening, a set cost or a void that re-costed later make sessions and packs.
 	$effect(() => {
 		if (form && 'recosted' in form && typeof form.recosted === 'string')
 			toast.show({ message: form.recosted, tone: 'info' });
@@ -374,10 +374,10 @@
 						<em>(Voided: {m.voidReason})</em>
 					{:else if m.expenseId}
 						<a class="textlink" href="/expenses/{m.expenseId}">View expense</a>
-					{:else if m.kitId}
-						<a class="textlink" href="/prep/{m.kitId}">View prep kit</a>
-					{:else if m.batchId}
-						<a class="textlink" href="/batches/{m.batchId}">View batch</a>
+					{:else if m.sessionId}
+						<a class="textlink" href="/sessions/{m.sessionId}">View make session</a>
+					{:else if m.packId}
+						<a class="textlink" href="/sessions/pack/{m.packId}">View pack</a>
 					{:else}
 						<details>
 							<summary>Void...</summary>

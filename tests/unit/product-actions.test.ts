@@ -1,13 +1,9 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { updateSettings } from '../../src/lib/server/settings';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { getProduct, createProduct, listProducts } from '../../src/lib/server/products/products';
-import { stockByProduct } from '../../src/lib/server/products/stock';
-import type { RecipeDraft } from '../../src/lib/recipe-draft';
+import { addStockByHand, stockByProduct } from '../../src/lib/server/products/stock';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -59,35 +55,6 @@ async function redirected(p: Promise<unknown>): Promise<string> {
 		if (!isRedirect(e)) throw e;
 		return e.location;
 	}
-}
-
-function recipeFor(productId: string, withCost: boolean) {
-	const flour = createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	}).id;
-	if (withCost)
-		recordOpening(db, {
-			itemId: flour,
-			qtyBase: 1000,
-			unitCostCents: 1,
-			occurredAt: Date.now() - 1000,
-			userId: null
-		});
-	const draft: RecipeDraft = {
-		name: 'Cookies',
-		yieldCount: '10',
-		productId,
-		method: '',
-		notes: '',
-		containers: [],
-		lines: [
-			{ key: 'a', kind: 'ingredient', itemId: flour, amount: '500', unit: 'g', container: null }
-		]
-	};
-	saveRecipe(db, draft);
 }
 
 describe('product actions', () => {
@@ -156,7 +123,15 @@ describe('product loads', () => {
 
 	it('the list marks lowMargin using the settings threshold', async () => {
 		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
-		recipeFor(p.id, true); // 500g * 1c = 500c / 10 = 50c per item; price 100 -> 50% margin
+		// Packed at 50c each against a price of 100: a 50% margin.
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 10,
+			unitCostCents: 50,
+			frozen: false,
+			occurredAt: Date.now(),
+			userId: null
+		});
 		let d = await listFor();
 		expect(d.products[0]).toMatchObject({
 			name: 'Cookie',
@@ -170,19 +145,15 @@ describe('product loads', () => {
 		expect(d.products[0].lowMargin).toBe(true);
 	});
 
-	it('shows no margin without a recipe or with missing cost', async () => {
+	it('shows no margin until something has been packed', async () => {
 		createProduct(db, { name: 'Plain', priceCents: 100, taxable: true, forSale: false });
-		const p = createProduct(db, { name: 'Zed', priceCents: 100, taxable: true, forSale: true });
-		recipeFor(p.id, false);
 		const d = await listFor();
-		const plain = d.products.find((x: any) => x.name === 'Plain');
-		expect(plain).toMatchObject({
-			costText: 'No recipe',
+		expect(d.products[0]).toMatchObject({
+			costText: 'No cost yet',
 			marginText: 'Margin -',
+			lowMargin: false,
 			notForSale: true
 		});
-		const zed = d.products.find((x: any) => x.name === 'Zed');
-		expect(zed).toMatchObject({ costIncomplete: true, lowMargin: false, marginText: 'Margin -' });
 	});
 
 	it('the archived list shows only archived products', async () => {
@@ -194,20 +165,27 @@ describe('product loads', () => {
 		expect(listProducts(db)).toHaveLength(1);
 	});
 
-	it('the [id] load includes the recipe cost', async () => {
+	it('the [id] load shows cost and margin from the average cost of stock', async () => {
 		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
-		recipeFor(p.id, true);
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 10,
+			unitCostCents: 50,
+			frozen: false,
+			occurredAt: Date.now(),
+			userId: null
+		});
 		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
-		expect(d.recipe).toMatchObject({ name: 'Cookies', costText: '$0.50' });
+		expect(d.costText).toBe('$0.50');
 		expect(d.marginText).toBe('$0.50');
 		expect(d.marginPercentText).toBe('50%');
 		expect(d.product.priceInput).toBe('1.00');
 	});
 
-	it('the [id] load without a recipe has none', async () => {
+	it('the [id] load without any stock has no cost', async () => {
 		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
 		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
-		expect(d.recipe).toBeNull();
+		expect(d.costText).toBeNull();
 		expect(d.marginText).toBeNull();
 	});
 });
@@ -255,7 +233,7 @@ describe('product stock actions', () => {
 		await post(idActions.addStock, { qty: '12', cost: '0.50' }, { id: p.id });
 		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
 		const row = d.stock.history[0];
-		expect(row).toMatchObject({ voidable: true, batchId: null });
+		expect(row).toMatchObject({ voidable: true, packId: null });
 		const bad = await post(idActions.voidMove, { id: row.id, reason: ' ' }, { id: p.id });
 		expect(bad.status).toBe(400);
 		expect(bad.data).toMatchObject({ stock: 'voidMove', fields: { reason: 'Enter a reason' } });

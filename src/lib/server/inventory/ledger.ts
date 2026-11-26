@@ -1,14 +1,24 @@
 import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { batchLines, items, prepKitLines, settings, stockMovements } from '../db/schema';
+import { items, makeSessionLines, packLines, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 
 export type MovementType =
-	'opening' | 'adjustment' | 'cost_override' | 'purchase' | 'prep' | 'kit_return' | 'batch';
+	| 'opening'
+	| 'adjustment'
+	| 'cost_override'
+	| 'purchase'
+	| 'make'
+	| 'lot_in'
+	| 'lot_use'
+	| 'lot_adjust'
+	| 'lot_out'
+	| 'kit_return'
+	| 'pack';
 
-/** Only these rows feed the average cost; kit returns and prep/batch deductions never do. */
-export const COST_BASIS_TYPES: MovementType[] = ['opening', 'purchase', 'cost_override'];
+/** Only these rows feed the average cost; use, return and pack deductions never do. */
+export const COST_BASIS_TYPES: MovementType[] = ['opening', 'purchase', 'cost_override', 'lot_in'];
 
 export type LedgerEntry = {
 	id: string;
@@ -20,10 +30,12 @@ export type LedgerEntry = {
 	countedBase: number | null;
 	/** Set on purchase rows: the expense line that bought this stock. */
 	expenseLineId: string | null;
-	/** Set on prep and kit_return rows: the kit line they came from. */
-	prepKitLineId: string | null;
-	/** Set on batch rows: the batch line they came from. */
-	batchLineId: string | null;
+	/** Set on make rows: the session line they came from. */
+	makeLineId: string | null;
+	/** Set on pack rows: the pack line they came from. */
+	packLineId: string | null;
+	/** Set on lot rows: the lot they belong to. */
+	lotId: string | null;
 	occurredAt: number;
 	createdAt: number;
 };
@@ -43,11 +55,11 @@ export type Movement = LedgerEntry & {
 	voidReason: string | null;
 };
 
-/** A movement that fed the average cost, with the kits and batches it re-costed. */
+/** A movement that fed the average cost, with the sessions and packs it re-costed. */
 export type CostedMovement = Movement & { cascade: CascadeResult };
 
 const EPSILON = 1e-9;
-const NO_CHANGE: CascadeResult = Object.freeze({ kits: 0, batches: 0 });
+const NO_CHANGE: CascadeResult = Object.freeze({ sessions: 0, packs: 0 });
 
 function compareEntries(a: LedgerEntry, b: LedgerEntry): number {
 	return (
@@ -102,8 +114,9 @@ function toEntry(r: Row): LedgerEntry {
 		unitCostCents: r.unitCostCents,
 		countedBase: r.countedBase,
 		expenseLineId: r.expenseLineId,
-		prepKitLineId: r.prepKitLineId,
-		batchLineId: r.batchLineId,
+		makeLineId: r.makeLineId,
+		packLineId: r.packLineId,
+		lotId: r.lotId,
 		occurredAt: r.occurredAt,
 		createdAt: r.createdAt
 	};
@@ -182,8 +195,9 @@ function insertMovement(
 		createdBy: string | null;
 		note?: string | null;
 		expenseLineId?: string | null;
-		prepKitLineId?: string | null;
-		batchLineId?: string | null;
+		makeLineId?: string | null;
+		packLineId?: string | null;
+		lotId?: string | null;
 	}
 ): Movement {
 	const id = crypto.randomUUID();
@@ -201,37 +215,55 @@ function insertMovement(
 	return toMovement(db.select().from(stockMovements).where(eq(stockMovements.id, id)).get()!);
 }
 
-/** Inserts a purchase-like row and re-costs the kits and batches dated on or after it. */
+/** Inserts a purchase-like row and re-costs the sessions and packs dated on or after it. */
 function withCascade(db: AppDb, row: Parameters<typeof insertMovement>[1]): CostedMovement {
 	const m = insertMovement(db, row);
 	return { ...m, cascade: cascadeCosts(db, [m.itemId], m.occurredAt) };
 }
 
-/** Stock rows written by prep kits and batches. Never part of the cost basis. */
+const DERIVED_SIGNS = {
+	make: 'negative',
+	lot_in: 'positive',
+	lot_use: 'negative',
+	lot_adjust: 'nonzero',
+	lot_out: 'negative',
+	kit_return: 'positive',
+	pack: 'negative'
+} as const;
+
+const SIGN_MESSAGE = {
+	negative: 'must take stock out',
+	positive: 'must put stock back',
+	nonzero: 'must change stock'
+} as const;
+
+/** Stock rows written by Make sessions, lots and packs. Only lot_in rows feed the cost basis. */
 export function recordDerivedMovement(
 	db: AppDb,
 	row: {
 		itemId: string;
-		type: 'prep' | 'kit_return' | 'batch';
+		type: keyof typeof DERIVED_SIGNS;
 		qtyBase: number;
 		unitCostCents: number | null;
 		occurredAt: number;
 		createdBy: string | null;
 		note?: string | null;
-		prepKitLineId?: string | null;
-		batchLineId?: string | null;
+		makeLineId?: string | null;
+		packLineId?: string | null;
+		lotId?: string | null;
 	}
 ): Movement {
-	if (!['prep', 'kit_return', 'batch'].includes(row.type))
-		throw new Error(`recordDerivedMovement cannot write ${row.type} rows`);
+	const rule = DERIVED_SIGNS[row.type];
+	if (!rule) throw new Error(`recordDerivedMovement cannot write ${row.type} rows`);
 	if (!isNum(row.qtyBase) || !isNum(row.occurredAt))
 		throw new ValidationError({ qty: 'Enter a valid number' });
-	if (row.type === 'prep' && !(row.qtyBase < 0))
-		throw new Error('A prep movement must take stock out');
-	if (row.type === 'kit_return' && !(row.qtyBase > 0))
-		throw new Error('A kit return must put stock back');
-	if (row.type === 'batch' && !(row.qtyBase < 0))
-		throw new Error('A batch movement must take stock out');
+	const ok =
+		rule === 'negative'
+			? row.qtyBase < 0
+			: rule === 'positive'
+				? row.qtyBase > 0
+				: row.qtyBase !== 0;
+	if (!ok) throw new Error(`A ${row.type} movement ${SIGN_MESSAGE[rule]}`);
 	requireItem(db, row.itemId);
 	return insertMovement(db, row);
 }
@@ -380,7 +412,7 @@ export function recordCount(
 	});
 }
 
-/** Voids one row; a purchase-like row re-costs the kits and batches dated on or after it. */
+/** Voids one row; a purchase-like row re-costs the sessions and packs dated on or after it. */
 export function voidMovement(db: AppDb, id: string, reason: string, now: number): CascadeResult {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
 	return db.transaction((tx) => {
@@ -391,13 +423,17 @@ export function voidMovement(db: AppDb, id: string, reason: string, now: number)
 			throw new ValidationError({
 				movement: 'This came from an expense - void the expense instead'
 			});
-		if (row.prepKitLineId !== null)
+		if (row.makeLineId !== null)
 			throw new ValidationError({
-				movement: 'This came from a prep kit - void the kit instead'
+				movement: 'This came from a make session - void the session instead'
 			});
-		if (row.batchLineId !== null)
+		if (row.packLineId !== null)
 			throw new ValidationError({
-				movement: 'This came from a batch - void the batch instead'
+				movement: 'This came from a pack - void the pack instead'
+			});
+		if (row.lotId !== null)
+			throw new ValidationError({
+				movement: 'This came from a lot - void the session or lot instead'
 			});
 		if (row.voidedAt !== null) return NO_CHANGE;
 		t.update(stockMovements)
@@ -465,38 +501,38 @@ export function listMovements(
 		.map(toMovement);
 }
 
-/** The prep kit or batch each derived row came from, by movement id (rows from neither are left out). */
+/** The make session or pack each derived row came from, by movement id (other rows are left out). */
 export function derivedSources(
 	db: AppDb,
-	movements: Pick<LedgerEntry, 'id' | 'prepKitLineId' | 'batchLineId'>[]
-): Map<string, { kitId: string | null; batchId: string | null }> {
-	const out = new Map<string, { kitId: string | null; batchId: string | null }>();
-	const kitLineIds = movements.flatMap((m) => (m.prepKitLineId ? [m.prepKitLineId] : []));
-	const batchLineIds = movements.flatMap((m) => (m.batchLineId ? [m.batchLineId] : []));
-	const kitOf = new Map(
-		kitLineIds.length
+	movements: Pick<LedgerEntry, 'id' | 'makeLineId' | 'packLineId'>[]
+): Map<string, { sessionId: string | null; packId: string | null }> {
+	const out = new Map<string, { sessionId: string | null; packId: string | null }>();
+	const makeIds = movements.flatMap((m) => (m.makeLineId ? [m.makeLineId] : []));
+	const packIds = movements.flatMap((m) => (m.packLineId ? [m.packLineId] : []));
+	const sessionOf = new Map(
+		makeIds.length
 			? db
-					.select({ id: prepKitLines.id, kitId: prepKitLines.kitId })
-					.from(prepKitLines)
-					.where(inArray(prepKitLines.id, kitLineIds))
+					.select({ id: makeSessionLines.id, sessionId: makeSessionLines.sessionId })
+					.from(makeSessionLines)
+					.where(inArray(makeSessionLines.id, makeIds))
 					.all()
-					.map((r) => [r.id, r.kitId])
+					.map((r) => [r.id, r.sessionId])
 			: []
 	);
-	const batchOf = new Map(
-		batchLineIds.length
+	const packOf = new Map(
+		packIds.length
 			? db
-					.select({ id: batchLines.id, batchId: batchLines.batchId })
-					.from(batchLines)
-					.where(inArray(batchLines.id, batchLineIds))
+					.select({ id: packLines.id, packId: packLines.packId })
+					.from(packLines)
+					.where(inArray(packLines.id, packIds))
 					.all()
-					.map((r) => [r.id, r.batchId])
+					.map((r) => [r.id, r.packId])
 			: []
 	);
 	for (const m of movements) {
-		const kitId = (m.prepKitLineId && kitOf.get(m.prepKitLineId)) || null;
-		const batchId = (m.batchLineId && batchOf.get(m.batchLineId)) || null;
-		if (kitId || batchId) out.set(m.id, { kitId, batchId });
+		const sessionId = (m.makeLineId && sessionOf.get(m.makeLineId)) || null;
+		const packId = (m.packLineId && packOf.get(m.packLineId)) || null;
+		if (sessionId || packId) out.set(m.id, { sessionId, packId });
 	}
 	return out;
 }

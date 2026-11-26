@@ -56,9 +56,13 @@ const TYPE_LABELS: Record<MovementType, string> = {
 	adjustment: 'Count adjustment',
 	cost_override: 'Cost set by hand',
 	purchase: 'Purchase',
-	prep: 'Prep kit',
+	make: 'Used in a make session',
+	lot_in: 'Made',
+	lot_use: 'Used from a lot',
+	lot_adjust: 'Lot adjusted',
+	lot_out: 'Lot moved out',
 	kit_return: 'Kit returned',
-	batch: 'Batch'
+	pack: 'Packed'
 };
 
 function settingsOrDefault() {
@@ -148,8 +152,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		movements: movementList.map((m) => ({
 			id: m.id,
 			expenseId: sources.get(m.id)?.expenseId ?? null,
-			kitId: derived.get(m.id)?.kitId ?? null,
-			batchId: derived.get(m.id)?.batchId ?? null,
+			sessionId: derived.get(m.id)?.sessionId ?? null,
+			packId: derived.get(m.id)?.packId ?? null,
 			date: dateText(m.occurredAt, timezone),
 			type: TYPE_LABELS[m.type],
 			qtyText: m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${qty(m.qtyBase)}`,

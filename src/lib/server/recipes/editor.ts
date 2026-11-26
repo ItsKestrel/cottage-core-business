@@ -56,11 +56,7 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 			};
 		});
 	const products = listProducts(db, { includeArchived: true })
-		.filter(
-			(p) =>
-				p.id === draft?.productId ||
-				(!p.archived && (p.recipeId === null || p.recipeId === recipeId))
-		)
+		.filter((p) => p.id === draft?.productId || !p.archived)
 		.map((p) => ({ id: p.id, name: p.name, priceCents: p.priceCents }));
 	return {
 		items,

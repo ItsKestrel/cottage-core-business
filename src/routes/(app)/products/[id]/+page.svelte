@@ -47,17 +47,8 @@
 
 <section aria-labelledby="cost-h">
 	<h2 id="cost-h">Cost and margin</h2>
-	{#if data.recipe}
-		<p>
-			Recipe: <a class="textlink" href="/recipes/{data.recipe.id}">
-				{data.recipe.name}
-			</a>{#if data.recipe.archived}
-				<span class="dim"> (archived)</span>{/if}
-		</p>
-		<p>
-			Cost per item: {data.recipe.costText}
-			{#if data.recipe.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
-		</p>
+	{#if data.costText}
+		<p>Cost per item: {data.costText}</p>
 		{#if data.marginText !== null}
 			<p>
 				Margin: {data.marginText}{#if data.marginPercentText}
@@ -66,7 +57,7 @@
 			</p>
 		{/if}
 	{:else}
-		<p>No recipe - stock and cost for bought-in items come in a later update</p>
+		<p>No cost yet - it comes from what you pack</p>
 	{/if}
 </section>
 
@@ -141,9 +132,7 @@
 			{#each data.stock.history as h (h.id)}
 				<li>
 					{h.text}
-					{#if h.batchId}
-						<a class="textlink" href="/batches/{h.batchId}">View batch</a>
-					{:else if h.voidable}
+					{#if h.voidable}
 						<details>
 							<summary>Void...</summary>
 							<form method="post" action="?/voidMove" use:enhance={track('voidMove')}>
@@ -230,9 +219,6 @@
 	}
 	.actions {
 		margin-top: 1.5rem;
-	}
-	.dim {
-		color: var(--text-dim);
 	}
 	.badge {
 		margin-left: 0.25rem;

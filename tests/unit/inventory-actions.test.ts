@@ -135,7 +135,7 @@ describe('inventory list', () => {
 		const take = (qtyBase: number) =>
 			recordDerivedMovement(db, {
 				itemId: sugar.id,
-				type: 'prep',
+				type: 'make',
 				qtyBase,
 				unitCostCents: null,
 				occurredAt: Date.now(),

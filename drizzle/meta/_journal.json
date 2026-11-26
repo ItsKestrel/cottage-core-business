@@ -71,6 +71,13 @@
       "when": 1795730081370,
       "tag": "0009_rapid_shen",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795730463757,
+      "tag": "0010_tough_sleepwalker",
+      "breakpoints": true
     }
   ]
 }

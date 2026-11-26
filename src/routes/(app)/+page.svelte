@@ -9,7 +9,7 @@
 <div class="actions">
 	<a class="btn" href="/sell">New sale</a>
 	<a class="btn alt" href="/expenses/new">Add expense</a>
-	<a class="btn alt" href="/batches/new">Record batch</a>
+	<a class="btn alt" href="/make">Record batch</a>
 	<a class="btn alt" href="/orders-new">New order</a>
 </div>
 
@@ -70,21 +70,6 @@
 			</ul>
 		{:else}
 			<p class="dim">Nothing in stock yet</p>
-		{/if}
-	</section>
-	<section class="box" aria-labelledby="prepped-h">
-		<h2 id="prepped-h">Prepped and waiting</h2>
-		{#if data.prepKits.length > 0}
-			<ul class="low">
-				{#each data.prepKits as k (k.id)}
-					<li>
-						<a class="textlink" href="/batches/new?recipe={k.recipeId}&kit={k.id}">{k.text}</a>
-					</li>
-				{/each}
-			</ul>
-			<a class="more" href="/prep">View prep</a>
-		{:else}
-			<p class="dim">No prep kits waiting</p>
 		{/if}
 	</section>
 	<section class="box">

@@ -1,9 +1,15 @@
 import { asc, eq, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, products, recipeContainers, recipeLines, recipes } from '../db/schema';
+import {
+	items,
+	recipeContainers,
+	recipeLines,
+	recipeSteps,
+	recipeStages,
+	recipes
+} from '../db/schema';
 import { ValidationError } from '../errors';
 import { ARCHIVED_NAME, createItem, getItem, nameKey, type Item } from '../inventory/items';
-import { ARCHIVED_PRODUCT_NAME, createProduct } from '../products/products';
 import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
 import type { RecipeDraft, RecipeLineDraft } from '../../recipe-draft';
@@ -75,9 +81,9 @@ function rekey<T>(field: string, fn: () => T): T {
 
 type PlannedLine =
 	| {
-			kind: 'ingredient' | 'packaging';
+			kind: 'ingredient';
 			itemId: string | null;
-			newItem: { name: string; unit: UnitId; kind: 'ingredient' | 'packaging' } | null;
+			newItem: { name: string; unit: UnitId; kind: 'ingredient' } | null;
 			qty: number;
 			unit: UnitId;
 			containerKey: string | null;
@@ -118,42 +124,6 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 	if (!(yieldCount >= 1 && yieldCount <= 10000))
 		errors.yieldCount = 'Yield must be a whole number from 1 to 10000';
 
-	// Product: an existing one (made by no other recipe) or a new one made with the recipe.
-	let productId: string | null = null;
-	let newProduct: { name: string; priceCents: number } | null = null;
-	const np = draft.newProduct;
-	if (np && (clean(np.name) || clean(np.price))) {
-		let priceCents = 0;
-		try {
-			priceCents = parseMoney(np.price ?? '') ?? 0;
-		} catch (e) {
-			if (!(e instanceof RangeError)) throw e;
-			errors.product = 'Price must be 0 or more';
-		}
-		const pName = clean(np.name);
-		if (!pName || pName.length > 80) errors.product = 'Enter a name';
-		else {
-			const dupe = db
-				.select({ archivedAt: products.archivedAt })
-				.from(products)
-				.where(eq(products.nameKey, nameKey(pName)))
-				.get();
-			if (dupe)
-				errors.product =
-					dupe.archivedAt !== null ? ARCHIVED_PRODUCT_NAME : 'A product already has this name';
-		}
-		newProduct = { name: np.name ?? '', priceCents };
-	} else if (draft.productId) {
-		const p = db.select().from(products).where(eq(products.id, draft.productId)).get();
-		if (!p) errors.product = 'Choose a product';
-		else {
-			const owner = db.select().from(recipes).where(eq(recipes.productId, p.id)).get();
-			if (owner && owner.id !== id)
-				errors.product = `This product is already made by ${owner.name}`;
-			else productId = p.id;
-		}
-	}
-
 	const containerKeys = new Set<string>();
 	const containerNames: string[] = [];
 	draft.containers.forEach((c, i) => {
@@ -164,8 +134,10 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 	});
 
 	const planned: PlannedLine[] = [];
-	const newNames = new Map<string, 'ingredient' | 'packaging'>();
+	const newNames = new Set<string>();
 	draft.lines.forEach((line, i) => {
+		// Packaging moves to products in Stage 5c; the editor's packaging lines are not saved.
+		if (line.kind === 'packaging') return;
 		if (lineIsEmpty(line)) return;
 		const key = (field: string) => `lines.${i}.${field}`;
 		if (line.kind === 'extra') {
@@ -198,9 +170,9 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		if (parsedQty === null) errors[key('amount')] = 'Enter an amount like 2, 1.5 or 1 1/2';
 		else if (!(qty > 0)) errors[key('amount')] = 'Amount must be greater than 0';
 
-		const allowed = line.kind === 'ingredient' ? ['ingredient'] : ['packaging', 'supply'];
+		const allowed = ['ingredient'];
 		let itemId: string | null = null;
-		let newItem: { name: string; unit: UnitId; kind: 'ingredient' | 'packaging' } | null = null;
+		let newItem: { name: string; unit: UnitId; kind: 'ingredient' } | null = null;
 		if (line.newItem) {
 			const n = clean(line.newItem.name);
 			const k = nameKey(n);
@@ -213,10 +185,9 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 					else if (!allowed.includes(existing.kind)) errors[key('item')] = 'Choose an item';
 					else itemId = existing.id;
 				} else if (newNames.has(k)) {
-					if (newNames.get(k) !== line.kind) errors[key('item')] = 'Choose an item';
-					else newItem = { name: n, unit: line.unit as UnitId, kind: line.kind };
+					newItem = { name: n, unit: line.unit as UnitId, kind: line.kind };
 				} else {
-					newNames.set(k, line.kind);
+					newNames.add(k);
 					newItem = { name: n, unit: line.unit as UnitId, kind: line.kind };
 				}
 			}
@@ -240,7 +211,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			qty,
 			unit: line.unit as UnitId,
 			containerKey,
-			per: line.kind === 'packaging' ? (line.per === 'item' ? 'item' : 'batch') : null,
+			per: null,
 			at: i
 		});
 	});
@@ -251,17 +222,6 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		if (newProduct) {
-			productId = rekey('product', () =>
-				createProduct(t, {
-					name: newProduct.name,
-					priceCents: newProduct.priceCents,
-					taxable: true,
-					forSale: true
-				})
-			).id;
-		}
-
 		// A repeated new name is created once, by the first line that uses it.
 		const created = new Map<string, string>();
 		const resolved = planned.map((p) => {
@@ -290,8 +250,6 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			name,
 			nameKey: nameKey(name),
 			yieldCount,
-			productId,
-			method: draft.method ?? '',
 			notes: draft.notes ?? '',
 			updatedAt: now
 		};
@@ -299,22 +257,49 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			t.update(recipes).set(values).where(eq(recipes.id, id)).run();
 			t.delete(recipeLines).where(eq(recipeLines.recipeId, id)).run();
 			t.delete(recipeContainers).where(eq(recipeContainers.recipeId, id)).run();
+			t.delete(recipeSteps).where(eq(recipeSteps.recipeId, id)).run();
+			t.delete(recipeStages).where(eq(recipeStages.recipeId, id)).run();
 		} else {
 			t.insert(recipes)
 				.values({ id: recipeId, ...values, createdAt: now })
 				.run();
 		}
 
+		// Until the stage editor arrives (Task 4), every recipe has one default stage.
+		const stageId = crypto.randomUUID();
+		t.insert(recipeStages)
+			.values({
+				id: stageId,
+				recipeId,
+				position: 0,
+				name: 'Make',
+				stores: true,
+				unitKind: 'count'
+			})
+			.run();
+
+		// The editor's method text is kept as steps of the default stage.
+		(draft.method ?? '')
+			.split('\n')
+			.map((x) => x.trim())
+			.filter(Boolean)
+			.forEach((text, position) =>
+				t
+					.insert(recipeSteps)
+					.values({ id: crypto.randomUUID(), recipeId, stageId, position, text })
+					.run()
+			);
+
 		const containerIds = new Map<string, string>();
 		draft.containers.forEach((c, i) => {
 			const cid = crypto.randomUUID();
 			containerIds.set(c.key, cid);
 			t.insert(recipeContainers)
-				.values({ id: cid, recipeId, number: i + 1, name: containerNames[i] })
+				.values({ id: cid, recipeId, stageId, number: i + 1, name: containerNames[i] })
 				.run();
 		});
 		resolved.forEach((p, position) => {
-			const base = { id: crypto.randomUUID(), recipeId, position, kind: p.kind };
+			const base = { id: crypto.randomUUID(), recipeId, stageId, position, kind: p.kind };
 			if (p.kind === 'extra')
 				t.insert(recipeLines)
 					.values({ ...base, description: p.description, costCents: p.costCents, per: p.per })
@@ -346,9 +331,6 @@ function conversionMessage(name: string, qty: number, unit: UnitId, units: ItemU
 }
 
 function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
-	const product = r.productId
-		? db.select().from(products).where(eq(products.id, r.productId)).get()
-		: undefined;
 	const containers = db
 		.select()
 		.from(recipeContainers)
@@ -362,6 +344,14 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 		.where(eq(recipeLines.recipeId, r.id))
 		.orderBy(asc(recipeLines.position))
 		.all();
+
+	const steps = db
+		.select({ text: recipeSteps.text })
+		.from(recipeSteps)
+		.where(eq(recipeSteps.recipeId, r.id))
+		.orderBy(asc(recipeSteps.position))
+		.all()
+		.map((x) => x.text);
 
 	const lines: RecipeDetailLine[] = [];
 	const costLines: CostLine[] = [];
@@ -420,24 +410,14 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 		id: r.id,
 		name: r.name,
 		yieldCount: r.yieldCount,
-		method: r.method,
+		method: steps.join('\n'),
 		notes: r.notes,
 		photo: r.photo,
 		archived: r.archivedAt !== null,
-		product: product
-			? {
-					id: product.id,
-					name: product.name,
-					priceCents: product.priceCents,
-					archived: product.archivedAt !== null
-				}
-			: null,
+		product: null,
 		containers,
 		lines,
-		steps: r.method
-			.split('\n')
-			.map((s) => s.trim())
-			.filter(Boolean),
+		steps,
 		cost: costRecipe(costLines, r.yieldCount),
 		warnings: recipeWarnings(warnLines, r.yieldCount, 1)
 	};
@@ -459,11 +439,6 @@ export function listRecipes(db: AppDb, opts: { includeArchived?: boolean } = {})
 		.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
 }
 
-export function recipeForProduct(db: AppDb, productId: string): RecipeDetail | null {
-	const r = db.select().from(recipes).where(eq(recipes.productId, productId)).get();
-	return r ? detailOf(db, r) : null;
-}
-
 export function setRecipePhoto(db: AppDb, id: string, photo: string | null): void {
 	db.update(recipes).set({ photo }).where(eq(recipes.id, id)).run();
 }
@@ -480,7 +455,7 @@ export function toDraft(detail: RecipeDetail): RecipeDraft {
 	return {
 		name: detail.name,
 		yieldCount: String(detail.yieldCount),
-		productId: detail.product?.id ?? '',
+		productId: '',
 		method: detail.method,
 		notes: detail.notes,
 		containers: detail.containers.map((c) => ({ key: c.id, name: c.name })),
