@@ -173,7 +173,7 @@ export function recomputeLot(db: AppDb, lotId: string): void {
 	let closedAt = row.closedAt;
 	if (remainingBase <= EPSILON && status === 'open') {
 		status = 'closed';
-		closedAt = Math.max(...moves.map((m) => m.at));
+		closedAt = moves.length ? Math.max(...moves.map((m) => m.at)) : (row.closedAt ?? Date.now());
 	} else if (remainingBase > EPSILON && status === 'closed') {
 		status = 'open';
 		closedAt = null;
@@ -391,28 +391,24 @@ export function returnKitLot(
 		const t = tx as unknown as AppDb;
 		const row = openLot(t, id);
 		if (!row.kit) throw new ValidationError({ lot: 'Only a prep kit can be returned' });
+		if (!row.sessionId) throw new ValidationError({ lot: 'This kit has no prep record to return' });
 		const at = notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		const share = row.madeBase > 0 ? row.remainingBase / row.madeBase : 0;
-		const session = row.sessionId
-			? t
-					.select({ stopStageId: makeSessions.stopStageId })
-					.from(makeSessions)
-					.where(eq(makeSessions.id, row.sessionId))
-					.get()
-			: undefined;
-		const lines = session
-			? t
-					.select()
-					.from(makeSessionLines)
-					.where(
-						and(
-							eq(makeSessionLines.sessionId, row.sessionId!),
-							eq(makeSessionLines.kind, 'ingredient')
-						)
-					)
-					.all()
-					.filter((l) => session.stopStageId === null || l.stageId === session.stopStageId)
-			: [];
+		const sessionId = row.sessionId;
+		const session = t
+			.select({ stopStageId: makeSessions.stopStageId })
+			.from(makeSessions)
+			.where(eq(makeSessions.id, sessionId))
+			.get();
+		if (!session) throw new ValidationError({ lot: 'This kit has no prep record to return' });
+		const lines = t
+			.select()
+			.from(makeSessionLines)
+			.where(
+				and(eq(makeSessionLines.sessionId, sessionId), eq(makeSessionLines.kind, 'ingredient'))
+			)
+			.all()
+			.filter((l) => session.stopStageId === null || l.stageId === session.stopStageId);
 		for (const l of lines) {
 			if (!l.itemId || l.qtyBase === null) continue;
 			const qtyBase = l.qtyBase * share;

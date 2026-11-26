@@ -150,7 +150,8 @@ function liveEntries(db: AppDb, itemId: string): LedgerEntry[] {
 		.from(items)
 		.where(eq(items.id, itemId))
 		.get();
-	if (item?.kind !== 'made') return rows;
+	// No batch factor (yet): there's no common unit to restate through, so keep costs as recorded.
+	if (item?.kind !== 'made' || !item.basePerBatch || item.basePerBatch <= 0) return rows;
 	const lotIds = rows.flatMap((r) => (r.type === 'lot_in' && r.lotId ? [r.lotId] : []));
 	if (lotIds.length === 0) return rows;
 	const perBatch = new Map(
@@ -161,7 +162,7 @@ function liveEntries(db: AppDb, itemId: string): LedgerEntry[] {
 			.all()
 			.map((l) => [l.id, l.basePerBatch])
 	);
-	const itemPerBatch = item.basePerBatch && item.basePerBatch > 0 ? item.basePerBatch : 1;
+	const itemPerBatch = item.basePerBatch;
 	return rows.map((r) => {
 		const lotPerBatch = r.type === 'lot_in' && r.lotId ? perBatch.get(r.lotId) : undefined;
 		if (r.unitCostCents === null || !lotPerBatch || lotPerBatch === itemPerBatch) return r;

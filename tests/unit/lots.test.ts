@@ -4,6 +4,7 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import {
 	items,
 	lotMoves,
+	lots,
 	makeSessionLines,
 	makeSessions,
 	stockMovements,
@@ -25,6 +26,7 @@ import {
 	lotHistory,
 	moveLot,
 	openLots,
+	recomputeLot,
 	returnKitLot,
 	undoLotClose,
 	useLot,
@@ -89,6 +91,42 @@ function fieldsOf(fn: () => unknown): Record<string, string> {
 		return (e as ValidationError).fields;
 	}
 	throw new Error('expected a ValidationError');
+}
+
+/** A kit lot of 1 batch made from 100 g flour at 0.4c/g, in the session's stop stage. */
+function kitLot(): { id: string; lineId: string } {
+	db.update(makeSessions)
+		.set({ stopStageId: 'stage-prep' })
+		.where(eq(makeSessions.id, sessionId))
+		.run();
+	const lineId = crypto.randomUUID();
+	db.insert(makeSessionLines)
+		.values({
+			id: lineId,
+			sessionId,
+			position: 0,
+			kind: 'ingredient',
+			stageId: 'stage-prep',
+			itemId: flour,
+			itemName: 'Flour',
+			qty: 100,
+			unit: 'g',
+			qtyBase: 100,
+			unitCostCents: 0.4,
+			costCents: 40
+		})
+		.run();
+	recordDerivedMovement(db, {
+		itemId: flour,
+		type: 'make',
+		qtyBase: -100,
+		unitCostCents: 0.4,
+		occurredAt: T0,
+		createdBy: null,
+		makeLineId: lineId
+	});
+	const id = lot({ madeBase: 1, kit: true, unitCostCents: 40 });
+	return { id, lineId };
 }
 
 describe('lotAmountText', () => {
@@ -204,37 +242,7 @@ describe('lots', () => {
 	});
 
 	it("return puts a kit's ingredients back in proportion", () => {
-		db.update(makeSessions)
-			.set({ stopStageId: 'stage-prep' })
-			.where(eq(makeSessions.id, sessionId))
-			.run();
-		const lineId = crypto.randomUUID();
-		db.insert(makeSessionLines)
-			.values({
-				id: lineId,
-				sessionId,
-				position: 0,
-				kind: 'ingredient',
-				stageId: 'stage-prep',
-				itemId: flour,
-				itemName: 'Flour',
-				qty: 100,
-				unit: 'g',
-				qtyBase: 100,
-				unitCostCents: 0.4,
-				costCents: 40
-			})
-			.run();
-		recordDerivedMovement(db, {
-			itemId: flour,
-			type: 'make',
-			qtyBase: -100,
-			unitCostCents: 0.4,
-			occurredAt: T0,
-			createdBy: null,
-			makeLineId: lineId
-		});
-		const id = lot({ madeBase: 1, kit: true, unitCostCents: 40 });
+		const { id, lineId } = kitLot();
 		useLot(db, { lotId: id, qtyBase: 0.5, occurredAt: T0 + DAY, userId: null });
 		const before = getItem(db, flour)!.avgCostCentsPerBase;
 		returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null });
@@ -258,6 +266,44 @@ describe('lots', () => {
 		expect(fieldsOf(() => returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null })).lot).toBe(
 			'Only a prep kit can be returned'
 		);
+	});
+
+	it('refuses to return a kit with no prep record', () => {
+		const id = lot({ kit: true, sessionId: null });
+		expect(fieldsOf(() => returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null })).lot).toBe(
+			'This kit has no prep record to return'
+		);
+	});
+
+	it('undo re-opens a returned kit and takes its ingredients back out', () => {
+		const { id } = kitLot();
+		useLot(db, { lotId: id, qtyBase: 0.5, occurredAt: T0 + DAY, userId: null });
+		returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null });
+		expect(getItem(db, flour)!.onHandBase).toBeCloseTo(950);
+		undoLotClose(db, id, 'Mis-tap', T0 + 2 * DAY);
+		const back = db
+			.select()
+			.from(stockMovements)
+			.where(and(eq(stockMovements.itemId, flour), eq(stockMovements.type, 'kit_return')))
+			.get()!;
+		expect(back.voidedAt).not.toBeNull();
+		expect(getItem(db, flour)!.onHandBase).toBeCloseTo(900);
+		const view = getLot(db, id)!;
+		expect(view.status).toBe('open');
+		expect(view.remainingBase).toBeCloseTo(0.5);
+		expect(getItem(db, dough)!.onHandBase).toBeCloseTo(0.5);
+	});
+
+	it('a lot with no live rows closes with a real date', () => {
+		const id = lot();
+		db.update(stockMovements)
+			.set({ voidedAt: T0 + DAY, voidReason: 'session voided' })
+			.where(eq(stockMovements.lotId, id))
+			.run();
+		recomputeLot(db, id);
+		const row = db.select().from(lots).where(eq(lots.id, id)).get()!;
+		expect(row.status).toBe('closed');
+		expect(Number.isFinite(row.closedAt)).toBe(true);
 	});
 
 	it('undo re-opens a tossed lot', () => {
@@ -296,6 +342,10 @@ describe('lots', () => {
 				writeOffLot(db, id, { kind: 'tossed', reason: 'x', occurredAt: before, userId: null })
 			).occurredAt
 		).toBe(msg);
+		const kit = kitLot().id;
+		expect(
+			fieldsOf(() => returnKitLot(db, kit, { occurredAt: before, userId: null })).occurredAt
+		).toBe(msg);
 	});
 
 	it("a made item's average stays consistent after its unit changes", () => {
@@ -311,6 +361,15 @@ describe('lots', () => {
 		recomputeItem(db, dough);
 		expect(getItem(db, dough)!.avgCostCentsPerBase).toBeCloseTo(10);
 		// A new lot in the new unit (480c a batch = 10c a cookie) keeps the same average.
+		lot({ madeBase: 48, basePerBatch: 48, unitLabel: 'cookie', unitCostCents: 10 });
+		expect(getItem(db, dough)!.avgCostCentsPerBase).toBeCloseTo(10);
+	});
+
+	it('a made item with no batch factor keeps its lot costs as recorded', () => {
+		db.update(items)
+			.set({ dimension: 'count', displayUnit: 'each', basePerBatch: null, countLabel: 'cookie' })
+			.where(eq(items.id, dough))
+			.run();
 		lot({ madeBase: 48, basePerBatch: 48, unitLabel: 'cookie', unitCostCents: 10 });
 		expect(getItem(db, dough)!.avgCostCentsPerBase).toBeCloseTo(10);
 	});
