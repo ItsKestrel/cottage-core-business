@@ -13,6 +13,7 @@ import {
 	prepSheet,
 	returnKit,
 	tossKit,
+	undoKitClose,
 	voidKit,
 	waitingKitsFor
 } from '../../src/lib/server/kitchen/prep';
@@ -363,43 +364,54 @@ describe('prep kits', () => {
 		expect(getKit(db, c)!.status).toBe('waiting');
 	});
 
-	it('voiding a returned kit takes the returned stock out again', () => {
+	it('undoing a return puts the kit back to waiting and the stock back out', () => {
 		const [id] = prep();
+		const avg = getItem(db, flour)!.avgCostCentsPerBase;
 		returnKit(db, id, { occurredAt: T + day, userId: null });
 		expect(onHand(flour)).toBeCloseTo(2267.96);
-		const avg = getItem(db, flour)!.avgCostCentsPerBase;
-		expect(() => voidKit(db, id, ' ', T)).toThrow('Enter a reason');
-		voidKit(db, id, 'Never came back', T + 2 * day);
+		expect(() => undoKitClose(db, id, ' ', T)).toThrow('Enter a reason');
+		undoKitClose(db, id, 'Tapped the wrong button', T + 2 * day);
 		expect(onHand(flour)).toBeCloseTo(2267.96 - 500);
 		expect(onHand(sugar)).toBeCloseTo(1814.37 - 200);
 		expect(getItem(db, flour)!.avgCostCentsPerBase).toBeCloseTo(avg, 9);
 		const kit = getKit(db, id)!;
-		expect(kit.status).toBe('returned');
-		expect(kit.voided).toBe(true);
-		expect(kit.voidReason).toBe('Never came back');
+		expect(kit).toMatchObject({ status: 'waiting', closedAt: null, voided: false });
 		const rows = listMovements(db, flour, { includeVoided: true });
-		expect(rows.find((m) => m.type === 'kit_return')!.voided).toBe(true);
+		expect(rows.find((m) => m.type === 'kit_return')).toMatchObject({
+			voided: true,
+			voidReason: 'Tapped the wrong button'
+		});
 		expect(rows.find((m) => m.type === 'prep')!.voided).toBe(false);
-		expect(waitingKitsFor(db, recipeId)).toEqual([]);
-		expect(listKits(db).map((k) => k.id)).not.toContain(id);
-		// Voiding twice is a no-op.
-		voidKit(db, id, 'Again', T + 3 * day);
-		expect(getKit(db, id)!.voidReason).toBe('Never came back');
+		expect(waitingKitsFor(db, recipeId).map((k) => k.id)).toEqual([id]);
+		// Waiting again: it can be returned once more, or undone only once.
+		expect(() => undoKitClose(db, id, 'Again', T)).toThrow(
+			'Only a returned or tossed kit can be undone'
+		);
+		returnKit(db, id, { occurredAt: T + 3 * day, userId: null });
+		expect(onHand(flour)).toBeCloseTo(2267.96);
 	});
 
-	it('voiding a tossed kit voids its write-off', () => {
+	it('undoing a toss voids the write-off and the kit waits again', () => {
 		const [id] = prep();
 		tossKit(db, id, { occurredAt: T + day, userId: null, reason: '' });
-		voidKit(db, id, 'Was not tossed', T + 2 * day);
+		undoKitClose(db, id, 'Not tossed', T + 2 * day);
 		const [w] = db.select().from(writeOffs).where(eq(writeOffs.prepKitId, id)).all();
-		expect(w.voidedAt).toBe(T + 2 * day);
-		expect(w.voidReason).toBe('Was not tossed');
-		const kit = getKit(db, id)!;
-		expect(kit.status).toBe('tossed');
-		expect(kit.voided).toBe(true);
-		// The prepped stock stays out; only the write-off is undone.
+		expect(w).toMatchObject({ voidedAt: T + 2 * day, voidReason: 'Not tossed' });
+		expect(getKit(db, id)).toMatchObject({ status: 'waiting', closedAt: null, voided: false });
+		// A toss never moved stock, so on hand is the post-prep level throughout.
 		expect(onHand(flour)).toBeCloseTo(2267.96 - 500);
-		expect(listMovements(db, flour).filter((m) => m.type === 'prep')).toHaveLength(1);
+		expect(waitingKitsFor(db, recipeId).map((k) => k.id)).toEqual([id]);
+	});
+
+	it('returned and tossed kits are not voided directly, and waiting kits are not undone', () => {
+		const [a, b, c] = prep({ batches: 3 });
+		returnKit(db, a, { occurredAt: T, userId: null });
+		tossKit(db, b, { occurredAt: T, userId: null, reason: '' });
+		for (const id of [a, b])
+			expect(messageOf(() => voidKit(db, id, 'Oops', T))).toBe('Only a waiting kit can be voided');
+		expect(messageOf(() => undoKitClose(db, c, 'Oops', T))).toBe(
+			'Only a returned or tossed kit can be undone'
+		);
 	});
 
 	it('a used kit is voided by voiding its batch', () => {

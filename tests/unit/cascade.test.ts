@@ -22,7 +22,13 @@ import {
 } from '../../src/lib/server/inventory/ledger';
 import { createProduct } from '../../src/lib/server/products/products';
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { getKit, markPrepped, returnKit, tossKit } from '../../src/lib/server/kitchen/prep';
+import {
+	getKit,
+	markPrepped,
+	returnKit,
+	tossKit,
+	undoKitClose
+} from '../../src/lib/server/kitchen/prep';
 import { getBatch, recordBatch, voidBatch } from '../../src/lib/server/kitchen/batches';
 import { cascadeCosts } from '../../src/lib/server/kitchen/cascade';
 import { cascadeMessage } from '../../src/lib/cascade-message';
@@ -179,6 +185,20 @@ describe('cost cascade', () => {
 		purchase(flour, D(2), 0.6);
 		const w = db.select().from(writeOffs).where(eq(writeOffs.prepKitId, kitId)).get()!;
 		expect(w.costCents).toBeCloseTo(200, 9);
+	});
+
+	it('a kit waiting again after an undone return or toss is still re-costed', () => {
+		const returned = prep();
+		const tossed = prep();
+		returnKit(db, returned, { occurredAt: D(3), userId: null });
+		tossKit(db, tossed, { occurredAt: D(3), userId: null, reason: '' });
+		undoKitClose(db, returned, 'Mistake', D(3));
+		undoKitClose(db, tossed, 'Mistake', D(3));
+		expect(purchase(flour, D(2), 0.6).cascade).toEqual({ kits: 2, batches: 0 });
+		for (const id of [returned, tossed]) expect(getKit(db, id)!.costCents).toBeCloseTo(200, 9);
+		// The voided write-off keeps the cost it had when it was voided.
+		const w = db.select().from(writeOffs).where(eq(writeOffs.prepKitId, tossed)).get()!;
+		expect(w.costCents).toBeCloseTo(100, 9);
 	});
 
 	it('batch cost uses the corrected average for its own during-baking lines', () => {

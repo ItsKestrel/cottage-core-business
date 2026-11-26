@@ -117,7 +117,7 @@ test('a leftover kit can be returned or tossed', async ({ page }) => {
 	await expect(page.locator('ul.kits li').first()).toContainText('Returned');
 });
 
-test('a mistaken toss is voided and the kit says Voided', async ({ page }) => {
+test('a mistaken toss is undone and the kit waits again', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/prep');
 	const waiting = await page.locator('ul.kits li').count();
@@ -137,20 +137,31 @@ test('a mistaken toss is voided and the kit says Voided', async ({ page }) => {
 	const kitPath = (await kitLink.getAttribute('href'))!;
 	await kitLink.click();
 	await expect(page).toHaveURL(new RegExp(`${kitPath}$`));
-	await page.getByRole('button', { name: 'Toss' }).click();
+	await page.getByRole('button', { name: 'Toss', exact: true }).click();
 	await page.getByRole('button', { name: 'Confirm toss' }).click();
 	await expect(page).toHaveURL(/\/prep$/);
 	await expect(page.locator('ul.kits li')).toHaveCount(waiting);
 
 	await page.goto(kitPath);
 	await expect(page.getByText(/ - Tossed - /)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Toss' })).toHaveCount(0);
-	await page.getByLabel('Reason').fill('Was not tossed');
-	await page.getByRole('button', { name: 'Void' }).click();
+	await expect(page.getByRole('button', { name: 'Toss', exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Undo toss' }).click();
+	await expect(page.getByRole('alert')).toHaveText('Enter a reason');
+	await page.getByLabel('Reason').fill('Tapped the wrong button');
+	await page.getByRole('button', { name: 'Undo toss' }).click();
+	await expect(page.getByText(/ - Waiting - /)).toBeVisible();
 	await expect(page).toHaveURL(new RegExp(`${kitPath}$`));
-	await expect(page.getByText(/ - Voided - /)).toBeVisible();
-	await expect(page.getByText('Reason: Was not tossed')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Void' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Use in a batch' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Undo toss' })).toHaveCount(0);
+	await page.goto('/prep');
+	await expect(page.locator('ul.kits li')).toHaveCount(waiting + 1);
+
+	// Waiting again, it can be voided like any waiting kit (and later tests expect the old count).
+	await page.goto(kitPath);
+	await page.getByLabel('Reason', { exact: true }).fill('Test kit');
+	await page.getByRole('button', { name: 'Void', exact: true }).click();
+	await expect(page).toHaveURL(/\/prep$/);
+	await expect(page.locator('ul.kits li')).toHaveCount(waiting);
 });
 
 test('Enter before the page is live shows the sheet and prepares nothing', async ({ page }) => {

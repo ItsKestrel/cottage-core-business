@@ -8,7 +8,9 @@
 	let tossReason = $state(form?.action === 'toss' ? form.reason : '');
 	// svelte-ignore state_referenced_locally
 	let voidReason = $state(form?.action === 'void' ? form.reason : '');
-	const err = (action: 'return' | 'toss' | 'void') =>
+	// svelte-ignore state_referenced_locally
+	let undoReason = $state(form?.action === 'undo' ? form.reason : '');
+	const err = (action: 'return' | 'toss' | 'void' | 'undo') =>
 		form?.action === action ? form.fields : undefined;
 	/** Return and Toss ask once more, so a single mis-tap can't do either. */
 	let confirming = $state<'return' | 'toss' | null>(null);
@@ -58,7 +60,7 @@
 	{/each}
 </section>
 
-{#if kit.waiting || kit.closed}
+{#if kit.waiting || kit.undo}
 	{#if kit.waiting}
 		<div class="acts">
 			<a class="btn" href="/batches/new?recipe={kit.recipeId}&kit={kit.id}">Use in a batch</a>
@@ -99,19 +101,26 @@
 				</button>
 			{/if}
 		</form>
-	{/if}
 
-	<form method="post" action="?/void" use:enhance={track('void')}>
-		{#if kit.closed}
-			<p class="dim">Recorded by mistake? Voiding keeps the record and undoes its effect.</p>
-		{/if}
-		<label>
-			Reason
-			<input name="reason" bind:value={voidReason} autocomplete="off" />
-		</label>
-		{#if err('void')?.reason}<p role="alert">{err('void')?.reason}</p>{/if}
-		<button type="submit" disabled={pending !== null}>Void</button>
-	</form>
+		<form method="post" action="?/void" use:enhance={track('void')}>
+			<label>
+				Reason
+				<input name="reason" bind:value={voidReason} autocomplete="off" />
+			</label>
+			{#if err('void')?.reason}<p role="alert">{err('void')?.reason}</p>{/if}
+			<button type="submit" disabled={pending !== null}>Void</button>
+		</form>
+	{:else if kit.undo}
+		<form method="post" action="?/undo" use:enhance={track('undo')}>
+			<p class="dim">Tapped by mistake? The kit waits again; the record is kept.</p>
+			<label>
+				Reason
+				<input name="reason" bind:value={undoReason} autocomplete="off" />
+			</label>
+			{#if err('undo')?.reason}<p role="alert">{err('undo')?.reason}</p>{/if}
+			<button type="submit" disabled={pending !== null}>{kit.undo}</button>
+		</form>
+	{/if}
 {/if}
 
 <style>

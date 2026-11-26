@@ -82,7 +82,10 @@ export function cascadeCosts(db: AppDb, itemIds: string[], from: number): Cascad
 			changedKits.add(kitId);
 			t.update(prepKits).set({ costCents, costIncomplete }).where(eq(prepKits.id, kitId)).run();
 			// A tossed kit's write-off is its cost, so it follows.
-			t.update(writeOffs).set({ costCents }).where(eq(writeOffs.prepKitId, kitId)).run();
+			t.update(writeOffs)
+				.set({ costCents })
+				.where(and(eq(writeOffs.prepKitId, kitId), isNull(writeOffs.voidedAt)))
+				.run();
 		}
 
 		// 2. The batch's own item lines (packaging, and ingredients added while baking).

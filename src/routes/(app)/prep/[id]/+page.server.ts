@@ -1,7 +1,13 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { getKit, returnKit, tossKit, voidKit } from '../../../../lib/server/kitchen/prep';
+import {
+	getKit,
+	returnKit,
+	tossKit,
+	undoKitClose,
+	voidKit
+} from '../../../../lib/server/kitchen/prep';
 import { STATUS_TEXT, batchesText, dayText } from '../../../../lib/server/kitchen/present';
 import { getSettings } from '../../../../lib/server/settings';
 import { formatMoney } from '../../../../lib/money';
@@ -26,8 +32,14 @@ export const load: PageServerLoad = ({ params }) => {
 			statusText: kit.voided ? 'Voided' : STATUS_TEXT[kit.status],
 			voidReason: kit.voidReason,
 			waiting: kit.status === 'waiting' && !kit.voided,
-			/** Returned or tossed, not voided: a mistaken return or toss can still be voided. */
-			closed: (kit.status === 'returned' || kit.status === 'tossed') && !kit.voided,
+			/** Returned or tossed, not voided: a mistaken return or toss can be undone. */
+			undo: kit.voided
+				? null
+				: kit.status === 'returned'
+					? 'Undo return'
+					: kit.status === 'tossed'
+						? 'Undo toss'
+						: null,
 			costText: money(kit.costCents),
 			costIncomplete: kit.costIncomplete,
 			warnings: kit.warnings,
@@ -43,12 +55,11 @@ export const load: PageServerLoad = ({ params }) => {
 	};
 };
 
-type Name = 'return' | 'toss' | 'void';
+type Name = 'return' | 'toss' | 'void' | 'undo';
 
 function act(name: Name, run: (id: string, reason: string, userId: string | null) => void): Action {
 	return async ({ request, params, locals }) => {
-		const before = getKit(getDb(), params.id);
-		if (!before) error(404, 'Prep kit not found');
+		if (!getKit(getDb(), params.id)) error(404, 'Prep kit not found');
 		const reason = String((await request.formData()).get('reason') ?? '');
 		try {
 			run(params.id, reason, locals.user?.id ?? null);
@@ -57,8 +68,8 @@ function act(name: Name, run: (id: string, reason: string, userId: string | null
 				return fail(400, { action: name, fields: e.fields, reason });
 			throw e;
 		}
-		// Voiding a returned or tossed kit stays on the kit, which now says Voided.
-		redirect(303, before.status === 'waiting' ? '/prep' : `/prep/${params.id}`);
+		// An undone return or toss stays on the kit, which is waiting again.
+		redirect(303, name === 'undo' ? `/prep/${params.id}` : '/prep');
 	};
 }
 
@@ -69,5 +80,6 @@ export const actions: Actions = {
 	toss: act('toss', (id, reason, userId) =>
 		tossKit(getDb(), id, { occurredAt: Date.now(), userId, reason })
 	),
-	void: act('void', (id, reason) => voidKit(getDb(), id, reason, Date.now()))
+	void: act('void', (id, reason) => voidKit(getDb(), id, reason, Date.now())),
+	undo: act('undo', (id, reason) => undoKitClose(getDb(), id, reason, Date.now()))
 };

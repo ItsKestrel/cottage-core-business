@@ -189,7 +189,7 @@ describe('/prep/[id]', () => {
 		expect(getKit(db, c)!.voided).toBe(true);
 	});
 
-	it('a returned or tossed kit can be voided and stays on its page', async () => {
+	it('a returned or tossed kit can be undone and stays on its page, waiting', async () => {
 		const [a, b] = markPrepped(db, {
 			recipeId,
 			batches: 2,
@@ -199,17 +199,17 @@ describe('/prep/[id]', () => {
 		});
 		await redirected(post(idActions.return, {}, { id: a }));
 		await redirected(post(idActions.toss, {}, { id: b }));
-		expect((await loadAt(idLoad, '', { id: a })).kit.closed).toBe(true);
-		const refused = await post(idActions.void, { reason: '' }, { id: b });
+		expect((await loadAt(idLoad, '', { id: a })).kit.undo).toBe('Undo return');
+		expect((await loadAt(idLoad, '', { id: b })).kit.undo).toBe('Undo toss');
+		const refused = await post(idActions.undo, { reason: '' }, { id: b });
 		expect(refused.status).toBe(400);
-		expect(await redirected(post(idActions.void, { reason: 'Mistake' }, { id: a }))).toBe(
-			`/prep/${a}`
-		);
-		expect(await redirected(post(idActions.void, { reason: 'Mistake' }, { id: b }))).toBe(
-			`/prep/${b}`
-		);
+		expect(refused.data).toMatchObject({ action: 'undo', fields: { reason: 'Enter a reason' } });
+		for (const id of [a, b])
+			expect(await redirected(post(idActions.undo, { reason: 'Mistake' }, { id }))).toBe(
+				`/prep/${id}`
+			);
 		const d = await loadAt(idLoad, '', { id: b });
-		expect(d.kit).toMatchObject({ statusText: 'Voided', closed: false, waiting: false });
+		expect(d.kit).toMatchObject({ statusText: 'Waiting', waiting: true, undo: null });
 	});
 
 	it('toss works without a reason', async () => {
