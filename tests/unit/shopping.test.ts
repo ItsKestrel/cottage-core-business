@@ -4,12 +4,15 @@ import {
 	archiveItem,
 	createItem,
 	getItem,
+	updateItem,
 	type ItemInput
 } from '../../src/lib/server/inventory/items';
 import { itemView } from '../../src/lib/server/inventory/present';
 import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
 import { lowStock, shoppingList } from '../../src/lib/server/inventory/shopping';
 import { toBase } from '../../src/lib/units';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { recipeDraft, stageDraft } from './recipe-fixtures';
 
 const LB = 453.59237;
 let db: AppDb;
@@ -103,4 +106,18 @@ it('a made item below its minimum is a make line, not a shopping line', () => {
 	});
 	expect(lowStock(db)).toMatchObject([{ item: { id: m.id }, action: 'make', neededBase: 2 }]);
 	expect(shoppingList(db)).toEqual([]);
+});
+
+it('a make line links the recipe that stores the item', () => {
+	const id = saveRecipe(db, recipeDraft({ stages: [stageDraft({ unit: 'batch' })] }));
+	const item = getRecipe(db, id)!.stages[0].outputItem!;
+	updateItem(db, item.id, {
+		name: item.name,
+		kind: 'made',
+		dimension: 'batch',
+		displayUnit: 'batch',
+		minimum: 1
+	});
+	expect(getItem(db, item.id)!.producingStageId).toBe(getRecipe(db, id)!.stages[0].id);
+	expect(lowStock(db)).toMatchObject([{ item: { id: item.id }, action: 'make', recipeId: id }]);
 });

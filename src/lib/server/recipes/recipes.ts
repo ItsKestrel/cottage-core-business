@@ -1,7 +1,9 @@
-import { asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import {
 	items,
+	lots,
+	makeSessions,
 	recipeContainers,
 	recipeLines,
 	recipeSteps,
@@ -9,15 +11,12 @@ import {
 	recipes
 } from '../db/schema';
 import { ValidationError } from '../errors';
-import { ARCHIVED_NAME, createItem, getItem, nameKey, type Item } from '../inventory/items';
+import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
 import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
-import type { RecipeDraft, RecipeLineDraft } from '../../recipe-draft';
+import type { RecipeDraft, RecipeLineDraft, StageDraft, StageUnit } from '../../recipe-draft';
 import {
-	costRecipe,
-	qtyBaseOf,
 	recipeWarnings,
-	type CostLine,
 	type RecipeCost,
 	type RecipeWarning,
 	type WarningLine
@@ -27,13 +26,37 @@ import {
 	UnitConversionError,
 	formatQty,
 	toBase,
+	type Dimension,
 	type ItemUnits,
 	type UnitId
 } from '../../units';
+import { producingStage, rollUp, wouldLoop } from './links';
+
+export type StageDetail = {
+	id: string;
+	position: number;
+	name: string;
+	stores: boolean;
+	kit: boolean;
+	/** The last stage: its output is the recipe's finished item. */
+	finished: boolean;
+	unitKind: StageUnit | null;
+	countLabel: string | null;
+	/** Mass and volume stages: base units one batch makes. */
+	amountPerBatch: number | null;
+	/** Mass and volume stages: the unit the amount per batch is shown in. */
+	amountUnit: UnitId | null;
+	/** Base units of the stored item in one batch: 1 for batches, the yield for items. */
+	basePerBatch: number | null;
+	outputItem: { id: string; name: string } | null;
+	/** Open lots of the stored item. */
+	openLots: number;
+};
 
 export type RecipeDetailLine =
 	| {
-			kind: 'ingredient' | 'packaging';
+			kind: 'ingredient';
+			stageId: string;
 			itemId: string;
 			itemName: string;
 			itemArchived: boolean;
@@ -48,24 +71,37 @@ export type RecipeDetailLine =
 			centsPerBase: number;
 			hasCost: boolean;
 			units: ItemUnits;
+			/** A made item stored by a recipe stage: that recipe, linked live. */
+			link: { recipeId: string; recipeName: string; stageId: string } | null;
 	  }
-	| { kind: 'extra'; description: string; costCents: number; per: 'batch' | 'item' };
+	| {
+			kind: 'extra';
+			stageId: string;
+			description: string;
+			costCents: number;
+			per: 'batch' | 'item';
+	  };
 
 export type RecipeDetail = {
 	id: string;
 	name: string;
 	yieldCount: number;
-	method: string;
 	notes: string;
 	photo: string | null;
 	archived: boolean;
-	product: { id: string; name: string; priceCents: number; archived: boolean } | null;
-	containers: { id: string; number: number; name: string }[];
+	stages: StageDetail[];
+	containers: { id: string; number: number; name: string; stageId: string }[];
 	lines: RecipeDetailLine[];
-	steps: string[];
+	steps: { stageId: string; text: string }[];
 	cost: RecipeCost;
 	warnings: RecipeWarning[];
 };
+
+export const NAME_TAKEN = 'An item already has this name';
+export const LOOP = 'This would make the recipe use itself';
+
+const STAGE_UNITS: StageUnit[] = ['batch', 'count', 'mass', 'volume'];
+export const DEFAULT_AMOUNT_UNIT: Record<'mass' | 'volume', UnitId> = { mass: 'g', volume: 'ml' };
 
 const clean = (s: unknown) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
 
@@ -79,23 +115,179 @@ function rekey<T>(field: string, fn: () => T): T {
 	}
 }
 
+/** The default name of what a stage stores. ASCII hyphen, per the copy rules. */
+export function defaultOutputName(recipe: string, stage: string, finished: boolean): string {
+	return finished ? recipe : `${recipe} - ${stage}`;
+}
+
+/** A stage's stored item's units: its dimension, display unit and base per batch. */
+function outputUnits(
+	unit: StageUnit,
+	yieldCount: number,
+	amountBase: number | null,
+	amountUnit: UnitId | null
+): { dimension: Dimension; displayUnit: UnitId; basePerBatch: number | null } {
+	if (unit === 'batch') return { dimension: 'batch', displayUnit: 'batch', basePerBatch: 1 };
+	if (unit === 'count')
+		return { dimension: 'count', displayUnit: 'each', basePerBatch: yieldCount };
+	return {
+		dimension: unit,
+		displayUnit: amountUnit ?? DEFAULT_AMOUNT_UNIT[unit],
+		basePerBatch: amountBase
+	};
+}
+
+type PlannedStage = {
+	key: string;
+	/** The saved stage this updates, or null for a new one. */
+	existingId: string | null;
+	name: string;
+	stores: boolean;
+	kit: boolean;
+	unit: StageUnit;
+	countLabel: string | null;
+	amountBase: number | null;
+	amountUnit: UnitId | null;
+	/** Storing stages: the stored item's name. */
+	outputName: string | null;
+};
+
 type PlannedLine =
 	| {
 			kind: 'ingredient';
+			stage: string;
 			itemId: string | null;
-			newItem: { name: string; unit: UnitId; kind: 'ingredient' } | null;
+			newItem: { name: string; unit: UnitId } | null;
 			qty: number;
 			unit: UnitId;
 			containerKey: string | null;
-			per: 'batch' | 'item' | null;
 			at: number;
 	  }
-	| { kind: 'extra'; description: string; costCents: number; per: 'batch' | 'item' };
+	| { kind: 'extra'; stage: string; description: string; costCents: number; per: 'batch' | 'item' };
 
 function lineIsEmpty(line: RecipeLineDraft): boolean {
 	if (line.kind === 'extra') return !clean(line.description) && !clean(line.cost);
 	const hasItem = line.newItem ? !!clean(line.newItem.name) : !!line.itemId;
 	return !hasItem && !clean(line.amount);
+}
+
+function planStages(
+	db: AppDb,
+	draft: RecipeDraft,
+	recipeName: string | null,
+	id: string | undefined,
+	errors: Record<string, string>
+): PlannedStage[] {
+	const saved = new Set(
+		id
+			? db
+					.select({ id: recipeStages.id })
+					.from(recipeStages)
+					.where(eq(recipeStages.recipeId, id))
+					.all()
+					.map((s) => s.id)
+			: []
+	);
+	const stages = Array.isArray(draft.stages) ? draft.stages : [];
+	if (!stages.length) errors.stages = 'Add a stage';
+	return stages.map((s: StageDraft, i): PlannedStage => {
+		const key = (field: string) => `stages.${i}.${field}`;
+		const finished = i === stages.length - 1;
+		const name = clean(s.name);
+		if (!name) errors[key('name')] = 'Name each stage';
+		else if (name.length > 80) errors[key('name')] = 'Name must be 1 to 80 characters';
+		// The Finished stage always stores: it is what packaging uses.
+		const stores = finished || !!s.stores;
+		const unit = STAGE_UNITS.includes(s.unit) ? s.unit : null;
+		if (!unit) errors[key('unit')] = 'Choose a unit';
+
+		let amountBase: number | null = null;
+		let amountUnit: UnitId | null = null;
+		if (unit === 'mass' || unit === 'volume') {
+			const u = s.amountUnit as UnitId;
+			if (Object.hasOwn(UNITS, s.amountUnit) && UNITS[u].dimension === unit) amountUnit = u;
+			const text = clean(s.amountPerBatch);
+			if (text) {
+				const n = parseAmount(text);
+				if (n === null) errors[key('amountPerBatch')] = 'Enter an amount like 2, 1.5 or 1 1/2';
+				else if (!(n > 0)) errors[key('amountPerBatch')] = 'Amount must be greater than 0';
+				else if (!amountUnit) errors[key('amountUnit')] = 'Choose a unit';
+				else amountBase = n * UNITS[amountUnit].toBase;
+			}
+		}
+
+		let outputName: string | null = null;
+		if (stores && name && recipeName) {
+			outputName = clean(s.outputName) || defaultOutputName(recipeName, name, finished);
+			if (outputName.length > 80) errors[key('outputName')] = 'Name must be 1 to 80 characters';
+		}
+		return {
+			key: s.key,
+			existingId: saved.has(s.key) ? s.key : null,
+			name,
+			stores,
+			kit: !!s.kit,
+			unit: unit ?? 'batch',
+			countLabel: unit === 'count' ? clean(s.countLabel) || null : null,
+			amountBase,
+			amountUnit,
+			outputName
+		};
+	});
+}
+
+/**
+ * Which item each storing stage stores, by its output name: an item of that name if it is a
+ * made item no other recipe stores, else the stage's current item renamed, else a new item.
+ * Returns stage key -> item id, or null for "create it".
+ */
+function planOutputs(
+	db: AppDb,
+	stages: PlannedStage[],
+	id: string | undefined,
+	errors: Record<string, string>
+): Map<string, string | null> {
+	const out = new Map<string, string | null>();
+	const current = new Map(
+		(id
+			? db
+					.select({ id: recipeStages.id, itemId: recipeStages.outputItemId })
+					.from(recipeStages)
+					.where(eq(recipeStages.recipeId, id))
+					.all()
+			: []
+		).map((s) => [s.id, s.itemId])
+	);
+	const claimed = new Map<string, number>(); // name key -> stage index
+	stages.forEach((s, i) => {
+		if (!s.outputName) return;
+		const field = `stages.${i}.outputName`;
+		const k = nameKey(s.outputName);
+		if (claimed.has(k)) {
+			errors[field] = NAME_TAKEN;
+			return;
+		}
+		claimed.set(k, i);
+		const named = db.select().from(items).where(eq(items.nameKey, k)).get();
+		if (named) {
+			const owner = producingStage(db, named.id);
+			if (named.kind !== 'made' || (owner && owner.recipeId !== id)) errors[field] = NAME_TAKEN;
+			else out.set(s.key, named.id);
+			return;
+		}
+		out.set(s.key, null);
+	});
+	// A stage's current item is renamed when no stage claims it by its own name.
+	const claimedIds = new Set([...out.values()].filter((v): v is string => !!v));
+	for (const s of stages) {
+		if (out.get(s.key) !== null || !s.existingId) continue;
+		const itemId = current.get(s.existingId);
+		if (itemId && !claimedIds.has(itemId)) {
+			out.set(s.key, itemId);
+			claimedIds.add(itemId);
+		}
+	}
+	return out;
 }
 
 export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
@@ -124,22 +316,35 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 	if (!(yieldCount >= 1 && yieldCount <= 10000))
 		errors.yieldCount = 'Yield must be a whole number from 1 to 10000';
 
-	const containerKeys = new Set<string>();
+	// Output names come from the recipe name, so they're checked only once it is valid.
+	const stages = planStages(db, draft, errors.name ? null : name, id, errors);
+	const outputs = planOutputs(db, stages, id, errors);
+	const ownItems = new Set([...outputs.values()].filter((v): v is string => !!v));
+	const stageKeys = new Set(stages.map((s) => s.key));
+
+	const containerStage = new Map<string, string>();
 	const containerNames: string[] = [];
 	draft.containers.forEach((c, i) => {
 		const n = clean(c.name);
 		if (!n) errors[`containers.${i}.name`] = 'Name each container';
+		if (!stageKeys.has(c.stage)) errors[`containers.${i}.stage`] = 'Choose a stage';
 		containerNames.push(n);
-		containerKeys.add(c.key);
+		containerStage.set(c.key, c.stage);
 	});
+
+	const isLoop = (itemId: string) =>
+		ownItems.has(itemId) || wouldLoop(db, id ?? '', itemId, ownItems);
 
 	const planned: PlannedLine[] = [];
 	const newNames = new Set<string>();
 	draft.lines.forEach((line, i) => {
-		// Packaging moves to products in Stage 5c; the editor's packaging lines are not saved.
-		if (line.kind === 'packaging') return;
 		if (lineIsEmpty(line)) return;
 		const key = (field: string) => `lines.${i}.${field}`;
+		let stage = line.stage;
+		if (line.kind === 'ingredient' && line.container != null && containerStage.has(line.container))
+			stage = containerStage.get(line.container)!;
+		if (!stageKeys.has(stage)) errors[key('stage')] = 'Choose a stage';
+
 		if (line.kind === 'extra') {
 			const description = clean(line.description);
 			if (!description) errors[key('description')] = 'Enter a description';
@@ -155,6 +360,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			if (description && !errors[key('cost')])
 				planned.push({
 					kind: 'extra',
+					stage,
 					description,
 					costCents,
 					per: line.per === 'item' ? 'item' : 'batch'
@@ -164,15 +370,15 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 
 		const unitOk = Object.hasOwn(UNITS, line.unit);
 		if (!unitOk) errors[key('unit')] = 'Choose a unit';
-		const amountText = clean(line.amount);
-		const parsedQty = parseAmount(amountText);
+		const parsedQty = parseAmount(clean(line.amount));
 		const qty = parsedQty ?? NaN;
 		if (parsedQty === null) errors[key('amount')] = 'Enter an amount like 2, 1.5 or 1 1/2';
 		else if (!(qty > 0)) errors[key('amount')] = 'Amount must be greater than 0';
 
-		const allowed = ['ingredient'];
+		// An ingredient line may use a made item: that links the recipe that stores it.
+		const allowed = ['ingredient', 'made'];
 		let itemId: string | null = null;
-		let newItem: { name: string; unit: UnitId; kind: 'ingredient' } | null = null;
+		let newItem: { name: string; unit: UnitId } | null = null;
 		if (line.newItem) {
 			const n = clean(line.newItem.name);
 			const k = nameKey(n);
@@ -184,36 +390,45 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 					if (existing.archivedAt !== null) errors[key('item')] = ARCHIVED_NAME;
 					else if (!allowed.includes(existing.kind)) errors[key('item')] = 'Choose an item';
 					else itemId = existing.id;
-				} else if (newNames.has(k)) {
-					newItem = { name: n, unit: line.unit as UnitId, kind: line.kind };
 				} else {
 					newNames.add(k);
-					newItem = { name: n, unit: line.unit as UnitId, kind: line.kind };
+					newItem = { name: n, unit: line.unit as UnitId };
 				}
 			}
 		} else {
-			const item = line.itemId ? getItem(db, line.itemId) : null;
+			const item = line.itemId
+				? db.select().from(items).where(eq(items.id, line.itemId)).get()
+				: undefined;
 			if (!item || !allowed.includes(item.kind)) errors[key('item')] = 'Choose an item';
 			else itemId = item.id;
 		}
+		if (itemId && isLoop(itemId)) errors[key('item')] = LOOP;
 
 		let containerKey: string | null = null;
-		if (line.kind === 'ingredient' && line.container !== null && line.container !== undefined) {
-			if (!containerKeys.has(line.container)) errors[key('container')] = 'Choose a container';
+		if (line.container !== null && line.container !== undefined) {
+			if (!containerStage.has(line.container)) errors[key('container')] = 'Choose a container';
 			else containerKey = line.container;
 		}
 
 		if (!unitOk || !(qty > 0) || errors[key('item')] || errors[key('container')]) return;
 		planned.push({
-			kind: line.kind,
+			kind: 'ingredient',
+			stage,
 			itemId,
 			newItem,
 			qty,
 			unit: line.unit as UnitId,
 			containerKey,
-			per: null,
 			at: i
 		});
+	});
+
+	const steps: { stage: string; text: string }[] = [];
+	(draft.steps ?? []).forEach((s, i) => {
+		const text = typeof s.text === 'string' ? s.text.trim() : '';
+		if (!text) return;
+		if (!stageKeys.has(s.stage)) errors[`steps.${i}.stage`] = 'Choose a stage';
+		steps.push({ stage: s.stage, text });
 	});
 
 	if (Object.keys(errors).length) throw new ValidationError(errors);
@@ -229,12 +444,12 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			const k = nameKey(p.newItem.name);
 			let itemId = created.get(k);
 			if (!itemId) {
-				const { name: itemName, unit, kind } = p.newItem;
+				const { name: itemName, unit } = p.newItem;
 				const dimension = UNITS[unit].dimension;
 				itemId = rekey(`lines.${p.at}.item`, () =>
 					createItem(t, {
 						name: itemName,
-						kind,
+						kind: 'ingredient',
 						dimension,
 						displayUnit: dimension === 'count' ? 'each' : unit,
 						category: null
@@ -258,48 +473,72 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			t.delete(recipeLines).where(eq(recipeLines.recipeId, id)).run();
 			t.delete(recipeContainers).where(eq(recipeContainers.recipeId, id)).run();
 			t.delete(recipeSteps).where(eq(recipeSteps.recipeId, id)).run();
-			t.delete(recipeStages).where(eq(recipeStages.recipeId, id)).run();
+			// Outputs are re-linked below; clearing first lets two stages swap items.
+			t.update(recipeStages).set({ outputItemId: null }).where(eq(recipeStages.recipeId, id)).run();
+			const keep = stages.flatMap((s) => (s.existingId ? [s.existingId] : []));
+			const gone = t
+				.select({ id: recipeStages.id })
+				.from(recipeStages)
+				.where(eq(recipeStages.recipeId, id))
+				.all()
+				.filter((s) => !keep.includes(s.id))
+				.map((s) => s.id);
+			if (gone.length) t.delete(recipeStages).where(inArray(recipeStages.id, gone)).run();
 		} else {
 			t.insert(recipes)
 				.values({ id: recipeId, ...values, createdAt: now })
 				.run();
 		}
 
-		// Until the stage editor arrives (Task 4), every recipe has one default stage.
-		const stageId = crypto.randomUUID();
-		t.insert(recipeStages)
-			.values({
-				id: stageId,
-				recipeId,
-				position: 0,
-				name: 'Make',
-				stores: true,
-				unitKind: 'count'
-			})
-			.run();
-
-		// The editor's method text is kept as steps of the default stage.
-		(draft.method ?? '')
-			.split('\n')
-			.map((x) => x.trim())
-			.filter(Boolean)
-			.forEach((text, position) =>
-				t
-					.insert(recipeSteps)
-					.values({ id: crypto.randomUUID(), recipeId, stageId, position, text })
-					.run()
-			);
+		const stageIds = new Map<string, string>();
+		stages.forEach((s, i) => {
+			const outputItemId = s.stores
+				? saveOutput(t, s, outputs.get(s.key) ?? null, yieldCount, i)
+				: null;
+			const row = {
+				position: i,
+				name: s.name,
+				stores: s.stores,
+				kit: s.stores && s.kit,
+				unitKind: s.unit,
+				countLabel: s.countLabel,
+				amountPerBatch: s.unit === 'mass' || s.unit === 'volume' ? s.amountBase : null,
+				outputItemId
+			};
+			if (s.existingId) {
+				t.update(recipeStages).set(row).where(eq(recipeStages.id, s.existingId)).run();
+				stageIds.set(s.key, s.existingId);
+			} else {
+				const sid = crypto.randomUUID();
+				t.insert(recipeStages)
+					.values({ id: sid, recipeId, ...row })
+					.run();
+				stageIds.set(s.key, sid);
+			}
+		});
 
 		const containerIds = new Map<string, string>();
 		draft.containers.forEach((c, i) => {
 			const cid = crypto.randomUUID();
 			containerIds.set(c.key, cid);
 			t.insert(recipeContainers)
-				.values({ id: cid, recipeId, stageId, number: i + 1, name: containerNames[i] })
+				.values({
+					id: cid,
+					recipeId,
+					stageId: stageIds.get(c.stage)!,
+					number: i + 1,
+					name: containerNames[i]
+				})
 				.run();
 		});
 		resolved.forEach((p, position) => {
-			const base = { id: crypto.randomUUID(), recipeId, stageId, position, kind: p.kind };
+			const base = {
+				id: crypto.randomUUID(),
+				recipeId,
+				stageId: stageIds.get(p.stage)!,
+				position,
+				kind: p.kind
+			};
 			if (p.kind === 'extra')
 				t.insert(recipeLines)
 					.values({ ...base, description: p.description, costCents: p.costCents, per: p.per })
@@ -312,12 +551,83 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 						qty: p.qty,
 						unit: p.unit,
 						containerId: p.containerKey ? (containerIds.get(p.containerKey) ?? null) : null,
-						per: p.per
+						per: null
 					})
 					.run();
 		});
+		steps.forEach((s, position) =>
+			t
+				.insert(recipeSteps)
+				.values({
+					id: crypto.randomUUID(),
+					recipeId,
+					stageId: stageIds.get(s.stage)!,
+					position,
+					text: s.text
+				})
+				.run()
+		);
 		return recipeId;
 	});
+}
+
+const openLotsWhere = (itemId: string) =>
+	and(eq(lots.itemId, itemId), eq(lots.status, 'open'), isNull(lots.voidedAt));
+
+function openLotCount(db: AppDb, itemId: string): number {
+	return (
+		db
+			.select({ n: sql<number>`count(*)` })
+			.from(lots)
+			.where(openLotsWhere(itemId))
+			.get()?.n ?? 0
+	);
+}
+
+/**
+ * Creates or updates a storing stage's made item. An item with open lots keeps its dimension
+ * and base per batch, so those lots still read right; the recipe warns about them instead.
+ */
+function saveOutput(
+	db: AppDb,
+	s: PlannedStage,
+	itemId: string | null,
+	yieldCount: number,
+	i: number
+): string {
+	const u = outputUnits(s.unit, yieldCount, s.amountBase, s.amountUnit);
+	const name = s.outputName!;
+	if (!itemId)
+		return rekey(`stages.${i}.outputName`, () =>
+			createItem(db, {
+				name,
+				kind: 'made',
+				dimension: u.dimension,
+				displayUnit: u.displayUnit,
+				basePerBatch: u.basePerBatch,
+				countLabel: s.countLabel
+			})
+		).id;
+	const item = db.select().from(items).where(eq(items.id, itemId)).get()!;
+	const keepSetup = item.dimension !== u.dimension && openLotCount(db, itemId) > 0;
+	db.update(items)
+		.set({
+			name,
+			nameKey: nameKey(name),
+			kind: 'made',
+			archivedAt: null,
+			countLabel: s.countLabel,
+			...(keepSetup
+				? {}
+				: {
+						dimension: u.dimension,
+						displayUnit: u.displayUnit,
+						basePerBatch: u.dimension === 'batch' ? 1 : u.basePerBatch
+					})
+		})
+		.where(eq(items.id, itemId))
+		.run();
+	return itemId;
 }
 
 function conversionMessage(name: string, qty: number, unit: UnitId, units: ItemUnits) {
@@ -330,72 +640,154 @@ function conversionMessage(name: string, qty: number, unit: UnitId, units: ItemU
 	return null;
 }
 
+const lotsText = (n: number, item: string) =>
+	n === 1
+		? `1 lot of ${item} is still stored under the old setup`
+		: `${n} lots of ${item} are still stored under the old setup`;
+
+/** Base units of a storing stage's item in one batch, from the stage as it is now. */
+export function stageBasePerBatch(s: typeof recipeStages.$inferSelect, yieldCount: number) {
+	if (!s.stores || !s.unitKind) return null;
+	if (s.unitKind === 'batch') return 1;
+	if (s.unitKind === 'count') return yieldCount;
+	return s.amountPerBatch;
+}
+
 function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
+	const stageRows = db
+		.select()
+		.from(recipeStages)
+		.where(eq(recipeStages.recipeId, r.id))
+		.orderBy(asc(recipeStages.position))
+		.all();
+	const warnings: RecipeWarning[] = [];
+	const stages = stageRows.map((s, i): StageDetail => {
+		const out = s.outputItemId
+			? db.select().from(items).where(eq(items.id, s.outputItemId)).get()
+			: undefined;
+		const openLots = out ? openLotCount(db, out.id) : 0;
+		if (s.stores && (s.unitKind === 'mass' || s.unitKind === 'volume') && s.amountPerBatch === null)
+			warnings.push({
+				kind: 'stage',
+				itemId: out?.id ?? '',
+				message: `${s.name}: add how much one batch makes`
+			});
+		if (out && openLots > 0 && s.unitKind && out.dimension !== s.unitKind)
+			warnings.push({ kind: 'lots', itemId: out.id, message: lotsText(openLots, out.name) });
+		let amountUnit: UnitId | null = null;
+		if (s.unitKind === 'mass' || s.unitKind === 'volume') {
+			const shown = out?.displayUnit as UnitId | undefined;
+			amountUnit =
+				shown && UNITS[shown]?.dimension === s.unitKind ? shown : DEFAULT_AMOUNT_UNIT[s.unitKind];
+		}
+		return {
+			id: s.id,
+			position: s.position,
+			name: s.name,
+			stores: s.stores,
+			kit: s.kit,
+			finished: i === stageRows.length - 1,
+			unitKind: s.unitKind,
+			countLabel: s.countLabel,
+			amountPerBatch: s.amountPerBatch,
+			amountUnit,
+			basePerBatch: stageBasePerBatch(s, r.yieldCount),
+			outputItem: out ? { id: out.id, name: out.name } : null,
+			openLots
+		};
+	});
+
+	// Items this recipe's sessions stored that no stage stores any more, still in open lots.
+	const orphaned = db
+		.select({ itemId: lots.itemId, name: items.name, n: sql<number>`count(*)` })
+		.from(lots)
+		.innerJoin(makeSessions, eq(makeSessions.id, lots.sessionId))
+		.innerJoin(items, eq(items.id, lots.itemId))
+		.leftJoin(recipeStages, eq(recipeStages.outputItemId, lots.itemId))
+		.where(
+			and(
+				eq(makeSessions.recipeId, r.id),
+				eq(lots.status, 'open'),
+				isNull(lots.voidedAt),
+				isNull(recipeStages.id)
+			)
+		)
+		.groupBy(lots.itemId)
+		.all();
+	for (const o of orphaned)
+		warnings.push({ kind: 'lots', itemId: o.itemId, message: lotsText(o.n, o.name) });
+
 	const containers = db
 		.select()
 		.from(recipeContainers)
 		.where(eq(recipeContainers.recipeId, r.id))
 		.orderBy(asc(recipeContainers.number))
 		.all()
-		.map((c) => ({ id: c.id, number: c.number, name: c.name }));
+		.map((c) => ({ id: c.id, number: c.number, name: c.name, stageId: c.stageId }));
 	const rows = db
 		.select()
 		.from(recipeLines)
 		.where(eq(recipeLines.recipeId, r.id))
 		.orderBy(asc(recipeLines.position))
 		.all();
-
 	const steps = db
-		.select({ text: recipeSteps.text })
+		.select({ stageId: recipeSteps.stageId, text: recipeSteps.text })
 		.from(recipeSteps)
 		.where(eq(recipeSteps.recipeId, r.id))
 		.orderBy(asc(recipeSteps.position))
-		.all()
-		.map((x) => x.text);
+		.all();
 
+	const rolled = rollUp(db, rows, r.yieldCount);
 	const lines: RecipeDetailLine[] = [];
-	const costLines: CostLine[] = [];
 	const warnLines: WarningLine[] = [];
-	for (const row of rows) {
+	for (const l of rolled.lines) {
+		const row = l.row;
 		const per = row.per === 'item' ? 'item' : 'batch';
-		if (row.kind === 'extra') {
-			const costCents = row.costCents ?? 0;
-			lines.push({ kind: 'extra', description: row.description ?? '', costCents, per });
-			costLines.push({ kind: 'extra', cents: costCents, per });
+		if (l.kind === 'extra') {
+			lines.push({
+				kind: 'extra',
+				stageId: row.stageId,
+				description: row.description ?? '',
+				costCents: row.costCents ?? 0,
+				per
+			});
 			continue;
 		}
-		const item = getItem(db, row.itemId!) as Item;
+		const { item, units } = l;
 		const qty = row.qty ?? 0;
 		const unit = row.unit as UnitId;
-		const units: ItemUnits = {
-			dimension: item.dimension,
-			gramsPerMl: item.gramsPerMl,
-			gramsPerEach: item.gramsPerEach,
-			basePerBatch: item.basePerBatch
-		};
-		const qtyBase = qtyBaseOf(qty, unit, units);
-		const hasCost = item.avgCostCentsPerBase > 0;
-		const kind = row.kind as 'ingredient' | 'packaging';
+		const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
+		const producerName = producer
+			? db
+					.select({ name: recipes.name })
+					.from(recipes)
+					.where(eq(recipes.id, producer.recipeId))
+					.get()?.name
+			: undefined;
 		lines.push({
-			kind,
+			kind: 'ingredient',
+			stageId: row.stageId,
 			itemId: item.id,
 			itemName: item.name,
-			itemArchived: item.archived,
+			itemArchived: item.archivedAt !== null,
 			qty,
-			qtyBase,
+			qtyBase: l.qtyBase,
 			unit,
 			onHandBase: item.onHandBase,
 			warning: conversionMessage(item.name, qty, unit, units),
 			amountText: `${formatQty(qty)} ${UNITS[unit].label}`,
 			containerId: row.containerId,
 			per,
-			centsPerBase: item.avgCostCentsPerBase,
-			hasCost,
-			units
+			centsPerBase: l.cost.centsPerBase,
+			hasCost: l.cost.centsPerBase > 0,
+			units,
+			link:
+				producer && producerName !== undefined
+					? { recipeId: producer.recipeId, recipeName: producerName, stageId: producer.stageId }
+					: null
 		});
-		costLines.push({ kind, qtyBase, per, centsPerBase: item.avgCostCentsPerBase, hasCost });
 		warnLines.push({
-			kind,
+			kind: 'ingredient',
 			itemId: item.id,
 			itemName: item.name,
 			qty,
@@ -410,16 +802,15 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 		id: r.id,
 		name: r.name,
 		yieldCount: r.yieldCount,
-		method: steps.join('\n'),
 		notes: r.notes,
 		photo: r.photo,
 		archived: r.archivedAt !== null,
-		product: null,
+		stages,
 		containers,
 		lines,
 		steps,
-		cost: costRecipe(costLines, r.yieldCount),
-		warnings: recipeWarnings(warnLines, r.yieldCount, 1)
+		cost: rolled.cost,
+		warnings: [...recipeWarnings(warnLines, r.yieldCount, 1), ...warnings]
 	};
 }
 
@@ -451,14 +842,38 @@ export function restoreRecipe(db: AppDb, id: string): void {
 	db.update(recipes).set({ archivedAt: null }).where(eq(recipes.id, id)).run();
 }
 
+/** Typed-number text without float noise. */
+const numText = (n: number) => String(Number(n.toPrecision(12)));
+
+function stageDraftOf(r: RecipeDetail, s: StageDetail): StageDraft {
+	const amountUnit = s.amountUnit ?? 'g';
+	const defaultName = defaultOutputName(r.name, s.name, s.finished);
+	return {
+		key: s.id,
+		name: s.name,
+		stores: s.stores,
+		kit: s.kit,
+		unit: s.unitKind ?? 'batch',
+		countLabel: s.countLabel ?? '',
+		amountPerBatch:
+			s.amountPerBatch !== null ? numText(s.amountPerBatch / UNITS[amountUnit].toBase) : '',
+		amountUnit,
+		outputName: s.outputItem && s.outputItem.name !== defaultName ? s.outputItem.name : ''
+	};
+}
+
 export function toDraft(detail: RecipeDetail): RecipeDraft {
+	const containerKey = new Map(detail.containers.map((c) => [c.id, `container-${c.number}`]));
 	return {
 		name: detail.name,
 		yieldCount: String(detail.yieldCount),
-		productId: '',
-		method: detail.method,
 		notes: detail.notes,
-		containers: detail.containers.map((c) => ({ key: c.id, name: c.name })),
+		stages: detail.stages.map((s) => stageDraftOf(detail, s)),
+		containers: detail.containers.map((c) => ({
+			key: containerKey.get(c.id)!,
+			name: c.name,
+			stage: c.stageId
+		})),
 		lines: detail.lines.map((l, i): RecipeLineDraft => {
 			const key = `line-${i}`;
 			if (l.kind === 'extra')
@@ -467,16 +882,8 @@ export function toDraft(detail: RecipeDetail): RecipeDraft {
 					kind: 'extra',
 					description: l.description,
 					cost: (l.costCents / 100).toFixed(2),
-					per: l.per
-				};
-			if (l.kind === 'packaging')
-				return {
-					key,
-					kind: 'packaging',
-					itemId: l.itemId,
-					amount: String(l.qty),
-					unit: l.unit,
-					per: l.per
+					per: l.per,
+					stage: l.stageId
 				};
 			return {
 				key,
@@ -484,8 +891,10 @@ export function toDraft(detail: RecipeDetail): RecipeDraft {
 				itemId: l.itemId,
 				amount: String(l.qty),
 				unit: l.unit,
-				container: l.containerId
+				stage: l.stageId,
+				container: l.containerId ? (containerKey.get(l.containerId) ?? null) : null
 			};
-		})
+		}),
+		steps: detail.steps.map((s, i) => ({ key: `step-${i}`, stage: s.stageId, text: s.text }))
 	};
 }

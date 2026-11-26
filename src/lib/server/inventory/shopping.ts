@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
+import { recipeStages } from '../db/schema';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
 
 export type ShoppingLine = {
@@ -26,8 +28,14 @@ export function lowStock(db: AppDb): LowLine[] {
 		if (item.minimumBase === null || !isBelowMinimum(item.onHandBase, item.minimumBase)) continue;
 		const neededBase = item.minimumBase - item.onHandBase;
 		if (item.kind === 'made') {
-			// The producing recipe is linked in a later task.
-			lines.push({ item, neededBase, action: 'make', recipeId: null, suggestion: null });
+			const recipeId = item.producingStageId
+				? (db
+						.select({ recipeId: recipeStages.recipeId })
+						.from(recipeStages)
+						.where(eq(recipeStages.id, item.producingStageId))
+						.get()?.recipeId ?? null)
+				: null;
+			lines.push({ item, neededBase, action: 'make', recipeId, suggestion: null });
 			continue;
 		}
 		let best: { label: string; count: number; total: number } | null = null;

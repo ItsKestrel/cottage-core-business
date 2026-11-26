@@ -9,7 +9,6 @@ import {
 	setRecipePhoto
 } from '../../../../lib/server/recipes/recipes';
 import { getSettings } from '../../../../lib/server/settings';
-import { isLowMargin, marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney } from '../../../../lib/money';
 import { shortWarningTag } from '../../../../lib/recipe-tags';
 import type { Actions, PageServerLoad } from './$types';
@@ -17,6 +16,16 @@ import type { Actions, PageServerLoad } from './$types';
 const NO_COST = 'No cost yet';
 const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
 const perText = (per: 'batch' | 'item') => (per === 'item' ? 'per item' : 'per batch');
+
+type ProductView = {
+	id: string;
+	name: string;
+	archived: boolean;
+	priceText: string;
+	marginText: string | null;
+	marginPercentText: string | null;
+	lowMargin: boolean;
+};
 
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
@@ -42,6 +51,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 	}));
 	const byContainer = new Map(r.containers.map((c, i) => [c.id, containers[i]]));
 	const duringBaking: ItemRow[] = [];
+	// Packaging moves to products; the page keeps its (empty) section until it is redesigned.
 	const packaging: (ItemRow & { perText: string })[] = [];
 	const extras: { description: string; perText: string; costText: string }[] = [];
 	// List view: every ingredient in saved order, with the container it goes in.
@@ -69,10 +79,6 @@ export const load: PageServerLoad = ({ params, url }) => {
 			].map((w) => shortWarningTag(w, l.itemName))
 		};
 		if (row.costText === NO_COST && !missing.includes(row.name)) missing.push(row.name);
-		if (l.kind === 'packaging') {
-			packaging.push({ ...row, perText: perText(l.per) });
-			return;
-		}
 		((l.containerId && byContainer.get(l.containerId)?.lines) || duringBaking).push(row);
 		const c = l.containerId ? ctrById.get(l.containerId) : undefined;
 		ingredients.push({
@@ -82,8 +88,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		});
 	});
 
-	const p = r.product;
-	const margin = p ? marginOf(p.priceCents, r.cost.perItemCents) : null;
+	// Product margins move to the product page in a later task.
+	const product = null as ProductView | null;
 	return {
 		recipe: {
 			id: r.id,
@@ -92,7 +98,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 			archived: r.archived,
 			hasPhoto: r.photo !== null,
 			notes: r.notes,
-			steps: r.steps
+			steps: r.steps.map((x) => x.text)
 		},
 		ingredients,
 		containers,
@@ -107,21 +113,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 				? `Cost incomplete - ${listFormat.format(missing)} can't be costed yet`
 				: "Cost incomplete - some lines can't be costed yet"
 			: null,
-		product:
-			p && margin
-				? {
-						id: p.id,
-						name: p.name,
-						archived: p.archived,
-						priceText: money(p.priceCents),
-						marginText: r.cost.missingCost ? null : money(margin.marginCents),
-						marginPercentText:
-							r.cost.missingCost || margin.marginPercent === null
-								? null
-								: `${Math.round(margin.marginPercent)}%`,
-						lowMargin: isLowMargin(p.priceCents, r.cost, s?.marginWarningPercent ?? 30)
-					}
-				: null,
+		product,
 		warnings: r.warnings,
 		saved: url.searchParams.get('saved') === '1'
 	};

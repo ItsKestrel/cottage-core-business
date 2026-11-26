@@ -277,7 +277,7 @@ export const recipeStages = sqliteTable(
 		name: text('name').notNull(),
 		stores: integer('stores', { mode: 'boolean' }).notNull().default(false),
 		kit: integer('kit', { mode: 'boolean' }).notNull().default(false),
-		/** Null when the stage doesn't store anything. */
+		/** The unit a storing stage counts in; kept while it doesn't store, so the choice returns. */
 		unitKind: text('unit_kind', { enum: ['batch', 'count', 'mass', 'volume'] }),
 		countLabel: text('count_label'),
 		/** Base units per batch, for mass and volume stages. */

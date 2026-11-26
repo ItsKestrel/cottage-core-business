@@ -1,5 +1,9 @@
 <script lang="ts" module>
-	import type { RecipeDraft, RecipeLineDraft } from '../../../lib/recipe-draft';
+	import {
+		newRecipeDraft,
+		type RecipeDraft,
+		type RecipeLineDraft
+	} from '../../../lib/recipe-draft';
 	import type { ItemUnits, UnitId } from '../../../lib/units';
 	// One definition of "add a new one", shared by the item cell, the badge and the product select.
 	import { NEW } from '../../../lib/components/ItemCombobox.svelte';
@@ -7,7 +11,9 @@
 	export type EditorItem = {
 		id: string;
 		name: string;
-		kind: 'ingredient' | 'packaging' | 'supply';
+		kind: 'ingredient' | 'packaging' | 'supply' | 'made';
+		/** Made items: the recipe that stores it. */
+		madeIn: string | null;
 		units: ItemUnits;
 		unitOptions: { id: UnitId; label: string }[];
 		displayUnit: UnitId;
@@ -28,6 +34,8 @@
 		/** '' = during baking, else a container key. Ingredients only. */
 		container: string;
 		per: 'batch' | 'item';
+		/** The saved line's stage key; a new line goes in the last stage. */
+		stage?: string;
 	};
 	export type ExtraLine = {
 		key: string;
@@ -35,6 +43,7 @@
 		description: string;
 		cost: string;
 		per: 'batch' | 'item';
+		stage?: string;
 	};
 	export type Line = ItemLine | ExtraLine;
 
@@ -60,26 +69,31 @@
 			newName: d.newItem?.name ?? '',
 			amount: d.amount,
 			unit: d.unit,
-			container: d.kind === 'ingredient' ? (d.container ?? '') : '',
-			per: d.kind === 'packaging' ? d.per : 'batch'
+			container: d.container ?? '',
+			per: 'batch',
+			stage: d.stage
 		};
 	}
 
-	export function toLineDraft(l: Line): RecipeLineDraft {
+	/**
+	 * A line as the draft sends it, in its own stage or else `stage`. Packaging lines are not
+	 * saved on a recipe any more (they move to products), so they give null.
+	 */
+	export function toLineDraft(l: Line, stage: string): RecipeLineDraft | null {
 		if (l.kind === 'extra') {
 			const { key, description, cost, per } = l;
-			return { key, kind: 'extra', description, cost, per };
+			return { key, kind: 'extra', description, cost, per, stage: l.stage ?? stage };
 		}
+		if (l.kind === 'packaging') return null;
 		const item =
 			l.itemId === NEW ? { itemId: '', newItem: { name: l.newName } } : { itemId: l.itemId };
-		if (l.kind === 'packaging')
-			return { key: l.key, kind: 'packaging', ...item, amount: l.amount, unit: l.unit, per: l.per };
 		return {
 			key: l.key,
 			kind: 'ingredient',
 			...item,
 			amount: l.amount,
 			unit: l.unit,
+			stage: l.stage ?? stage,
 			container: l.container || null
 		};
 	}
@@ -214,13 +228,18 @@
 
 	let name = $state(s?.name ?? '');
 	let yieldCount = $state(s?.yieldCount ?? '');
-	let productId = $state(s?.newProduct ? NEW : (s?.productId ?? ''));
-	let productName = $state(s?.newProduct?.name ?? '');
-	let productNameTyped = $state(!!s?.newProduct?.name);
-	let productPrice = $state(s?.newProduct?.price ?? '');
-	let method = $state(s?.method ?? '');
+	// The product picker only previews a margin now: products link to recipes in a later task.
+	let productId = $state('');
+	let productName = $state('');
+	let productNameTyped = $state(false);
+	let productPrice = $state('');
+	// Until the stage editor (next task), the method is one text box: its lines are the steps
+	// of the last stage, and new lines and containers go in the last stage too.
+	const stageList = s?.stages.length ? s.stages : newRecipeDraft().stages;
+	const lastStage = stageList[stageList.length - 1].key;
+	let method = $state((s?.steps ?? []).map((x) => x.text).join('\n'));
 	let notes = $state(s?.notes ?? '');
-	let containers = $state<{ key: string; name: string }[]>(
+	let containers = $state<{ key: string; name: string; stage?: string }[]>(
 		(s?.containers ?? []).map((c) => ({ ...c }))
 	);
 	let lines = $state<Line[]>(s ? s.lines.map(fromDraft) : [blankItemLine('ingredient')]);
@@ -236,12 +255,13 @@
 	const draft = $derived<RecipeDraft>({
 		name,
 		yieldCount,
-		productId: productId === NEW ? '' : productId,
-		...(productId === NEW ? { newProduct: { name: productName, price: productPrice } } : {}),
-		method,
 		notes,
-		containers: containers.map((c) => ({ key: c.key, name: c.name })),
-		lines: lines.map(toLineDraft)
+		stages: stageList,
+		containers: containers.map((c) => ({ key: c.key, name: c.name, stage: c.stage ?? lastStage })),
+		lines: lines
+			.map((l) => toLineDraft(l, lastStage))
+			.filter((l): l is RecipeLineDraft => l !== null),
+		steps: method.split(/\r?\n/).map((text, i) => ({ key: `step-${i}`, stage: lastStage, text }))
 	});
 	const recipeJson = $derived(JSON.stringify(draft));
 
@@ -283,7 +303,12 @@
 			.filter(Boolean)
 	);
 
-	const GROUP = { ingredient: undefined, packaging: 'Packaging', supply: 'Supplies' } as const;
+	const GROUP = {
+		ingredient: undefined,
+		packaging: 'Packaging',
+		supply: 'Supplies',
+		made: 'Made in-house'
+	} as const;
 	const toOption = (i: EditorItem): MatchOption => ({
 		id: i.id,
 		label: i.name,
@@ -292,7 +317,7 @@
 	});
 	/** The item cell's choices. Archived items show only on a row that already uses them. */
 	function itemOptions(l: ItemLine): MatchOption[] {
-		const kinds = l.kind === 'ingredient' ? ['ingredient'] : ['packaging', 'supply'];
+		const kinds = l.kind === 'ingredient' ? ['ingredient', 'made'] : ['packaging', 'supply'];
 		return items
 			.filter((i) => kinds.includes(i.kind) && (!i.archived || i.id === l.itemId))
 			.map(toOption);
@@ -689,7 +714,8 @@
 	use:enhance={({ formData }) => {
 		saving = true;
 		formData.set('recipeJson', recipeJson);
-		const keys = lines.map((l) => l.key);
+		// Errors are keyed by the index of what was sent, which leaves out packaging lines.
+		const keys = draft.lines.map((l) => l.key);
 		const cKeys = containers.map((c) => c.key);
 		return async ({ update, result, formElement }) => {
 			// Before the new errors arrive, so they never map onto the previous keys.

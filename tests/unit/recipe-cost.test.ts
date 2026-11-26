@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { madeItemCost } from '../../src/lib/server/recipes/links';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import {
 	costRecipe,
 	isLowMargin,
@@ -116,5 +122,83 @@ describe('qtyBaseOf', () => {
 	it('returns null instead of throwing', () => {
 		expect(qtyBaseOf(2, 'cup', mass)).toBeNull();
 		expect(qtyBaseOf(2, 'kg', mass)).toBe(2000);
+	});
+});
+
+describe('madeItemCost', () => {
+	let db: AppDb;
+	let sugar: string;
+	beforeEach(() => {
+		db = openDb(':memory:');
+		sugar = createItem(db, {
+			name: 'Sugar',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: sugar,
+			qtyBase: 5000,
+			unitCostCents: 1,
+			occurredAt: Date.now() - 1000,
+			userId: null
+		});
+	});
+	const icing = (amountPerBatch = '600') =>
+		saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Royal icing',
+				stages: [stageDraft({ unit: 'mass', amountPerBatch, amountUnit: 'g' })],
+				lines: [ingDraft(sugar, { amount: '300' })]
+			})
+		);
+	const itemOf = (id: string) => getRecipe(db, id)!.stages[0].outputItem!.id;
+
+	it('costs a never-made item from its recipe', () => {
+		expect(madeItemCost(db, itemOf(icing()))).toEqual({ centsPerBase: 0.5, incomplete: false });
+	});
+
+	it('uses the average once lots are made', () => {
+		const item = itemOf(icing());
+		recordOpening(db, {
+			itemId: item,
+			qtyBase: 600,
+			unitCostCents: 0.8,
+			occurredAt: Date.now() - 500,
+			userId: null
+		});
+		expect(madeItemCost(db, item).centsPerBase).toBeCloseTo(0.8, 9);
+		// Before that row, it falls back to the recipe.
+		expect(madeItemCost(db, item, Date.now() - 900).centsPerBase).toBeCloseTo(0.5, 9);
+	});
+
+	it('is incomplete with no amount per batch', () => {
+		expect(madeItemCost(db, itemOf(icing('')))).toEqual({ centsPerBase: 0, incomplete: true });
+	});
+
+	it('rolls up only to the producing stage', () => {
+		const id = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Cookies',
+				stages: [
+					stageDraft({ key: 'd', name: 'Dough', unit: 'batch' }),
+					stageDraft({ key: 'b', name: 'Bake' })
+				],
+				lines: [
+					ingDraft(sugar, { amount: '100', stage: 'd' }),
+					ingDraft(sugar, { amount: '50', stage: 'b' })
+				]
+			})
+		);
+		const r = getRecipe(db, id)!;
+		expect(madeItemCost(db, r.stages[0].outputItem!.id)).toEqual({
+			centsPerBase: 100,
+			incomplete: false
+		});
+		// 150 cents per batch of 12.
+		expect(madeItemCost(db, r.stages[1].outputItem!.id).centsPerBase).toBeCloseTo(12.5, 9);
+		expect(r.cost.batchCents).toBeCloseTo(150, 9);
 	});
 });

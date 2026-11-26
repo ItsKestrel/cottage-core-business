@@ -1,6 +1,6 @@
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, packages, stockMovements } from '../db/schema';
+import { items, packages, recipeStages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
 import { nameKey } from '../../name-key';
@@ -32,7 +32,7 @@ export type Item = {
 	basePerBatch: number | null;
 	/** Noun for count made items ("cookie"), shown instead of "each". */
 	countLabel: string | null;
-	/** The recipe stage that makes this item; filled in Task 3. */
+	/** The recipe stage that stores this made item, or null. */
 	producingStageId: string | null;
 	minimumBase: number | null;
 	onHandBase: number;
@@ -86,7 +86,17 @@ export function isBelowMinimum(onHandBase: number, minimumBase: number | null): 
 	return minimumBase !== null && onHandBase < minimumBase - qtyEpsilon(minimumBase);
 }
 
-function toItem(r: Row): Item {
+/** The stage storing each made item, by item id. */
+function producingStages(db: AppDb, itemId?: string): Map<string, string> {
+	const rows = db
+		.select({ id: recipeStages.id, itemId: recipeStages.outputItemId })
+		.from(recipeStages)
+		.where(itemId ? eq(recipeStages.outputItemId, itemId) : isNotNull(recipeStages.outputItemId))
+		.all();
+	return new Map(rows.map((r) => [r.itemId!, r.id]));
+}
+
+function toItem(r: Row, producing: Map<string, string>): Item {
 	return {
 		id: r.id,
 		name: r.name,
@@ -98,7 +108,7 @@ function toItem(r: Row): Item {
 		gramsPerEach: r.gramsPerEach,
 		basePerBatch: r.basePerBatch,
 		countLabel: r.countLabel,
-		producingStageId: null,
+		producingStageId: producing.get(r.id) ?? null,
 		minimumBase: r.minimumBase,
 		onHandBase: r.onHandBase,
 		avgCostCentsPerBase: r.avgCostCentsPerBase,
@@ -197,7 +207,7 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 
 export function getItem(db: AppDb, id: string): Item | null {
 	const row = db.select().from(items).where(eq(items.id, id)).get();
-	return row ? toItem(row) : null;
+	return row ? toItem(row, producingStages(db, id)) : null;
 }
 
 /** The item (archived or not) whose name matches, ignoring case and spacing. */
@@ -207,7 +217,7 @@ export function findItemByName(db: AppDb, name: string): Item | null {
 		.from(items)
 		.where(eq(items.nameKey, nameKey(name)))
 		.get();
-	return row ? toItem(row) : null;
+	return row ? toItem(row, producingStages(db, row.id)) : null;
 }
 
 export function createItem(db: AppDb, input: ItemInput): Item {
@@ -257,12 +267,13 @@ export function listItems(
 	if (opts.kind) conds.push(eq(items.kind, opts.kind));
 	if (opts.archivedOnly) conds.push(isNotNull(items.archivedAt));
 	else if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
+	const producing = producingStages(db);
 	let list = db
 		.select()
 		.from(items)
 		.where(conds.length ? and(...conds) : undefined)
 		.all()
-		.map(toItem);
+		.map((r) => toItem(r, producing));
 	const q = opts.search?.trim().toLowerCase();
 	if (q) {
 		list = list.filter(

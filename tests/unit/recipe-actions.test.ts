@@ -5,6 +5,7 @@ import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import type { RecipeDraft } from '../../src/lib/recipe-draft';
+import { ingDraft, recipeDraft } from './recipe-fixtures';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -55,25 +56,8 @@ beforeEach(async () => {
 	});
 });
 
-const draft = (over: Partial<RecipeDraft> = {}): RecipeDraft => ({
-	name: 'Cookies',
-	yieldCount: '12',
-	productId: '',
-	method: '',
-	notes: '',
-	containers: [],
-	lines: [
-		{
-			key: 'a',
-			kind: 'ingredient',
-			itemId: flour,
-			amount: '500',
-			unit: 'g',
-			container: null
-		}
-	],
-	...over
-});
+const draft = (over: Partial<RecipeDraft> = {}): RecipeDraft =>
+	recipeDraft({ lines: [ingDraft(flour, { key: 'a' })], ...over });
 
 function post(fn: unknown, values: Record<string, string>, params: Record<string, string> = {}) {
 	const fd = new FormData();
@@ -211,17 +195,10 @@ describe('recipe page and list', () => {
 		const id = saveRecipe(
 			db,
 			draft({
-				containers: [{ key: 'c1', name: 'Dry mix' }],
+				containers: [{ key: 'c1', name: 'Dry mix', stage: 's1' }],
 				lines: [
-					{
-						key: 'a',
-						kind: 'ingredient',
-						itemId: sugar,
-						amount: '200',
-						unit: 'g',
-						container: null
-					},
-					{ key: 'b', kind: 'ingredient', itemId: flour, amount: '500', unit: 'g', container: 'c1' }
+					ingDraft(sugar, { key: 'a', amount: '200' }),
+					ingDraft(flour, { key: 'b', container: 'c1' })
 				]
 			})
 		);

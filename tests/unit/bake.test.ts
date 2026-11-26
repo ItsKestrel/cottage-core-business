@@ -6,6 +6,7 @@ import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { archiveRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import type { RecipeDraft } from '../../src/lib/recipe-draft';
+import { ingDraft, recipeDraft } from './recipe-fixtures';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -63,26 +64,26 @@ beforeEach(async () => {
 		});
 });
 
-const cookies = (over: Partial<RecipeDraft> = {}): RecipeDraft => ({
-	name: 'Cookies',
-	yieldCount: '24',
-	productId: '',
-	newProduct: { name: 'Cookie', price: '3.00' },
-	method: 'Mix the dry things\nBake 12 minutes',
-	notes: '',
-	containers: [
-		{ key: 'c1', name: 'Dry mix' },
-		{ key: 'c2', name: 'Sweet' }
-	],
-	lines: [
-		{ key: 'b', kind: 'ingredient', itemId: sugar, amount: '200', unit: 'g', container: 'c2' },
-		{ key: 'a', kind: 'ingredient', itemId: flour, amount: '500', unit: 'g', container: 'c1' },
-		{ key: 'd', kind: 'ingredient', itemId: sugar, amount: '1.5', unit: 'g', container: null },
-		{ key: 'p', kind: 'packaging', itemId: box, amount: '1', unit: 'each', per: 'item' },
-		{ key: 'x', kind: 'extra', description: 'Oven gas', cost: '0.50', per: 'batch' }
-	],
-	...over
-});
+// Box stays a bought packaging item: it must not leak into the baking view.
+const cookies = (over: Partial<RecipeDraft> = {}): RecipeDraft =>
+	recipeDraft({
+		yieldCount: '24',
+		steps: [
+			{ key: 's-a', stage: 's1', text: 'Mix the dry things' },
+			{ key: 's-b', stage: 's1', text: 'Bake 12 minutes' }
+		],
+		containers: [
+			{ key: 'c1', name: 'Dry mix', stage: 's1' },
+			{ key: 'c2', name: 'Sweet', stage: 's1' }
+		],
+		lines: [
+			ingDraft(sugar, { key: 'b', amount: '200', container: 'c2' }),
+			ingDraft(flour, { key: 'a', amount: '500', container: 'c1' }),
+			ingDraft(sugar, { key: 'd', amount: '1.5' }),
+			{ key: 'x', kind: 'extra', description: 'Oven gas', cost: '0.50', per: 'batch', stage: 's1' }
+		],
+		...over
+	});
 
 describe('bake load', () => {
 	it('scales amounts in the typed unit and the yield', () => {
@@ -167,10 +168,8 @@ describe('bake load', () => {
 		const id = saveRecipe(
 			db,
 			cookies({
-				containers: [{ key: 'c1', name: 'Dry mix' }],
-				lines: [
-					{ key: 'a', kind: 'ingredient', itemId: flour, amount: '500', unit: 'g', container: 'c1' }
-				]
+				containers: [{ key: 'c1', name: 'Dry mix', stage: 's1' }],
+				lines: [ingDraft(flour, { key: 'a', container: 'c1' })]
 			})
 		);
 		expect(bakeLoad(id, '?batches=2').warnings).toEqual([]);
@@ -184,9 +183,7 @@ describe('bake load', () => {
 			db,
 			cookies({
 				containers: [],
-				lines: [
-					{ key: 'a', kind: 'ingredient', itemId: flour, amount: '2', unit: 'cup', container: null }
-				]
+				lines: [ingDraft(flour, { key: 'a', amount: '2', unit: 'cup' })]
 			})
 		);
 		const v = bakeLoad(id, '?batches=2');

@@ -15,6 +15,8 @@ export type CostLine =
 			per: 'batch' | 'item';
 			centsPerBase: number;
 			hasCost: boolean;
+			/** A made item costed from a roll-up that is missing some lines: counts, but flags. */
+			incomplete?: boolean;
 	  }
 	| { kind: 'extra'; cents: number; per: 'batch' | 'item' };
 
@@ -30,6 +32,7 @@ export function costRecipe(lines: CostLine[], yieldCount: number): RecipeCost {
 	const lineCents = lines.map((line) => {
 		const mult = line.per === 'item' ? yieldCount : 1;
 		if (line.kind === 'extra') return line.cents * mult;
+		if (line.incomplete) missingCost = true;
 		if (!line.hasCost || line.qtyBase === null) {
 			missingCost = true;
 			return 0;
@@ -87,7 +90,13 @@ export type WarningLine = {
 	onHandBase: number;
 };
 
-export type RecipeWarning = { kind: 'conversion' | 'short'; itemId: string; message: string };
+export type RecipeWarning = {
+	/** `stage`: a stage's setup is missing something; `lots`: lots stored under an old setup. */
+	kind: 'conversion' | 'short' | 'stage' | 'lots';
+	/** The line's item, or the stored item for stage and lots warnings ('' when none yet). */
+	itemId: string;
+	message: string;
+};
 
 export function recipeWarnings(
 	lines: WarningLine[],

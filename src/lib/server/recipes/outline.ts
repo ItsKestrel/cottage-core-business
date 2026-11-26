@@ -1,0 +1,217 @@
+import { asc, eq } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { items, recipeContainers, recipeSteps, recipeStages, recipes } from '../db/schema';
+import { qtyBaseOf } from '../../recipe-cost';
+import { UNITS, UnitConversionError, formatQty, toBase, type UnitId } from '../../units';
+import { linesUpTo, producingStage, unitsOf } from './links';
+import { DEFAULT_AMOUNT_UNIT, stageBasePerBatch } from './recipes';
+
+// What a recipe looks like to make, scaled to a number of batches. No money, ever: these
+// shapes are what Make pages are built from.
+
+export type OutlineLine = {
+	key: string;
+	itemId: string;
+	itemName: string;
+	amountText: string;
+	unitLabel: string;
+	/** Null when the unit can't be converted yet. */
+	qtyBase: number | null;
+	warning: string | null;
+};
+
+export type OutlineLink = {
+	lineKey: string;
+	itemId: string;
+	itemName: string;
+	amountText: string;
+	unitLabel: string;
+	recipeId: string;
+	recipeName: string;
+	/** Batches of the linked recipe that make the amount needed. */
+	batches: number;
+	/** The linked recipe's stages, up to and including the one that stores the item. */
+	stages: OutlineStage[];
+};
+
+export type OutlineStage = {
+	/** Numbers run in render order: a stage's links come first, then the stage. */
+	number: number;
+	stageId: string;
+	recipeId: string;
+	recipeName: string;
+	name: string;
+	stores: boolean;
+	kit: boolean;
+	finished: boolean;
+	output: { itemId: string; name: string; unitLabel: string } | null;
+	/** The stored amount expected at this many batches, in the item's base unit. */
+	expectedBase: number | null;
+	containers: { number: number; name: string; lines: OutlineLine[] }[];
+	lines: OutlineLine[];
+	steps: string[];
+	links: OutlineLink[];
+};
+
+export type Outline = {
+	recipeId: string;
+	recipeName: string;
+	batches: number;
+	yieldCount: number;
+	blocks: OutlineStage[];
+};
+
+type ItemRow = typeof items.$inferSelect;
+
+function unitLabel(unit: UnitId, item: ItemRow): string {
+	return unit === 'each' && item.countLabel ? item.countLabel : UNITS[unit].label;
+}
+
+function conversionWarning(item: ItemRow, qty: number, unit: UnitId): string | null {
+	try {
+		toBase(qty, unit, unitsOf(item));
+		return null;
+	} catch (e) {
+		if (e instanceof UnitConversionError) return `${item.name}: ${e.message}`;
+		throw e;
+	}
+}
+
+function stagesOf(
+	db: AppDb,
+	recipeId: string,
+	batches: number,
+	upTo: number | undefined,
+	counter: { n: number },
+	path: ReadonlySet<string>
+): OutlineStage[] {
+	const recipe = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
+	if (!recipe) return [];
+	const all = db
+		.select()
+		.from(recipeStages)
+		.where(eq(recipeStages.recipeId, recipeId))
+		.orderBy(asc(recipeStages.position))
+		.all();
+	const lastPosition = all.at(-1)?.position;
+	const stageRows = all.filter((s) => upTo === undefined || s.position <= upTo);
+	const containers = db
+		.select()
+		.from(recipeContainers)
+		.where(eq(recipeContainers.recipeId, recipeId))
+		.orderBy(asc(recipeContainers.number))
+		.all();
+	const steps = db
+		.select()
+		.from(recipeSteps)
+		.where(eq(recipeSteps.recipeId, recipeId))
+		.orderBy(asc(recipeSteps.position))
+		.all();
+	const rows = linesUpTo(db, recipeId, upTo).sort((a, b) => a.position - b.position);
+	const inner = new Set(path).add(recipeId);
+
+	return stageRows.map((s): OutlineStage => {
+		const links: OutlineLink[] = [];
+		const loose: OutlineLine[] = [];
+		const byContainer = new Map<string, OutlineLine[]>();
+		for (const row of rows) {
+			if (row.stageId !== s.id || row.kind !== 'ingredient' || !row.itemId) continue;
+			const item = db.select().from(items).where(eq(items.id, row.itemId)).get();
+			if (!item) continue;
+			const unit = row.unit as UnitId;
+			const qty = (row.qty ?? 0) * batches;
+			const perBatch = qtyBaseOf(row.qty ?? 0, unit, unitsOf(item));
+			const qtyBase = perBatch === null ? null : perBatch * batches;
+			const shown = {
+				itemId: item.id,
+				itemName: item.name,
+				amountText: formatQty(qty),
+				unitLabel: unitLabel(unit, item)
+			};
+			const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
+			const factor = item.basePerBatch;
+			if (
+				producer &&
+				!inner.has(producer.recipeId) &&
+				qtyBase !== null &&
+				factor !== null &&
+				factor > 0
+			) {
+				const linkBatches = qtyBase / factor;
+				const name = db
+					.select({ name: recipes.name })
+					.from(recipes)
+					.where(eq(recipes.id, producer.recipeId))
+					.get()!.name;
+				links.push({
+					lineKey: row.id,
+					...shown,
+					recipeId: producer.recipeId,
+					recipeName: name,
+					batches: linkBatches,
+					stages: stagesOf(db, producer.recipeId, linkBatches, producer.position, counter, inner)
+				});
+				continue;
+			}
+			const line: OutlineLine = {
+				key: row.id,
+				...shown,
+				qtyBase,
+				warning: conversionWarning(item, row.qty ?? 0, unit)
+			};
+			if (row.containerId && containers.some((c) => c.id === row.containerId)) {
+				const list = byContainer.get(row.containerId) ?? [];
+				byContainer.set(row.containerId, list.concat(line));
+			} else loose.push(line);
+		}
+
+		const out = s.outputItemId
+			? db.select().from(items).where(eq(items.id, s.outputItemId)).get()
+			: undefined;
+		let output: OutlineStage['output'] = null;
+		if (s.stores && out) {
+			let label: string = UNITS.batch.label;
+			if (s.unitKind === 'count') label = s.countLabel ?? UNITS.each.label;
+			else if (s.unitKind === 'mass' || s.unitKind === 'volume') {
+				const u = out.displayUnit as UnitId;
+				label =
+					UNITS[u]?.dimension === s.unitKind ? UNITS[u].label : DEFAULT_AMOUNT_UNIT[s.unitKind];
+			}
+			output = { itemId: out.id, name: out.name, unitLabel: label };
+		}
+		const basePerBatch = stageBasePerBatch(s, recipe.yieldCount);
+
+		return {
+			// Links render first, so they take their numbers before this stage does.
+			number: ++counter.n,
+			stageId: s.id,
+			recipeId,
+			recipeName: recipe.name,
+			name: s.name,
+			stores: s.stores,
+			kit: s.kit,
+			finished: s.position === lastPosition,
+			output,
+			expectedBase: basePerBatch === null ? null : basePerBatch * batches,
+			containers: containers
+				.filter((c) => c.stageId === s.id)
+				.map((c) => ({ number: c.number, name: c.name, lines: byContainer.get(c.id) ?? [] })),
+			lines: loose,
+			steps: steps.filter((x) => x.stageId === s.id).map((x) => x.text),
+			links
+		};
+	});
+}
+
+/** A recipe's stages to make, scaled to `batches`, with linked recipes expanded in place. */
+export function recipeOutline(db: AppDb, recipeId: string, batches: number): Outline | null {
+	const recipe = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
+	if (!recipe) return null;
+	return {
+		recipeId,
+		recipeName: recipe.name,
+		batches,
+		yieldCount: recipe.yieldCount * batches,
+		blocks: stagesOf(db, recipeId, batches, undefined, { n: 0 }, new Set())
+	};
+}

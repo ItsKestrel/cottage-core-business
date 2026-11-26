@@ -54,8 +54,6 @@ export const load: PageServerLoad = ({ params, url }): BakeView => {
 			units: l.units,
 			onHandBase: l.onHandBase
 		});
-		// Packaging is not baked: it only counts toward shortages.
-		if (l.kind !== 'ingredient') continue;
 		const line = {
 			name: l.itemName,
 			amount: formatQty(l.qty * batches),
@@ -73,7 +71,7 @@ export const load: PageServerLoad = ({ params, url }): BakeView => {
 		lockMinutes: getSettings(db)?.bakingLockMinutes ?? 60,
 		containers,
 		duringBaking,
-		steps: [...r.steps],
+		steps: r.steps.map((x) => x.text),
 		warnings: recipeWarnings(warnLines, r.yieldCount, batches).map((w) => w.message)
 	};
 };
