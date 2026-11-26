@@ -6,6 +6,8 @@ import { updateSettings } from '../../src/lib/server/settings';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { createItem } from '../../src/lib/server/inventory/items';
+import { createProduct } from '../../src/lib/server/products/products';
+import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -112,4 +114,32 @@ describe('business time zone near a month boundary', () => {
 		rmSync(dir, { recursive: true, force: true });
 		expect(await run()).toMatchObject({ expensesCents: 1000, expensesText: '$10.00' });
 	});
+});
+
+it('lists products with stock under ready to sell', async () => {
+	const a = createProduct(db, { name: 'Brownie', priceCents: 100, taxable: true, forSale: true });
+	const b = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+	createProduct(db, { name: 'Empty', priceCents: 100, taxable: true, forSale: true });
+	expect((await run()).readyToSell).toEqual([]);
+	addStockByHand(db, {
+		productId: b.id,
+		qty: 8,
+		unitCostCents: 5,
+		frozen: false,
+		occurredAt: 1,
+		userId: null
+	});
+	freeze(db, { productId: b.id, qty: 4, occurredAt: 2, userId: null });
+	addStockByHand(db, {
+		productId: a.id,
+		qty: 3,
+		unitCostCents: 5,
+		frozen: false,
+		occurredAt: 1,
+		userId: null
+	});
+	expect((await run()).readyToSell).toEqual([
+		{ id: a.id, text: 'Brownie - 3 fresh' },
+		{ id: b.id, text: 'Cookie - 4 fresh · 4 frozen' }
+	]);
 });

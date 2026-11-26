@@ -60,9 +60,17 @@
 			<p class="dim">Nothing running low</p>
 		{/if}
 	</section>
-	<section class="box">
-		<h2>Ready to sell</h2>
-		<p class="dim">Nothing ready to sell yet</p>
+	<section class="box" aria-labelledby="ready-h">
+		<h2 id="ready-h">Ready to sell</h2>
+		{#if data.readyToSell.length > 0}
+			<ul class="low">
+				{#each data.readyToSell as r (r.id)}
+					<li><a class="textlink" href="/products/{r.id}">{r.text}</a></li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="dim">Nothing in stock yet</p>
+		{/if}
 	</section>
 	<section class="box">
 		<h2>Prep kits</h2>

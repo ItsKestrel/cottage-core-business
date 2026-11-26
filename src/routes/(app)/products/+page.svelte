@@ -36,6 +36,7 @@
 						<span class="price">{p.priceText}</span>
 					</span>
 					<span class="dim">{p.costText} - {p.marginText}</span>
+					<span class="dim">{p.stockText}</span>
 					{#if p.costIncomplete || p.lowMargin || p.notForSale}
 						<span class="flags">
 							{#if p.costIncomplete}<span class="badge">Cost incomplete</span>{/if}

@@ -1035,3 +1035,31 @@ test('the baking view outlasts the main auto-lock, and leaving it asks for the P
 		}
 	}
 });
+
+test('products get stock by hand, freeze and thaw', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/products');
+	await page.getByRole('link', { name: /^Chocolate chip cookie/ }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
+	).toBeVisible();
+
+	const add = page.locator('form[action="?/addStock"]');
+	await add.getByLabel('Quantity').fill('12');
+	await add.getByLabel('Cost each').fill('0.50');
+	await add.getByRole('button', { name: 'Add stock' }).click();
+	await expect(page.getByText('Stock added.')).toBeVisible();
+	await expect(page.getByText(/^Fresh 12 · Frozen 0/)).toBeVisible();
+
+	const frz = page.locator('form[action="?/freeze"]');
+	await frz.getByLabel('Quantity').fill('4');
+	await frz.getByRole('button', { name: 'Freeze' }).click();
+	await expect(page.getByText(/^Fresh 8 · Frozen 4/)).toBeVisible();
+
+	await page.goto('/');
+	const ready = page.getByRole('region', { name: 'Ready to sell' });
+	await expect(ready.getByText('Chocolate chip cookie - 8 fresh · 4 frozen')).toBeVisible();
+
+	await page.goto('/products');
+	await expect(page.getByText('8 fresh · 4 frozen')).toBeVisible();
+});

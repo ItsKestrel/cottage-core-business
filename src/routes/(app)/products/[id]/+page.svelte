@@ -6,6 +6,20 @@
 
 	let { data, form }: PageProps = $props();
 	const v = $derived(form && 'values' in form ? form.values : undefined);
+	const stockForm = $derived(form && 'stock' in form ? form : undefined);
+	const errs = (which: string) =>
+		(stockForm?.stock === which && 'fields' in stockForm ? stockForm.fields : {}) as Record<
+			string,
+			string
+		>;
+	const saved = (which: string) => !!(stockForm?.stock === which && 'saved' in stockForm);
+
+	let freezeQty = $state('');
+	let thawQty = $state('');
+	let addQty = $state('');
+	let addCost = $state('');
+	let addFrozen = $state(false);
+	let addDate = $state('');
 </script>
 
 <svelte:head><title>{data.product.name}</title></svelte:head>
@@ -41,6 +55,98 @@
 	{/if}
 </section>
 
+<section aria-labelledby="stock-h">
+	<h2 id="stock-h">Stock</h2>
+	<p class="summary">{data.stock.summary}</p>
+
+	<div class="pair">
+		<form
+			method="post"
+			action="?/freeze"
+			use:enhance={() =>
+				async ({ update, result }) => {
+					await update({ reset: false });
+					if (result.type === 'success') freezeQty = '';
+				}}
+		>
+			<h3>Freeze</h3>
+			<label>
+				Quantity
+				<input name="qty" inputmode="numeric" required bind:value={freezeQty} />
+			</label>
+			{#if errs('freeze').qty}<p role="alert">{errs('freeze').qty}</p>{/if}
+			<button type="submit">Freeze</button>
+			{#if saved('freeze')}<span role="status">Frozen.</span>{/if}
+		</form>
+		<form
+			method="post"
+			action="?/thaw"
+			use:enhance={() =>
+				async ({ update, result }) => {
+					await update({ reset: false });
+					if (result.type === 'success') thawQty = '';
+				}}
+		>
+			<h3>Thaw</h3>
+			<label>
+				Quantity
+				<input name="qty" inputmode="numeric" required bind:value={thawQty} />
+			</label>
+			{#if errs('thaw').qty}<p role="alert">{errs('thaw').qty}</p>{/if}
+			<button type="submit">Thaw</button>
+			{#if saved('thaw')}<span role="status">Thawed.</span>{/if}
+		</form>
+	</div>
+
+	<form
+		method="post"
+		action="?/addStock"
+		use:enhance={() =>
+			async ({ update, result }) => {
+				await update({ reset: false });
+				if (result.type === 'success') {
+					addQty = '';
+					addCost = '';
+					addFrozen = false;
+					addDate = '';
+				}
+			}}
+	>
+		<h3>Add stock by hand</h3>
+		<label>
+			Quantity
+			<input name="qty" inputmode="numeric" required bind:value={addQty} />
+		</label>
+		{#if errs('addStock').qty}<p role="alert">{errs('addStock').qty}</p>{/if}
+		<label>
+			Cost each
+			<input name="cost" inputmode="decimal" required bind:value={addCost} />
+		</label>
+		{#if errs('addStock').unitCost}<p role="alert">{errs('addStock').unitCost}</p>{/if}
+		<label class="check">
+			<input name="frozen" type="checkbox" bind:checked={addFrozen} />
+			Frozen
+		</label>
+		<label>
+			Date <small>(optional, default today)</small>
+			<input name="date" type="date" bind:value={addDate} />
+		</label>
+		{#if errs('addStock').occurredAt}<p role="alert">{errs('addStock').occurredAt}</p>{/if}
+		{#if errs('addStock').product}<p role="alert">{errs('addStock').product}</p>{/if}
+		<button type="submit">Add stock</button>
+		{#if saved('addStock')}<span role="status">Stock added.</span>{/if}
+	</form>
+
+	{#if data.stock.history.length > 0}
+		<h3>History</h3>
+		<ul class="history">
+			{#each data.stock.history as h (h.id)}
+				<li>{h.text}</li>
+			{/each}
+		</ul>
+	{/if}
+</section>
+
 <h2>Details</h2>
 <ProductForm
 	start={{
@@ -52,7 +158,7 @@
 		color: v?.color ?? data.product.color
 	}}
 	colors={data.colors}
-	fields={form && 'fields' in form ? form.fields : undefined}
+	fields={form && 'fields' in form && !('stock' in form) ? form.fields : undefined}
 	action="?/save"
 	submitLabel="Save"
 	saved={!!(form && 'ok' in form && form.ok)}
@@ -77,6 +183,24 @@
 </div>
 
 <style>
+	.summary {
+		font-weight: 700;
+	}
+	.pair {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+		gap: 0 1rem;
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 44px;
+	}
+	.history {
+		margin: 0;
+		padding-left: 1.1rem;
+	}
 	.head {
 		display: flex;
 		flex-wrap: wrap;

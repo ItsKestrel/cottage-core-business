@@ -1,0 +1,265 @@
+import { and, desc, eq, isNull, max } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { productMovements, products, settings } from '../db/schema';
+import { ValidationError } from '../errors';
+
+export type ProductMovementType = 'opening' | 'batch' | 'freeze' | 'thaw';
+
+export type ProductEntry = {
+	id: string;
+	type: ProductMovementType;
+	freshDelta: number;
+	frozenDelta: number;
+	unitCostCents: number | null;
+	occurredAt: number;
+	createdAt: number;
+};
+
+export type ProductMovement = ProductEntry & {
+	productId: string;
+	batchId: string | null;
+	note: string | null;
+	createdBy: string | null;
+};
+
+export type ProductState = { fresh: number; frozen: number; avgCostCents: number };
+
+const compareEntries = (a: ProductEntry, b: ProductEntry): number =>
+	a.occurredAt - b.occurredAt ||
+	a.createdAt - b.createdAt ||
+	(a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Pure: replays entries in date order. Average is the mean cost of the last `window` cost rows. */
+export function replayProduct(entries: ProductEntry[], window: number): ProductState {
+	const sorted = [...entries].sort(compareEntries);
+	let fresh = 0;
+	let frozen = 0;
+	const costed: number[] = [];
+	for (const e of sorted) {
+		fresh += e.freshDelta;
+		frozen += e.frozenDelta;
+		if (
+			(e.type === 'opening' || e.type === 'batch') &&
+			e.freshDelta + e.frozenDelta > 0 &&
+			e.unitCostCents !== null
+		)
+			costed.push(e.unitCostCents);
+	}
+	const basis = window > 0 ? costed.slice(-window) : [];
+	const avgCostCents = basis.length ? basis.reduce((a, b) => a + b, 0) / basis.length : 0;
+	return { fresh, frozen, avgCostCents };
+}
+
+type Row = typeof productMovements.$inferSelect;
+
+function toMovement(r: Row): ProductMovement {
+	return {
+		id: r.id,
+		type: r.type,
+		freshDelta: r.freshDelta,
+		frozenDelta: r.frozenDelta,
+		unitCostCents: r.unitCostCents,
+		occurredAt: r.occurredAt,
+		createdAt: r.createdAt,
+		productId: r.productId,
+		batchId: r.batchId,
+		note: r.note,
+		createdBy: r.createdBy
+	};
+}
+
+const liveRows = (db: AppDb, productId: string) =>
+	db
+		.select()
+		.from(productMovements)
+		.where(and(eq(productMovements.productId, productId), isNull(productMovements.voidedAt)))
+		.all();
+
+function costWindow(db: AppDb): number {
+	return db.select({ w: settings.costWindow }).from(settings).get()?.w ?? 3;
+}
+
+export function recomputeProduct(db: AppDb, productId: string): ProductState {
+	const state = replayProduct(liveRows(db, productId).map(toMovement), costWindow(db));
+	db.update(products)
+		.set({ freshQty: state.fresh, frozenQty: state.frozen, avgCostCents: state.avgCostCents })
+		.where(eq(products.id, productId))
+		.run();
+	return state;
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isCount = (v: unknown, min: number): v is number =>
+	isNum(v) && Number.isInteger(v) && v >= min;
+const QTY_ERROR = 'Quantity must be a whole number of 1 or more';
+
+function insertRow(
+	db: AppDb,
+	row: {
+		productId: string;
+		type: ProductMovementType;
+		freshDelta: number;
+		frozenDelta: number;
+		unitCostCents: number | null;
+		batchId?: string | null;
+		occurredAt: number;
+		userId: string | null;
+		note?: string | null;
+	}
+): void {
+	if (!db.select({ id: products.id }).from(products).where(eq(products.id, row.productId)).get())
+		throw new ValidationError({ product: 'Product not found' });
+	if (!isNum(row.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
+	const latest = db
+		.select({ v: max(productMovements.createdAt) })
+		.from(productMovements)
+		.where(eq(productMovements.productId, row.productId))
+		.get()?.v;
+	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
+	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
+	const { userId, note, batchId, ...rest } = row;
+	db.insert(productMovements)
+		.values({
+			id: crypto.randomUUID(),
+			...rest,
+			batchId: batchId ?? null,
+			createdBy: userId,
+			note: note?.trim() || null,
+			createdAt
+		})
+		.run();
+	recomputeProduct(db, row.productId);
+}
+
+export function addStockByHand(
+	db: AppDb,
+	input: {
+		productId: string;
+		qty: number;
+		unitCostCents: number;
+		frozen: boolean;
+		occurredAt: number;
+		userId: string | null;
+		note?: string;
+	}
+): void {
+	const errors: Record<string, string> = {};
+	if (!isCount(input.qty, 1)) errors.qty = QTY_ERROR;
+	if (!(isNum(input.unitCostCents) && input.unitCostCents >= 0))
+		errors.unitCost = 'Cost must be 0 or more';
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	db.transaction((tx) =>
+		insertRow(tx as unknown as AppDb, {
+			productId: input.productId,
+			type: 'opening',
+			freshDelta: input.frozen ? 0 : input.qty,
+			frozenDelta: input.frozen ? input.qty : 0,
+			unitCostCents: input.unitCostCents,
+			occurredAt: input.occurredAt,
+			userId: input.userId,
+			note: input.note
+		})
+	);
+}
+
+type MoveInput = { productId: string; qty: number; occurredAt: number; userId: string | null };
+
+function move(db: AppDb, input: MoveInput, sign: 1 | -1): void {
+	if (!isCount(input.qty, 1)) throw new ValidationError({ qty: QTY_ERROR });
+	db.transaction((tx) =>
+		insertRow(tx as unknown as AppDb, {
+			productId: input.productId,
+			type: sign === 1 ? 'freeze' : 'thaw',
+			freshDelta: -sign * input.qty,
+			frozenDelta: sign * input.qty,
+			unitCostCents: null,
+			occurredAt: input.occurredAt,
+			userId: input.userId
+		})
+	);
+}
+
+/** Never blocks for low stock: fresh may go below zero. */
+export const freeze = (db: AppDb, input: MoveInput): void => move(db, input, 1);
+export const thaw = (db: AppDb, input: MoveInput): void => move(db, input, -1);
+
+/** The row a saved batch writes. Runs inside the caller's transaction. */
+export function recordBatchStock(
+	db: AppDb,
+	input: {
+		productId: string;
+		batchId: string;
+		fresh: number;
+		frozen: number;
+		unitCostCents: number | null;
+		occurredAt: number;
+		userId: string | null;
+	}
+): void {
+	if (!isCount(input.fresh, 0) || !isCount(input.frozen, 0))
+		throw new ValidationError({ made: 'Counts must be whole numbers' });
+	insertRow(db, {
+		productId: input.productId,
+		type: 'batch',
+		freshDelta: input.fresh,
+		frozenDelta: input.frozen,
+		unitCostCents: input.unitCostCents,
+		batchId: input.batchId,
+		occurredAt: input.occurredAt,
+		userId: input.userId
+	});
+}
+
+export function voidProductMovementsForBatch(
+	db: AppDb,
+	batchId: string,
+	reason: string,
+	now: number
+): void {
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const live = and(eq(productMovements.batchId, batchId), isNull(productMovements.voidedAt));
+		const rows = t
+			.select({ p: productMovements.productId })
+			.from(productMovements)
+			.where(live)
+			.all();
+		if (rows.length === 0) return;
+		t.update(productMovements).set({ voidedAt: now, voidReason: reason }).where(live).run();
+		for (const p of new Set(rows.map((r) => r.p))) recomputeProduct(t, p);
+	});
+}
+
+/** Live rows, newest first. */
+export function listProductMovements(db: AppDb, productId: string, limit = 50): ProductMovement[] {
+	return db
+		.select()
+		.from(productMovements)
+		.where(and(eq(productMovements.productId, productId), isNull(productMovements.voidedAt)))
+		.orderBy(
+			desc(productMovements.occurredAt),
+			desc(productMovements.createdAt),
+			desc(productMovements.id)
+		)
+		.limit(limit)
+		.all()
+		.map(toMovement);
+}
+
+export type ProductStock = { fresh: number; frozen: number; avgCostCents: number };
+
+/** Current stock of every product, by id (the columns recomputeProduct keeps up to date). */
+export function stockByProduct(db: AppDb): Map<string, ProductStock> {
+	const rows = db
+		.select({
+			id: products.id,
+			fresh: products.freshQty,
+			frozen: products.frozenQty,
+			avg: products.avgCostCents
+		})
+		.from(products)
+		.all();
+	return new Map(
+		rows.map((r) => [r.id, { fresh: r.fresh, frozen: r.frozen, avgCostCents: r.avg }])
+	);
+}

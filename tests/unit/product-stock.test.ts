@@ -1,0 +1,116 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createProduct } from '../../src/lib/server/products/products';
+import { ValidationError } from '../../src/lib/server/errors';
+import {
+	addStockByHand,
+	freeze,
+	listProductMovements,
+	recordBatchStock,
+	replayProduct,
+	thaw,
+	voidProductMovementsForBatch,
+	type ProductEntry
+} from '../../src/lib/server/products/stock';
+
+import type Database from 'better-sqlite3';
+
+let db: AppDb;
+const raw = () => (db as unknown as { $client: Database.Database }).$client;
+let pid: string;
+beforeEach(() => {
+	db = openDb(':memory:');
+	pid = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true }).id;
+});
+
+const columns = () =>
+	raw().prepare('select fresh_qty f, frozen_qty z, avg_cost_cents a from products').get();
+
+const entry = (n: number, over: Partial<ProductEntry>): ProductEntry => ({
+	id: 'e' + n,
+	type: 'batch',
+	freshDelta: 0,
+	frozenDelta: 0,
+	unitCostCents: null,
+	occurredAt: n,
+	createdAt: n,
+	...over
+});
+
+const byHand = (over: Record<string, unknown> = {}) =>
+	addStockByHand(db, {
+		productId: pid,
+		qty: 10,
+		unitCostCents: 50,
+		frozen: false,
+		occurredAt: 1,
+		userId: null,
+		...over
+	});
+
+describe('product stock', () => {
+	it('batch rows add stock and set the average from the last N', () => {
+		const batches = [20, 30, 40, 50].map((c, i) => entry(i, { freshDelta: 10, unitCostCents: c }));
+		expect(replayProduct(batches, 3)).toEqual({ fresh: 40, frozen: 0, avgCostCents: 40 });
+		// batch_id is a real foreign key; these rows stand in for Task 5's batches.
+		raw().pragma('foreign_keys = OFF');
+		[20, 30, 40, 50].forEach((c, i) =>
+			recordBatchStock(db, {
+				productId: pid,
+				batchId: 'b' + i,
+				fresh: 10,
+				frozen: 0,
+				unitCostCents: c,
+				occurredAt: 1000 + i,
+				userId: null
+			})
+		);
+		expect(columns()).toEqual({ f: 40, z: 0, a: 40 });
+		voidProductMovementsForBatch(db, 'b3', 'oops', 5000);
+		expect(columns()).toEqual({ f: 30, z: 0, a: 30 });
+		expect(listProductMovements(db, pid)).toHaveLength(3);
+	});
+
+	it('freeze and thaw move stock and can go negative', () => {
+		freeze(db, { productId: pid, qty: 3, occurredAt: 1, userId: null });
+		expect(columns()).toMatchObject({ f: -3, z: 3 });
+		thaw(db, { productId: pid, qty: 5, occurredAt: 2, userId: null });
+		expect(columns()).toMatchObject({ f: 2, z: -2 });
+		expect(() => freeze(db, { productId: pid, qty: 0, occurredAt: 3, userId: null })).toThrow(
+			ValidationError
+		);
+		expect(() => thaw(db, { productId: pid, qty: 1.5, occurredAt: 3, userId: null })).toThrow(
+			ValidationError
+		);
+	});
+
+	it('freeze/thaw do not change the average', () => {
+		byHand();
+		freeze(db, { productId: pid, qty: 4, occurredAt: 2, userId: null });
+		thaw(db, { productId: pid, qty: 1, occurredAt: 3, userId: null });
+		expect(columns()).toEqual({ f: 7, z: 3, a: 50 });
+	});
+
+	it('addStockByHand refuses 0, 1.5 and a negative cost', () => {
+		expect(() => byHand({ qty: 0 })).toThrow(ValidationError);
+		expect(() => byHand({ qty: 1.5 })).toThrow('Quantity must be a whole number of 1 or more');
+		expect(() => byHand({ unitCostCents: -1 })).toThrow('Cost must be 0 or more');
+		expect(listProductMovements(db, pid)).toHaveLength(0);
+	});
+
+	it('a frozen opening goes to frozen', () => {
+		byHand({ qty: 6, frozen: true });
+		expect(columns()).toEqual({ f: 0, z: 6, a: 50 });
+	});
+
+	it('replay orders by date then creation and ignores a zero-delta cost', () => {
+		const r = replayProduct(
+			[
+				entry(2, { freshDelta: 5, unitCostCents: 10 }),
+				entry(1, { type: 'opening', freshDelta: 5, unitCostCents: 30 }),
+				entry(3, { type: 'freeze', freshDelta: -2, frozenDelta: 2 })
+			],
+			1
+		);
+		expect(r).toEqual({ fresh: 8, frozen: 2, avgCostCents: 10 });
+	});
+});

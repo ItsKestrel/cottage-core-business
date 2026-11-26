@@ -6,6 +6,7 @@ import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { updateSettings } from '../../src/lib/server/settings';
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { getProduct, createProduct, listProducts } from '../../src/lib/server/products/products';
+import { stockByProduct } from '../../src/lib/server/products/stock';
 import type { RecipeDraft } from '../../src/lib/recipe-draft';
 
 let db: AppDb;
@@ -208,5 +209,55 @@ describe('product loads', () => {
 		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
 		expect(d.recipe).toBeNull();
 		expect(d.marginText).toBeNull();
+	});
+});
+
+describe('product stock actions', () => {
+	const make = () =>
+		createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+	const stock = (id: string) => stockByProduct(db).get(id)!;
+
+	it('addStock, freeze and thaw save', async () => {
+		const p = make();
+		const a = await post(idActions.addStock, { qty: '12', cost: '0.50', date: '' }, { id: p.id });
+		expect(a).toMatchObject({ stock: 'addStock', saved: true });
+		expect(stock(p.id)).toMatchObject({ fresh: 12, frozen: 0, avgCostCents: 50 });
+		await post(
+			idActions.addStock,
+			{ qty: '2', cost: '1', frozen: 'on', date: '2026-01-02' },
+			{ id: p.id }
+		);
+		expect(stock(p.id)).toMatchObject({ fresh: 12, frozen: 2 });
+		await post(idActions.freeze, { qty: '4' }, { id: p.id });
+		expect(stock(p.id)).toMatchObject({ fresh: 8, frozen: 6 });
+		await post(idActions.thaw, { qty: '1' }, { id: p.id });
+		expect(stock(p.id)).toMatchObject({ fresh: 9, frozen: 5 });
+	});
+
+	it('a bad qty returns fields.qty', async () => {
+		const p = make();
+		for (const [fn, vals] of [
+			[idActions.freeze, { qty: '0' }],
+			[idActions.thaw, { qty: '1.5' }],
+			[idActions.addStock, { qty: 'abc', cost: '1' }]
+		] as const) {
+			const r = await post(fn, vals, { id: p.id });
+			expect(r.status).toBe(400);
+			expect(r.data.fields.qty).toBeTruthy();
+		}
+		const c = await post(idActions.addStock, { qty: '1', cost: '-1' }, { id: p.id });
+		expect(c.data.fields.unitCost).toBeTruthy();
+		expect(stock(p.id)).toMatchObject({ fresh: 0, frozen: 0 });
+	});
+
+	it('the load and the list show stock', async () => {
+		const p = make();
+		await post(idActions.addStock, { qty: '12', cost: '0.50' }, { id: p.id });
+		await post(idActions.freeze, { qty: '4' }, { id: p.id });
+		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		expect(d.stock).toMatchObject({ summary: 'Fresh 8 · Frozen 4 · Average cost $0.50' });
+		expect(d.stock.history).toHaveLength(2);
+		const l = await (listLoad as unknown as Fn)({ url: new URL('http://localhost/products') });
+		expect(l.products[0].stockText).toBe('8 fresh · 4 frozen');
 	});
 });
