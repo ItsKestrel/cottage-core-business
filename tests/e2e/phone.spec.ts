@@ -270,3 +270,47 @@ test('phone layout: prep pages fit and controls are tall enough', async ({ page 
 	await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
 	await check('a kit page');
 });
+
+test('phone layout: batch pages fit and controls are tall enough', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (url: string) => {
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main button, main input:not([type="hidden"]):not([type="checkbox"]), main select, main a.btn, main a.textlink, main .check'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(
+					({ el, h }) => `${el.tagName} ${el.getAttribute('name') ?? el.textContent?.trim()}: ${h}`
+				)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	};
+
+	await page.goto('/batches?voided=1');
+	await check('/batches');
+	await page.goto('/batches/new');
+	await expect(page.locator('#batchform')).toHaveAttribute('data-hydrated', 'true');
+	await page.getByLabel('Recipe').selectOption({ label: 'Chocolate chip cookies' });
+	await check('/batches/new step 1');
+	await page.getByRole('button', { name: 'Next' }).click();
+	await expect(page.getByLabel('How many came out?')).toBeVisible();
+	await check('/batches/new step 2');
+	await page.goto('/batches?voided=1');
+	await page.locator('ul.batches li a').first().click();
+	await expect(page).toHaveURL(/\/batches\/[0-9a-f-]{36}$/);
+	await check('a batch page');
+});

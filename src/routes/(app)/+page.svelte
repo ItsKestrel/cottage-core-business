@@ -9,7 +9,7 @@
 <div class="actions">
 	<a class="btn" href="/sell">New sale</a>
 	<a class="btn alt" href="/expenses/new">Add expense</a>
-	<a class="btn alt" href="/batches-new">Record batch</a>
+	<a class="btn alt" href="/batches/new">Record batch</a>
 	<a class="btn alt" href="/orders-new">New order</a>
 </div>
 

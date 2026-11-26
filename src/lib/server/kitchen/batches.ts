@@ -6,6 +6,7 @@ import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/le
 import { recordBatchStock, voidProductMovementsForBatch } from '../products/stock';
 import { getRecipe } from '../recipes/recipes';
 import { getKit, lineWarning } from './prep';
+import { batchesText } from './present';
 import { UNITS, formatQty, type UnitId } from '../../units';
 
 export type BatchLineKind = 'ingredient' | 'packaging' | 'extra' | 'kit';
@@ -13,7 +14,7 @@ export type BatchLineKind = 'ingredient' | 'packaging' | 'extra' | 'kit';
 export type BatchLine = {
 	id: string;
 	kind: BatchLineKind;
-	/** Item name, extra description, or "Prep kit". */
+	/** Item name, extra description, or "Prep kit (2 batches)". */
 	name: string;
 	itemId: string | null;
 	prepKitId: string | null;
@@ -47,6 +48,8 @@ export type BatchSummary = {
 	voided: boolean;
 	voidedAt: number | null;
 	voidReason: string | null;
+	/** Made from one or more prep kits. */
+	usedKits: boolean;
 };
 
 export type BatchDetail = BatchSummary & {
@@ -78,9 +81,11 @@ export function recordBatch(
 ): string {
 	const errors: Record<string, string> = {};
 	const made = input.madeCount;
-	if (!isCount(made, 0)) errors.made = 'Made must be a whole number of 0 or more';
-	if (!isCount(input.frozenCount, 0) || (isCount(made, 0) && input.frozenCount > made))
-		errors.frozen = "Frozen can't be more than made";
+	if (!isCount(made, 0)) errors.madeCount = 'Made must be a whole number of 0 or more';
+	if (!isCount(input.frozenCount, 0))
+		errors.frozenCount = 'Frozen must be a whole number of 0 or more';
+	else if (isCount(made, 0) && input.frozenCount > made)
+		errors.frozenCount = "Frozen can't be more than made";
 	const kitIds = [...new Set(input.kitIds ?? [])];
 	if (kitIds.length === 0 && !(isCount(input.batches, 1) && input.batches <= 100))
 		errors.batches = 'Batches must be a whole number from 1 to 100';
@@ -97,6 +102,8 @@ export function recordBatch(
 			if (!kit) throw new ValidationError({ kit: 'Kit not found' });
 			if (kit.status !== 'waiting' || kit.voidedAt !== null || kit.recipeId !== recipe.id)
 				throw new ValidationError({ kit: 'This kit is no longer waiting' });
+			if (kit.occurredAt > input.occurredAt)
+				throw new ValidationError({ occurredAt: "A prep kit can't be newer than the batch" });
 			return kit;
 		});
 		const mult = kits.length ? kits.reduce((sum, k) => sum + k.batches, 0) : input.batches;
@@ -260,7 +267,7 @@ export function voidBatch(db: AppDb, id: string, reason: string, now: number): v
 	});
 }
 
-function summaryOf(r: BatchRow): BatchSummary {
+function summaryOf(r: BatchRow, usedKits: boolean): BatchSummary {
 	return {
 		id: r.id,
 		recipeId: r.recipeId,
@@ -279,7 +286,8 @@ function summaryOf(r: BatchRow): BatchSummary {
 		createdBy: r.createdBy,
 		voided: r.voidedAt !== null,
 		voidedAt: r.voidedAt,
-		voidReason: r.voidReason
+		voidReason: r.voidReason,
+		usedKits
 	};
 }
 
@@ -289,7 +297,10 @@ function lineOf(db: AppDb, row: BatchLineRow): BatchLine {
 	return {
 		id: row.id,
 		kind: row.kind,
-		name: (isItem ? row.itemName : row.description) ?? '',
+		name:
+			row.kind === 'kit'
+				? `Prep kit (${batchesText(row.qty ?? 0)})`
+				: ((isItem ? row.itemName : row.description) ?? ''),
 		itemId: row.itemId,
 		prepKitId: row.prepKitId,
 		qty: row.qty,
@@ -334,7 +345,7 @@ export function getBatch(db: AppDb, id: string): BatchDetail | null {
 				.get() ?? null)
 		: null;
 	return {
-		...summaryOf(r),
+		...summaryOf(r, kitIds.length > 0),
 		product,
 		lines,
 		kitIds,
@@ -349,6 +360,14 @@ export function listBatches(
 	db: AppDb,
 	opts: { recipeId?: string; includeVoided?: boolean } = {}
 ): BatchSummary[] {
+	const withKits = new Set(
+		db
+			.selectDistinct({ id: batchLines.batchId })
+			.from(batchLines)
+			.where(eq(batchLines.kind, 'kit'))
+			.all()
+			.map((r) => r.id)
+	);
 	return db
 		.select()
 		.from(batches)
@@ -360,7 +379,7 @@ export function listBatches(
 		)
 		.orderBy(desc(batches.occurredAt), desc(batches.createdAt), desc(batches.id))
 		.all()
-		.map(summaryOf);
+		.map((r) => summaryOf(r, withKits.has(r.id)));
 }
 
 /** The multiplier of the recipe's newest live batch, or 1. */

@@ -191,6 +191,8 @@ describe('batches', () => {
 		const batch = getBatch(db, id)!;
 		const kitLine = batch.lines.find((l) => l.kind === 'kit')!;
 		expect(kitLine.prepKitId).toBe(kitId);
+		expect(kitLine.name).toBe('Prep kit (1 batch)');
+		expect(batch.usedKits).toBe(true);
 		expect(kitLine.costCents).toBeCloseTo(kitCost, 6);
 		expect(batch.kitIds).toEqual([kitId]);
 		expect(batch.costCents).toBeCloseTo(kitCost + OZ12 * chipsAvg + 24 * bagAvg + 50, 6);
@@ -209,6 +211,11 @@ describe('batches', () => {
 		expect(batchRows(chips)[0].qtyBase).toBeCloseTo(-2 * OZ12);
 		expect(batch.lines.find((l) => l.kind === 'extra')!.costCents).toBeCloseTo(100);
 		expect(batch.lines.filter((l) => l.kind === 'kit')).toHaveLength(2);
+		const combined = prep(3, true);
+		const big = getBatch(db, bake({ kitIds: combined, madeCount: 72 }))!;
+		expect(big.lines.find((l) => l.kind === 'kit')!.name).toBe('Prep kit (3 batches)');
+		bake();
+		expect(listBatches(db).map((b) => b.usedKits)).toEqual([false, true, true]);
 	});
 
 	it('a kit for another recipe or not waiting is refused', () => {
@@ -226,6 +233,24 @@ describe('batches', () => {
 		expect(fieldsOf(() => bake({ kitIds: [kit] })).kit).toBe('This kit is no longer waiting');
 		expect(listBatches(db)).toHaveLength(1);
 		expect(batchRows(chips)).toHaveLength(1);
+	});
+
+	it('a voided kit is refused', () => {
+		const [kit] = prep();
+		db.update(prepKits).set({ voidedAt: T, voidReason: 'oops' }).where(eq(prepKits.id, kit)).run();
+		expect(fieldsOf(() => bake({ kitIds: [kit] })).kit).toBe('This kit is no longer waiting');
+		expect(listBatches(db, { includeVoided: true })).toHaveLength(0);
+	});
+
+	it('a kit prepped after the batch date is refused', () => {
+		const [kit] = prep();
+		expect(fieldsOf(() => bake({ kitIds: [kit], occurredAt: T - day })).occurredAt).toBe(
+			"A prep kit can't be newer than the batch"
+		);
+		expect(getKit(db, kit)!.status).toBe('waiting');
+		expect(listBatches(db, { includeVoided: true })).toHaveLength(0);
+		// The same moment as the prep is fine.
+		expect(() => bake({ kitIds: [kit], occurredAt: T })).not.toThrow();
 	});
 
 	it('per-item packaging and extras follow the made count', () => {
@@ -264,14 +289,17 @@ describe('batches', () => {
 	});
 
 	it('frozen more than made is refused; 2.5 made is refused', () => {
-		expect(fieldsOf(() => bake({ madeCount: 4, frozenCount: 5 })).frozen).toBe(
+		expect(fieldsOf(() => bake({ madeCount: 4, frozenCount: 5 })).frozenCount).toBe(
 			"Frozen can't be more than made"
 		);
-		expect(fieldsOf(() => bake({ madeCount: 2.5 })).made).toBe(
+		expect(fieldsOf(() => bake({ madeCount: 2.5 })).madeCount).toBe(
 			'Made must be a whole number of 0 or more'
 		);
-		expect(fieldsOf(() => bake({ madeCount: -1 })).made).toBeTruthy();
-		expect(fieldsOf(() => bake({ frozenCount: 1.5 })).frozen).toBeTruthy();
+		expect(fieldsOf(() => bake({ madeCount: -1 })).madeCount).toBeTruthy();
+		const wholeFrozen = 'Frozen must be a whole number of 0 or more';
+		expect(fieldsOf(() => bake({ frozenCount: 1.5 })).frozenCount).toBe(wholeFrozen);
+		expect(fieldsOf(() => bake({ frozenCount: -1 })).frozenCount).toBe(wholeFrozen);
+		expect(fieldsOf(() => bake({ frozenCount: NaN })).frozenCount).toBe(wholeFrozen);
 		expect(fieldsOf(() => bake({ batches: 0 })).batches).toBeTruthy();
 		expect(fieldsOf(() => bake({ batches: 101 })).batches).toBeTruthy();
 		expect(listBatches(db, { includeVoided: true })).toHaveLength(0);
