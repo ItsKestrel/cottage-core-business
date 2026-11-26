@@ -21,7 +21,8 @@ import {
 	listItems,
 	listPackages,
 	nameKey,
-	type ItemKind
+	type BoughtKind,
+	type Item
 } from '../../../../lib/server/inventory/items';
 import { getSettings } from '../../../../lib/server/settings';
 import { businessDate, ymdText } from '../../../../lib/dates';
@@ -105,7 +106,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();
 	const s = getSettings(db);
 	const today = todayIn(s?.timezone ?? 'UTC');
-	const items = listItems(db);
+	const items = listItems(db).filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made');
 	const from = url.searchParams.get('from');
 	const source = from ? getExpense(db, from) : null;
 	return {
@@ -206,7 +207,7 @@ function toLine(
 			? {
 					name: d.newItem.name,
 					// The service rejects anything that is not a kind.
-					itemKind: d.newItem.kind as ItemKind
+					itemKind: d.newItem.kind as BoughtKind
 				}
 			: undefined,
 		packageId: d.packageId || undefined,

@@ -380,7 +380,8 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 		const units: ItemUnits = {
 			dimension: item.dimension,
 			gramsPerMl: item.gramsPerMl,
-			gramsPerEach: item.gramsPerEach
+			gramsPerEach: item.gramsPerEach,
+			basePerBatch: item.basePerBatch
 		};
 		const qtyBase = qtyBaseOf(qty, unit, units);
 		const hasCost = item.avgCostCentsPerBase > 0;

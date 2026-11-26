@@ -27,7 +27,7 @@ let ownerId: string;
 let flourId: string;
 let sugarId: string;
 const lb = (n: number) =>
-	toBase(n, 'lb', { dimension: 'mass', gramsPerMl: null, gramsPerEach: null });
+	toBase(n, 'lb', { dimension: 'mass', gramsPerMl: null, gramsPerEach: null, basePerBatch: null });
 
 beforeEach(async () => {
 	db = openDb(':memory:');

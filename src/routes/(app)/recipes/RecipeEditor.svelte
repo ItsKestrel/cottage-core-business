@@ -534,7 +534,8 @@
 			const units: ItemUnits = {
 				dimension: UNITS[unit].dimension,
 				gramsPerMl: null,
-				gramsPerEach: null
+				gramsPerEach: null,
+				basePerBatch: null
 			};
 			return {
 				cost: { kind: l.kind, qtyBase: null, per, centsPerBase: 0, hasCost: false },

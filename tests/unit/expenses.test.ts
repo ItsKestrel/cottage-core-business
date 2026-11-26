@@ -691,4 +691,22 @@ describe('barcodes on lines', () => {
 		voidExpense(db, id, 'oops', NOW);
 		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(flour.pkg);
 	});
+
+	it('refuses a made item on an expense line', () => {
+		const cookies = createItem(db, {
+			name: 'Cookies',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		});
+		const fields = fieldsOf(() =>
+			record({
+				amountCents: 500,
+				lines: [
+					{ kind: 'stock', itemId: cookies.id, packageId: 'x', count: 1, priceEachCents: 500 }
+				]
+			})
+		);
+		expect(fields['lines.0.item']).toBe('Choose an item');
+	});
 });

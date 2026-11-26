@@ -13,10 +13,21 @@ import {
 const flour: ItemUnits = {
 	dimension: 'mass',
 	gramsPerMl: densityFromCupGrams(125),
-	gramsPerEach: null
+	gramsPerEach: null,
+	basePerBatch: null
 };
-const eggs: ItemUnits = { dimension: 'count', gramsPerMl: null, gramsPerEach: 50 };
-const milk: ItemUnits = { dimension: 'volume', gramsPerMl: null, gramsPerEach: null };
+const eggs: ItemUnits = {
+	dimension: 'count',
+	gramsPerMl: null,
+	gramsPerEach: 50,
+	basePerBatch: null
+};
+const milk: ItemUnits = {
+	dimension: 'volume',
+	gramsPerMl: null,
+	gramsPerEach: null,
+	basePerBatch: null
+};
 
 describe('units', () => {
 	it('converts to and from base units', () => {
@@ -61,5 +72,30 @@ describe('units', () => {
 
 	it('round-trips density', () => {
 		expect(cupGramsFromDensity(densityFromCupGrams(125))).toBeCloseTo(125, 9);
+	});
+
+	it('batch unit converts only with basePerBatch', () => {
+		const cookies: ItemUnits = {
+			dimension: 'count',
+			gramsPerMl: null,
+			gramsPerEach: null,
+			basePerBatch: 48
+		};
+		expect(toBase(1.5, 'batch', cookies)).toBe(72);
+		expect(unitsFor(cookies)).toContain('batch');
+		expect(() => toBase(1, 'batch', flour)).toThrow(UnitConversionError);
+		expect(unitsFor(flour)).not.toContain('batch');
+	});
+
+	it('a batch-dimension item accepts only batch', () => {
+		const dough: ItemUnits = {
+			dimension: 'batch',
+			gramsPerMl: null,
+			gramsPerEach: null,
+			basePerBatch: 1
+		};
+		expect(unitsFor(dough)).toEqual(['batch']);
+		expect(toBase(2, 'batch', dough)).toBe(2);
+		expect(() => toBase(1, 'g', dough)).toThrow(UnitConversionError);
 	});
 });

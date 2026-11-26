@@ -8,7 +8,7 @@ import {
 } from '../../src/lib/server/inventory/items';
 import { itemView } from '../../src/lib/server/inventory/present';
 import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
-import { shoppingList } from '../../src/lib/server/inventory/shopping';
+import { lowStock, shoppingList } from '../../src/lib/server/inventory/shopping';
 import { toBase } from '../../src/lib/units';
 
 const LB = 453.59237;
@@ -91,4 +91,16 @@ it('does not flag float noise just below zero as negative', () => {
 	const view = itemView({ ...getItem(db, g.id)!, onHandBase: -1e-12 }, 'USD');
 	expect(view.isNegative).toBe(false);
 	expect(itemView({ ...getItem(db, g.id)!, onHandBase: -0.5 }, 'USD').isNegative).toBe(true);
+});
+
+it('a made item below its minimum is a make line, not a shopping line', () => {
+	const m = createItem(db, {
+		name: 'Cookies',
+		kind: 'made',
+		dimension: 'batch',
+		displayUnit: 'batch',
+		minimum: 2
+	});
+	expect(lowStock(db)).toMatchObject([{ item: { id: m.id }, action: 'make', neededBase: 2 }]);
+	expect(shoppingList(db)).toEqual([]);
 });

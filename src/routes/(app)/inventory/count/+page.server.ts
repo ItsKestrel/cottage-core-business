@@ -14,7 +14,8 @@ const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
 const KIND_LABELS: Record<ItemKind, string> = {
 	ingredient: 'Ingredients',
 	packaging: 'Packaging',
-	supply: 'Supplies'
+	supply: 'Supplies',
+	made: 'Made in-house'
 };
 const DEFAULT_REASON = 'Stock count';
 

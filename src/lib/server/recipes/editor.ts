@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { AppDb } from '../db';
 import { ValidationError } from '../errors';
-import { listItems } from '../inventory/items';
+import { listItems, type BoughtKind, type Item } from '../inventory/items';
 import { listProducts } from '../products/products';
 import { getSettings } from '../settings';
 import { saveRecipe } from './recipes';
@@ -30,12 +30,14 @@ const unitOption = (u: UnitId) => ({ id: u, label: UNITS[u].label });
 export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 	const used = new Set((draft?.lines ?? []).flatMap((l) => (l.kind === 'extra' ? [] : [l.itemId])));
 	const items: EditorItem[] = listItems(db, { includeArchived: true })
+		.filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made')
 		.filter((i) => !i.archived || used.has(i.id))
 		.map((i) => {
 			const units: ItemUnits = {
 				dimension: i.dimension,
 				gramsPerMl: i.gramsPerMl,
-				gramsPerEach: i.gramsPerEach
+				gramsPerEach: i.gramsPerEach,
+				basePerBatch: i.basePerBatch
 			};
 			return {
 				id: i.id,

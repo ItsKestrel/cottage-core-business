@@ -2,12 +2,12 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { expenseCategories } from '../db/schema';
 import { ValidationError } from '../errors';
-import { nameKey, type ItemKind } from '../inventory/items';
+import { nameKey, type BoughtKind } from '../inventory/items';
 
 export type ExpenseCategory = {
 	id: string;
 	name: string;
-	systemKind: ItemKind | null;
+	systemKind: BoughtKind | null;
 	archived: boolean;
 };
 
@@ -107,7 +107,7 @@ export function restoreExpenseCategory(db: AppDb, id: string): void {
 }
 
 /** The system category that stock purchases of this kind are filed under. */
-export function categoryForKind(db: AppDb, kind: ItemKind): ExpenseCategory {
+export function categoryForKind(db: AppDb, kind: BoughtKind): ExpenseCategory {
 	const row = db
 		.select()
 		.from(expenseCategories)

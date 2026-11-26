@@ -58,7 +58,12 @@ describe('costRecipe', () => {
 	});
 });
 
-const mass = { dimension: 'mass', gramsPerMl: null, gramsPerEach: null } as const;
+const mass = {
+	dimension: 'mass',
+	gramsPerMl: null,
+	gramsPerEach: null,
+	basePerBatch: null
+} as const;
 const w = (over: Partial<WarningLine>): WarningLine => ({
 	kind: 'ingredient',
 	itemId: 'f',
@@ -98,7 +103,7 @@ describe('recipeWarnings', () => {
 			qty: 1,
 			unit: 'each',
 			per: 'item',
-			units: { dimension: 'count', gramsPerMl: null, gramsPerEach: null },
+			units: { dimension: 'count', gramsPerMl: null, gramsPerEach: null, basePerBatch: null },
 			onHandBase: -3
 		});
 		expect(recipeWarnings([bags], 12, 1)[0].message).toBe(
