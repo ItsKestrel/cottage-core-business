@@ -21,7 +21,8 @@ import {
 	freeze,
 	listProductMovements,
 	stockByProduct,
-	thaw
+	thaw,
+	voidProductMovement
 } from '../../../../lib/server/products/stock';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -73,6 +74,8 @@ export const load: PageServerLoad = ({ params }) => {
 			summary: `Fresh ${st.fresh} · Frozen ${st.frozen} · Average cost ${money(st.avgCostCents)}`,
 			history: listProductMovements(db, p.id, 20).map((m) => ({
 				id: m.id,
+				batchId: m.batchId,
+				voidable: m.type !== 'batch' && m.batchId === null,
 				text: `${dateText(m.occurredAt)} - ${MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
 					m.unitCostCents !== null ? ` at ${money(m.unitCostCents)} each` : ''
 				}`
@@ -95,7 +98,7 @@ export const load: PageServerLoad = ({ params }) => {
 	};
 };
 
-type StockAction = 'freeze' | 'thaw' | 'addStock';
+type StockAction = 'freeze' | 'thaw' | 'addStock' | 'voidMove';
 
 /** Runs a stock write and reports success, or the field errors for the form that sent it. */
 function stockAction(
@@ -174,6 +177,9 @@ export const actions: Actions = {
 			userId
 		});
 	}),
+	voidMove: stockAction('voidMove', (data, productId) =>
+		voidProductMovement(getDb(), text(data, 'id'), text(data, 'reason'), Date.now(), { productId })
+	),
 	photo: async ({ request, params }) => {
 		const db = getDb();
 		if (!getProduct(db, params.id)) error(404, 'Product not found');

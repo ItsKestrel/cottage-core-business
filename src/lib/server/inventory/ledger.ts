@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, settings, stockMovements } from '../db/schema';
+import { batchLines, items, prepKitLines, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 
@@ -47,7 +47,7 @@ export type Movement = LedgerEntry & {
 export type CostedMovement = Movement & { cascade: CascadeResult };
 
 const EPSILON = 1e-9;
-const NO_CHANGE: CascadeResult = { kits: 0, batches: 0 };
+const NO_CHANGE: CascadeResult = Object.freeze({ kits: 0, batches: 0 });
 
 function compareEntries(a: LedgerEntry, b: LedgerEntry): number {
 	return (
@@ -230,6 +230,8 @@ export function recordDerivedMovement(
 		throw new Error('A prep movement must take stock out');
 	if (row.type === 'kit_return' && !(row.qtyBase > 0))
 		throw new Error('A kit return must put stock back');
+	if (row.type === 'batch' && !(row.qtyBase < 0))
+		throw new Error('A batch movement must take stock out');
 	requireItem(db, row.itemId);
 	return insertMovement(db, row);
 }
@@ -288,7 +290,6 @@ export function recordPurchase(
 		errors.unitCost = 'Cost must be 0 or more';
 	if (!isNum(input.occurredAt)) errors.occurredAt = 'Enter a valid date';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	requireItem(db, input.itemId);
 	const row = {
 		itemId: input.itemId,
 		type: 'purchase' as const,
@@ -298,8 +299,13 @@ export function recordPurchase(
 		createdBy: input.userId,
 		expenseLineId: input.expenseLineId
 	};
-	if (opts.cascade === false) return { ...insertMovement(db, row), cascade: NO_CHANGE };
-	return withCascade(db, row);
+	// One unit: the row and its cascade land together (a savepoint inside the caller's transaction).
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		requireItem(t, input.itemId);
+		if (opts.cascade === false) return { ...insertMovement(t, row), cascade: NO_CHANGE };
+		return withCascade(t, row);
+	});
 }
 
 export function overrideAverageCost(
@@ -385,6 +391,14 @@ export function voidMovement(db: AppDb, id: string, reason: string, now: number)
 			throw new ValidationError({
 				movement: 'This came from an expense - void the expense instead'
 			});
+		if (row.prepKitLineId !== null)
+			throw new ValidationError({
+				movement: 'This came from a prep kit - void the kit instead'
+			});
+		if (row.batchLineId !== null)
+			throw new ValidationError({
+				movement: 'This came from a batch - void the batch instead'
+			});
 		if (row.voidedAt !== null) return NO_CHANGE;
 		t.update(stockMovements)
 			.set({ voidedAt: now, voidReason: reason.trim() })
@@ -449,4 +463,40 @@ export function listMovements(
 		)
 		.all()
 		.map(toMovement);
+}
+
+/** The prep kit or batch each derived row came from, by movement id (rows from neither are left out). */
+export function derivedSources(
+	db: AppDb,
+	movements: Pick<LedgerEntry, 'id' | 'prepKitLineId' | 'batchLineId'>[]
+): Map<string, { kitId: string | null; batchId: string | null }> {
+	const out = new Map<string, { kitId: string | null; batchId: string | null }>();
+	const kitLineIds = movements.flatMap((m) => (m.prepKitLineId ? [m.prepKitLineId] : []));
+	const batchLineIds = movements.flatMap((m) => (m.batchLineId ? [m.batchLineId] : []));
+	const kitOf = new Map(
+		kitLineIds.length
+			? db
+					.select({ id: prepKitLines.id, kitId: prepKitLines.kitId })
+					.from(prepKitLines)
+					.where(inArray(prepKitLines.id, kitLineIds))
+					.all()
+					.map((r) => [r.id, r.kitId])
+			: []
+	);
+	const batchOf = new Map(
+		batchLineIds.length
+			? db
+					.select({ id: batchLines.id, batchId: batchLines.batchId })
+					.from(batchLines)
+					.where(inArray(batchLines.id, batchLineIds))
+					.all()
+					.map((r) => [r.id, r.batchId])
+			: []
+	);
+	for (const m of movements) {
+		const kitId = (m.prepKitLineId && kitOf.get(m.prepKitLineId)) || null;
+		const batchId = (m.batchLineId && batchOf.get(m.batchLineId)) || null;
+		if (kitId || batchId) out.set(m.id, { kitId, batchId });
+	}
+	return out;
 }

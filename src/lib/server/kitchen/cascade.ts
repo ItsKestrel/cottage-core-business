@@ -26,6 +26,11 @@ const moved = (a: number | null, b: number | null) =>
  * items, after a purchase-like row was added, voided or backdated (spec 7.16). Runs inside the
  * caller's transaction. Prices and tax are never touched. Returns how many kits and batches
  * changed (total moved by more than 1e-6 cents, or cost incomplete flipped).
+ *
+ * Re-derivation uses each item's current cost window (the item's own or the business setting),
+ * not the window in force when the kit or batch was first recorded. Rows are ordered by their
+ * stored timestamp: a backdated purchase is stored at local noon of its day, so on that day it
+ * counts before a kit or batch recorded after noon and after one recorded before noon.
  */
 export function cascadeCosts(db: AppDb, itemIds: string[], from: number): CascadeResult {
 	const ids = [...new Set(itemIds)];

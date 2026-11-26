@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { products, stockMovements, writeOffs } from '../../src/lib/server/db/schema';
+import {
+	productMovements,
+	products,
+	stockMovements,
+	writeOffs
+} from '../../src/lib/server/db/schema';
 import { recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
 import { addPackage, createItem } from '../../src/lib/server/inventory/items';
 import {
@@ -254,6 +259,27 @@ describe('cost cascade', () => {
 		expect(getKit(db, kitId)!.costCents).toBeCloseTo(200, 9);
 	});
 
+	it('a batch that made 0 keeps no cost per item and adds no product stock', () => {
+		const kitId = prep();
+		const batchId = recordBatch(db, {
+			recipeId,
+			batches: 1,
+			kitIds: [kitId],
+			madeCount: 0,
+			frozenCount: 0,
+			occurredAt: D(4),
+			userId: null
+		});
+		expect(getBatch(db, batchId)!.perItemCents).toBeNull();
+		const m = purchase(flour, D(2), 0.6);
+		expect(m.cascade).toEqual({ kits: 1, batches: 1 });
+		const after = getBatch(db, batchId)!;
+		expect(after.costCents).toBeCloseTo(240, 9);
+		expect(after.perItemCents).toBeNull();
+		expect(db.select().from(productMovements).all()).toHaveLength(0);
+		expect(productAvg()).toBe(0);
+	});
+
 	it('cascadeCosts with no later records changes nothing', () => {
 		expect(cascadeCosts(db, [flour], D(1))).toEqual({ kits: 0, batches: 0 });
 		expect(cascadeCosts(db, [], D(1))).toEqual({ kits: 0, batches: 0 });
@@ -307,6 +333,45 @@ describe('expenses report the cascade', () => {
 		expect(
 			db.select().from(stockMovements).where(eq(stockMovements.type, 'purchase')).all()
 		).toHaveLength(3);
+	});
+
+	it('an expense with two different items re-costs a kit using both once', () => {
+		saveRecipe(
+			db,
+			{
+				...draft(),
+				lines: [ing(flour, '500', 'c1'), ing(sugar, '200', 'c1'), ing(flour, '100', null)]
+			},
+			recipeId
+		);
+		const kitId = prep();
+		const batchId = bake([kitId]);
+		expect(getKit(db, kitId)!.costIncomplete).toBe(true);
+		const sugarPkg = addPackage(db, sugar, { size: 1000, unit: 'g' }).id;
+		const r = recordExpense(
+			db,
+			{
+				spentOn: ymd(2),
+				amountCents: 900,
+				categoryId: null,
+				payee: 'Store',
+				lines: [
+					{ kind: 'stock', itemId: flour, packageId: pkg, count: 1, priceEachCents: 600 },
+					{ kind: 'stock', itemId: sugar, packageId: sugarPkg, count: 1, priceEachCents: 300 }
+				],
+				userId: null
+			},
+			opts()
+		);
+		expect(r.cascade).toEqual({ kits: 1, batches: 1 });
+		const kit = getKit(db, kitId)!;
+		// Flour averages 0.2 and 0.6; sugar is 0.3 from this expense alone.
+		expect(kit.costCents).toBeCloseTo(500 * 0.4 + 200 * 0.3, 9);
+		expect(kit.costIncomplete).toBe(false);
+		const batch = getBatch(db, batchId)!;
+		expect(batch.costCents).toBeCloseTo(260 + 100 * 0.4, 9);
+		expect(batch.perItemCents).toBeCloseTo(300 / 24, 9);
+		expect(productAvg()).toBeCloseTo(300 / 24, 9);
 	});
 
 	it('moving the date of a purchase past the kit puts its cost back', () => {

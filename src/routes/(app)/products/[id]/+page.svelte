@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import PhotoField from '../../../../lib/components/PhotoField.svelte';
 	import ProductForm from '../ProductForm.svelte';
 	import type { PageProps } from './$types';
@@ -20,6 +20,21 @@
 	let addCost = $state('');
 	let addFrozen = $state(false);
 	let addDate = $state('');
+	/** The stock form whose post is in flight; its buttons are disabled so a double tap posts once. */
+	let pending = $state<string | null>(null);
+	const track =
+		(name: string, done?: () => void): SubmitFunction =>
+		() => {
+			pending = name;
+			return async ({ update, result }) => {
+				try {
+					await update({ reset: false });
+					if (result.type === 'success') done?.();
+				} finally {
+					pending = null;
+				}
+			};
+		};
 </script>
 
 <svelte:head><title>{data.product.name}</title></svelte:head>
@@ -60,40 +75,24 @@
 	<p class="summary">{data.stock.summary}</p>
 
 	<div class="pair">
-		<form
-			method="post"
-			action="?/freeze"
-			use:enhance={() =>
-				async ({ update, result }) => {
-					await update({ reset: false });
-					if (result.type === 'success') freezeQty = '';
-				}}
-		>
+		<form method="post" action="?/freeze" use:enhance={track('freeze', () => (freezeQty = ''))}>
 			<h3>Freeze</h3>
 			<label>
 				Quantity
 				<input name="qty" inputmode="numeric" required bind:value={freezeQty} />
 			</label>
 			{#if errs('freeze').qty}<p role="alert">{errs('freeze').qty}</p>{/if}
-			<button type="submit">Freeze</button>
+			<button type="submit" disabled={pending !== null}>Freeze</button>
 			{#if saved('freeze')}<span role="status">Frozen.</span>{/if}
 		</form>
-		<form
-			method="post"
-			action="?/thaw"
-			use:enhance={() =>
-				async ({ update, result }) => {
-					await update({ reset: false });
-					if (result.type === 'success') thawQty = '';
-				}}
-		>
+		<form method="post" action="?/thaw" use:enhance={track('thaw', () => (thawQty = ''))}>
 			<h3>Thaw</h3>
 			<label>
 				Quantity
 				<input name="qty" inputmode="numeric" required bind:value={thawQty} />
 			</label>
 			{#if errs('thaw').qty}<p role="alert">{errs('thaw').qty}</p>{/if}
-			<button type="submit">Thaw</button>
+			<button type="submit" disabled={pending !== null}>Thaw</button>
 			{#if saved('thaw')}<span role="status">Thawed.</span>{/if}
 		</form>
 	</div>
@@ -101,16 +100,12 @@
 	<form
 		method="post"
 		action="?/addStock"
-		use:enhance={() =>
-			async ({ update, result }) => {
-				await update({ reset: false });
-				if (result.type === 'success') {
-					addQty = '';
-					addCost = '';
-					addFrozen = false;
-					addDate = '';
-				}
-			}}
+		use:enhance={track('addStock', () => {
+			addQty = '';
+			addCost = '';
+			addFrozen = false;
+			addDate = '';
+		})}
 	>
 		<h3>Add stock by hand</h3>
 		<label>
@@ -133,15 +128,35 @@
 		</label>
 		{#if errs('addStock').occurredAt}<p role="alert">{errs('addStock').occurredAt}</p>{/if}
 		{#if errs('addStock').product}<p role="alert">{errs('addStock').product}</p>{/if}
-		<button type="submit">Add stock</button>
+		<button type="submit" disabled={pending !== null}>Add stock</button>
 		{#if saved('addStock')}<span role="status">Stock added.</span>{/if}
 	</form>
 
 	{#if data.stock.history.length > 0}
 		<h3>History</h3>
+		{#if errs('voidMove').reason}<p role="alert">{errs('voidMove').reason}</p>{/if}
+		{#if errs('voidMove').movement}<p role="alert">{errs('voidMove').movement}</p>{/if}
+		{#if saved('voidMove')}<p role="status">Entry voided.</p>{/if}
 		<ul class="history">
 			{#each data.stock.history as h (h.id)}
-				<li>{h.text}</li>
+				<li>
+					{h.text}
+					{#if h.batchId}
+						<a class="textlink" href="/batches/{h.batchId}">View batch</a>
+					{:else if h.voidable}
+						<details>
+							<summary>Void...</summary>
+							<form method="post" action="?/voidMove" use:enhance={track('voidMove')}>
+								<input type="hidden" name="id" value={h.id} />
+								<label>
+									Reason
+									<input name="reason" required autocomplete="off" />
+								</label>
+								<button type="submit" disabled={pending !== null}>Void entry</button>
+							</form>
+						</details>
+					{/if}
+				</li>
 			{/each}
 		</ul>
 	{/if}
@@ -200,6 +215,12 @@
 	.history {
 		margin: 0;
 		padding-left: 1.1rem;
+	}
+	.history summary {
+		display: flex;
+		align-items: center;
+		min-height: 44px;
+		cursor: pointer;
 	}
 	.head {
 		display: flex;

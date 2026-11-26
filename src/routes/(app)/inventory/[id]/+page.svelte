@@ -374,6 +374,10 @@
 						<em>(Voided: {m.voidReason})</em>
 					{:else if m.expenseId}
 						<a class="textlink" href="/expenses/{m.expenseId}">View expense</a>
+					{:else if m.kitId}
+						<a class="textlink" href="/prep/{m.kitId}">View prep kit</a>
+					{:else if m.batchId}
+						<a class="textlink" href="/batches/{m.batchId}">View batch</a>
 					{:else}
 						<details>
 							<summary>Void...</summary>

@@ -10,6 +10,37 @@ async function signIn(page: Page, username: string, password: string) {
 	await expect(page).not.toHaveURL(/\/login/);
 }
 
+/**
+ * Slows the form post to `glob`, clicks the button, and notes (in sessionStorage, which survives
+ * the navigation) whether the button was disabled while the post was in flight.
+ */
+async function postSlowly(page: Page, glob: string, name: string) {
+	await page.route(glob, async (route) => {
+		if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 400));
+		await route.continue();
+	});
+	await page.evaluate((label) => {
+		sessionStorage.removeItem('disabledWhilePosting');
+		document.addEventListener(
+			'submit',
+			() =>
+				setTimeout(() => {
+					const button = [...document.querySelectorAll('button')].find(
+						(b) => b.textContent?.trim() === label
+					);
+					sessionStorage.setItem('disabledWhilePosting', String(!!button?.disabled));
+				}, 100),
+			true
+		);
+	}, name);
+	await page.getByRole('button', { name }).click();
+}
+
+async function wasDisabled(page: Page, glob: string) {
+	await page.unroute(glob);
+	return page.evaluate(() => sessionStorage.getItem('disabledWhilePosting') === 'true');
+}
+
 test('prep two batches of cookies and see them waiting', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.getByRole('link', { name: 'Prep', exact: true }).first().click();
@@ -73,7 +104,10 @@ test('a leftover kit can be returned or tossed', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'Use in a batch' })).toBeVisible();
 	await page.getByRole('button', { name: 'Void' }).click();
 	await expect(page.getByRole('alert')).toContainText('Enter a reason');
+	// One tap only asks; the second button returns.
 	await page.getByRole('button', { name: 'Return to stock' }).click();
+	await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
+	await page.getByRole('button', { name: 'Confirm return' }).click();
 	await expect(page).toHaveURL(/\/prep$/);
 	await expect(page.locator('ul.kits li')).toHaveCount(2);
 
@@ -81,6 +115,42 @@ test('a leftover kit can be returned or tossed', async ({ page }) => {
 	await expect(page).toHaveURL(/\/prep\?done=1$/);
 	await expect(page.locator('ul.kits li')).toHaveCount(1);
 	await expect(page.locator('ul.kits li').first()).toContainText('Returned');
+});
+
+test('a mistaken toss is voided and the kit says Voided', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/prep');
+	const waiting = await page.locator('ul.kits li').count();
+	await page.goto('/prep/new');
+	await expect(page.locator('#prepform')).toHaveAttribute('data-hydrated', 'true');
+	const mark = page.getByRole('button', { name: 'Mark prepped' });
+	await expect(mark).toBeDisabled();
+	await page.getByLabel('Recipe').selectOption({ label: 'Chocolate chip cookies' });
+	await expect(page.getByRole('heading', { name: 'Batch 1' })).toBeVisible();
+	// While the post is in flight the button is disabled, so a double tap prepares once.
+	await postSlowly(page, '**/prep/new*', 'Mark prepped');
+	await expect(page.getByText('Prepped 1 kit', { exact: true })).toBeVisible();
+	expect(await wasDisabled(page, '**/prep/new*')).toBe(true);
+	await expect(page.locator('ul.kits li')).toHaveCount(waiting + 1);
+
+	const kitLink = page.locator('ul.kits li a').last();
+	const kitPath = (await kitLink.getAttribute('href'))!;
+	await kitLink.click();
+	await expect(page).toHaveURL(new RegExp(`${kitPath}$`));
+	await page.getByRole('button', { name: 'Toss' }).click();
+	await page.getByRole('button', { name: 'Confirm toss' }).click();
+	await expect(page).toHaveURL(/\/prep$/);
+	await expect(page.locator('ul.kits li')).toHaveCount(waiting);
+
+	await page.goto(kitPath);
+	await expect(page.getByText(/ - Tossed - /)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Toss' })).toHaveCount(0);
+	await page.getByLabel('Reason').fill('Was not tossed');
+	await page.getByRole('button', { name: 'Void' }).click();
+	await expect(page).toHaveURL(new RegExp(`${kitPath}$`));
+	await expect(page.getByText(/ - Voided - /)).toBeVisible();
+	await expect(page.getByText('Reason: Was not tossed')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Void' })).toHaveCount(0);
 });
 
 test('Enter before the page is live shows the sheet and prepares nothing', async ({ page }) => {
@@ -144,9 +214,10 @@ test('record a batch from a waiting kit in two steps', async ({ page }) => {
 	await expect(page.getByLabel('How many came out?')).toHaveValue('24');
 	await expect(page.getByText(/^Cost per item about \$/)).toBeVisible();
 	await page.getByLabel('Freeze some now').fill('6');
-	await page.getByRole('button', { name: 'Record batch' }).click();
-
+	// While the post is in flight Record batch is disabled, so a double tap records once.
+	await postSlowly(page, '**/batches/new*', 'Record batch');
 	await expect(page).toHaveURL(/\/batches\/[0-9a-f-]{36}$/);
+	expect(await wasDisabled(page, '**/batches/new*')).toBe(true);
 	await expect(
 		page.getByText('Batch recorded - 24 Chocolate chip cookie (6 frozen)')
 	).toBeVisible();
@@ -279,9 +350,13 @@ test('a recipe and batches picked before Record batch is live are kept', async (
 
 test('correcting an old expense says how many costs changed', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
-	// Two days back: before the kits and batches recorded above.
-	const before = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+	// Two days back: before the kits and batches recorded above. The form starts on the
+	// business day (its max), so count back from that rather than from the test machine's UTC date.
 	await page.goto('/expenses/new');
+	const today = (await page.getByLabel('Date').getAttribute('max'))!;
+	const before = new Date(Date.parse(`${today}T12:00:00Z`) - 2 * 24 * 60 * 60 * 1000)
+		.toISOString()
+		.slice(0, 10);
 	await page.getByLabel('Date').fill(before);
 	await page.getByLabel('Amount').fill('90.00');
 	await page.getByLabel('Paid to').fill('Mill');

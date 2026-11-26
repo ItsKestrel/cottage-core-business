@@ -232,6 +232,33 @@ export function voidProductMovementsForBatch(
 	});
 }
 
+/** Voids a hand-recorded row (opening, freeze or thaw) with a reason; batch rows go with their batch. */
+export function voidProductMovement(
+	db: AppDb,
+	id: string,
+	reason: string,
+	now: number,
+	opts: { productId?: string } = {}
+): void {
+	if (!reason?.trim()) throw new ValidationError({ reason: 'Enter a reason' });
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const row = t.select().from(productMovements).where(eq(productMovements.id, id)).get();
+		if (!row || (opts.productId !== undefined && row.productId !== opts.productId))
+			throw new ValidationError({ movement: 'Entry not found' });
+		if (row.type === 'batch' || row.batchId !== null)
+			throw new ValidationError({
+				movement: 'This came from a batch - void the batch instead'
+			});
+		if (row.voidedAt !== null) return;
+		t.update(productMovements)
+			.set({ voidedAt: now, voidReason: reason.trim() })
+			.where(eq(productMovements.id, id))
+			.run();
+		recomputeProduct(t, row.productId);
+	});
+}
+
 /** Live rows, newest first. */
 export function listProductMovements(db: AppDb, productId: string, limit = 50): ProductMovement[] {
 	return db

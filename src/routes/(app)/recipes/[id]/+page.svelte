@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '../../../../lib/recipe-card.css';
 	import { enhance } from '$app/forms';
-	import { replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import PhotoField from '../../../../lib/components/PhotoField.svelte';
@@ -34,7 +34,7 @@
 		);
 		const url = new URL(page.url.href);
 		url.searchParams.delete('saved');
-		replaceState(url, page.state);
+		goto(url, { state: page.state, shallow: true, replace: true });
 	});
 
 	const NO_COST = 'No cost yet';

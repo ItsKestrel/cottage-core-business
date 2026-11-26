@@ -137,6 +137,28 @@
 		nextButton?.focus();
 	}
 
+	// A post in flight disables Record batch, so a double tap records once.
+	let submitting = $state(false);
+	let sent = false;
+	function onsubmit(e: SubmitEvent) {
+		if ((e.submitter as HTMLButtonElement | null)?.formMethod !== 'post') return;
+		if (sent) {
+			e.preventDefault();
+			return;
+		}
+		sent = true;
+		// After the submit event, so the browser still sends the form.
+		setTimeout(() => (submitting = true), 0);
+	}
+	onMount(() => {
+		// Back to a page kept in memory: it can be posted again.
+		const reset = (e: PageTransitionEvent) => {
+			if (e.persisted) sent = submitting = false;
+		};
+		window.addEventListener('pageshow', reset);
+		return () => window.removeEventListener('pageshow', reset);
+	});
+
 	function onkeydown(e: KeyboardEvent) {
 		// Enter in a field never records a batch; on step 1 it goes to step 2.
 		if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
@@ -151,7 +173,14 @@
 <h1>Record batch</h1>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form id="batchform" data-hydrated={hydrated} method="get" action="/batches/new" {onkeydown}>
+<form
+	id="batchform"
+	data-hydrated={hydrated}
+	method="get"
+	action="/batches/new"
+	{onkeydown}
+	{onsubmit}
+>
 	<section class="step" hidden={step !== 1} aria-label="Step 1 of 2">
 		<label>
 			Recipe
@@ -277,7 +306,12 @@
 
 		<div class="actions">
 			<button type="button" class="secondary" onclick={back}>Back</button>
-			<button type="submit" formmethod="post" formaction={page.url.pathname + page.url.search}>
+			<button
+				type="submit"
+				formmethod="post"
+				formaction={page.url.pathname + page.url.search}
+				disabled={submitting}
+			>
 				Record batch
 			</button>
 		</div>

@@ -382,5 +382,7 @@ export const writeOffs = sqliteTable('write_offs', {
 	reason: text('reason').notNull(),
 	occurredAt: integer('occurred_at').notNull(),
 	createdAt: integer('created_at').notNull(),
-	createdBy: text('created_by')
+	createdBy: text('created_by'),
+	voidedAt: integer('voided_at'),
+	voidReason: text('void_reason')
 });

@@ -8,6 +8,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
+import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { markPrepped } from '../../src/lib/server/kitchen/prep';
+import { recordBatch } from '../../src/lib/server/kitchen/batches';
+import type { RecipeDraft } from '../../src/lib/recipe-draft';
 import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 
 let db: AppDb;
@@ -264,6 +268,50 @@ describe('purchases from an expense', () => {
 		const r = await act('void', { id: row.id, reason: 'oops' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.movement).toMatch(/void the expense instead/);
+	});
+});
+
+describe('rows from prep kits and batches', () => {
+	it('link to their kit or batch instead of offering a void', async () => {
+		await opening();
+		const recipeId = saveRecipe(db, {
+			name: 'Fudge',
+			yieldCount: '10',
+			productId: '',
+			method: '',
+			notes: '',
+			containers: [{ key: 'c1', name: 'Dry' }],
+			lines: [
+				{ key: 'a', kind: 'ingredient', itemId, amount: '1', unit: 'lb', container: 'c1' },
+				{ key: 'b', kind: 'ingredient', itemId, amount: '1', unit: 'lb', container: null }
+			]
+		} as unknown as RecipeDraft);
+		const [kitId] = markPrepped(db, {
+			recipeId,
+			batches: 1,
+			combined: false,
+			occurredAt: Date.now(),
+			userId: null
+		});
+		const batchId = recordBatch(db, {
+			recipeId,
+			batches: 1,
+			kitIds: [kitId],
+			madeCount: 10,
+			frozenCount: 0,
+			occurredAt: Date.now(),
+			userId: null
+		});
+		const data = await page();
+		const kitRow = data.movements.find((m: any) => m.type === 'Prep kit');
+		const batchRow = data.movements.find((m: any) => m.type === 'Batch');
+		expect(kitRow).toMatchObject({ kitId, batchId: null });
+		expect(batchRow).toMatchObject({ kitId: null, batchId });
+		const r = await act('void', { id: kitRow.id, reason: 'oops' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.movement).toBe('This came from a prep kit - void the kit instead');
+		const b = await act('void', { id: batchRow.id, reason: 'oops' });
+		expect(b.data.fields.movement).toBe('This came from a batch - void the batch instead');
 	});
 });
 

@@ -55,6 +55,28 @@
 		clearTimeout(timer);
 		timer = setTimeout(refresh, 600);
 	}
+	// A post in flight disables Mark prepped, so a double tap prepares once.
+	let submitting = $state(false);
+	let sent = false;
+	function onsubmit(e: SubmitEvent) {
+		if ((e.submitter as HTMLButtonElement | null)?.formMethod !== 'post') return;
+		if (sent) {
+			e.preventDefault();
+			return;
+		}
+		sent = true;
+		// After the submit event, so the browser still sends the form.
+		setTimeout(() => (submitting = true), 0);
+	}
+	onMount(() => {
+		// Back to a page kept in memory: it can be posted again.
+		const reset = (e: PageTransitionEvent) => {
+			if (e.persisted) sent = submitting = false;
+		};
+		window.addEventListener('pageshow', reset);
+		return () => window.removeEventListener('pageshow', reset);
+	});
+
 	function onkeydown(e: KeyboardEvent) {
 		// Enter in a field redraws the sheet; it never marks anything prepped.
 		if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
@@ -76,6 +98,7 @@
 	action="/prep/new"
 	onchange={refresh}
 	{onkeydown}
+	{onsubmit}
 >
 	<!-- First submit button: Enter before the page is live (or without scripts) redraws the sheet. -->
 	<button type="submit" class="show" class:live={hydrated}>Show prep sheet</button>
@@ -159,6 +182,7 @@
 		onpointerdown={cancelPending}
 		onclick={cancelPending}
 		onblur={() => (suppress = false)}
+		disabled={submitting || (hydrated && !recipe)}
 	>
 		Mark prepped
 	</button>

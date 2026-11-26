@@ -19,6 +19,7 @@ import {
 } from '../../../../lib/server/inventory/items';
 import {
 	costState,
+	derivedSources,
 	listMovements,
 	overrideAverageCost,
 	recordOpening,
@@ -97,6 +98,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		...movementList.map((m) => m.id)
 	]);
 
+	const derived = derivedSources(db, movementList);
+
 	const n = state.costBasis.length;
 	const costExplanation =
 		n === 0
@@ -145,6 +148,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		movements: movementList.map((m) => ({
 			id: m.id,
 			expenseId: sources.get(m.id)?.expenseId ?? null,
+			kitId: derived.get(m.id)?.kitId ?? null,
+			batchId: derived.get(m.id)?.batchId ?? null,
 			date: dateText(m.occurredAt, timezone),
 			type: TYPE_LABELS[m.type],
 			qtyText: m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${qty(m.qtyBase)}`,

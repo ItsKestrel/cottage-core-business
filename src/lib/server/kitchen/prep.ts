@@ -458,6 +458,11 @@ export function tossKit(
 	});
 }
 
+/**
+ * Voids a kit with a reason. A waiting kit puts its prepped stock back; a returned kit takes the
+ * returned stock out again; a tossed kit's write-off is voided. The kit keeps its status but is no
+ * longer waiting: to redo it, prep again. A used kit is voided through its batch.
+ */
 export function voidKit(db: AppDb, id: string, reason: string, now: number): void {
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
@@ -466,25 +471,33 @@ export function voidKit(db: AppDb, id: string, reason: string, now: number): voi
 		if (kit.voidedAt !== null) return;
 		if (kit.status === 'used')
 			throw new ValidationError({ kit: 'A used kit is voided by voiding its batch' });
-		if (kit.status !== 'waiting')
-			throw new ValidationError({ kit: 'Only a waiting kit can be voided' });
 		if (!reason?.trim()) throw new ValidationError({ reason: 'Enter a reason' });
+		const why = reason.trim();
 		const lineIds = kitLinesOf(t, id).map((l) => l.id);
-		const live = and(
-			inArray(stockMovements.prepKitLineId, lineIds),
-			eq(stockMovements.type, 'prep'),
-			isNull(stockMovements.voidedAt)
-		);
-		const items = t
-			.select({ itemId: stockMovements.itemId })
-			.from(stockMovements)
-			.where(live)
-			.all();
-		t.update(stockMovements).set({ voidedAt: now, voidReason: reason.trim() }).where(live).run();
-		t.update(prepKits)
-			.set({ voidedAt: now, voidReason: reason.trim() })
-			.where(eq(prepKits.id, id))
-			.run();
-		for (const itemId of new Set(items.map((r) => r.itemId))) recomputeItem(t, itemId);
+		// Waiting: undo the prep rows. Returned: undo the return rows. Tossed: the stock stays used.
+		const type =
+			kit.status === 'waiting' ? 'prep' : kit.status === 'returned' ? 'kit_return' : null;
+		const itemIds = new Set<string>();
+		if (type && lineIds.length) {
+			const live = and(
+				inArray(stockMovements.prepKitLineId, lineIds),
+				eq(stockMovements.type, type),
+				isNull(stockMovements.voidedAt)
+			);
+			for (const r of t
+				.select({ itemId: stockMovements.itemId })
+				.from(stockMovements)
+				.where(live)
+				.all())
+				itemIds.add(r.itemId);
+			t.update(stockMovements).set({ voidedAt: now, voidReason: why }).where(live).run();
+		}
+		if (kit.status === 'tossed')
+			t.update(writeOffs)
+				.set({ voidedAt: now, voidReason: why })
+				.where(and(eq(writeOffs.prepKitId, id), isNull(writeOffs.voidedAt)))
+				.run();
+		t.update(prepKits).set({ voidedAt: now, voidReason: why }).where(eq(prepKits.id, id)).run();
+		for (const itemId of itemIds) recomputeItem(t, itemId);
 	});
 }

@@ -250,6 +250,23 @@ describe('product stock actions', () => {
 		expect(stock(p.id)).toMatchObject({ fresh: 0, frozen: 0 });
 	});
 
+	it('voidMove voids a hand-added row with a reason', async () => {
+		const p = make();
+		await post(idActions.addStock, { qty: '12', cost: '0.50' }, { id: p.id });
+		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		const row = d.stock.history[0];
+		expect(row).toMatchObject({ voidable: true, batchId: null });
+		const bad = await post(idActions.voidMove, { id: row.id, reason: ' ' }, { id: p.id });
+		expect(bad.status).toBe(400);
+		expect(bad.data).toMatchObject({ stock: 'voidMove', fields: { reason: 'Enter a reason' } });
+		const other = createProduct(db, { name: 'Bar', priceCents: 1, taxable: true, forSale: true });
+		const wrong = await post(idActions.voidMove, { id: row.id, reason: 'x' }, { id: other.id });
+		expect(wrong.data.fields.movement).toBe('Entry not found');
+		const ok = await post(idActions.voidMove, { id: row.id, reason: 'Typo' }, { id: p.id });
+		expect(ok).toMatchObject({ stock: 'voidMove', saved: true });
+		expect(stock(p.id)).toMatchObject({ fresh: 0, frozen: 0, avgCostCents: 0 });
+	});
+
 	it('the load and the list show stock', async () => {
 		const p = make();
 		await post(idActions.addStock, { qty: '12', cost: '0.50' }, { id: p.id });

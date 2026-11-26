@@ -118,7 +118,7 @@ describe('/prep/new', () => {
 	it('no recipe chosen is refused', async () => {
 		const r = await post(newActions.default, { recipe: '', batches: '1' });
 		expect(r.status).toBe(400);
-		expect(r.data.fields.recipe).toBeTruthy();
+		expect(r.data.fields.recipe).toBe('Choose a recipe');
 	});
 
 	it('load lists recipes with and without containers and builds the sheet from the URL', async () => {
@@ -187,6 +187,29 @@ describe('/prep/[id]', () => {
 		expect(getKit(db, a)!.status).toBe('returned');
 		expect(getKit(db, b)!.status).toBe('tossed');
 		expect(getKit(db, c)!.voided).toBe(true);
+	});
+
+	it('a returned or tossed kit can be voided and stays on its page', async () => {
+		const [a, b] = markPrepped(db, {
+			recipeId,
+			batches: 2,
+			combined: false,
+			occurredAt: Date.now(),
+			userId: null
+		});
+		await redirected(post(idActions.return, {}, { id: a }));
+		await redirected(post(idActions.toss, {}, { id: b }));
+		expect((await loadAt(idLoad, '', { id: a })).kit.closed).toBe(true);
+		const refused = await post(idActions.void, { reason: '' }, { id: b });
+		expect(refused.status).toBe(400);
+		expect(await redirected(post(idActions.void, { reason: 'Mistake' }, { id: a }))).toBe(
+			`/prep/${a}`
+		);
+		expect(await redirected(post(idActions.void, { reason: 'Mistake' }, { id: b }))).toBe(
+			`/prep/${b}`
+		);
+		const d = await loadAt(idLoad, '', { id: b });
+		expect(d.kit).toMatchObject({ statusText: 'Voided', closed: false, waiting: false });
 	});
 
 	it('toss works without a reason', async () => {

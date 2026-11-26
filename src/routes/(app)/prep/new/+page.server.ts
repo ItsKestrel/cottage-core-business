@@ -79,6 +79,8 @@ export const actions: Actions = {
 		const db = getDb();
 		const timeZone = getSettings(db)?.timezone ?? 'UTC';
 		const values = readValues(get, timeZone);
+		if (!values.recipe)
+			return fail(400, { fields: { recipe: 'Choose a recipe' } as Record<string, string>, values });
 		let count: number;
 		try {
 			const occurredAt = parseDate(values, timeZone);

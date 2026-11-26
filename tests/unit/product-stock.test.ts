@@ -10,6 +10,7 @@ import {
 	recordBatchStock,
 	replayProduct,
 	thaw,
+	voidProductMovement,
 	voidProductMovementsForBatch,
 	type ProductEntry
 } from '../../src/lib/server/products/stock';
@@ -151,6 +152,54 @@ describe('product stock', () => {
 	it('a frozen opening goes to frozen', () => {
 		byHand({ qty: 6, frozen: true });
 		expect(columns()).toEqual({ f: 0, z: 6, a: 50 });
+	});
+
+	it('a mistaken hand-added row, freeze or thaw is voided with a reason', () => {
+		byHand({ unitCostCents: 50 });
+		byHand({ qty: 5, unitCostCents: 200, occurredAt: 2 });
+		expect(columns()).toEqual({ f: 15, z: 0, a: 125 });
+		freeze(db, { productId: pid, qty: 4, occurredAt: 3, userId: null });
+		thaw(db, { productId: pid, qty: 1, occurredAt: 4, userId: null });
+		const [thawRow, freezeRow, typo] = listProductMovements(db, pid);
+		expect(() => voidProductMovement(db, typo.id, ' ', 10)).toThrow('Enter a reason');
+		voidProductMovement(db, typo.id, 'Typed 5 for 50', 10);
+		// The average and counts are back to before the typo.
+		expect(columns()).toEqual({ f: 7, z: 3, a: 50 });
+		voidProductMovement(db, freezeRow.id, 'Not frozen', 11);
+		voidProductMovement(db, thawRow.id, 'Not thawed', 12);
+		expect(columns()).toEqual({ f: 10, z: 0, a: 50 });
+		expect(listProductMovements(db, pid)).toHaveLength(1);
+		const stored = raw()
+			.prepare('select voided_at v, void_reason r from product_movements where id = ?')
+			.get(typo.id);
+		expect(stored).toEqual({ v: 10, r: 'Typed 5 for 50' });
+		// Voiding again is a no-op; another product's id is not found.
+		voidProductMovement(db, typo.id, 'again', 13);
+		const other = createProduct(db, { name: 'Bar', priceCents: 1, taxable: false, forSale: true });
+		expect(() => voidProductMovement(db, thawRow.id, 'x', 14, { productId: other.id })).toThrow(
+			'Entry not found'
+		);
+	});
+
+	it('a batch row is voided through its batch', () => {
+		recordBatchStock(db, {
+			productId: pid,
+			batchId: batchRow('b0'),
+			fresh: 10,
+			frozen: 0,
+			unitCostCents: 20,
+			occurredAt: 1,
+			userId: null
+		});
+		const [row] = listProductMovements(db, pid);
+		let field: string | undefined;
+		try {
+			voidProductMovement(db, row.id, 'oops', 2);
+		} catch (e) {
+			field = (e as ValidationError).fields.movement;
+		}
+		expect(field).toBe('This came from a batch - void the batch instead');
+		expect(columns()).toEqual({ f: 10, z: 0, a: 20 });
 	});
 
 	it('replay orders by date then creation and ignores a zero-delta cost', () => {

@@ -26,6 +26,8 @@ export const load: PageServerLoad = ({ params }) => {
 			statusText: kit.voided ? 'Voided' : STATUS_TEXT[kit.status],
 			voidReason: kit.voidReason,
 			waiting: kit.status === 'waiting' && !kit.voided,
+			/** Returned or tossed, not voided: a mistaken return or toss can still be voided. */
+			closed: (kit.status === 'returned' || kit.status === 'tossed') && !kit.voided,
 			costText: money(kit.costCents),
 			costIncomplete: kit.costIncomplete,
 			warnings: kit.warnings,
@@ -45,7 +47,8 @@ type Name = 'return' | 'toss' | 'void';
 
 function act(name: Name, run: (id: string, reason: string, userId: string | null) => void): Action {
 	return async ({ request, params, locals }) => {
-		if (!getKit(getDb(), params.id)) error(404, 'Prep kit not found');
+		const before = getKit(getDb(), params.id);
+		if (!before) error(404, 'Prep kit not found');
 		const reason = String((await request.formData()).get('reason') ?? '');
 		try {
 			run(params.id, reason, locals.user?.id ?? null);
@@ -54,7 +57,8 @@ function act(name: Name, run: (id: string, reason: string, userId: string | null
 				return fail(400, { action: name, fields: e.fields, reason });
 			throw e;
 		}
-		redirect(303, '/prep');
+		// Voiding a returned or tossed kit stays on the kit, which now says Voided.
+		redirect(303, before.status === 'waiting' ? '/prep' : `/prep/${params.id}`);
 	};
 }
 

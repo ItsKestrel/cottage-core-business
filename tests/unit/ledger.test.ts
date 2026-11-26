@@ -640,4 +640,50 @@ describe('cost basis excludes derived rows', () => {
 		expect(row('prep', -10)).not.toThrow();
 		expect(row('kit_return', 10)).not.toThrow();
 	});
+
+	it('recordDerivedMovement refuses a batch row that adds or is zero', () => {
+		const row = (qtyBase: number) => () =>
+			recordDerivedMovement(db, {
+				itemId: flourId,
+				type: 'batch',
+				qtyBase,
+				unitCostCents: 0.5,
+				occurredAt: T,
+				createdBy: null
+			});
+		expect(row(10)).toThrow('A batch movement must take stock out');
+		expect(row(0)).toThrow('A batch movement must take stock out');
+		expect(row(-10)).not.toThrow();
+		expect(getItem(db, flourId)!.onHandBase).toBe(-10);
+	});
+
+	it('voidMovement refuses rows that came from a prep kit or a batch', () => {
+		const derived = (over: {
+			type: 'prep' | 'batch';
+			prepKitLineId?: string;
+			batchLineId?: string;
+		}) =>
+			recordDerivedMovement(db, {
+				itemId: flourId,
+				qtyBase: -10,
+				unitCostCents: 0.5,
+				occurredAt: T,
+				createdBy: null,
+				...over
+			});
+		const fieldOf = (id: string) => {
+			try {
+				voidMovement(db, id, 'typo', T);
+			} catch (e) {
+				return (e as ValidationError).fields.movement;
+			}
+			return expect.unreachable();
+		};
+		const kitRow = derived({ type: 'prep', prepKitLineId: 'pl1' });
+		const batchRow = derived({ type: 'batch', batchLineId: 'bl1' });
+		expect(fieldOf(kitRow.id)).toBe('This came from a prep kit - void the kit instead');
+		expect(fieldOf(batchRow.id)).toBe('This came from a batch - void the batch instead');
+		expect(getItem(db, flourId)!.onHandBase).toBe(-20);
+		expect(listMovements(db, flourId)).toHaveLength(2);
+	});
 });

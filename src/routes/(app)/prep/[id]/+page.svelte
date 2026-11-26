@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -10,6 +10,23 @@
 	let voidReason = $state(form?.action === 'void' ? form.reason : '');
 	const err = (action: 'return' | 'toss' | 'void') =>
 		form?.action === action ? form.fields : undefined;
+	/** Return and Toss ask once more, so a single mis-tap can't do either. */
+	let confirming = $state<'return' | 'toss' | null>(null);
+	/** The action whose post is in flight; every button waits so a double tap posts once. */
+	let pending = $state<string | null>(null);
+	const track =
+		(name: string): SubmitFunction =>
+		() => {
+			pending = name;
+			return async ({ update }) => {
+				try {
+					await update({ reset: false });
+				} finally {
+					pending = null;
+					confirming = null;
+				}
+			};
+		};
 </script>
 
 <svelte:head><title>{kit.recipeName} prep</title></svelte:head>
@@ -41,50 +58,59 @@
 	{/each}
 </section>
 
-{#if kit.waiting}
-	<div class="acts">
-		<a class="btn" href="/batches/new?recipe={kit.recipeId}&kit={kit.id}">Use in a batch</a>
-	</div>
+{#if kit.waiting || kit.closed}
+	{#if kit.waiting}
+		<div class="acts">
+			<a class="btn" href="/batches/new?recipe={kit.recipeId}&kit={kit.id}">Use in a batch</a>
+		</div>
+	{/if}
 	{#if form?.fields?.kit}<p role="alert">{form.fields.kit}</p>{/if}
 	{#if form?.fields?.occurredAt}<p role="alert">{form.fields.occurredAt}</p>{/if}
 
-	<form
-		method="post"
-		action="?/return"
-		use:enhance={() =>
-			async ({ update }) =>
-				update({ reset: false })}
-	>
-		<button type="submit">Return to stock</button>
-	</form>
+	{#if kit.waiting}
+		<form method="post" action="?/return" use:enhance={track('return')}>
+			{#if confirming === 'return'}
+				<p>Put everything in this kit back in stock?</p>
+				<div class="row">
+					<button type="submit" disabled={pending !== null}>Confirm return</button>
+					<button type="button" class="alt" onclick={() => (confirming = null)}>Cancel</button>
+				</div>
+			{:else}
+				<button type="button" disabled={pending !== null} onclick={() => (confirming = 'return')}>
+					Return to stock
+				</button>
+			{/if}
+		</form>
 
-	<form
-		method="post"
-		action="?/toss"
-		use:enhance={() =>
-			async ({ update }) =>
-				update({ reset: false })}
-	>
-		<label>
-			Reason (optional)
-			<input name="reason" bind:value={tossReason} autocomplete="off" />
-		</label>
-		<button type="submit">Toss</button>
-	</form>
+		<form method="post" action="?/toss" use:enhance={track('toss')}>
+			<label>
+				Reason (optional)
+				<input name="reason" bind:value={tossReason} autocomplete="off" />
+			</label>
+			{#if confirming === 'toss'}
+				<p>Throw this kit away? Its cost is written off.</p>
+				<div class="row">
+					<button type="submit" disabled={pending !== null}>Confirm toss</button>
+					<button type="button" class="alt" onclick={() => (confirming = null)}>Cancel</button>
+				</div>
+			{:else}
+				<button type="button" disabled={pending !== null} onclick={() => (confirming = 'toss')}>
+					Toss
+				</button>
+			{/if}
+		</form>
+	{/if}
 
-	<form
-		method="post"
-		action="?/void"
-		use:enhance={() =>
-			async ({ update }) =>
-				update({ reset: false })}
-	>
+	<form method="post" action="?/void" use:enhance={track('void')}>
+		{#if kit.closed}
+			<p class="dim">Recorded by mistake? Voiding keeps the record and undoes its effect.</p>
+		{/if}
 		<label>
 			Reason
 			<input name="reason" bind:value={voidReason} autocomplete="off" />
 		</label>
 		{#if err('void')?.reason}<p role="alert">{err('void')?.reason}</p>{/if}
-		<button type="submit">Void</button>
+		<button type="submit" disabled={pending !== null}>Void</button>
 	</form>
 {/if}
 
@@ -145,5 +171,15 @@
 	form {
 		max-width: 32rem;
 		margin: 1rem 0;
+	}
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.alt {
+		background: transparent;
+		color: var(--accent);
+		border: 1px solid var(--accent);
 	}
 </style>

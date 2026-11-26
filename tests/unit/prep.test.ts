@@ -281,7 +281,7 @@ describe('prep kits', () => {
 		expect(kit.costCents).toBeCloseTo(kitCost, 6);
 	});
 
-	it('only a waiting kit can be returned, tossed or voided', () => {
+	it('only a waiting kit can be returned or tossed', () => {
 		const [returned, tossed] = prep({ batches: 2 });
 		returnKit(db, returned, { occurredAt: T, userId: null });
 		tossKit(db, tossed, { occurredAt: T, userId: null, reason: 'Dropped' });
@@ -292,7 +292,6 @@ describe('prep kits', () => {
 			expect(messageOf(() => tossKit(db, id, { occurredAt: T, userId: null, reason: '' }))).toBe(
 				'Only a waiting kit can be tossed'
 			);
-			expect(messageOf(() => voidKit(db, id, 'Oops', T))).toBe('Only a waiting kit can be voided');
 		}
 		expect(onHand(flour)).toBeCloseTo(2267.96 - 500);
 		expect(db.select().from(writeOffs).all()).toHaveLength(1);
@@ -362,6 +361,45 @@ describe('prep kits', () => {
 			"Can't be before the prep date"
 		);
 		expect(getKit(db, c)!.status).toBe('waiting');
+	});
+
+	it('voiding a returned kit takes the returned stock out again', () => {
+		const [id] = prep();
+		returnKit(db, id, { occurredAt: T + day, userId: null });
+		expect(onHand(flour)).toBeCloseTo(2267.96);
+		const avg = getItem(db, flour)!.avgCostCentsPerBase;
+		expect(() => voidKit(db, id, ' ', T)).toThrow('Enter a reason');
+		voidKit(db, id, 'Never came back', T + 2 * day);
+		expect(onHand(flour)).toBeCloseTo(2267.96 - 500);
+		expect(onHand(sugar)).toBeCloseTo(1814.37 - 200);
+		expect(getItem(db, flour)!.avgCostCentsPerBase).toBeCloseTo(avg, 9);
+		const kit = getKit(db, id)!;
+		expect(kit.status).toBe('returned');
+		expect(kit.voided).toBe(true);
+		expect(kit.voidReason).toBe('Never came back');
+		const rows = listMovements(db, flour, { includeVoided: true });
+		expect(rows.find((m) => m.type === 'kit_return')!.voided).toBe(true);
+		expect(rows.find((m) => m.type === 'prep')!.voided).toBe(false);
+		expect(waitingKitsFor(db, recipeId)).toEqual([]);
+		expect(listKits(db).map((k) => k.id)).not.toContain(id);
+		// Voiding twice is a no-op.
+		voidKit(db, id, 'Again', T + 3 * day);
+		expect(getKit(db, id)!.voidReason).toBe('Never came back');
+	});
+
+	it('voiding a tossed kit voids its write-off', () => {
+		const [id] = prep();
+		tossKit(db, id, { occurredAt: T + day, userId: null, reason: '' });
+		voidKit(db, id, 'Was not tossed', T + 2 * day);
+		const [w] = db.select().from(writeOffs).where(eq(writeOffs.prepKitId, id)).all();
+		expect(w.voidedAt).toBe(T + 2 * day);
+		expect(w.voidReason).toBe('Was not tossed');
+		const kit = getKit(db, id)!;
+		expect(kit.status).toBe('tossed');
+		expect(kit.voided).toBe(true);
+		// The prepped stock stays out; only the write-off is undone.
+		expect(onHand(flour)).toBeCloseTo(2267.96 - 500);
+		expect(listMovements(db, flour).filter((m) => m.type === 'prep')).toHaveLength(1);
 	});
 
 	it('a used kit is voided by voiding its batch', () => {
