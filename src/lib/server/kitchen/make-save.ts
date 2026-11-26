@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, lots, makeSessionLines, makeSessions, recipeLines } from '../db/schema';
+import { lots, makeSessionLines, makeSessions, recipeLines } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import {
@@ -13,9 +13,11 @@ import { formatQty } from '../../units';
 import { createLot, useLot, type LotLocation } from './lots';
 import {
 	EPSILON,
+	canStopAt,
 	chainOrder,
 	defaultLocation,
 	inChain,
+	linkNeed,
 	resolveStart,
 	round9,
 	staleWarning,
@@ -167,6 +169,7 @@ function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: number, ite
 		const per = row.per === 'item' ? 'item' : 'batch';
 		const times = per === 'item' ? items : batches;
 		const cost = (row.costCents ?? 0) * times;
+		if (row.costCents === null) acc.incomplete = true;
 		ctx.t
 			.insert(makeSessionLines)
 			.values({
@@ -187,8 +190,18 @@ function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: number, ite
 	}
 }
 
-/** Uses up to `needed` from a child session's lots, straight after it stored them. */
-function useFromChild(ctx: Ctx, acc: Acc, lotIds: string[], needed: number, stage: OutlineStage) {
+/**
+ * Uses up to `needed` from a child session's lots, straight after it stored them. Making less
+ * than needed is a warning, not a refusal.
+ */
+function useFromChild(
+	ctx: Ctx,
+	acc: Acc,
+	lotIds: string[],
+	needed: number,
+	stage: OutlineStage,
+	itemName: string
+) {
 	let left = needed;
 	for (const id of lotIds) {
 		if (left <= EPSILON) break;
@@ -198,11 +211,7 @@ function useFromChild(ctx: Ctx, acc: Acc, lotIds: string[], needed: number, stag
 		addLotUse(ctx, acc, row, round9(take), stage);
 		left -= take;
 	}
-}
-
-function neededOf(ctx: Ctx, link: OutlineLink): number {
-	const item = ctx.t.select().from(items).where(eq(items.id, link.itemId)).get()!;
-	return round9(link.batches * (item.basePerBatch ?? 0));
+	if (left > EPSILON) ctx.warnings.push(`Made less ${itemName} than needed`);
 }
 
 /** A linked ingredient: lots picked from stock, or a child session made now. */
@@ -211,7 +220,9 @@ function addLink(
 	acc: Acc,
 	stage: OutlineStage,
 	link: OutlineLink,
-	choice: LinkChoice | undefined
+	choice: LinkChoice | undefined,
+	/** Batches of the recipe the link line is in. */
+	parentBatches: number
 ) {
 	const field = `links.${link.lineKey}`;
 	if (choice?.kind === 'use') {
@@ -227,11 +238,14 @@ function addLink(
 		}
 		return;
 	}
+	// Made now, a linked item defaults to whole batches; what isn't needed stays in stock.
 	const batches =
-		choice?.kind === 'make' && choice.batches !== undefined ? choice.batches : link.batches;
+		choice?.kind === 'make' && choice.batches !== undefined
+			? choice.batches
+			: Math.max(1, Math.ceil(round9(link.batches) - EPSILON));
 	if (!(isNum(batches) && batches > 0))
 		throw new ValidationError({ [field]: 'Enter how many batches' });
-	const needed = neededOf(ctx, link);
+	const needed = linkNeed(ctx.t, link, parentBatches);
 	const child = runRecipe(ctx, {
 		recipeId: link.recipeId,
 		batches,
@@ -242,7 +256,7 @@ function addLink(
 		separateKits: false,
 		parentId: acc.sessionId
 	});
-	useFromChild(ctx, acc, child.lotIds, needed, stage);
+	useFromChild(ctx, acc, child.lotIds, needed, stage, link.itemName);
 }
 
 /** Lot sizes to store: one per whole batch plus the remainder for separate kit sets. */
@@ -307,7 +321,7 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 		const s = stages[i];
 		if (i <= startIdx) continue;
 		s.links.forEach((link, k) => {
-			if (i > 0) return addLink(ctx, acc, s, link, ctx.links[link.lineKey]);
+			if (i > 0) return addLink(ctx, acc, s, link, ctx.links[link.lineKey], run.batches);
 			// A first-stage chain: done before a later start, continued from the start lots, or
 			// made now. From scratch it's always made now.
 			if (start && k < startChain) return;
@@ -317,7 +331,7 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 					for (const l of start.lots) addLotUse(ctx, acc, l.row, l.qtyBase, s);
 					return;
 				}
-				const needed = neededOf(ctx, link);
+				const needed = linkNeed(t, link, run.batches);
 				const child = runRecipe(ctx, {
 					recipeId: link.recipeId,
 					batches: link.batches,
@@ -328,9 +342,11 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 					separateKits: false,
 					parentId: sessionId
 				});
-				return useFromChild(ctx, acc, child.lotIds, needed, s);
+				return useFromChild(ctx, acc, child.lotIds, needed, s, link.itemName);
 			}
-			addLink(ctx, acc, s, link, start ? ctx.links[link.lineKey] : { kind: 'make' });
+			// From scratch, a first-stage chain is made at exactly the batches needed.
+			const choice = start ? ctx.links[link.lineKey] : undefined;
+			addLink(ctx, acc, s, link, choice ?? { kind: 'make', batches: link.batches }, run.batches);
 		});
 		for (const c of s.containers) for (const l of c.lines) addIngredient(ctx, acc, s, l, c);
 		for (const l of s.lines) addIngredient(ctx, acc, s, l, null);
@@ -342,7 +358,13 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 	if (setup.stale) ctx.warnings.push(staleWarning(setup.itemName));
 	const expected = setup.basePerBatch === null ? null : round9(run.batches * setup.basePerBatch);
 	const count = run.count ?? expected;
-	if (count === null) throw new ValidationError({ count: 'Enter how many you made' });
+	if (count === null)
+		throw new ValidationError({
+			count:
+				run.count === null
+					? `${setup.itemName} needs how much one batch makes`
+					: 'Enter how many you made'
+		});
 	if (run.count !== null && expected !== null && expected > 0)
 		if (Math.abs(count - expected) > 0.25 * expected)
 			ctx.warnings.push(`Expected about ${formatQty(expected)}`);
@@ -393,10 +415,7 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 			throw new ValidationError({ stop: 'Choose where to stop' });
 		if (stopIdx <= startIdx)
 			throw new ValidationError({ stop: 'Choose a stage after where you started' });
-		// Stopping inside a chain records only that chain, so the start has to be in it too.
-		const chain = stop.path.map((l) => l.lineKey).join('/');
-		const startPath = startIdx >= 0 ? order[startIdx].path.map((l) => l.lineKey).join('/') : '';
-		if (start && chain && !(startPath === chain || startPath.startsWith(`${chain}/`)))
+		if (!canStopAt(stop, startIdx >= 0 ? order[startIdx] : null))
 			throw new ValidationError({ stop: 'Choose a stage after where you started' });
 
 		const ctx: Ctx = {

@@ -4,6 +4,7 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import {
 	lots,
 	makeSessionLines,
+	recipeLines,
 	makeSessions,
 	stockMovements
 } from '../../src/lib/server/db/schema';
@@ -471,7 +472,7 @@ describe('saveSession', () => {
 			recipeId: id,
 			stopStageId: stageId(id, 'Decorate'),
 			count: 24,
-			links: { [key]: { kind: 'make', batches: 1 } }
+			links: { [key]: { kind: 'make' } }
 		});
 		const parent = getSession(db, r.sessionId)!;
 		expect(parent.children.map((c) => c.recipeName).sort()).toEqual([
@@ -494,14 +495,105 @@ describe('saveSession', () => {
 		expect(onHand(flour)).toBe(10000 - 500 - 20);
 	});
 
-	it('makes a linked ingredient at the amount needed by default', () => {
+	it('makes a linked ingredient in whole batches by default, or as many as asked', () => {
 		const { id } = cutouts();
+		const icingOf = (sessionId: string) =>
+			getSession(db, sessionId)!.children.find((c) => c.recipeName === 'Royal icing')!;
+		// No choice sent: make it now, one whole batch for the 1/3 batch needed.
 		const r = save({ recipeId: id, stopStageId: stageId(id, 'Decorate'), count: 24 });
-		const child = getSession(db, r.sessionId)!.children.find(
-			(c) => c.recipeName === 'Royal icing'
-		)!;
-		expect(child.batches).toBeCloseTo(1 / 3, 9);
-		expect(child.lots[0]).toMatchObject({ madeBase: 200, remainingBase: 0 });
+		expect(icingOf(r.sessionId).batches).toBe(1);
+		expect(icingOf(r.sessionId).lots[0]).toMatchObject({ madeBase: 600, remainingBase: 400 });
+		expect(r.warnings).toEqual([]);
+		// Three batches of Cutouts need 600 g: still one batch, nothing left.
+		const three = save({
+			recipeId: id,
+			stopStageId: stageId(id, 'Decorate'),
+			from: { kind: 'scratch', batches: 3 },
+			count: 72
+		});
+		expect(icingOf(three.sessionId).lots[0]).toMatchObject({ madeBase: 600, remainingBase: 0 });
+		// Asking for less than needed saves with a warning and uses what was made.
+		const key = linkKey(id, 'Royal icing');
+		const less = save({
+			recipeId: id,
+			stopStageId: stageId(id, 'Decorate'),
+			count: 24,
+			links: { [key]: { kind: 'make', batches: 0.25 } }
+		});
+		expect(less.warnings).toEqual(['Made less Royal icing than needed']);
+		const used = getSession(db, less.sessionId)!.lines.find((l) => l.itemName === 'Royal icing')!;
+		expect(used.qtyBase).toBe(150);
+	});
+
+	it('rolls everything back when a later link is refused', () => {
+		const { id, dough } = cutouts();
+		const d = save({ recipeId: dough, stopStageId: stageId(dough, 'Mix dough') });
+		const sessions = db.select().from(makeSessions).all().length;
+		const moves = db.select().from(stockMovements).all().length;
+		const lines = db.select().from(makeSessionLines).all().length;
+		const key = linkKey(id, 'Royal icing');
+		expect(
+			message(() =>
+				save({
+					recipeId: id,
+					stopStageId: stageId(id, 'Decorate'),
+					count: 24,
+					links: { [key]: { kind: 'use', lots: [{ lotId: d.lotIds[0], qtyBase: 1 }] } }
+				})
+			)
+		).toBe('Pick lots of Royal icing');
+		expect(db.select().from(makeSessions).all()).toHaveLength(sessions);
+		expect(db.select().from(makeSessionLines).all()).toHaveLength(lines);
+		expect(db.select().from(stockMovements).all()).toHaveLength(moves);
+		expect(getLot(db, d.lotIds[0])!.remainingBase).toBe(1);
+		expect(onHand(flour)).toBe(9500);
+	});
+
+	it('offers no stops in a sibling chain of the start, and refuses one', () => {
+		const dough = sugarCookieDough();
+		const icing = royalIcing();
+		const id = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Sandwich cookies',
+				yieldCount: '12',
+				stages: [stageDraft({ key: 'asm', name: 'Assemble', countLabel: 'cookie' })],
+				lines: [
+					ingDraft(outputOf(dough, 'Mix dough'), { amount: '1', unit: 'batch', stage: 'asm' }),
+					ingDraft(outputOf(icing, 'Make'), { amount: '300', unit: 'g', stage: 'asm' })
+				]
+			})
+		);
+		const d = save({ recipeId: dough, stopStageId: stageId(dough, 'Mix dough') });
+		const from = {
+			kind: 'lots' as const,
+			stageId: stageId(dough, 'Mix dough'),
+			lots: [{ lotId: d.lotIds[0], qtyBase: 1 }]
+		};
+		const plan = planSession(db, { recipeId: id, from });
+		expect(plan.stops.map((s) => s.label)).toEqual(['Finish - store Sandwich cookies']);
+		// The icing chain comes after the dough chain, so it's a choice.
+		expect(plan.linkChoices.map((c) => [c.itemName, c.neededBase])).toEqual([['Royal icing', 300]]);
+		expect(message(() => save({ recipeId: id, stopStageId: stageId(icing, 'Make'), from }))).toBe(
+			'Choose a stage after where you started'
+		);
+		// From scratch both chains are made inline, at exactly what's needed.
+		const r = save({ recipeId: id, stopStageId: stageId(id, 'Assemble'), count: 12 });
+		const kids = getSession(db, r.sessionId)!.children;
+		expect(kids.map((c) => [c.recipeName, c.batches])).toEqual([
+			['Sugar cookie dough', 1],
+			['Royal icing', 0.5]
+		]);
+	});
+
+	it('marks the cost incomplete for an extra with no cost', () => {
+		const id = chocolateChip();
+		db.update(recipeLines)
+			.set({ costCents: null })
+			.where(eq(recipeLines.description, 'Oven gas'))
+			.run();
+		const r = save({ recipeId: id, stopStageId: stageId(id, 'Bake'), count: 48 });
+		expect(getSession(db, r.sessionId)!.costIncomplete).toBe(true);
 	});
 
 	it('uses linked lots on hand when chosen', () => {

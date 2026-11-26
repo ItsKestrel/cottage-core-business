@@ -1,13 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import {
-	items,
-	lotMoves,
-	lots,
-	makeSessionLines,
-	makeSessions,
-	stockMovements
-} from '../db/schema';
+import { lotMoves, lots, makeSessionLines, makeSessions, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from '../inventory/ledger';
 import { recipeOutline, type OutlineLink, type OutlineStage } from '../recipes/outline';
@@ -20,9 +13,12 @@ import {
 	type LotView
 } from './lots';
 import {
+	canStopAt,
 	chainOrder,
 	defaultLocation,
 	isStartStage,
+	linkNeed,
+	pathWithin,
 	resolveStart,
 	round9,
 	storeSetup,
@@ -130,7 +126,7 @@ export function planSession(db: AppDb, start: SessionStart): SessionPlan {
 
 	const stops: SessionStop[] = [];
 	order.forEach((n, i) => {
-		if (i <= startIdx || !n.stage.stores || !n.stage.output) return;
+		if (i <= startIdx || !n.stage.stores || !n.stage.output || !canStopAt(n, startNode)) return;
 		const setup = storeSetup(db, n.stage.stageId);
 		if (!setup) return;
 		const batches = n.path.length ? n.path.at(-1)!.batches : r.batches;
@@ -153,14 +149,15 @@ export function planSession(db: AppDb, start: SessionStart): SessionPlan {
 			if (n.first) {
 				// A first-stage chain is made inline from scratch; from lots, only a chain after the
 				// one the start is in is a choice.
-				if (!startNode) continue;
+				// A chain inside a sibling chain (not on the start's path) is made from scratch too.
+				if (!startNode || !pathWithin(n.path, startNode.path)) continue;
 				if (inChainPath(startNode.path, link) || done.has(link.stages.at(-1)!.stageId)) continue;
 			}
-			const item = db.select().from(items).where(eq(items.id, link.itemId)).get()!;
+			const batches = n.path.length ? n.path.at(-1)!.batches : r.batches;
 			linkChoices.push({
 				lineKey: link.lineKey,
 				itemName: link.itemName,
-				neededBase: round9(link.batches * (item.basePerBatch ?? 0)),
+				neededBase: linkNeed(db, link, batches),
 				lots: openLots(db, { itemIds: [link.itemId] })
 			});
 		}

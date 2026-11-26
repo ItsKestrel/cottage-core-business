@@ -1,9 +1,11 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, lots, recipeStages, recipes } from '../db/schema';
+import { items, lots, recipeLines, recipeStages, recipes } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recipeOutline, type OutlineLink, type OutlineStage } from '../recipes/outline';
+import { unitsOf } from '../recipes/links';
 import { DEFAULT_AMOUNT_UNIT } from '../recipes/recipes';
+import { qtyBaseOf } from '../../recipe-cost';
 import { UNITS, type Dimension, type UnitId } from '../../units';
 import type { LotLocation } from './lots';
 
@@ -38,6 +40,29 @@ export function chainOrder(stages: OutlineStage[], path: OutlineLink[] = []): Ch
 		out.push({ stage, path, first: i === 0 });
 	});
 	return out;
+}
+
+/** Whether `prefix` (a chain of links from the session's recipe) is the start of `path`. */
+export const pathWithin = (prefix: OutlineLink[], path: OutlineLink[]) =>
+	prefix.length <= path.length && prefix.every((l, i) => path[i].lineKey === l.lineKey);
+
+/**
+ * Stopping inside a chain records only that chain's session, so with a start the stop's chain
+ * has to be the one the start is in (or lead to it). Plans and saves share this rule.
+ */
+export const canStopAt = (stop: ChainNode, start: ChainNode | null) =>
+	!start || pathWithin(stop.path, start.path);
+
+/**
+ * How much of a linked item a link line needs, in the item's base unit, at `batches` of the
+ * recipe the line is in. From the line itself, so a re-sync of the item can't change it.
+ */
+export function linkNeed(db: AppDb, link: OutlineLink, batches: number): number {
+	const row = db.select().from(recipeLines).where(eq(recipeLines.id, link.lineKey)).get();
+	const item = db.select().from(items).where(eq(items.id, link.itemId)).get();
+	if (!row || !item) return 0;
+	const perBatch = qtyBaseOf(row.qty ?? 0, row.unit as UnitId, unitsOf(item)) ?? 0;
+	return round9(perBatch * batches);
 }
 
 /** Whether a stage is made inside this link's chain. */
