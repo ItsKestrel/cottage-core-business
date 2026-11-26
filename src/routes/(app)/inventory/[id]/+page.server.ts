@@ -154,6 +154,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 			expenseId: sources.get(m.id)?.expenseId ?? null,
 			sessionId: derived.get(m.id)?.sessionId ?? null,
 			packId: derived.get(m.id)?.packId ?? null,
+			// Lot rows are voided through their lot (linked from Task 9), never here.
+			lotId: m.lotId,
 			date: dateText(m.occurredAt, timezone),
 			type: TYPE_LABELS[m.type],
 			qtyText: m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${qty(m.qtyBase)}`,

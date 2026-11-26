@@ -378,6 +378,8 @@
 						<a class="textlink" href="/sessions/{m.sessionId}">View make session</a>
 					{:else if m.packId}
 						<a class="textlink" href="/sessions/pack/{m.packId}">View pack</a>
+					{:else if m.lotId}
+						<em>(From a lot)</em>
 					{:else}
 						<details>
 							<summary>Void...</summary>

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, makeSessionLines, packLines, settings, stockMovements } from '../db/schema';
+import { items, lots, makeSessionLines, packLines, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 
@@ -133,34 +133,55 @@ function toMovement(r: Row): Movement {
 	};
 }
 
-/** Replays the item's live ledger without writing anything. */
-export function costState(db: AppDb, itemId: string): StockState {
-	const rows = db
-		.select()
-		.from(stockMovements)
-		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
-		.all();
-	return replayLedger(rows.map(toEntry), effectiveWindow(db, itemId));
-}
-
-/** The item's average cost as it stood at a date, from its live rows up to then. */
-export function avgCostAt(db: AppDb, itemId: string, at: number): number {
+/**
+ * The item's live rows as ledger entries. A made item's lot_in costs are restated per its current
+ * base unit: each lot keeps the unit it was made in, so its cost goes through cents per batch
+ * (the lot's base per batch) and back down by the item's base per batch today.
+ */
+function liveEntries(db: AppDb, itemId: string): LedgerEntry[] {
 	const rows = db
 		.select()
 		.from(stockMovements)
 		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
 		.all()
-		.filter((r) => r.occurredAt <= at);
-	return replayLedger(rows.map(toEntry), effectiveWindow(db, itemId)).avgCostCentsPerBase;
+		.map(toEntry);
+	const item = db
+		.select({ kind: items.kind, basePerBatch: items.basePerBatch })
+		.from(items)
+		.where(eq(items.id, itemId))
+		.get();
+	if (item?.kind !== 'made') return rows;
+	const lotIds = rows.flatMap((r) => (r.type === 'lot_in' && r.lotId ? [r.lotId] : []));
+	if (lotIds.length === 0) return rows;
+	const perBatch = new Map(
+		db
+			.select({ id: lots.id, basePerBatch: lots.basePerBatch })
+			.from(lots)
+			.where(inArray(lots.id, lotIds))
+			.all()
+			.map((l) => [l.id, l.basePerBatch])
+	);
+	const itemPerBatch = item.basePerBatch && item.basePerBatch > 0 ? item.basePerBatch : 1;
+	return rows.map((r) => {
+		const lotPerBatch = r.type === 'lot_in' && r.lotId ? perBatch.get(r.lotId) : undefined;
+		if (r.unitCostCents === null || !lotPerBatch || lotPerBatch === itemPerBatch) return r;
+		return { ...r, unitCostCents: (r.unitCostCents * lotPerBatch) / itemPerBatch };
+	});
+}
+
+/** Replays the item's live ledger without writing anything. */
+export function costState(db: AppDb, itemId: string): StockState {
+	return replayLedger(liveEntries(db, itemId), effectiveWindow(db, itemId));
+}
+
+/** The item's average cost as it stood at a date, from its live rows up to then. */
+export function avgCostAt(db: AppDb, itemId: string, at: number): number {
+	const rows = liveEntries(db, itemId).filter((r) => r.occurredAt <= at);
+	return replayLedger(rows, effectiveWindow(db, itemId)).avgCostCentsPerBase;
 }
 
 export function recomputeItem(db: AppDb, itemId: string): StockState {
-	const rows = db
-		.select()
-		.from(stockMovements)
-		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
-		.all();
-	const state = replayLedger(rows.map(toEntry), effectiveWindow(db, itemId));
+	const state = replayLedger(liveEntries(db, itemId), effectiveWindow(db, itemId));
 	db.update(items)
 		.set({ onHandBase: state.onHandBase, avgCostCentsPerBase: state.avgCostCentsPerBase })
 		.where(eq(items.id, itemId))
