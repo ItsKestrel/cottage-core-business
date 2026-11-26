@@ -167,7 +167,10 @@ test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
 	await page.goto('/recipes/new');
 	await editorReady(page);
 	const first = ingredient(page, 1);
-	await first.getByLabel('Amount').focus();
+	// The stage badge is the row's first cell, as in the mockup; the amount comes next.
+	await stageCell(first).focus();
+	await page.keyboard.press('Tab');
+	await expect(first.getByLabel('Amount')).toBeFocused();
 	await page.keyboard.type('500');
 	await page.keyboard.press('Tab');
 	const unit = first.getByRole('combobox', { name: 'Unit' });
@@ -191,9 +194,6 @@ test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
 	// The unit typed before the item is kept, since flour can use it.
 	await expect(unit).toHaveValue('g');
 
-	// The stage badge is a grid cell between the item and the container.
-	await page.keyboard.press('Tab');
-	await expect(stageCell(first)).toBeFocused();
 	await page.keyboard.press('Tab');
 	await expect(containerCell(first)).toBeFocused();
 	await page.keyboard.press('Enter');
@@ -853,6 +853,53 @@ test('a made item from another recipe shows as linked with its ingredient count'
 	await viewButton(page, 'List').click();
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+});
+
+test('a link in a later stage sits inside it and takes no stage number', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Iced bites');
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	await page.keyboard.type('Prep');
+	await page.keyboard.press('Enter');
+
+	const flour = ingredient(page, 1);
+	await stageCell(flour).selectOption({ label: '1 Prep' });
+	await flour.getByLabel('Amount').fill('100');
+	await pickItem(flour, 'Flour, all-purpose');
+	// The stage badge is the row's leftmost cell, as in the mockup.
+	const badgeBox = await stageCell(flour).boundingBox();
+	const amountBox = await flour.getByLabel('Amount').boundingBox();
+	expect(badgeBox!.x).toBeLessThan(amountBox!.x);
+
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	const dough = ingredient(page, 2);
+	// The new row starts in Prep (the row above); it goes in Make before the item is picked.
+	await stageCell(dough).selectOption({ label: '2 Make' });
+	await dough.getByLabel('Amount').fill('450');
+	await pickItem(dough, 'Shortbread dough');
+
+	// Not a chain: no dashed chip, and Make keeps its number.
+	const bar = page.getByRole('group', { name: 'Stages' });
+	await expect(bar.locator('.schip.link')).toHaveCount(0);
+	await expect(stageChip(page, /^2 Make · finished$/)).toBeVisible();
+	await expect(stageCell(dough).locator('option:checked')).toHaveText('2 Make');
+	await expect(dough.getByText(/ingredients? inside/)).toHaveCount(0);
+
+	await viewButton(page, 'Grouped').click();
+	const byStage = byStageView(page);
+	await expect(byStage.getByRole('heading', { level: 2 })).toHaveText(['1 · Prep', '2 · Make']);
+	const linked = byStage.getByRole('group', { name: 'Linked recipe Staged shortbread' });
+	await expect(linked).toContainText('450 g Shortbread dough · from on hand, or make it:');
+	await expect(linked.getByRole('heading', { level: 3, name: 'Prep' })).toBeVisible();
+	await expect(
+		linked.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })
+	).toContainText('250');
+	// It comes after the Make heading, inside that stage.
+	const makeBox = await byStage.getByRole('heading', { level: 2, name: '2 · Make' }).boundingBox();
+	expect((await linked.boundingBox())!.y).toBeGreaterThan(makeBox!.y);
+	await viewButton(page, 'List').click();
 });
 
 test('cannot remove a stage that still has lines', async ({ page }) => {

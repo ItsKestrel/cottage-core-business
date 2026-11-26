@@ -145,4 +145,46 @@ describe('recipeOutline', () => {
 		expect(JSON.stringify(outline)).not.toMatch(/cents|cost|price/i);
 		expect(JSON.stringify(recipeOutline(db, decorate(), 1))).not.toMatch(/cents|cost|price/i);
 	});
+
+	it('does not number a link inside a later stage', () => {
+		const dough = outputOf(sugarCookieDough());
+		const icing = outputOf(
+			saveRecipe(
+				db,
+				recipeDraft({
+					name: 'Royal icing',
+					stages: [stageDraft({ unit: 'mass', amountPerBatch: '600', amountUnit: 'g' })],
+					lines: [ingDraft(sugar, { amount: '300' })]
+				})
+			)
+		);
+		const id = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Cutouts',
+				yieldCount: '30',
+				stages: [
+					stageDraft({ key: 'roll', name: 'Roll & cut', unit: 'count', countLabel: 'cookie' }),
+					stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' }),
+					stageDraft({ key: 'dec', name: 'Decorate', countLabel: 'cookie' })
+				],
+				lines: [
+					ingDraft(dough, { amount: '1', unit: 'batch', stage: 'roll' }),
+					ingDraft(icing, { amount: '200', unit: 'g', stage: 'dec' })
+				]
+			})
+		);
+		const o = recipeOutline(db, id, 1)!;
+		// The dough chain is 1-2; Royal icing sits inside Decorate and takes no numbers.
+		expect(o.blocks.map((b) => [b.number, b.name])).toEqual([
+			[3, 'Roll & cut'],
+			[4, 'Bake'],
+			[5, 'Decorate']
+		]);
+		expect(o.blocks[0].links[0].stages.map((s) => s.number)).toEqual([1, 2]);
+		const inner = o.blocks[2].links[0];
+		expect(inner).toMatchObject({ itemName: 'Royal icing', amountText: '200' });
+		expect(inner.stages.map((s) => s.number)).toEqual([null]);
+		expect(inner.stages[0].lines[0]).toMatchObject({ itemName: 'Sugar', amountText: '100' });
+	});
 });

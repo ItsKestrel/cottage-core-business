@@ -11,7 +11,8 @@
  *   key events whose nearest such node is its own (ownsEvent), so an inner node, if one were
  *   ever added, would not have its keys handled twice.
  *
- * Enter moves to the same cell of the next row, or adds a row from the last one. Delete on an
+ * Enter moves to the same cell of the next row, or adds a row from the last one (focusing its
+ * `addCol` cell, default the first). Delete on an
  * empty row removes it. Modified keys and IME composition are left alone (gridKeyOf).
  */
 import { tick } from 'svelte';
@@ -43,7 +44,12 @@ export function gridMove(
 	return { kind: 'none' };
 }
 
-type Opts = { onAddRow: () => void; onRemoveRow: (row: number) => void };
+type Opts = {
+	onAddRow: () => void;
+	onRemoveRow: (row: number) => void;
+	/** The cell a new row's focus goes to (default 0), such as past a leading badge. */
+	addCol?: number;
+};
 
 const TEXT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'number', 'password']);
 
@@ -151,7 +157,7 @@ export function gridKeys(node: HTMLElement, opts: Opts) {
 			current.onAddRow();
 			void tick().then(() => {
 				const all = rowsOf(node);
-				focusCell(all[all.length - 1], 0);
+				focusCell(all[all.length - 1], current.addCol ?? 0);
 			});
 		} else {
 			current.onRemoveRow(move.row);

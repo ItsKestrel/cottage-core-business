@@ -15,6 +15,7 @@ import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
 import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
 import type { RecipeDraft, RecipeLineDraft, StageDraft, StageUnit } from '../../recipe-draft';
+import { defaultOutputName } from '../../recipe-stages';
 import {
 	recipeWarnings,
 	type RecipeCost,
@@ -113,11 +114,6 @@ function rekey<T>(field: string, fn: () => T): T {
 		if (!(e instanceof ValidationError)) throw e;
 		throw new ValidationError({ [field]: Object.values(e.fields)[0] ?? e.message });
 	}
-}
-
-/** The default name of what a stage stores. ASCII hyphen, per the copy rules. */
-export function defaultOutputName(recipe: string, stage: string, finished: boolean): string {
-	return finished ? recipe : `${recipe} - ${stage}`;
 }
 
 /** A stage's stored item's units: its dimension, display unit and base per batch. */

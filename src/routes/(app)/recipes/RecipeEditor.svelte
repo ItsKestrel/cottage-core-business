@@ -351,28 +351,25 @@
 		return base !== null && per !== null && per > 0 ? base / per : null;
 	}
 
-	/** Rows whose linked recipe shows its own stages: they take stage numbers before theirs. */
+	/** Rows whose linked recipe shows its own stages (its amount can be worked out). */
 	const expands = (l: ItemLine) => linkBatches(l) !== null;
-
 	/**
-	 * Stage numbers in the order the recipe is made, as on the recipe card: a stage's linked
-	 * recipes' stages come first, then the stage.
+	 * A chain: a linked recipe in the first stage, which the recipe starts from. Its stages come
+	 * before this recipe's own and take numbers. A link in a later stage is an ingredient of that
+	 * stage, shown inside it, and takes none.
 	 */
+	const isChain = (l: ItemLine) => expands(l) && l.stage === firstStage();
+
+	/** Stage numbers in the order the recipe is made, as on the recipe card and in Make. */
 	const stageNumbers = $derived.by(() => {
 		let n = 0;
-		const out = new Map<string, number>();
-		for (const st of stages) {
-			for (const l of ingredientLines)
-				if (l.stage === st.key && expands(l)) n += stageCount(linkOf(l)!.stages);
-			out.set(st.key, ++n);
-		}
-		return out;
+		for (const l of ingredientLines) if (isChain(l)) n += stageCount(linkOf(l)!.stages);
+		return new Map(stages.map((st) => [st.key, ++n]));
 	});
 	const numberOf = (key: string) => stageNumbers.get(key) ?? 0;
 	const stageOpts = $derived(stageOptions(stages, stageNumbers));
-	/** A row that starts the recipe with another recipe's chain shows that chain as its badge. */
-	const chainName = (l: ItemLine) =>
-		linkOf(l) && l.stage === firstStage() ? itemNameOf(l) : undefined;
+	/** A chain row shows the chain as its badge, as its chip does in the stage bar. */
+	const chainName = (l: ItemLine) => (isChain(l) ? itemNameOf(l) : undefined);
 
 	function itemNameOf(l: ItemLine): string {
 		if (l.itemId === NEW) return l.newName.trim();
@@ -590,7 +587,10 @@
 	function focusNextField(form: HTMLFormElement, el: HTMLElement) {
 		const fieldEls = [
 			...form.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea')
-		].filter((f) => !(f as HTMLInputElement).disabled && f.getClientRects().length > 0);
+		].filter(
+			// A row's stage badge is skipped: Enter lands on its amount, the first thing to type.
+			(f) => !(f as HTMLInputElement).disabled && f.getClientRects().length > 0 && !f.closest('.sg')
+		);
 		fieldEls[fieldEls.indexOf(el) + 1]?.focus();
 	}
 
@@ -665,6 +665,8 @@
 	/** gridKeys handlers for one section; the action moves focus itself. */
 	const keysFor = (kind: Line['kind'], section: () => Line[]) => ({
 		onAddRow: () => void pushLine(kind),
+		// Past the stage badge, to the amount or description.
+		addCol: 1,
 		onRemoveRow: (row: number) => {
 			const key = section()[row]?.key;
 			if (key) removeLine(key);
@@ -745,6 +747,7 @@
 	/** Steps keys for gridKeys: Enter on the last row's badge adds a step. */
 	const stepKeys = {
 		onAddRow: () => void insertStep(),
+		addCol: 1,
 		onRemoveRow: () => {}
 	};
 
@@ -957,6 +960,8 @@
 		return renumber(built);
 	});
 
+	/** A chain: a link whose stages are numbered, so it comes before the stage that uses it. */
+	const chained = (l: PreviewLink) => l.stages[0]?.number != null;
 	const batchesText = (k: number) => `${formatQty(k)} ${k === 1 ? 'batch' : 'batches'}`;
 
 	/** The header fields' errors, shown under the meta line. */
@@ -1095,7 +1100,7 @@
 					onpick={(v) => pickItem(l, v)}
 				/>
 			</span>
-			{#if link}
+			{#if link && isChain(l)}
 				<span class="inside">
 					({link.ingredientCount}
 					{link.ingredientCount === 1 ? 'ingredient' : 'ingredients'} inside)
@@ -1157,9 +1162,10 @@
 		</button>
 	{/snippet}
 
-	<!-- Grouped view: one stage section, with its linked recipes in dashed boxes before it. -->
+	<!-- Grouped view: one stage section. Chains (numbered links) come before it in dashed boxes;
+	     a link in a later stage sits inside it, after its rows, with its stages unnumbered. -->
 	{#snippet stageBlock(st: PreviewStage, own: boolean)}
-		{#each st.links as link (link.lineKey)}
+		{#each st.links.filter(chained) as link (link.lineKey)}
 			<div class="linked" role="group" aria-label="Linked recipe {link.recipeName}">
 				<div class="lh">
 					<span>
@@ -1170,11 +1176,31 @@
 						Edit in its own recipe &rarr;
 					</a>
 				</div>
-				{#each link.stages as inner (inner.number)}{@render stageBlock(inner, false)}{/each}
+				{#each link.stages as inner, i (i)}{@render stageBlock(inner, false)}{/each}
 			</div>
 		{/each}
-		<h2 class="rc-section-h stage-h"><span>{st.number} &middot; {st.name}</span></h2>
+		{#if st.number !== null}
+			<h2 class="rc-section-h stage-h"><span>{st.number} &middot; {st.name}</span></h2>
+		{:else}
+			<h3 class="rc-section-h stage-h sub"><span>{st.name}</span></h3>
+		{/if}
 		{#if st.lines.length}{@render previewRows(st.lines)}{/if}
+		{#each st.links.filter((l) => !chained(l)) as link (link.lineKey)}
+			<div class="linked nested" role="group" aria-label="Linked recipe {link.recipeName}">
+				<div class="lh">
+					<span>
+						<span aria-hidden="true">&#128279;</span>
+						{link.amountText}
+						{link.unitLabel}
+						{link.itemName} &middot; from on hand, or make it:
+					</span>
+					<a href="/recipes/{link.recipeId}" target="_blank" rel="noopener">
+						Edit in its own recipe &rarr;
+					</a>
+				</div>
+				{#each link.stages as inner, i (i)}{@render stageBlock(inner, false)}{/each}
+			</div>
+		{/each}
 		{#each st.containers as c (c.number)}
 			<h3 class="rc-section-h ctr-h">
 				<span>
@@ -1259,7 +1285,7 @@
 				<div class="stagebar" role="group" aria-label="Stages">
 					<span class="sb-label">Stages:</span>
 					{#each stages as st, i (st.key)}
-						{#each ingredientLines.filter((l) => l.stage === st.key && expands(l)) as l (l.key)}
+						{#each i === 0 ? ingredientLines.filter(isChain) : [] as l (l.key)}
 							<span class="schip link">
 								<span aria-hidden="true">&#128279;</span>
 								{itemNameOf(l)}
@@ -1319,7 +1345,6 @@
 								onclose={closeStage}
 							/>
 						{/if}
-						t
 					{/if}
 				{/key}
 				{#each stageAlerts as a (a.id)}<p role="alert" id={a.id}>{a.text}</p>{/each}
@@ -1359,9 +1384,9 @@
 					{#each ingredientLines as l, n (l.key)}
 						{@const num = ingredientNumber.get(l.key) ?? n + 1}
 						<div class="row" role="group" aria-label="Ingredient {num}" data-grid-row>
+							{@render stageCell(l)}
 							{@render amountUnit(l)}
 							{@render itemCell(l)}
-							{@render stageCell(l)}
 							<div class="c ctr">
 								<ContainerBadge
 									options={ctrOptions}
@@ -1399,6 +1424,7 @@
 			<div class="grid" use:gridKeys={keysFor('extra', () => extraLines)}>
 				{#each extraLines as l, n (l.key)}
 					<div class="row" role="group" aria-label="Extra {n + 1}" data-grid-row>
+						{@render stageCell(l)}
 						<div class="c desc">
 							<input
 								id="line-{l.key}-description"
@@ -1417,7 +1443,6 @@
 								<option value="item">per item</option>
 							</select>
 						</div>
-						{@render stageCell(l)}
 						<div class="c cost">
 							<input
 								aria-label="Cost"
@@ -1657,15 +1682,15 @@
 
 	/* ---- The grid. Each section sets its own columns and areas ---- */
 	.ing {
-		--cols: 4rem 4.75rem minmax(0, 1fr) 6.5rem 2.25rem 4.75rem 2rem;
-		--areas: 'amt unit item sg ctr cost rm' 'err err err err err err err';
+		--cols: 6.5rem 4rem 4.75rem minmax(0, 1fr) 2.25rem 4.75rem 2rem;
+		--areas: 'sg amt unit item ctr cost rm' 'err err err err err err err';
 		/* The add row's text lines up with the Item column, as in the mockup. */
-		--add-col: 3 / -1;
+		--add-col: 4 / -1;
 	}
 	.ext {
-		--cols: minmax(0, 1fr) 6.5rem 6.5rem 6rem 2rem;
-		--areas: 'desc per sg cost rm' 'err err err err err';
-		--add-col: 1 / -1;
+		--cols: 6.5rem minmax(0, 1fr) 6.5rem 6rem 2rem;
+		--areas: 'sg desc per cost rm' 'err err err err err';
+		--add-col: 2 / -1;
 	}
 	.method {
 		--cols: 6.5rem minmax(0, 1fr) 2rem;
@@ -1995,6 +2020,15 @@
 		border-radius: 8px;
 		background: var(--accent-soft);
 	}
+	/* A linked ingredient inside a later stage: indented under the stage's rows (mockup A). */
+	.linked.nested {
+		margin: 4px 0 8px 14px;
+		padding-bottom: 4px;
+	}
+	.by-stage .stage-h.sub {
+		margin: 8px 0 2px;
+		font-size: 0.75rem;
+	}
 	.lh {
 		display: flex;
 		flex-wrap: wrap;
@@ -2074,10 +2108,10 @@
 			--add-col: 1 / -1;
 		}
 		.ing {
-			--areas: 'amt unit' 'item item' 'sg sg' 'ctr cost' 'rm rm' 'err err';
+			--areas: 'sg sg' 'amt unit' 'item item' 'ctr cost' 'rm rm' 'err err';
 		}
 		.ext {
-			--areas: 'desc desc' 'per cost' 'sg sg' 'rm rm' 'err err';
+			--areas: 'sg sg' 'desc desc' 'per cost' 'rm rm' 'err err';
 		}
 		.method {
 			--areas: 'sg sg' 'step step' 'rm rm' 'err err';

@@ -234,6 +234,25 @@ describe('recipe stages: steps, units and the grouped preview', () => {
 		]);
 	});
 
+	it('leaves a link in a later stage unnumbered, inside its stage', () => {
+		const icing = {
+			lineKey: 'i',
+			itemName: 'Royal icing',
+			qty: 200,
+			amountText: '200',
+			unitLabel: 'g',
+			recipeId: 'r',
+			recipeName: 'Royal icing',
+			batches: 1 / 3,
+			stages: [stage('Mix', { steps: ['Whip'] })]
+		};
+		const own = [stage('Bake', { steps: ['Bake'] }), stage('Decorate', { links: [icing] })];
+		expect(stageCount(own)).toBe(2);
+		const out = renumber(own);
+		expect(out.map((s) => s.number)).toEqual([1, 2]);
+		expect(out[1].links[0].stages.map((s) => [s.number, s.stepStart])).toEqual([[null, 1]]);
+	});
+
 	it('scales a linked preview, its containers and nested links', () => {
 		const inner = [stage('Icing', { lines: [line('sugar', 300)] })];
 		const out = scaleStages(

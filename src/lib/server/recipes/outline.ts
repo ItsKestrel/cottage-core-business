@@ -38,8 +38,12 @@ export type OutlineLink = {
 };
 
 export type OutlineStage = {
-	/** Numbers run in render order: a stage's links come first, then the stage. */
-	number: number;
+	/**
+	 * Numbers run in render order: links in a recipe's first stage (a chain it starts from) come
+	 * first, then the stage. A link in a later stage is an ingredient of that stage: its stages
+	 * are shown inside it and are not numbered (null).
+	 */
+	number: number | null;
 	stageId: string;
 	recipeId: string;
 	recipeName: string;
@@ -85,7 +89,8 @@ function stagesOf(
 	recipeId: string,
 	batches: number,
 	upTo: number | undefined,
-	counter: { n: number },
+	/** Null: these stages are inside a later stage's link and take no numbers. */
+	counter: { n: number } | null,
 	path: ReadonlySet<string>
 ): OutlineStage[] {
 	const recipe = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
@@ -97,6 +102,7 @@ function stagesOf(
 		.orderBy(asc(recipeStages.position))
 		.all();
 	const lastPosition = all.at(-1)?.position;
+	const firstPosition = all[0]?.position;
 	const stageRows = all.filter((s) => upTo === undefined || s.position <= upTo);
 	const containers = db
 		.select()
@@ -153,7 +159,14 @@ function stagesOf(
 					recipeId: producer.recipeId,
 					recipeName: name,
 					batches: linkBatches,
-					stages: stagesOf(db, producer.recipeId, linkBatches, producer.position, counter, inner)
+					stages: stagesOf(
+						db,
+						producer.recipeId,
+						linkBatches,
+						producer.position,
+						s.position === firstPosition ? counter : null,
+						inner
+					)
 				});
 				continue;
 			}
@@ -186,8 +199,8 @@ function stagesOf(
 		const basePerBatch = stageBasePerBatch(s, recipe.yieldCount);
 
 		return {
-			// Links render first, so they take their numbers before this stage does.
-			number: ++counter.n,
+			// First-stage links render first, so they take their numbers before this stage does.
+			number: counter ? ++counter.n : null,
 			stageId: s.id,
 			recipeId,
 			recipeName: recipe.name,

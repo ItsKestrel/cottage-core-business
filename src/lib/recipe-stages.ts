@@ -28,7 +28,8 @@ export type PreviewLink = {
 };
 
 export type PreviewStage = {
-	number: number;
+	/** Null for the stages of a link inside a later stage: they take no numbers. */
+	number: number | null;
 	name: string;
 	stores: boolean;
 	finished: boolean;
@@ -51,9 +52,12 @@ export type LinkPreview = {
 	stages: PreviewStage[];
 };
 
-/** How many stage numbers some stages take: each stage, and the stages of its links. */
+/**
+ * How many stage numbers some stages take: each stage, and the stages of the chains linked in
+ * the first stage. Links in later stages are ingredients of their stage and take none.
+ */
 export function stageCount(stages: PreviewStage[]): number {
-	return stages.reduce((n, s) => n + 1 + s.links.reduce((m, l) => m + stageCount(l.stages), 0), 0);
+	return stages.length + (stages[0]?.links ?? []).reduce((n, l) => n + stageCount(l.stages), 0);
 }
 
 const scaleLine = <T extends { qty: number; amountText: string }>(l: T, k: number): T => ({
@@ -77,15 +81,23 @@ export function scaleStages(stages: PreviewStage[], k: number): PreviewStage[] {
 }
 
 /**
- * Numbers stages in the order they render, as the outline does: a stage's links first, then
- * the stage. Steps are numbered on across stages, so each stage gets its `stepStart`.
+ * Numbers stages in the order they render, as the outline does: the chains linked in the first
+ * stage first, then the stages. Links in later stages sit inside their stage, unnumbered, with
+ * their own steps from 1. Steps are numbered on across numbered stages (stepStart).
  */
-export function renumber(stages: PreviewStage[], counter = { stage: 0, step: 0 }): PreviewStage[] {
-	return stages.map((s) => {
-		const links = s.links.map((l) => ({ ...l, stages: renumber(l.stages, counter) }));
-		const stepStart = counter.step + 1;
-		counter.step += s.steps.length;
-		return { ...s, links, number: ++counter.stage, stepStart };
+export function renumber(
+	stages: PreviewStage[],
+	counter: { stage: number; step: number } | null = { stage: 0, step: 0 }
+): PreviewStage[] {
+	const own = counter ?? { stage: 0, step: 0 };
+	return stages.map((s, i) => {
+		const links = s.links.map((l) => ({
+			...l,
+			stages: renumber(l.stages, counter && i === 0 ? counter : null)
+		}));
+		const stepStart = own.step + 1;
+		own.step += s.steps.length;
+		return { ...s, links, number: counter ? ++counter.stage : null, stepStart };
 	});
 }
 
