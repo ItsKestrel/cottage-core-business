@@ -215,6 +215,10 @@ export function recordDerivedMovement(
 		throw new Error(`recordDerivedMovement cannot write ${row.type} rows`);
 	if (!isNum(row.qtyBase) || !isNum(row.occurredAt))
 		throw new ValidationError({ qty: 'Enter a valid number' });
+	if (row.type === 'prep' && !(row.qtyBase < 0))
+		throw new Error('A prep movement must take stock out');
+	if (row.type === 'kit_return' && !(row.qtyBase > 0))
+		throw new Error('A kit return must put stock back');
 	requireItem(db, row.itemId);
 	return insertMovement(db, row);
 }

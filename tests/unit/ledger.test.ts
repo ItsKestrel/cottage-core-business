@@ -622,4 +622,22 @@ describe('cost basis excludes derived rows', () => {
 			})
 		).toThrow();
 	});
+
+	it('recordDerivedMovement refuses a prep that adds or a kit return that removes', () => {
+		const row = (type: 'prep' | 'kit_return', qtyBase: number) => () =>
+			recordDerivedMovement(db, {
+				itemId: flourId,
+				type,
+				qtyBase,
+				unitCostCents: 0.5,
+				occurredAt: T,
+				createdBy: null
+			});
+		expect(row('prep', 10)).toThrow();
+		expect(row('prep', 0)).toThrow();
+		expect(row('kit_return', -10)).toThrow();
+		expect(row('kit_return', 0)).toThrow();
+		expect(row('prep', -10)).not.toThrow();
+		expect(row('kit_return', 10)).not.toThrow();
+	});
 });
