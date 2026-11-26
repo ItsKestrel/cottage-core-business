@@ -27,6 +27,7 @@ import {
 	type ItemKind
 } from '../inventory/items';
 import { recordPurchase, voidPurchases } from '../inventory/ledger';
+import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 import { categoryForKind } from './categories';
 import { findOrCreatePayee, type Payee } from './payees';
 import { copyReceipt, sniffReceipt, writeReceipt } from './receipts';
@@ -321,7 +322,7 @@ export function recordExpense(
 	db: AppDb,
 	input: ExpenseInput,
 	opts: { timeZone: string; now?: number; receiptsDir: string }
-): { id: string } {
+): { id: string; cascade: CascadeResult } {
 	const now = opts.now ?? Date.now();
 	const errors: Record<string, string> = {};
 
@@ -429,9 +430,16 @@ export function recordExpense(
 
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
+		// Items whose later kits and batches need re-costing, and the earliest date involved.
+		const costed = new Set<string>();
+		let costedFrom = occurredAt;
 		// Void the original first, so its purchase rows are gone before the new ones go in.
-		if (input.replaces && !voidIn(t, input.replaces.id, replaceReason, now))
-			throw new ValidationError({ replaces: 'This expense was already voided' });
+		if (input.replaces) {
+			const voided = voidIn(t, input.replaces.id, replaceReason, now);
+			if (!voided) throw new ValidationError({ replaces: 'This expense was already voided' });
+			for (const itemId of voided.itemIds) costed.add(itemId);
+			if (voided.itemIds.length) costedFrom = Math.min(costedFrom, voided.occurredAt);
+		}
 		const payee = findOrCreatePayee(t, payeeName);
 
 		const resolved = ready.map((line, i) => {
@@ -508,16 +516,23 @@ export function recordExpense(
 				})
 				.run();
 			if (line.stock && itemId && qtyBase !== null) {
-				recordPurchase(t, {
-					itemId,
-					qtyBase,
-					totalCents: allocatedCents,
-					occurredAt,
-					userId: input.userId,
-					expenseLineId: lineId
-				});
+				recordPurchase(
+					t,
+					{
+						itemId,
+						qtyBase,
+						totalCents: allocatedCents,
+						occurredAt,
+						userId: input.userId,
+						expenseLineId: lineId
+					},
+					{ cascade: false }
+				);
+				costed.add(itemId);
 			}
 		});
+		// Once for the whole save, so a correction counts only what really changed.
+		const cascade = cascadeCosts(t, [...costed], costedFrom);
 
 		// Last, so a failed write rolls back everything above.
 		let stored: { file: string; mime: string } | null = null;
@@ -533,37 +548,59 @@ export function recordExpense(
 				.where(eq(expenses.id, id))
 				.run();
 		}
-		return { id };
+		return { id, cascade };
 	});
 }
 
-/** Voids the expense and its purchase rows inside the caller's transaction; false if it was already voided. */
-function voidIn(t: AppDb, id: string, reason: string, now: number): boolean {
+/**
+ * Voids the expense and its purchase rows inside the caller's transaction, without re-costing;
+ * returns the items it bought and its date, or null if it was already voided.
+ */
+function voidIn(
+	t: AppDb,
+	id: string,
+	reason: string,
+	now: number
+): { itemIds: string[]; occurredAt: number } | null {
 	const row = t
-		.select({ voidedAt: expenses.voidedAt })
+		.select({ voidedAt: expenses.voidedAt, occurredAt: expenses.occurredAt })
 		.from(expenses)
 		.where(eq(expenses.id, id))
 		.get();
 	if (!row) throw new ValidationError({ expense: 'Expense not found' });
-	if (row.voidedAt !== null) return false;
+	if (row.voidedAt !== null) return null;
 	t.update(expenses)
 		.set({ voidedAt: now, voidReason: reason.trim() })
 		.where(eq(expenses.id, id))
 		.run();
-	const lineIds = t
-		.select({ id: expenseLines.id })
+	const lines = t
+		.select({ id: expenseLines.id, itemId: expenseLines.itemId })
 		.from(expenseLines)
 		.where(eq(expenseLines.expenseId, id))
-		.all()
-		.map((l) => l.id);
-	voidPurchases(t, lineIds, reason, now);
-	return true;
+		.all();
+	voidPurchases(
+		t,
+		lines.map((l) => l.id),
+		reason,
+		now,
+		{ cascade: false }
+	);
+	const itemIds = [...new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
+	return { itemIds, occurredAt: row.occurredAt };
 }
 
-export function voidExpense(db: AppDb, id: string, reason: string, now: number): void {
+export function voidExpense(
+	db: AppDb,
+	id: string,
+	reason: string,
+	now: number
+): { cascade: CascadeResult } {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	db.transaction((tx) => {
-		voidIn(tx as unknown as AppDb, id, reason, now);
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const voided = voidIn(t, id, reason, now);
+		if (!voided) return { cascade: { kits: 0, batches: 0 } };
+		return { cascade: cascadeCosts(t, voided.itemIds, voided.occurredAt) };
 	});
 }
 

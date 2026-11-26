@@ -9,6 +9,10 @@
 		(form && 'action' in form && form.action === action && 'fields' in form
 			? (form.fields as Record<string, string>)
 			: {}) as Record<string, string>;
+	// After a save or void that re-costed later kits and batches.
+	const recosted = $derived(
+		form && 'recosted' in form ? (form.recosted as string | null) : data.recosted
+	);
 	const kept = (action: string) =>
 		form && 'action' in form && form.action === action && 'values' in form
 			? ((form.values as Record<string, string>).reason ?? '')
@@ -26,6 +30,7 @@
 <h1>{data.payeeName}</h1>
 
 {#if data.voided}<p role="status"><strong>Voided: {data.voidReason}</strong></p>{/if}
+{#if recosted}<p role="status">{recosted}</p>{/if}
 
 <dl>
 	<dt>Date</dt>

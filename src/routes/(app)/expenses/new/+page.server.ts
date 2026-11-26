@@ -274,17 +274,19 @@ export const actions: Actions = {
 
 		const db = getDb();
 		const s = getSettings(db);
-		let id: string;
+		let saved: ReturnType<typeof recordExpense>;
 		try {
 			// Any money that failed to parse is NaN here, so this throws rather than saves.
-			id = recordExpense(db, input, {
+			saved = recordExpense(db, input, {
 				timeZone: s?.timezone ?? 'UTC',
 				receiptsDir: receiptsDir()
-			}).id;
+			});
 		} catch (e) {
 			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
 			throw e;
 		}
-		redirect(303, `/expenses/${id}?saved=1`);
+		const { kits, batches } = saved.cascade;
+		const recosted = kits + batches > 0 ? `&kits=${kits}&batches=${batches}` : '';
+		redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
 	}
 };

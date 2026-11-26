@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, settings, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
+import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 
 export type MovementType =
 	'opening' | 'adjustment' | 'cost_override' | 'purchase' | 'prep' | 'kit_return' | 'batch';
@@ -42,7 +43,11 @@ export type Movement = LedgerEntry & {
 	voidReason: string | null;
 };
 
+/** A movement that fed the average cost, with the kits and batches it re-costed. */
+export type CostedMovement = Movement & { cascade: CascadeResult };
+
 const EPSILON = 1e-9;
+const NO_CHANGE: CascadeResult = { kits: 0, batches: 0 };
 
 function compareEntries(a: LedgerEntry, b: LedgerEntry): number {
 	return (
@@ -196,6 +201,12 @@ function insertMovement(
 	return toMovement(db.select().from(stockMovements).where(eq(stockMovements.id, id)).get()!);
 }
 
+/** Inserts a purchase-like row and re-costs the kits and batches dated on or after it. */
+function withCascade(db: AppDb, row: Parameters<typeof insertMovement>[1]): CostedMovement {
+	const m = insertMovement(db, row);
+	return { ...m, cascade: cascadeCosts(db, [m.itemId], m.occurredAt) };
+}
+
 /** Stock rows written by prep kits and batches. Never part of the cost basis. */
 export function recordDerivedMovement(
 	db: AppDb,
@@ -233,7 +244,7 @@ export function recordOpening(
 		userId: string | null;
 		note?: string;
 	}
-): Movement {
+): CostedMovement {
 	const errors: Record<string, string> = {};
 	if (!(isNum(input.qtyBase) && input.qtyBase > 0)) errors.qty = 'Quantity must be greater than 0';
 	if (!(isNum(input.unitCostCents) && input.unitCostCents >= 0))
@@ -243,7 +254,7 @@ export function recordOpening(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		requireItem(t, input.itemId);
-		return insertMovement(t, {
+		return withCascade(t, {
 			itemId: input.itemId,
 			type: 'opening',
 			qtyBase: input.qtyBase,
@@ -255,7 +266,10 @@ export function recordOpening(
 	});
 }
 
-/** Stock bought on an expense line. Runs inside the caller's transaction. */
+/**
+ * Stock bought on an expense line. Runs inside the caller's transaction. Re-costs later kits and
+ * batches unless `cascade: false`, for a caller that writes several rows and cascades once.
+ */
 export function recordPurchase(
 	db: AppDb,
 	input: {
@@ -265,8 +279,9 @@ export function recordPurchase(
 		occurredAt: number;
 		userId: string | null;
 		expenseLineId: string;
-	}
-): Movement {
+	},
+	opts: { cascade?: boolean } = {}
+): CostedMovement {
 	const errors: Record<string, string> = {};
 	if (!(isNum(input.qtyBase) && input.qtyBase > 0)) errors.qty = 'Quantity must be greater than 0';
 	if (!(isNum(input.totalCents) && input.totalCents >= 0))
@@ -274,15 +289,17 @@ export function recordPurchase(
 	if (!isNum(input.occurredAt)) errors.occurredAt = 'Enter a valid date';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	requireItem(db, input.itemId);
-	return insertMovement(db, {
+	const row = {
 		itemId: input.itemId,
-		type: 'purchase',
+		type: 'purchase' as const,
 		qtyBase: input.qtyBase,
 		unitCostCents: input.totalCents / input.qtyBase,
 		occurredAt: input.occurredAt,
 		createdBy: input.userId,
 		expenseLineId: input.expenseLineId
-	});
+	};
+	if (opts.cascade === false) return { ...insertMovement(db, row), cascade: NO_CHANGE };
+	return withCascade(db, row);
 }
 
 export function overrideAverageCost(
@@ -294,7 +311,7 @@ export function overrideAverageCost(
 		userId: string | null;
 		note?: string;
 	}
-): Movement {
+): CostedMovement {
 	const errors: Record<string, string> = {};
 	if (!(isNum(input.unitCostCents) && input.unitCostCents >= 0))
 		errors.unitCost = 'Cost must be 0 or more';
@@ -303,7 +320,7 @@ export function overrideAverageCost(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		requireItem(t, input.itemId);
-		return insertMovement(t, {
+		return withCascade(t, {
 			itemId: input.itemId,
 			type: 'cost_override',
 			qtyBase: 0,
@@ -357,9 +374,10 @@ export function recordCount(
 	});
 }
 
-export function voidMovement(db: AppDb, id: string, reason: string, now: number): void {
+/** Voids one row; a purchase-like row re-costs the kits and batches dated on or after it. */
+export function voidMovement(db: AppDb, id: string, reason: string, now: number): CascadeResult {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	db.transaction((tx) => {
+	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const row = t.select().from(stockMovements).where(eq(stockMovements.id, id)).get();
 		if (!row) throw new ValidationError({ movement: 'Entry not found' });
@@ -367,34 +385,48 @@ export function voidMovement(db: AppDb, id: string, reason: string, now: number)
 			throw new ValidationError({
 				movement: 'This came from an expense - void the expense instead'
 			});
-		if (row.voidedAt !== null) return;
+		if (row.voidedAt !== null) return NO_CHANGE;
 		t.update(stockMovements)
 			.set({ voidedAt: now, voidReason: reason.trim() })
 			.where(eq(stockMovements.id, id))
 			.run();
 		recomputeItem(t, row.itemId);
+		return COST_BASIS_TYPES.includes(row.type)
+			? cascadeCosts(t, [row.itemId], row.occurredAt)
+			: NO_CHANGE;
 	});
 }
 
-/** Voids the purchase rows of these expense lines, recomputing each affected item once. */
+/**
+ * Voids the purchase rows of these expense lines, recomputing each affected item once, then
+ * re-costs later kits and batches unless `cascade: false` (the caller cascades once).
+ */
 export function voidPurchases(
 	db: AppDb,
 	expenseLineIds: string[],
 	reason: string,
-	now: number
-): void {
+	now: number,
+	opts: { cascade?: boolean } = {}
+): CascadeResult {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	if (expenseLineIds.length === 0) return;
-	db.transaction((tx) => {
+	if (expenseLineIds.length === 0) return NO_CHANGE;
+	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const live = and(
 			inArray(stockMovements.expenseLineId, expenseLineIds),
 			isNull(stockMovements.voidedAt)
 		);
-		const rows = t.select({ itemId: stockMovements.itemId }).from(stockMovements).where(live).all();
-		if (rows.length === 0) return;
+		const rows = t
+			.select({ itemId: stockMovements.itemId, at: stockMovements.occurredAt })
+			.from(stockMovements)
+			.where(live)
+			.all();
+		if (rows.length === 0) return NO_CHANGE;
 		t.update(stockMovements).set({ voidedAt: now, voidReason: reason.trim() }).where(live).run();
-		for (const itemId of new Set(rows.map((r) => r.itemId))) recomputeItem(t, itemId);
+		const itemIds = [...new Set(rows.map((r) => r.itemId))];
+		for (const itemId of itemIds) recomputeItem(t, itemId);
+		if (opts.cascade === false) return NO_CHANGE;
+		return cascadeCosts(t, itemIds, Math.min(...rows.map((r) => r.at)));
 	});
 }
 

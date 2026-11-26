@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
+	import { toast } from '../../../../lib/toast.svelte';
 	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
 	import type { PageProps } from './$types';
 
@@ -13,6 +14,12 @@
 	];
 	const unitsByDimension = (d: Dimension) =>
 		(Object.keys(UNITS) as UnitId[]).filter((u) => UNITS[u].dimension === d);
+
+	// A backdated opening, a set cost or a void that re-costed later kits and batches.
+	$effect(() => {
+		if (form && 'recosted' in form && typeof form.recosted === 'string')
+			toast.show({ message: form.recosted, tone: 'info' });
+	});
 
 	// Errors show only next to the form that produced them.
 	const errs = (action: string) =>

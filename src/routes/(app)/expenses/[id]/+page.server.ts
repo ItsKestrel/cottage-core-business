@@ -4,12 +4,19 @@ import { ValidationError } from '../../../../lib/server/errors';
 import { getExpense, voidExpense } from '../../../../lib/server/expenses/expenses';
 import { str } from '../../../../lib/server/inventory/form';
 import { getSettings } from '../../../../lib/server/settings';
+import { cascadeMessage } from '../../../../lib/cascade-message';
 import { ymdText } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOCALE = 'en-US';
 const INLINE_IMAGES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** A whole count from the query string, or 0. */
+function count(url: URL, key: string): number {
+	const n = Number(url.searchParams.get(key) ?? 0);
+	return Number.isInteger(n) && n > 0 ? n : 0;
+}
 
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
@@ -20,6 +27,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 	return {
 		id: e.id,
 		saved: url.searchParams.get('saved') === '1',
+		recosted: cascadeMessage({ kits: count(url, 'kits'), batches: count(url, 'batches') }),
 		date: ymdText(e.spentOn),
 		payeeName: e.payee.name,
 		paymentMethod: e.paymentMethod,
@@ -56,13 +64,14 @@ export const actions: Actions = {
 		const data = await request.formData();
 		if (!getExpense(getDb(), params.id)) error(404, 'Expense not found');
 		const reason = str(data, 'reason');
+		let recosted: string | null;
 		try {
-			voidExpense(getDb(), params.id, reason, Date.now());
+			recosted = cascadeMessage(voidExpense(getDb(), params.id, reason, Date.now()).cascade);
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void', fields: e.fields, values: { reason } });
 			throw e;
 		}
-		return { action: 'void', ok: true };
+		return { action: 'void', ok: true, recosted };
 	}
 };

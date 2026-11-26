@@ -276,3 +276,35 @@ test('a recipe and batches picked before Record batch is live are kept', async (
 	await page.getByRole('button', { name: 'Next' }).click();
 	await expect(page.getByLabel('How many came out?')).toHaveValue('72');
 });
+
+test('correcting an old expense says how many costs changed', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	// Two days back: before the kits and batches recorded above.
+	const before = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+	await page.goto('/expenses/new');
+	await page.getByLabel('Date').fill(before);
+	await page.getByLabel('Amount').fill('90.00');
+	await page.getByLabel('Paid to').fill('Mill');
+	await page.getByLabel('Paid to').blur();
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await page
+		.getByRole('combobox', { name: 'Item', exact: true })
+		.selectOption({ label: 'Flour, all-purpose' });
+	await page.getByLabel('How many').fill('1');
+	await page.getByLabel('Price each').fill('90.00');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.getByRole('status').filter({ hasText: 'This changed' })).toHaveText(
+		/This changed costs for \d+ prep kits? and \d+ batch(es)?/
+	);
+
+	// Voiding it puts the costs back, says so, and keeps later expense totals as they were.
+	await page.getByText('Void this expense').click();
+	await page.getByLabel('Reason').fill('Test');
+	await page.getByRole('button', { name: 'Void', exact: true }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'This changed' })).toHaveText(
+		/This changed costs for \d+ prep kits? and \d+ batch(es)?/
+	);
+	await expect(page.getByText('Voided: Test')).toBeVisible();
+});

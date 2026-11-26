@@ -33,6 +33,7 @@ import {
 	detachBarcode
 } from '../../../../lib/server/inventory/barcodes';
 import { displayBarcode } from '../../../../lib/barcodes';
+import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
 import {
 	UNITS,
@@ -290,28 +291,31 @@ export const actions: Actions = {
 		}
 		const qtyBase = toBase(qty ?? 0, unit, item);
 		if (Object.keys(errors).length) throw new ValidationError(errors);
-		recordOpening(getDb(), {
+		const { cascade } = recordOpening(getDb(), {
 			itemId: params.id,
 			qtyBase,
 			unitCostCents: perBase,
 			occurredAt,
 			userId: locals.user?.id ?? null
 		});
+		return { action: 'opening', ok: true, recosted: cascadeMessage(cascade) };
 	}),
 
 	setCost: handler('setCost', ({ params, locals }, data, item) => {
-		overrideAverageCost(getDb(), {
+		const { cascade } = overrideAverageCost(getDb(), {
 			itemId: params.id,
 			unitCostCents: centsPerBase(str(data, 'cost'), item.displayUnit, item),
 			occurredAt: Date.now(),
 			userId: locals.user?.id ?? null
 		});
+		return { action: 'setCost', ok: true, recosted: cascadeMessage(cascade) };
 	}),
 
 	void: handler('void', ({ params }, data) => {
 		const id = str(data, 'id');
 		if (!listMovements(getDb(), params.id, { includeVoided: true }).some((m) => m.id === id))
 			throw new ValidationError({ id: 'Not found' });
-		voidMovement(getDb(), id, str(data, 'reason'), Date.now());
+		const cascade = voidMovement(getDb(), id, str(data, 'reason'), Date.now());
+		return { action: 'void', ok: true, recosted: cascadeMessage(cascade) };
 	})
 };
