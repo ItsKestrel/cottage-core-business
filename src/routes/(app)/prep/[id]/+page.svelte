@@ -4,6 +4,10 @@
 
 	let { data, form }: PageProps = $props();
 	const kit = $derived(data.kit);
+	// svelte-ignore state_referenced_locally
+	let tossReason = $state(form?.action === 'toss' ? form.reason : '');
+	// svelte-ignore state_referenced_locally
+	let voidReason = $state(form?.action === 'void' ? form.reason : '');
 	const err = (action: 'return' | 'toss' | 'void') =>
 		form?.action === action ? form.fields : undefined;
 </script>
@@ -63,7 +67,7 @@
 	>
 		<label>
 			Reason (optional)
-			<input name="reason" value={form?.action === 'toss' ? form.reason : ''} autocomplete="off" />
+			<input name="reason" bind:value={tossReason} autocomplete="off" />
 		</label>
 		<button type="submit">Toss</button>
 	</form>
@@ -77,7 +81,7 @@
 	>
 		<label>
 			Reason
-			<input name="reason" value={form?.action === 'void' ? form.reason : ''} autocomplete="off" />
+			<input name="reason" bind:value={voidReason} autocomplete="off" />
 		</label>
 		{#if err('void')?.reason}<p role="alert">{err('void')?.reason}</p>{/if}
 		<button type="submit">Void</button>

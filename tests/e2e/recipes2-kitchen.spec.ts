@@ -26,6 +26,17 @@ test('prep two batches of cookies and see them waiting', async ({ page }) => {
 	await expect(sheet.getByRole('heading', { name: '1: Dry mix' })).toHaveCount(2);
 	await expect(sheet.getByText('500 g Flour, all-purpose')).toHaveCount(2);
 
+	// Typing slowly keeps every digit and the focus, and the sheet follows.
+	const batches = page.getByLabel('Batches', { exact: true });
+	await batches.fill('');
+	await batches.pressSequentially('12', { delay: 700 });
+	await expect(batches).toHaveValue('12');
+	await expect(batches).toBeFocused();
+	await expect(page.getByRole('heading', { name: 'Batch 12' })).toBeVisible();
+	await expect(batches).toBeFocused();
+	await batches.fill('2');
+	await expect(page.getByRole('heading', { name: 'Batch 12' })).toHaveCount(0);
+
 	await page.getByLabel('Combine batches into one set').check();
 	await expect(page.getByRole('heading', { name: 'All 2 batches' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Batch 1' })).toHaveCount(0);
@@ -38,8 +49,8 @@ test('prep two batches of cookies and see them waiting', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Batch 2' })).toBeVisible();
 	await page.getByRole('button', { name: 'Mark prepped' }).click();
 
-	await expect(page).toHaveURL(/\/prep(\?prepped=2)?$/);
 	await expect(page.getByText('Prepped 2 kits')).toBeVisible();
+	await expect(page).toHaveURL(/\/prep$/);
 	await expect(page.locator('ul.kits li')).toHaveCount(2);
 
 	await page.goto('/');
@@ -70,4 +81,29 @@ test('a leftover kit can be returned or tossed', async ({ page }) => {
 	await expect(page).toHaveURL(/\/prep\?done=1$/);
 	await expect(page.locator('ul.kits li')).toHaveCount(1);
 	await expect(page.locator('ul.kits li').first()).toContainText('Returned');
+});
+
+test('Enter before the page is live shows the sheet and prepares nothing', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/prep');
+	const waiting = await page.locator('ul.kits li').count();
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/_app/**/*.js', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto('/prep/new', { waitUntil: 'domcontentloaded' });
+	await page.getByLabel('Recipe').selectOption({ label: 'Chocolate chip cookies' });
+	const batches = page.getByLabel('Batches', { exact: true });
+	await batches.fill('2');
+	await batches.press('Enter');
+	await expect(page).toHaveURL(/\/prep\/new\?/);
+	await expect(page).toHaveURL(/batches=2/);
+	await expect(page.getByRole('heading', { name: 'Batch 2' })).toBeVisible();
+	release();
+	await page.waitForLoadState('networkidle');
+	await page.unroute('**/_app/**/*.js');
+	await page.goto('/prep');
+	await expect(page.locator('ul.kits li')).toHaveCount(waiting);
 });

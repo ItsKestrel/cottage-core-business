@@ -322,6 +322,8 @@ describe('prep kits', () => {
 		const kit = getKit(db, id)!;
 		expect(kit.costIncomplete).toBe(true);
 		expect(kit.warnings).toEqual(['Cocoa: no cost yet']);
+		const [combined] = prep({ batches: 2, combined: true });
+		expect(getKit(db, combined)!.warnings).toEqual(['Cocoa: no cost yet']);
 	});
 
 	it('returning or tossing before the prep date is refused', () => {

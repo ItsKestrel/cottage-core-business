@@ -18,6 +18,7 @@
 	// Picking before the page is live would not redraw the sheet; tests wait for this.
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
+	let suppress = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	function query() {
@@ -29,9 +30,22 @@
 		return q.toString();
 	}
 
+	function cancelPending() {
+		clearTimeout(timer);
+		suppress = true;
+	}
+
+	// After a failed save, make the URL (and so the sheet) match the posted fields.
+	onMount(() => {
+		if (!form?.values) return;
+		const q = query();
+		if (q !== page.url.searchParams.toString()) goto(`?${q}`, { replace: true, reset: false });
+	});
+
 	/** Redraws the sheet from the URL without moving focus or losing what is typed. */
 	function refresh() {
 		clearTimeout(timer);
+		if (suppress) return;
 		const q = query();
 		if (q === page.url.searchParams.toString()) return;
 		goto(`?${q}`, { replace: true, reset: false });
@@ -63,6 +77,8 @@
 	onchange={refresh}
 	{onkeydown}
 >
+	<!-- First submit button: Enter before the page is live (or without scripts) redraws the sheet. -->
+	<button type="submit" class="show" class:live={hydrated}>Show prep sheet</button>
 	<label>
 		Recipe
 		<select name="recipe" bind:value={recipe}>
@@ -140,6 +156,9 @@
 		form="prepform"
 		formmethod="post"
 		formaction={page.url.pathname + page.url.search}
+		onpointerdown={cancelPending}
+		onclick={cancelPending}
+		onblur={() => (suppress = false)}
 	>
 		Mark prepped
 	</button>
@@ -150,6 +169,9 @@
 	form,
 	.sheet {
 		max-width: 32rem;
+	}
+	.show.live {
+		display: none;
 	}
 	.check {
 		display: flex;

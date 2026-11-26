@@ -10,11 +10,14 @@ export const STATUS_TEXT: Record<KitStatus, string> = {
 
 export const batchesText = (n: number) => `${n} ${n === 1 ? 'batch' : 'batches'}`;
 
+export const weekdayText = (ms: number, timeZone: string) =>
+	new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(new Date(ms));
+
 /** "Wed, Nov 25" in the business time zone. */
-export function dayText(ms: number, timeZone: string, weekday: 'short' | 'long' = 'short') {
+export function dayText(ms: number, timeZone: string) {
 	return new Intl.DateTimeFormat('en-US', {
 		timeZone,
-		weekday,
+		weekday: 'short',
 		month: 'short',
 		day: 'numeric'
 	}).format(new Date(ms));

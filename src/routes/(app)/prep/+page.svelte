@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { toast } from '../../../lib/toast.svelte';
@@ -16,7 +16,7 @@
 		});
 		const url = new URL(page.url.href);
 		url.searchParams.delete('prepped');
-		replaceState(url, page.state);
+		goto(url, { state: page.state, shallow: true, replace: true });
 	});
 </script>
 

@@ -331,7 +331,7 @@ export function getKit(db: AppDb, id: string): KitDetail | null {
 	return {
 		...summaryOf(r),
 		containers,
-		warnings: lines.flatMap((l) => (l.line.warning ? [l.line.warning] : []))
+		warnings: [...new Set(lines.flatMap((l) => (l.line.warning ? [l.line.warning] : [])))]
 	};
 }
 
