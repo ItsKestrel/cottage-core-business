@@ -393,8 +393,15 @@ export function returnKitLot(
 		if (!row.kit) throw new ValidationError({ lot: 'Only a prep kit can be returned' });
 		if (!row.sessionId) throw new ValidationError({ lot: 'This kit has no prep record to return' });
 		const at = notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
-		const share = row.madeBase > 0 ? row.remainingBase / row.madeBase : 0;
 		const sessionId = row.sessionId;
+		// Separate kit sets share one session: each returns its part of the session's lines.
+		const setMade = t
+			.select({ madeBase: lots.madeBase })
+			.from(lots)
+			.where(and(eq(lots.sessionId, sessionId), eq(lots.itemId, row.itemId), isNull(lots.voidedAt)))
+			.all()
+			.reduce((s, l) => s + l.madeBase, 0);
+		const share = setMade > 0 ? row.remainingBase / setMade : 0;
 		const session = t
 			.select({ stopStageId: makeSessions.stopStageId })
 			.from(makeSessions)

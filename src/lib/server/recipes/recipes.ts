@@ -612,10 +612,11 @@ function saveOutput(
 			nameKey: nameKey(name),
 			kind: 'made',
 			archivedAt: null,
-			countLabel: s.countLabel,
+			// Open lots under the old setup keep its count label too, so new lots read the same.
 			...(keepSetup
 				? {}
 				: {
+						countLabel: s.countLabel,
 						dimension: u.dimension,
 						displayUnit: u.displayUnit,
 						basePerBatch: u.dimension === 'batch' ? 1 : u.basePerBatch
