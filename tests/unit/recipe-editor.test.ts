@@ -1,8 +1,20 @@
 import {
 	containerOptions,
 	errorsByKey,
+	stageInUse,
+	stageOptions,
 	unitTypeahead
 } from '../../src/routes/(app)/recipes/RecipeEditor.svelte';
+import {
+	inUnit,
+	plural,
+	renumber,
+	scaleStages,
+	splitSteps,
+	stageChipLabel,
+	stageCount,
+	type PreviewStage
+} from '../../src/lib/recipe-stages';
 
 describe('recipe editor errorsByKey', () => {
 	it('puts an error after a skipped blank line on its own line', () => {
@@ -26,7 +38,7 @@ describe('recipe editor errorsByKey', () => {
 });
 
 describe('recipe editor containerOptions', () => {
-	it('numbers each container, then during baking, then a new one', () => {
+	it('numbers each container, then no container, then a new one', () => {
 		expect(
 			containerOptions([
 				{ key: 'a', name: 'Dry mix' },
@@ -35,13 +47,13 @@ describe('recipe editor containerOptions', () => {
 		).toEqual([
 			{ value: 'a', label: '1: Dry mix', number: 1 },
 			{ value: 'b', label: '2', number: 2 },
-			{ value: '', label: 'During baking', kind: 'oven' },
+			{ value: '', label: 'No container', kind: 'none' },
 			{ value: '__new', label: 'New container...', kind: 'new' }
 		]);
 	});
 
-	it('offers during baking and a new one when there are no containers', () => {
-		expect(containerOptions([]).map((o) => o.label)).toEqual(['During baking', 'New container...']);
+	it('offers no container and a new one when there are no containers', () => {
+		expect(containerOptions([]).map((o) => o.label)).toEqual(['No container', 'New container...']);
 	});
 });
 
@@ -77,5 +89,179 @@ describe('recipe editor unitTypeahead', () => {
 	it('returns null when nothing matches', () => {
 		expect(unitTypeahead('x', units)).toBeNull();
 		expect(unitTypeahead('', units)).toBeNull();
+	});
+});
+
+describe('recipe editor stage badge', () => {
+	it('labels each stage by its number, then offers a new one', () => {
+		const numbers = new Map([
+			['a', 3],
+			['b', 4]
+		]);
+		expect(
+			stageOptions(
+				[
+					{ key: 'a', name: 'Roll & cut' },
+					{ key: 'b', name: ' ' }
+				],
+				numbers
+			)
+		).toEqual([
+			{ value: 'a', label: '3 Roll & cut', number: 3 },
+			{ value: 'b', label: '4 Unnamed', number: 4 },
+			{ value: '__new', label: 'New stage...', kind: 'new' }
+		]);
+	});
+
+	it('chip text says whether the stage stores or is finished', () => {
+		expect(stageChipLabel(1, 'Prep', false, false)).toBe('1 Prep');
+		expect(stageChipLabel(3, 'Roll & cut', true, false)).toBe('3 Roll & cut · stores');
+		expect(stageChipLabel(5, 'Decorate', true, true)).toBe('5 Decorate · finished');
+	});
+});
+
+describe('recipe editor stageInUse', () => {
+	const ing = (stage: string, amount: string, itemId = '') => ({
+		key: `k${stage}${amount}`,
+		kind: 'ingredient' as const,
+		itemId,
+		newName: '',
+		amount,
+		unit: 'g',
+		container: '',
+		stage
+	});
+
+	it('counts filled rows and steps, not blank ones', () => {
+		expect(stageInUse('a', [ing('a', '')], [{ stage: 'a', text: '  ' }])).toBe(false);
+		expect(stageInUse('a', [ing('a', '2')], [])).toBe(true);
+		expect(stageInUse('a', [ing('a', '', 'flour')], [])).toBe(true);
+		expect(stageInUse('a', [ing('b', '2')], [{ stage: 'a', text: 'Mix' }])).toBe(true);
+		expect(
+			stageInUse(
+				'a',
+				[
+					{
+						key: 'x',
+						kind: 'extra',
+						description: 'Gas',
+						cost: '',
+						per: 'batch',
+						stage: 'a'
+					}
+				],
+				[]
+			)
+		).toBe(true);
+	});
+});
+
+describe('recipe stages: steps, units and the grouped preview', () => {
+	it('splits pasted text into steps, dropping list numbers, bullets and blank lines', () => {
+		expect(splitSteps('1. Cream butter\n2) Add flour\r\n\n  - Chill\n* Bake\n10. Cool')).toEqual([
+			'Cream butter',
+			'Add flour',
+			'Chill',
+			'Bake',
+			'Cool'
+		]);
+		expect(splitSteps('One step')).toEqual(['One step']);
+	});
+
+	it('says what a stage is counted in', () => {
+		expect(inUnit('batch')).toBe('in batches');
+		expect(inUnit('cookie')).toBe('in cookies');
+		expect(inUnit('g')).toBe('in g');
+		expect(inUnit('cup')).toBe('in cup');
+		expect(plural('loaf')).toBe('loafs');
+		expect(plural('patty')).toBe('patties');
+		expect(plural('box')).toBe('boxes');
+		expect(plural('items')).toBe('items');
+	});
+
+	const line = (key: string, qty: number) => ({
+		key,
+		itemName: key,
+		qty,
+		amountText: String(qty),
+		unitLabel: 'g',
+		warning: null
+	});
+	const stage = (name: string, over: Partial<PreviewStage> = {}): PreviewStage => ({
+		number: 0,
+		name,
+		stores: false,
+		finished: false,
+		output: null,
+		containers: [],
+		lines: [],
+		steps: [],
+		links: [],
+		...over
+	});
+
+	it('numbers linked stages before the stage that uses them, and steps on across stages', () => {
+		const dough = [stage('Prep', { steps: ['Sift'] }), stage('Mix', { steps: ['Cream', 'Beat'] })];
+		const own = [
+			stage('Roll', {
+				steps: ['Roll'],
+				links: [
+					{
+						lineKey: 'l',
+						itemName: 'Dough',
+						qty: 1,
+						amountText: '1',
+						unitLabel: 'batch',
+						recipeId: 'r',
+						recipeName: 'Dough',
+						batches: 1,
+						stages: dough
+					}
+				]
+			}),
+			stage('Bake', { steps: ['Bake'] })
+		];
+		expect(stageCount(dough)).toBe(2);
+		expect(stageCount(own)).toBe(4);
+		const out = renumber(own);
+		expect(out.map((s) => [s.number, s.name, s.stepStart])).toEqual([
+			[3, 'Roll', 4],
+			[4, 'Bake', 5]
+		]);
+		expect(out[0].links[0].stages.map((s) => [s.number, s.name, s.stepStart])).toEqual([
+			[1, 'Prep', 1],
+			[2, 'Mix', 2]
+		]);
+	});
+
+	it('scales a linked preview, its containers and nested links', () => {
+		const inner = [stage('Icing', { lines: [line('sugar', 300)] })];
+		const out = scaleStages(
+			[
+				stage('Prep', {
+					lines: [line('flour', 500)],
+					containers: [{ number: 1, name: 'Dry', lines: [line('salt', 3)] }],
+					links: [
+						{
+							lineKey: 'l',
+							itemName: 'Icing',
+							qty: 200,
+							amountText: '200',
+							unitLabel: 'g',
+							recipeId: 'r',
+							recipeName: 'Icing',
+							batches: 1 / 3,
+							stages: inner
+						}
+					]
+				})
+			],
+			0.5
+		);
+		expect(out[0].lines[0]).toMatchObject({ qty: 250, amountText: '250' });
+		expect(out[0].containers[0].lines[0]).toMatchObject({ qty: 1.5, amountText: '1.5' });
+		expect(out[0].links[0]).toMatchObject({ qty: 100, amountText: '100' });
+		expect(out[0].links[0].batches).toBeCloseTo(1 / 6, 9);
+		expect(out[0].links[0].stages[0].lines[0]).toMatchObject({ qty: 150, amountText: '150' });
 	});
 });

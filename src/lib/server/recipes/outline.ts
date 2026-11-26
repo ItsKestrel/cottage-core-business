@@ -13,6 +13,8 @@ export type OutlineLine = {
 	key: string;
 	itemId: string;
 	itemName: string;
+	/** The amount at this many batches, as a number, for callers that rescale it. */
+	qty: number;
 	amountText: string;
 	unitLabel: string;
 	/** Null when the unit can't be converted yet. */
@@ -24,6 +26,7 @@ export type OutlineLink = {
 	lineKey: string;
 	itemId: string;
 	itemName: string;
+	qty: number;
 	amountText: string;
 	unitLabel: string;
 	recipeId: string;
@@ -125,6 +128,7 @@ function stagesOf(
 			const shown = {
 				itemId: item.id,
 				itemName: item.name,
+				qty,
 				amountText: formatQty(qty),
 				unitLabel: unitLabel(unit, item)
 			};

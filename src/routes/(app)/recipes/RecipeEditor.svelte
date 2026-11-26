@@ -2,10 +2,11 @@
 	import {
 		newRecipeDraft,
 		type RecipeDraft,
-		type RecipeLineDraft
+		type RecipeLineDraft,
+		type StageDraft
 	} from '../../../lib/recipe-draft';
 	import type { ItemUnits, UnitId } from '../../../lib/units';
-	// One definition of "add a new one", shared by the item cell, the badge and the product select.
+	// One definition of "add a new one", shared by the item cell and the badges.
 	import { NEW } from '../../../lib/components/ItemCombobox.svelte';
 
 	export type EditorItem = {
@@ -25,17 +26,16 @@
 
 	export type ItemLine = {
 		key: string;
-		kind: 'ingredient' | 'packaging';
+		kind: 'ingredient';
 		/** '' (none yet), an item id, or NEW. */
 		itemId: string;
 		newName: string;
 		amount: string;
 		unit: string;
-		/** '' = during baking, else a container key. Ingredients only. */
+		/** '' = no container, else a container key. */
 		container: string;
-		per: 'batch' | 'item';
-		/** The saved line's stage key; a new line goes in the last stage. */
-		stage?: string;
+		/** A stage key. A line in a container is always in the container's stage. */
+		stage: string;
 	};
 	export type ExtraLine = {
 		key: string;
@@ -43,7 +43,7 @@
 		description: string;
 		cost: string;
 		per: 'batch' | 'item';
-		stage?: string;
+		stage: string;
 	};
 	export type Line = ItemLine | ExtraLine;
 
@@ -64,27 +64,22 @@
 		if (d.kind === 'extra') return { ...d };
 		return {
 			key: d.key,
-			kind: d.kind,
+			kind: 'ingredient',
 			itemId: d.newItem ? NEW : d.itemId,
 			newName: d.newItem?.name ?? '',
 			amount: d.amount,
 			unit: d.unit,
 			container: d.container ?? '',
-			per: 'batch',
 			stage: d.stage
 		};
 	}
 
-	/**
-	 * A line as the draft sends it, in its own stage or else `stage`. Packaging lines are not
-	 * saved on a recipe any more (they move to products), so they give null.
-	 */
-	export function toLineDraft(l: Line, stage: string): RecipeLineDraft | null {
+	/** A line as the draft sends it. */
+	export function toLineDraft(l: Line): RecipeLineDraft {
 		if (l.kind === 'extra') {
-			const { key, description, cost, per } = l;
-			return { key, kind: 'extra', description, cost, per, stage: l.stage ?? stage };
+			const { key, description, cost, per, stage } = l;
+			return { key, kind: 'extra', description, cost, per, stage };
 		}
-		if (l.kind === 'packaging') return null;
 		const item =
 			l.itemId === NEW ? { itemId: '', newItem: { name: l.newName } } : { itemId: l.itemId };
 		return {
@@ -93,7 +88,7 @@
 			...item,
 			amount: l.amount,
 			unit: l.unit,
-			stage: l.stage ?? stage,
+			stage: l.stage,
 			container: l.container || null
 		};
 	}
@@ -133,19 +128,52 @@
 		value: string;
 		label: string;
 		number?: number;
-		kind?: 'oven' | 'new';
+		kind?: 'none' | 'new';
 	};
 
-	/** The container badge's choices: each container by number, then during baking, then a new one. */
+	/** The container badge's choices: each container by number, then none, then a new one. */
 	export function containerOptions(containers: { key: string; name: string }[]): ContainerOption[] {
 		return [
 			...containers.map((c, i) => {
 				const name = c.name.trim();
 				return { value: c.key, label: name ? `${i + 1}: ${name}` : `${i + 1}`, number: i + 1 };
 			}),
-			{ value: '', label: 'During baking', kind: 'oven' },
+			{ value: '', label: 'No container', kind: 'none' },
 			{ value: NEW, label: 'New container...', kind: 'new' }
 		];
+	}
+
+	export type StageOption = { value: string; label: string; number?: number; kind?: 'new' };
+
+	/** The stage badge's choices: each stage as "<number> <name>", then a new one. */
+	export function stageOptions(
+		stages: { key: string; name: string }[],
+		numbers: ReadonlyMap<string, number>
+	): StageOption[] {
+		return [
+			...stages.map((s, i) => {
+				const number = numbers.get(s.key) ?? i + 1;
+				return { value: s.key, label: `${number} ${s.name.trim() || 'Unnamed'}`, number };
+			}),
+			{ value: NEW, label: 'New stage...', kind: 'new' }
+		];
+	}
+
+	/** Whether a stage still has something in it, so it can't be removed. Blank rows don't count. */
+	export function stageInUse(
+		key: string,
+		lines: (Line | RecipeLineDraft)[],
+		steps: { stage: string; text: string }[]
+	): boolean {
+		const filled = (l: Line | RecipeLineDraft) => {
+			if (l.kind === 'extra') return !!(l.description.trim() || l.cost.trim());
+			const named = 'newName' in l ? l.newName : (l.newItem?.name ?? '');
+			return !!(l.itemId || named.trim() || l.amount.trim());
+		};
+		return (
+			lines.some((l) => l.stage === key && filled(l)) ||
+			steps.some((s) => s.stage === key && s.text.trim() !== '')
+		);
 	}
 </script>
 
@@ -155,8 +183,6 @@
 	import { onMount, tick } from 'svelte';
 	import {
 		costRecipe,
-		isLowMargin,
-		marginOf,
 		qtyBaseOf,
 		recipeWarnings,
 		type CostLine,
@@ -164,11 +190,26 @@
 	} from '../../../lib/recipe-cost';
 	import { parseAmount } from '../../../lib/amount';
 	import { formatMoney, parseMoney } from '../../../lib/money';
-	import { UNITS } from '../../../lib/units';
+	import { formatQty, UNITS } from '../../../lib/units';
 	import { gridKeys } from '../../../lib/grid-keys';
 	import type { MatchOption } from '../../../lib/item-match';
+	import {
+		defaultOutputName,
+		inUnit,
+		renumber,
+		scaleStages,
+		splitSteps,
+		stageChipLabel,
+		stageCount,
+		type LinkPreview,
+		type PreviewLine,
+		type PreviewLink,
+		type PreviewStage
+	} from '../../../lib/recipe-stages';
 	import ItemCombobox from '../../../lib/components/ItemCombobox.svelte';
 	import ContainerBadge from '../../../lib/components/ContainerBadge.svelte';
+	import StageBadge from '../../../lib/components/StageBadge.svelte';
+	import StageSettings from '../../../lib/components/StageSettings.svelte';
 	import { shortWarningTag } from '../../../lib/recipe-tags';
 	import RecipeSidePanel from '../../../lib/components/RecipeSidePanel.svelte';
 	import ViewSwitch from '../../../lib/components/ViewSwitch.svelte';
@@ -177,10 +218,9 @@
 	type Props = {
 		items: EditorItem[];
 		allUnits: { id: UnitId; label: string }[];
-		products: { id: string; name: string; priceCents: number }[];
+		/** Made items from other recipes, by item id: those recipes up to the stored stage. */
+		links: Record<string, LinkPreview>;
 		currency: string;
-		/** Below this margin percent the live margin is flagged "Low margin" (the settings' value). */
-		marginWarningPercent: number;
 		/** The page's heading, for screen readers: the card's own title is the Name field. */
 		heading: string;
 		/** The draft to start from: one echoed back after a refused save, or the saved recipe. */
@@ -191,83 +231,92 @@
 		cancelHref: string;
 	};
 
-	let {
-		items,
-		allUnits,
-		products,
-		currency,
-		marginWarningPercent,
-		heading,
-		start,
-		fields,
-		submitLabel,
-		cancelHref
-	}: Props = $props();
+	let { items, allUnits, links, currency, heading, start, fields, submitLabel, cancelHref }: Props =
+		$props();
 
 	// svelte-ignore state_referenced_locally
 	const s = start;
+	const startStages = s?.stages.length ? s.stages : newRecipeDraft().stages;
 	// Deterministic, so the server render and hydration agree. Starts past any key in an echoed
 	// draft; saved recipes' keys never start with "new-".
 	let counter = Math.max(
 		0,
-		...[...(s?.lines ?? []), ...(s?.containers ?? [])].map((x) =>
-			Number(/^new-[a-z](\d+)$/.exec(x.key)?.[1] ?? 0)
+		...[...(s?.lines ?? []), ...(s?.containers ?? []), ...(s?.steps ?? []), ...startStages].map(
+			(x) => Number(/^new-[a-z](\d+)$/.exec(x.key)?.[1] ?? 0)
 		)
 	);
 	const newKey = (p: string) => `new-${p}${++counter}`;
-	const blankItemLine = (kind: 'ingredient' | 'packaging'): ItemLine => ({
-		key: newKey('n'),
-		kind,
-		itemId: '',
-		newName: '',
-		amount: '',
-		unit: kind === 'ingredient' ? 'g' : 'each',
-		container: '',
-		per: 'batch'
-	});
+
+	/** A stage as edited. `kitSet`: the owner set Kit; until then it follows the containers. */
+	type LocalStage = StageDraft & { kitSet: boolean };
 
 	let name = $state(s?.name ?? '');
 	let yieldCount = $state(s?.yieldCount ?? '');
-	// The product picker only previews a margin now: products link to recipes in a later task.
-	let productId = $state('');
-	let productName = $state('');
-	let productNameTyped = $state(false);
-	let productPrice = $state('');
-	// Until the stage editor (next task), the method is one text box: its lines are the steps
-	// of the last stage, and new lines and containers go in the last stage too.
-	const stageList = s?.stages.length ? s.stages : newRecipeDraft().stages;
-	const lastStage = stageList[stageList.length - 1].key;
-	let method = $state((s?.steps ?? []).map((x) => x.text).join('\n'));
 	let notes = $state(s?.notes ?? '');
-	let containers = $state<{ key: string; name: string; stage?: string }[]>(
+	let stages = $state<LocalStage[]>(startStages.map((x) => ({ ...x, kitSet: !!s })));
+	let containers = $state<{ key: string; name: string; stage: string }[]>(
 		(s?.containers ?? []).map((c) => ({ ...c }))
 	);
-	let lines = $state<Line[]>(s ? s.lines.map(fromDraft) : [blankItemLine('ingredient')]);
-	// The keys of what was last sent, so the server's index-keyed errors land on their own line.
+	const firstStage = () => stages[0].key;
+	const lastStage = () => stages[stages.length - 1].key;
+	const blankItemLine = (stage: string): ItemLine => ({
+		key: newKey('n'),
+		kind: 'ingredient',
+		itemId: '',
+		newName: '',
+		amount: '',
+		unit: 'g',
+		container: '',
+		stage
+	});
+	let lines = $state<Line[]>(s ? s.lines.map(fromDraft) : [blankItemLine(startStages[0].key)]);
+	let steps = $state<{ key: string; stage: string; text: string }[]>(
+		s?.steps.length
+			? s.steps.map((x) => ({ ...x }))
+			: [{ key: newKey('p'), stage: startStages[0].key, text: '' }]
+	);
+	// The keys of what was last sent, so the server's index-keyed errors land on their own row.
 	let sentLines = $state<string[]>((s?.lines ?? []).map((l) => l.key));
 	let sentContainers = $state<string[]>((s?.containers ?? []).map((c) => c.key));
+	let sentStages = $state<string[]>((s?.stages ?? []).map((x) => x.key));
+	let sentSteps = $state<string[]>((s?.steps ?? []).map((x) => x.key));
 	let saving = $state(false);
 
 	const lineErrors = $derived(errorsByKey(fields, 'lines', sentLines));
 	const containerErrors = $derived(errorsByKey(fields, 'containers', sentContainers));
+	const stageErrors = $derived(errorsByKey(fields, 'stages', sentStages));
+	const stepErrors = $derived(errorsByKey(fields, 'steps', sentSteps));
 	const err = (key: string, field: string) => lineErrors[key]?.[field];
+
+	/** Kit is on by default for a storing stage with containers, except the finished one. */
+	function kitOf(st: LocalStage, i: number): boolean {
+		if (st.kitSet) return st.kit;
+		return i < stages.length - 1 && containers.some((c) => c.stage === st.key);
+	}
 
 	const draft = $derived<RecipeDraft>({
 		name,
 		yieldCount,
 		notes,
-		stages: stageList,
-		containers: containers.map((c) => ({ key: c.key, name: c.name, stage: c.stage ?? lastStage })),
-		lines: lines
-			.map((l) => toLineDraft(l, lastStage))
-			.filter((l): l is RecipeLineDraft => l !== null),
-		steps: method.split(/\r?\n/).map((text, i) => ({ key: `step-${i}`, stage: lastStage, text }))
+		stages: stages.map((st, i) => ({
+			key: st.key,
+			name: st.name,
+			stores: i === stages.length - 1 || st.stores,
+			kit: kitOf(st, i),
+			unit: st.unit,
+			countLabel: st.countLabel,
+			amountPerBatch: st.amountPerBatch,
+			amountUnit: st.amountUnit,
+			outputName: st.outputName
+		})),
+		containers: containers.map((c) => ({ key: c.key, name: c.name, stage: c.stage })),
+		lines: lines.map(toLineDraft),
+		steps: steps.map((x) => ({ key: x.key, stage: x.stage, text: x.text }))
 	});
 	const recipeJson = $derived(JSON.stringify(draft));
 
 	const itemById = $derived(new Map(items.map((i) => [i.id, i])));
 	const ingredientLines = $derived(lines.filter((l): l is ItemLine => l.kind === 'ingredient'));
-	const packagingLines = $derived(lines.filter((l): l is ItemLine => l.kind === 'packaging'));
 	const extraLines = $derived(lines.filter((l): l is ExtraLine => l.kind === 'extra'));
 	const ctrOptions = $derived(containerOptions(containers));
 
@@ -284,24 +333,51 @@
 		view = readViewPref();
 	});
 
-	/** Rows are named by list position in both views, so names and errors stay the same. */
+	/** Rows are named by list position, so names and errors stay the same. */
 	const ingredientNumber = $derived(new Map(ingredientLines.map((l, i) => [l.key, i + 1])));
-	/** Grouped view: one group per container in number order, then during baking. */
-	const groups = $derived.by(() => {
-		const known = new Set(containers.map((c) => c.key));
-		const by = new Map<string, ItemLine[]>([['', []]]);
-		for (const c of containers) by.set(c.key, []);
-		// A row naming a container that is gone shows under during baking, never nowhere.
-		for (const l of ingredientLines) by.get(known.has(l.container) ? l.container : '')!.push(l);
-		return by;
+
+	// ---- Linked recipes: a made item from another recipe brings that recipe's stages ----
+
+	const linkOf = (l: ItemLine): LinkPreview | undefined =>
+		l.itemId && l.itemId !== NEW ? links[l.itemId] : undefined;
+
+	/** Batches of the linked recipe a row needs, or null while its amount can't be worked out. */
+	function linkBatches(l: ItemLine): number | null {
+		const item = itemById.get(l.itemId);
+		const qty = parseAmount(l.amount) ?? NaN;
+		if (!item || !linkOf(l) || !(qty > 0) || !Object.hasOwn(UNITS, l.unit)) return null;
+		const base = qtyBaseOf(qty, l.unit as UnitId, item.units);
+		const per = item.units.basePerBatch;
+		return base !== null && per !== null && per > 0 ? base / per : null;
+	}
+
+	/** Rows whose linked recipe shows its own stages: they take stage numbers before theirs. */
+	const expands = (l: ItemLine) => linkBatches(l) !== null;
+
+	/**
+	 * Stage numbers in the order the recipe is made, as on the recipe card: a stage's linked
+	 * recipes' stages come first, then the stage.
+	 */
+	const stageNumbers = $derived.by(() => {
+		let n = 0;
+		const out = new Map<string, number>();
+		for (const st of stages) {
+			for (const l of ingredientLines)
+				if (l.stage === st.key && expands(l)) n += stageCount(linkOf(l)!.stages);
+			out.set(st.key, ++n);
+		}
+		return out;
 	});
-	/** Grouped view's numbered preview of the method: its non-empty lines, trimmed. */
-	const steps = $derived(
-		method
-			.split(/\r?\n/)
-			.map((x) => x.trim())
-			.filter(Boolean)
-	);
+	const numberOf = (key: string) => stageNumbers.get(key) ?? 0;
+	const stageOpts = $derived(stageOptions(stages, stageNumbers));
+	/** A row that starts the recipe with another recipe's chain shows that chain as its badge. */
+	const chainName = (l: ItemLine) =>
+		linkOf(l) && l.stage === firstStage() ? itemNameOf(l) : undefined;
+
+	function itemNameOf(l: ItemLine): string {
+		if (l.itemId === NEW) return l.newName.trim();
+		return itemById.get(l.itemId)?.name ?? '';
+	}
 
 	const GROUP = {
 		ingredient: undefined,
@@ -317,9 +393,10 @@
 	});
 	/** The item cell's choices. Archived items show only on a row that already uses them. */
 	function itemOptions(l: ItemLine): MatchOption[] {
-		const kinds = l.kind === 'ingredient' ? ['ingredient', 'made'] : ['packaging', 'supply'];
 		return items
-			.filter((i) => kinds.includes(i.kind) && (!i.archived || i.id === l.itemId))
+			.filter(
+				(i) => (i.kind === 'ingredient' || i.kind === 'made') && (!i.archived || i.id === l.itemId)
+			)
 			.map(toOption);
 	}
 
@@ -381,9 +458,81 @@
 		if (!usable || !meant) l.unit = item.displayUnit;
 	}
 
-	function addContainer(): string {
+	// ---- Stages ----
+
+	/** The stage whose settings are open, by key. */
+	let openStage = $state<string | null>(null);
+
+	/** A new stage goes just before the finished one, which keeps what it stores. */
+	function addStage(): string {
+		const key = newKey('s');
+		stages.splice(Math.max(0, stages.length - 1), 0, {
+			key,
+			name: 'New stage',
+			stores: false,
+			kit: false,
+			unit: 'batch',
+			countLabel: '',
+			amountPerBatch: '',
+			amountUnit: 'g',
+			outputName: '',
+			kitSet: false
+		});
+		openStage = key;
+		return key;
+	}
+
+	function toggleStage(key: string) {
+		openStage = openStage === key ? null : key;
+	}
+
+	function closeStage(refocus = true) {
+		const key = openStage;
+		openStage = null;
+		if (key && refocus) focus(`stage-chip-${key}`);
+	}
+
+	function moveStage(i: number, by: -1 | 1) {
+		const j = i + by;
+		if (j < 0 || j >= stages.length) return;
+		const [st] = stages.splice(i, 1);
+		stages.splice(j, 0, st);
+	}
+
+	/** Removes an empty stage; its blank rows and its containers go to the stage beside it. */
+	function removeStage(i: number): string | null {
+		const key = stages[i].key;
+		if (stageInUse(key, lines, steps)) return 'Move its lines to another stage first';
+		const to = (stages[i - 1] ?? stages[i + 1]).key;
+		for (const l of lines) if (l.stage === key) l.stage = to;
+		for (const x of steps) if (x.stage === key) x.stage = to;
+		for (const c of containers) if (c.stage === key) c.stage = to;
+		stages.splice(i, 1);
+		openStage = null;
+		focus('add-stage');
+		return null;
+	}
+
+	/**
+	 * A row's stage badge. "New stage..." makes one and opens its settings. A row in a container
+	 * moves the whole container, so its rows stay together.
+	 */
+	function pickStage(l: Line, value: string) {
+		const key = value === NEW ? addStage() : value;
+		const c = l.kind === 'ingredient' && containers.find((x) => x.key === l.container);
+		if (!c) {
+			l.stage = key;
+			return;
+		}
+		c.stage = key;
+		for (const o of ingredientLines) if (o.container === c.key) o.stage = key;
+	}
+
+	// ---- Containers ----
+
+	function addContainer(stage = firstStage()): string {
 		const key = newKey('c');
-		containers.push({ key, name: String(containers.length + 1) });
+		containers.push({ key, name: String(containers.length + 1), stage });
 		focus(`container-${key}`, true);
 		return key;
 	}
@@ -391,21 +540,17 @@
 	// The row whose badge made each container, so Enter in its name can go back to that badge.
 	const containerOrigin = new Map<string, string>();
 
-	async function pickContainer(l: ItemLine, value: string) {
+	/** Choosing a container also puts the row in the container's stage. */
+	function pickContainer(l: ItemLine, value: string) {
 		if (value === NEW) {
-			const key = addContainer();
+			const key = addContainer(l.stage);
 			containerOrigin.set(key, l.key);
 			l.container = key;
-		} else l.container = value;
-		// In Grouped view the row moves to another group and its old element is destroyed, so
-		// put focus back on its badge. "New container..." focuses the new name instead.
-		if (view !== 'grouped' || value === NEW) return;
-		await tick();
-		document
-			.getElementById(`line-${l.key}-amount`)
-			?.closest('[data-grid-row]')
-			?.querySelector<HTMLSelectElement>('.ctr select')
-			?.focus();
+			return;
+		}
+		l.container = value;
+		const c = containers.find((x) => x.key === value);
+		if (c) l.stage = c.stage;
 	}
 
 	function removeContainer(i: number) {
@@ -421,7 +566,7 @@
 
 	/**
 	 * Enter in a container's name: back to the badge of the row that made it, else the badge of
-	 * the first row in that container, else the add ingredient button that is on screen.
+	 * the first row in that container, else the add ingredient button.
 	 */
 	function leaveContainerName(key: string) {
 		const origin = containerOrigin.get(key);
@@ -431,10 +576,7 @@
 			(first ? rowOf(first.key) : null);
 		const badge = row?.querySelector<HTMLSelectElement>('.ctr select');
 		if (badge) return badge.focus();
-		const add =
-			document.getElementById(view === 'grouped' ? groupAddId(key) : 'add-ingredient') ??
-			document.getElementById('add-ingredient');
-		add?.focus();
+		document.getElementById('add-ingredient')?.focus();
 	}
 
 	const bareEnter = (e: KeyboardEvent) =>
@@ -454,8 +596,9 @@
 
 	/**
 	 * Form keys. Cmd/Ctrl+Enter anywhere saves (through requestSubmit, so enhance runs). A bare
-	 * Enter in a field outside the grid rows (name, yield, product, a container name) moves on
-	 * instead of submitting the recipe; rows handle their own Enter (gridKeys).
+	 * Enter in a field outside the grid rows (name, yield, a container name) moves on instead of
+	 * submitting the recipe, and in the stage settings it closes them; rows handle their own
+	 * Enter (gridKeys, and the step boxes).
 	 */
 	function formKeydown(e: KeyboardEvent & { currentTarget: HTMLFormElement }) {
 		const form = e.currentTarget;
@@ -472,34 +615,34 @@
 		if (!bareEnter(e) || e.defaultPrevented || !(target instanceof HTMLInputElement)) return;
 		if (target.closest('[data-grid-row]')) return;
 		e.preventDefault();
+		if (target.closest('[role="dialog"]')) return closeStage(true);
 		const key = target.dataset.container;
 		if (key) leaveContainerName(key);
 		else focusNextField(form, target);
 	}
 
-	function pickProduct(value: string) {
-		productId = value;
-		if (value === NEW && !productNameTyped) productName = name;
-		if (value === NEW) focus('new-product-name', true);
-	}
-
-	function typedName() {
-		if (productId === NEW && !productNameTyped) productName = name;
-	}
-
 	const firstCell = (l: Line) => `line-${l.key}-${l.kind === 'extra' ? 'description' : 'amount'}`;
 
-	function pushLine(kind: Line['kind'], container = ''): Line {
+	/** A new row takes the stage of the row above it. */
+	function pushLine(kind: Line['kind']): Line {
+		const above = (kind === 'extra' ? extraLines : ingredientLines).at(-1)?.stage;
 		const l: Line =
 			kind === 'extra'
-				? { key: newKey('n'), kind: 'extra', description: '', cost: '', per: 'batch' }
-				: { ...blankItemLine(kind), container: kind === 'ingredient' ? container : '' };
+				? {
+						key: newKey('n'),
+						kind: 'extra',
+						description: '',
+						cost: '',
+						per: 'batch',
+						stage: above ?? lastStage()
+					}
+				: blankItemLine(above ?? firstStage());
 		lines.push(l);
 		return l;
 	}
 
-	function addLine(kind: Line['kind'], container = '') {
-		focus(firstCell(pushLine(kind, container)));
+	function addLine(kind: Line['kind']) {
+		focus(firstCell(pushLine(kind)));
 	}
 
 	function removeLine(key: string) {
@@ -509,7 +652,7 @@
 
 	/**
 	 * The remove button: focus moves to the row that took its place, else the one above, else
-	 * the section's (or group's) add button.
+	 * the section's add button.
 	 */
 	function removeRow(section: Line[], n: number, addId: string) {
 		const key = section[n]?.key;
@@ -519,19 +662,91 @@
 		focus(next ? firstCell(next) : addId);
 	}
 
-	const groupAddId = (container: string) => `add-ingredient-${container || 'baking'}`;
-
-	/**
-	 * gridKeys handlers for one section, or one Grouped view group (whose new rows go in its
-	 * container); the action moves focus itself.
-	 */
-	const keysFor = (kind: Line['kind'], section: () => Line[], container = '') => ({
-		onAddRow: () => void pushLine(kind, container),
+	/** gridKeys handlers for one section; the action moves focus itself. */
+	const keysFor = (kind: Line['kind'], section: () => Line[]) => ({
+		onAddRow: () => void pushLine(kind),
 		onRemoveRow: (row: number) => {
 			const key = section()[row]?.key;
 			if (key) removeLine(key);
 		}
 	});
+
+	// ---- Method: one box per step ----
+
+	const stepId = (key: string) => `step-${key}`;
+
+	/** A new step after `at` (default: the end), in the stage of the step above it. */
+	function insertStep(at = steps.length - 1, text = ''): string {
+		const key = newKey('p');
+		steps.splice(at + 1, 0, { key, stage: steps[at]?.stage ?? firstStage(), text });
+		return key;
+	}
+
+	function addStep() {
+		focus(stepId(insertStep()));
+	}
+
+	function removeStep(i: number) {
+		const next = steps[i + 1] ?? steps[i - 1];
+		steps.splice(i, 1);
+		focus(next ? stepId(next.key) : 'add-step');
+	}
+
+	async function focusStepEnd(key: string, at?: number) {
+		await tick();
+		const el = document.getElementById(stepId(key)) as HTMLTextAreaElement | null;
+		if (!el) return;
+		el.focus();
+		const pos = at ?? el.value.length;
+		el.setSelectionRange(pos, pos);
+	}
+
+	/**
+	 * Enter in a step starts the next step, carrying what was after the cursor (Shift+Enter is
+	 * a line break inside the step). Backspace in an empty step removes it.
+	 */
+	function stepKeydown(i: number, e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+		const el = e.currentTarget;
+		const st = steps[i];
+		if (bareEnter(e)) {
+			e.preventDefault();
+			const rest = st.text.slice(el.selectionEnd);
+			st.text = st.text.slice(0, el.selectionStart).trimEnd();
+			void focusStepEnd(insertStep(i, rest.trimStart()), 0);
+			return;
+		}
+		if (e.key === 'Backspace' && st.text === '' && steps.length > 1 && !e.repeat) {
+			e.preventDefault();
+			const prev = steps[i - 1];
+			steps.splice(i, 1);
+			if (prev) void focusStepEnd(prev.key);
+			else void focusStepEnd(steps[0].key, 0);
+		}
+	}
+
+	/** Pasting several lines into a step makes one step per line, in the step's stage. */
+	function stepPaste(i: number, e: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) {
+		const parts = splitSteps(e.clipboardData?.getData('text/plain') ?? '');
+		if (parts.length < 2) return;
+		e.preventDefault();
+		const el = e.currentTarget;
+		const st = steps[i];
+		const before = st.text.slice(0, el.selectionStart);
+		const after = st.text.slice(el.selectionEnd);
+		st.text = before + parts[0];
+		let key = st.key;
+		parts.slice(1).forEach((text, j) => {
+			const last = j === parts.length - 2;
+			key = insertStep(i + j, last ? text + after : text);
+		});
+		void focusStepEnd(key, steps.find((x) => x.key === key)!.text.length - after.length);
+	}
+
+	/** Steps keys for gridKeys: Enter on the last row's badge adds a step. */
+	const stepKeys = {
+		onAddRow: () => void insertStep(),
+		onRemoveRow: () => {}
+	};
 
 	// ---- Live costing and warnings, from the same math the server uses ----
 
@@ -551,7 +766,7 @@
 		const qty = parseAmount(l.amount) ?? NaN;
 		if (!(Number.isFinite(qty) && qty > 0) || !Object.hasOwn(UNITS, l.unit)) return null;
 		const unit = l.unit as UnitId;
-		const per = l.kind === 'packaging' ? l.per : 'batch';
+		const per = 'batch';
 		if (l.itemId === NEW) {
 			const n = l.newName.trim();
 			if (!n) return null;
@@ -657,40 +872,103 @@
 	}
 
 	const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
-
-	/** The margin on the chosen product's price; '-' until the price and the cost are known. */
-	const liveMargin = $derived.by(() => {
-		if (!productId) return null;
-		// A half-typed price ("3.") is not money yet: no margin, rather than an error.
-		const price =
-			productId === NEW
-				? moneyOrNull(productPrice)
-				: (products.find((p) => p.id === productId)?.priceCents ?? null);
-		if (price === null || live.cost.missingCost || !yieldOk)
-			return { text: '-', percent: null, low: false };
-		const m = marginOf(price, live.cost.perItemCents);
-		const percent = m.marginPercent === null ? null : `${Math.round(m.marginPercent)}%`;
-		return {
-			text: money(m.marginCents),
-			percent,
-			low: isLowMargin(price, live.cost, marginWarningPercent)
-		};
-	});
 	const badgeFill = (n: number) => `var(--badge-${((n - 1) % 8) + 1})`;
-	/** The product select's text, as on the recipe card: "Chocolate chip cookie ($3.00)". */
-	const productLabel = (p: { name: string; priceCents: number }) =>
-		`${p.name} (${money(p.priceCents)})`;
+
+	// ---- Grouped view: the recipe by stage, read-only, as the recipe card shows it ----
+
+	function unitLabelOf(l: ItemLine): string {
+		return Object.hasOwn(UNITS, l.unit) ? UNITS[l.unit as UnitId].label : l.unit;
+	}
+
+	/** What a stage stores, for its "Stores ->" line. */
+	function outputOf(st: LocalStage, finished: boolean): PreviewStage['output'] {
+		const outName =
+			st.outputName.trim() ||
+			defaultOutputName(name.trim() || 'This recipe', st.name.trim(), finished);
+		if (st.unit === 'batch') return { name: outName, unitLabel: 'batch' };
+		if (st.unit === 'count')
+			return {
+				name: outName,
+				unitLabel: st.countLabel.trim() || 'item',
+				note: yieldOk ? `(1 batch = ${yieldNum})` : undefined
+			};
+		const u = Object.hasOwn(UNITS, st.amountUnit) ? UNITS[st.amountUnit as UnitId].label : 'g';
+		const per = parseAmount(st.amountPerBatch.trim());
+		return {
+			name: outName,
+			unitLabel: u,
+			note: per !== null && per > 0 ? `(1 batch = ${formatQty(per)} ${u})` : undefined
+		};
+	}
+
+	const lineBlank = (l: ItemLine) => !itemNameOf(l) && !l.amount.trim();
+
+	const grouped = $derived.by((): PreviewStage[] => {
+		const built = stages.map((st, i): PreviewStage => {
+			const finished = i === stages.length - 1;
+			const stores = finished || st.stores;
+			const loose: PreviewLine[] = [];
+			const byCtr = new Map<string, PreviewLine[]>();
+			const stageLinks: PreviewLink[] = [];
+			for (const l of ingredientLines) {
+				if (l.stage !== st.key || lineBlank(l)) continue;
+				const shown = {
+					itemName: itemNameOf(l) || '(no item yet)',
+					qty: parseAmount(l.amount) ?? 0,
+					amountText: l.amount.trim(),
+					unitLabel: unitLabelOf(l)
+				};
+				const link = linkOf(l);
+				const k = linkBatches(l);
+				if (link && k !== null) {
+					stageLinks.push({
+						lineKey: l.key,
+						...shown,
+						recipeId: link.recipeId,
+						recipeName: link.recipeName,
+						batches: k,
+						stages: scaleStages(link.stages, k)
+					});
+					continue;
+				}
+				const row = { key: l.key, ...shown, warning: null };
+				if (l.container && containers.some((c) => c.key === l.container))
+					byCtr.set(l.container, [...(byCtr.get(l.container) ?? []), row]);
+				else loose.push(row);
+			}
+			return {
+				number: 0,
+				name: st.name.trim() || 'Unnamed',
+				stores,
+				finished,
+				output: stores ? outputOf(st, finished) : null,
+				containers: containers
+					.map((c, n) => ({ c, n: n + 1 }))
+					.filter(({ c }) => c.stage === st.key)
+					.map(({ c, n }) => ({ number: n, name: c.name.trim(), lines: byCtr.get(c.key) ?? [] })),
+				lines: loose,
+				steps: steps
+					.filter((x) => x.stage === st.key)
+					.map((x) => x.text.trim())
+					.filter(Boolean),
+				links: stageLinks
+			};
+		});
+		return renumber(built);
+	});
+
+	const batchesText = (k: number) => `${formatQty(k)} ${k === 1 ? 'batch' : 'batches'}`;
+
 	/** The header fields' errors, shown under the meta line. */
 	const headErrors = $derived(
 		(
 			[
 				['name', fields?.name],
-				['yield', fields?.yieldCount],
-				['product', fields?.product]
+				['yield', fields?.yieldCount]
 			] as const
-		).filter((e): e is readonly ['name' | 'yield' | 'product', string] => !!e[1])
+		).filter((e): e is readonly ['name' | 'yield', string] => !!e[1])
 	);
-	const headErr = (f: 'name' | 'yield' | 'product') =>
+	const headErr = (f: 'name' | 'yield') =>
 		headErrors.some((e) => e[0] === f) ? `err-${f}` : undefined;
 	const errId = (key: string, field: string) => `err-${key}-${field}`;
 	/** The ids of a row's errors for the given fields, for aria-describedby. */
@@ -702,6 +980,15 @@
 				.join(' ') || undefined
 		);
 	}
+	/** Stage errors that aren't on a field the settings show: under the stage bar. */
+	const stageAlerts = $derived(
+		stages.flatMap((st) =>
+			Object.entries(stageErrors[st.key] ?? {}).map(([field, message]) => ({
+				id: `err-stage-${st.key}-${field}`,
+				text: `Stage ${numberOf(st.key)}: ${message}`
+			}))
+		)
+	);
 </script>
 
 <!-- The keydown handler is for Enter in the fields inside (see formKeydown), not the form. -->
@@ -714,14 +1001,18 @@
 	use:enhance={({ formData }) => {
 		saving = true;
 		formData.set('recipeJson', recipeJson);
-		// Errors are keyed by the index of what was sent, which leaves out packaging lines.
+		// Errors are keyed by the index of what was sent.
 		const keys = draft.lines.map((l) => l.key);
-		const cKeys = containers.map((c) => c.key);
+		const cKeys = draft.containers.map((c) => c.key);
+		const sKeys = draft.stages.map((x) => x.key);
+		const pKeys = draft.steps.map((x) => x.key);
 		return async ({ update, result, formElement }) => {
 			// Before the new errors arrive, so they never map onto the previous keys.
 			if (result.type === 'failure') {
 				sentLines = keys;
 				sentContainers = cKeys;
+				sentStages = sKeys;
+				sentSteps = pKeys;
 			}
 			await update({ reset: false });
 			saving = false;
@@ -732,6 +1023,9 @@
 		};
 	}}
 >
+	<!-- Before the page is live, Enter in a field would post the recipe as the server drew it:
+	     a disabled first submit button makes Enter do nothing until then. -->
+	{#if !hydrated}<button type="submit" class="sr-only" disabled tabindex="-1">Save</button>{/if}
 	<input type="hidden" name="recipeJson" value={recipeJson} />
 	<h1 class="sr-only">{heading}</h1>
 
@@ -786,7 +1080,9 @@
 	{/snippet}
 
 	{#snippet itemCell(l: ItemLine)}
+		{@const link = linkOf(l)}
 		<div class="c item">
+			{#if link && !chainName(l)}<span class="link-mark" aria-hidden="true">&#128279;</span>{/if}
 			<span class="combo">
 				<ItemCombobox
 					id="line-{l.key}-item"
@@ -795,20 +1091,29 @@
 					bind:newName={l.newName}
 					invalid={!!err(l.key, 'item')}
 					describedBy={describedBy(l.key, 'item')}
-					placeholder={l.kind === 'ingredient' ? 'ingredient' : 'packaging'}
+					placeholder="ingredient"
 					onpick={(v) => pickItem(l, v)}
 				/>
 			</span>
+			{#if link}
+				<span class="inside">
+					({link.ingredientCount}
+					{link.ingredientCount === 1 ? 'ingredient' : 'ingredients'} inside)
+				</span>
+			{/if}
 			{#each lineWarnings(l.key) as w, i (i)}<span class="rc-tag warning">{w}</span>{/each}
 		</div>
 	{/snippet}
 
-	{#snippet perCell(l: ItemLine | ExtraLine)}
-		<div class="c per">
-			<select class="tl" aria-label="Per" data-grid-cell bind:value={l.per}>
-				<option value="batch">per batch</option>
-				<option value="item">per item</option>
-			</select>
+	{#snippet stageCell(l: Line)}
+		<div class="c sg">
+			<StageBadge
+				options={stageOpts}
+				linked={l.kind === 'ingredient' ? chainName(l) : undefined}
+				invalid={!!err(l.key, 'stage')}
+				describedBy={describedBy(l.key, 'stage')}
+				bind:value={() => l.stage, (v) => pickStage(l, v)}
+			/>
 		</div>
 	{/snippet}
 
@@ -829,27 +1134,6 @@
 		<button type="button" {id} class="rc-addrow" aria-label={label} {onclick}>
 			<span class="add-text">{text}</span>
 		</button>
-	{/snippet}
-
-	<!-- One ingredient row, the same in both views. `section` and `at` are the rows around it
-	     on screen (for focus after removing); its name is its list position. -->
-	{#snippet ingredientRow(l: ItemLine, section: Line[], at: number, addId: string)}
-		{@const n = ingredientNumber.get(l.key) ?? at + 1}
-		<div class="row" role="group" aria-label="Ingredient {n}" data-grid-row>
-			{@render amountUnit(l)}
-			{@render itemCell(l)}
-			<div class="c ctr">
-				<ContainerBadge
-					options={ctrOptions}
-					invalid={!!err(l.key, 'container')}
-					describedBy={describedBy(l.key, 'container')}
-					bind:value={() => l.container, (v) => pickContainer(l, v)}
-				/>
-			</div>
-			<div class="c cost"><span class="sr-only">Cost: </span>{costText(l.key)}</div>
-			{@render removeButton(`Remove ingredient ${n}`, section, at, addId)}
-			{@render rowErrors(l.key)}
-		</div>
 	{/snippet}
 
 	{#snippet containerName(c: { key: string; name: string }, i: number)}
@@ -873,26 +1157,68 @@
 		</button>
 	{/snippet}
 
-	{#snippet containerError(c: { key: string }, i: number)}
-		{#if containerErrors[c.key]?.name}
-			<p role="alert" id="err-{c.key}-name">Container {i + 1}: {containerErrors[c.key].name}</p>
+	<!-- Grouped view: one stage section, with its linked recipes in dashed boxes before it. -->
+	{#snippet stageBlock(st: PreviewStage, own: boolean)}
+		{#each st.links as link (link.lineKey)}
+			<div class="linked" role="group" aria-label="Linked recipe {link.recipeName}">
+				<div class="lh">
+					<span>
+						<span aria-hidden="true">&#128279;</span>
+						{link.itemName} &middot; {batchesText(link.batches)}
+					</span>
+					<a href="/recipes/{link.recipeId}" target="_blank" rel="noopener">
+						Edit in its own recipe &rarr;
+					</a>
+				</div>
+				{#each link.stages as inner (inner.number)}{@render stageBlock(inner, false)}{/each}
+			</div>
+		{/each}
+		<h2 class="rc-section-h stage-h"><span>{st.number} &middot; {st.name}</span></h2>
+		{#if st.lines.length}{@render previewRows(st.lines)}{/if}
+		{#each st.containers as c (c.number)}
+			<h3 class="rc-section-h ctr-h">
+				<span>
+					<span class="rc-badge" style:--fill={badgeFill(c.number)} aria-hidden="true">
+						{c.number}
+					</span>
+					{c.name || c.number}
+				</span>
+			</h3>
+			{#if c.lines.length}{@render previewRows(c.lines)}{/if}
+		{/each}
+		{#if st.steps.length}
+			<ol class="rc-steps" start={st.stepStart}>
+				{#each st.steps as step, i (i)}<li>{step}</li>{/each}
+			</ol>
+		{/if}
+		{#if st.output}
+			<div class="out">
+				{#if own && st.finished}
+					Finished &rarr; <b>{st.output.name}</b> &middot; ready to package
+				{:else}
+					Stores &rarr; <b>{st.output.name}</b> &middot; {inUnit(st.output.unitLabel)}
+					{st.output.note ?? ''}
+				{/if}
+			</div>
 		{/if}
 	{/snippet}
 
-	{#snippet addContainerButton()}
-		<button
-			type="button"
-			id="add-container"
-			class="ctr-add"
-			aria-label="Add container"
-			onclick={addContainer}
-		>
-			+ add container
-		</button>
+	{#snippet previewRows(rows: PreviewLine[])}
+		<ul class="rc-rows no-ctr">
+			{#each rows as r (r.key)}
+				<li class="rc-row">
+					<span class="amt">{r.amountText}</span>
+					<span class="unit">{r.unitLabel}</span>
+					<span class="name">{r.itemName}</span>
+					<span></span>
+				</li>
+			{/each}
+		</ul>
 	{/snippet}
 
 	<div class="recipe-card">
 		{#if fields?.form}<p role="alert">{fields.form}</p>{/if}
+		{#if fields?.stages}<p role="alert">{fields.stages}</p>{/if}
 		<div class="rc-head">
 			<div class="head-main">
 				<input
@@ -904,7 +1230,6 @@
 					aria-invalid={!!fields?.name || undefined}
 					aria-describedby={headErr('name')}
 					bind:value={name}
-					oninput={typedName}
 				/>
 				<div class="rc-meta meta">
 					<span class="seg">
@@ -921,47 +1246,6 @@
 							bind:value={yieldCount}
 						/>
 					</span>
-					<span class="seg product-seg">
-						&middot; Product:
-						<select
-							class="ip tl product"
-							aria-label="Makes product"
-							aria-invalid={!!fields?.product || undefined}
-							aria-describedby={headErr('product')}
-							bind:value={() => productId, pickProduct}
-						>
-							<option value="">None</option>
-							{#each products as p (p.id)}<option value={p.id}>{productLabel(p)}</option>{/each}
-							<option value={NEW}>New product...</option>
-						</select>
-					</span>
-					{#if productId === NEW}
-						<span class="seg new-product">
-							<input
-								id="new-product-name"
-								class="ip product-name"
-								aria-label="Product name"
-								placeholder="Product name"
-								autocomplete="off"
-								aria-invalid={!!fields?.product || undefined}
-								aria-describedby={headErr('product')}
-								bind:value={productName}
-								oninput={() => (productNameTyped = true)}
-							/>
-							<span class="price">
-								(<input
-									class="ip price-input"
-									aria-label="Price"
-									inputmode="decimal"
-									autocomplete="off"
-									placeholder="0.00"
-									aria-invalid={!!fields?.product || undefined}
-									aria-describedby={headErr('product')}
-									bind:value={productPrice}
-								/>)
-							</span>
-						</span>
-					{/if}
 				</div>
 				{#each headErrors as [f, message] (f)}
 					<p role="alert" class="head-error" id="err-{f}">{message}</p>
@@ -970,10 +1254,79 @@
 			<ViewSwitch bind:view onchange={writeViewPref} />
 		</div>
 
-		<section class="ing" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
-			<h2 class="rc-section-h" id="ingredients-h"><span>Ingredients</span></h2>
+		{#if view === 'list'}
+			<div class="stages">
+				<div class="stagebar" role="group" aria-label="Stages">
+					<span class="sb-label">Stages:</span>
+					{#each stages as st, i (st.key)}
+						{#each ingredientLines.filter((l) => l.stage === st.key && expands(l)) as l (l.key)}
+							<span class="schip link">
+								<span aria-hidden="true">&#128279;</span>
+								{itemNameOf(l)}
+							</span>
+						{/each}
+						<button
+							type="button"
+							id="stage-chip-{st.key}"
+							class="schip"
+							data-stage-chip
+							style:--fill={badgeFill(numberOf(st.key))}
+							aria-haspopup="dialog"
+							aria-expanded={openStage === st.key}
+							class:invalid={!!stageErrors[st.key]}
+							aria-describedby={stageErrors[st.key]
+								? stageAlerts
+										.filter((a) => a.id.startsWith(`err-stage-${st.key}-`))
+										.map((a) => a.id)
+										.join(' ')
+								: undefined}
+							onclick={() => toggleStage(st.key)}
+						>
+							{stageChipLabel(
+								numberOf(st.key),
+								st.name,
+								i === stages.length - 1 || st.stores,
+								i === stages.length - 1
+							)}
+						</button>
+					{/each}
+					<button type="button" id="add-stage" class="sb-add" data-stage-chip onclick={addStage}>
+						+ add stage
+					</button>
+				</div>
+				{#key openStage}
+					{#if openStage}
+						{@const i = stages.findIndex((x) => x.key === openStage)}
+						{#if i >= 0}
+							<StageSettings
+								bind:stage={stages[i]}
+								number={numberOf(stages[i].key)}
+								index={i}
+								count={stages.length}
+								kit={kitOf(stages[i], i)}
+								defaultOutputName={defaultOutputName(
+									name.trim() || 'This recipe',
+									stages[i].name.trim(),
+									i === stages.length - 1
+								)}
+								errors={stageErrors[stages[i].key]}
+								onkit={(on) => {
+									stages[i].kit = on;
+									stages[i].kitSet = true;
+								}}
+								onmove={(by) => moveStage(i, by)}
+								onremove={() => removeStage(i)}
+								onclose={closeStage}
+							/>
+						{/if}
+						t
+					{/if}
+				{/key}
+				{#each stageAlerts as a (a.id)}<p role="alert" id={a.id}>{a.text}</p>{/each}
+			</div>
 
-			{#if view === 'list'}
+			<section class="ing" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
+				<h2 class="rc-section-h" id="ingredients-h"><span>Ingredients</span></h2>
 				<div class="rc-ctrs">
 					<span class="ctrs-label">Containers:</span>
 					{#each containers as c, i (c.key)}
@@ -984,13 +1337,48 @@
 							{@render containerName(c, i)}
 						</span>
 					{/each}
-					{@render addContainerButton()}
+					<button
+						type="button"
+						id="add-container"
+						class="ctr-add"
+						aria-label="Add container"
+						onclick={() => addContainer()}
+					>
+						+ add container
+					</button>
 				</div>
-				{#each containers as c, i (c.key)}{@render containerError(c, i)}{/each}
+				{#each containers as c, i (c.key)}
+					{#if containerErrors[c.key]?.name}
+						<p role="alert" id="err-{c.key}-name">
+							Container {i + 1}: {containerErrors[c.key].name}
+						</p>
+					{/if}
+				{/each}
 
 				<div class="grid" use:gridKeys={keysFor('ingredient', () => ingredientLines)}>
 					{#each ingredientLines as l, n (l.key)}
-						{@render ingredientRow(l, ingredientLines, n, 'add-ingredient')}
+						{@const num = ingredientNumber.get(l.key) ?? n + 1}
+						<div class="row" role="group" aria-label="Ingredient {num}" data-grid-row>
+							{@render amountUnit(l)}
+							{@render itemCell(l)}
+							{@render stageCell(l)}
+							<div class="c ctr">
+								<ContainerBadge
+									options={ctrOptions}
+									invalid={!!err(l.key, 'container')}
+									describedBy={describedBy(l.key, 'container')}
+									bind:value={() => l.container, (v) => pickContainer(l, v)}
+								/>
+							</div>
+							<div class="c cost"><span class="sr-only">Cost: </span>{costText(l.key)}</div>
+							{@render removeButton(
+								`Remove ingredient ${num}`,
+								ingredientLines,
+								n,
+								'add-ingredient'
+							)}
+							{@render rowErrors(l.key)}
+						</div>
 					{/each}
 				</div>
 				{@render addRow(
@@ -999,83 +1387,12 @@
 					'+ add ingredient (or press Enter on the last row)',
 					() => addLine('ingredient')
 				)}
-			{:else}
-				{@const baking = groups.get('') ?? []}
-				<div class="grid grouped">
-					{#each containers as c, i (c.key)}
-						{@const label = ctrOptions[i].label}
-						{@const rows = groups.get(c.key) ?? []}
-						<div
-							class="group"
-							role="group"
-							aria-label="Container {label}"
-							use:gridKeys={keysFor('ingredient', () => groups.get(c.key) ?? [], c.key)}
-						>
-							<div class="rc-section-h group-head">
-								<span class="chip">
-									<span class="rc-badge" style:--fill={badgeFill(i + 1)} aria-hidden="true">
-										{i + 1}
-									</span>
-									{@render containerName(c, i)}
-								</span>
-							</div>
-							{@render containerError(c, i)}
-							{#each rows as l, at (l.key)}
-								{@render ingredientRow(l, rows, at, groupAddId(c.key))}
-							{/each}
-							{@render addRow(
-								groupAddId(c.key),
-								`Add ingredient to ${label}`,
-								'+ add ingredient',
-								() => addLine('ingredient', c.key)
-							)}
-						</div>
-					{/each}
-					<div class="rc-ctrs">{@render addContainerButton()}</div>
-					<div
-						class="group"
-						role="group"
-						aria-label="During baking"
-						use:gridKeys={keysFor('ingredient', () => groups.get('') ?? [])}
-					>
-						<div class="rc-section-h group-head">
-							<span>
-								<span class="rc-badge dashed oven" aria-hidden="true">&#9832;</span>
-								During baking
-							</span>
-						</div>
-						{#each baking as l, at (l.key)}
-							{@render ingredientRow(l, baking, at, groupAddId(''))}
-						{/each}
-						{@render addRow(
-							groupAddId(''),
-							'Add ingredient to During baking',
-							'+ add ingredient',
-							() => addLine('ingredient')
-						)}
-					</div>
-				</div>
-			{/if}
-		</section>
-
-		<section class="pkg" aria-labelledby="packaging-h">
-			<h2 class="rc-section-h" id="packaging-h"><span>Packaging</span></h2>
-			<div class="grid" use:gridKeys={keysFor('packaging', () => packagingLines)}>
-				{#each packagingLines as l, n (l.key)}
-					<div class="row" role="group" aria-label="Packaging {n + 1}" data-grid-row>
-						{@render amountUnit(l)}
-						{@render itemCell(l)}
-						{@render perCell(l)}
-						<div class="c cost"><span class="sr-only">Cost: </span>{costText(l.key)}</div>
-						{@render removeButton(`Remove packaging ${n + 1}`, packagingLines, n, 'add-packaging')}
-						{@render rowErrors(l.key)}
-					</div>
-				{/each}
-			</div>
-			{@render addRow('add-packaging', 'Add packaging', '+ add packaging', () =>
-				addLine('packaging')
-			)}
-		</section>
+			</section>
+		{:else}
+			<section class="by-stage" aria-label="Recipe by stage">
+				{#each grouped as st (st.number)}{@render stageBlock(st, true)}{/each}
+			</section>
+		{/if}
 
 		<section class="ext" aria-labelledby="extras-h">
 			<h2 class="rc-section-h" id="extras-h"><span>Extras</span></h2>
@@ -1094,7 +1411,13 @@
 								bind:value={l.description}
 							/>
 						</div>
-						{@render perCell(l)}
+						<div class="c per">
+							<select class="tl" aria-label="Per" data-grid-cell bind:value={l.per}>
+								<option value="batch">per batch</option>
+								<option value="item">per item</option>
+							</select>
+						</div>
+						{@render stageCell(l)}
 						<div class="c cost">
 							<input
 								aria-label="Cost"
@@ -1115,20 +1438,51 @@
 			{@render addRow('add-extra', 'Add extra', '+ add extra', () => addLine('extra'))}
 		</section>
 
-		<section aria-labelledby="method-h">
-			<h2 class="rc-section-h" id="method-h"><span>Method</span></h2>
-			{#if view === 'grouped' && steps.length}
-				<ol class="rc-steps" aria-label="Method preview">
-					{#each steps as step, i (i)}<li>{step}</li>{/each}
-				</ol>
-			{/if}
-			<textarea
-				class="text"
-				rows="6"
-				aria-labelledby="method-h"
-				placeholder="One step per line"
-				bind:value={method}></textarea>
-		</section>
+		{#if view === 'list'}
+			<section class="method" aria-labelledby="method-h">
+				<h2 class="rc-section-h" id="method-h"><span>Method</span></h2>
+				<div class="grid" use:gridKeys={stepKeys}>
+					{#each steps as st, i (st.key)}
+						<div class="row" role="group" aria-label="Step {i + 1}" data-grid-row>
+							<div class="c sg">
+								<StageBadge
+									options={stageOpts}
+									invalid={!!stepErrors[st.key]?.stage}
+									describedBy={stepErrors[st.key]?.stage ? `err-${st.key}-stage` : undefined}
+									bind:value={() => st.stage, (v) => (st.stage = v === NEW ? addStage() : v)}
+								/>
+							</div>
+							<div class="c step">
+								<textarea
+									id={stepId(st.key)}
+									class="step-text"
+									rows="1"
+									aria-label="Step {i + 1}"
+									placeholder={i === 0 ? 'First step (Enter starts the next one)' : 'Next step'}
+									data-grid-cell
+									bind:value={st.text}
+									onkeydown={(e) => stepKeydown(i, e)}
+									onpaste={(e) => stepPaste(i, e)}></textarea>
+							</div>
+							<button
+								type="button"
+								class="rm"
+								aria-label="Remove step {i + 1}"
+								onclick={() => removeStep(i)}
+							>
+								{@render removeIcon()}<span class="rm-text">Remove</span>
+							</button>
+							{#if stepErrors[st.key]?.stage}
+								<div class="row-errors">
+									<p role="alert" id="err-{st.key}-stage">{stepErrors[st.key].stage}</p>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+				{@render addRow('add-step', 'Add step', '+ add step', addStep)}
+			</section>
+		{/if}
 
 		<section aria-labelledby="notes-h">
 			<h2 class="rc-section-h" id="notes-h"><span>Notes</span></h2>
@@ -1141,7 +1495,7 @@
 			live
 			batch={money(live.cost.batchCents)}
 			perItem={yieldOk ? money(live.cost.perItemCents) : '-'}
-			margin={liveMargin}
+			margin={null}
 			costIncomplete={live.cost.missingCost
 				? `Cost incomplete - ${listFormat.format(live.missing)} can't be costed yet`
 				: null}
@@ -1241,8 +1595,7 @@
 		font-weight: 700;
 		line-height: 1.2;
 	}
-	/* Reads as one line of text, "Makes 24 · Product: ...", wrapping between its parts; the
-	   taller lines leave room for a focus outline on a wrapped line. */
+	/* The meta line, "Makes 24"; the taller line leaves room for a focus outline. */
 	.meta {
 		line-height: 1.75;
 	}
@@ -1250,32 +1603,6 @@
 		display: inline-block;
 		max-width: 100%;
 		white-space: nowrap;
-	}
-	/* A long product name: "· Product:" and the select may wrap apart, and the select is capped
-	   at the line's width (its text clipped) so the page never scrolls sideways. */
-	.product-seg {
-		display: inline;
-		white-space: normal;
-	}
-	.price {
-		white-space: nowrap;
-	}
-	/* Fallback widths; field-sizing (where supported) sizes them to what is typed. */
-	.yield {
-		width: 4ch;
-	}
-	.product {
-		display: inline-block;
-		max-width: 100%;
-		min-width: 0;
-	}
-	.product-name {
-		width: 12ch;
-		max-width: 100%;
-		min-width: 0;
-	}
-	.price-input {
-		width: 5ch;
 	}
 	.ctr-name {
 		width: 9ch;
@@ -1285,9 +1612,6 @@
 	}
 	@supports (field-sizing: content) {
 		.yield,
-		.product,
-		.product-name,
-		.price-input,
 		.ctr-name {
 			field-sizing: content;
 		}
@@ -1297,14 +1621,6 @@
 			width: auto;
 			min-width: 2ch;
 			max-width: 9ch;
-		}
-		.product-name {
-			width: auto;
-			min-width: 12ch;
-		}
-		.price-input {
-			width: auto;
-			min-width: 4ch;
 		}
 		.ctr-name {
 			width: auto;
@@ -1317,7 +1633,7 @@
 		font-size: 0.9rem;
 	}
 
-	/* ---- Containers strip and the group headings ---- */
+	/* ---- Containers strip ---- */
 	.ctrs-label {
 		color: var(--text-dim);
 	}
@@ -1338,32 +1654,23 @@
 	.ctr-add:focus-visible {
 		color: var(--accent);
 	}
-	.group {
-		margin: 0 0 0.25rem;
-	}
-	.group-head {
-		margin: 12px 0 2px;
-	}
-	.grouped .rc-ctrs {
-		margin: 8px 0 0;
-	}
 
 	/* ---- The grid. Each section sets its own columns and areas ---- */
 	.ing {
-		--cols: 4rem 4.75rem minmax(0, 1fr) 2.25rem 4.75rem 2rem;
-		--areas: 'amt unit item ctr cost rm' 'err err err err err err';
+		--cols: 4rem 4.75rem minmax(0, 1fr) 6.5rem 2.25rem 4.75rem 2rem;
+		--areas: 'amt unit item sg ctr cost rm' 'err err err err err err err';
 		/* The add row's text lines up with the Item column, as in the mockup. */
 		--add-col: 3 / -1;
 	}
-	.pkg {
-		--cols: 4rem 4.75rem minmax(0, 1fr) 6.5rem 4.75rem 2rem;
-		--areas: 'amt unit item per cost rm' 'err err err err err err';
-		--add-col: 3 / -1;
-	}
 	.ext {
-		--cols: minmax(0, 1fr) 6.5rem 6rem 2rem;
-		--areas: 'desc per cost rm' 'err err err err';
+		--cols: minmax(0, 1fr) 6.5rem 6.5rem 6rem 2rem;
+		--areas: 'desc per sg cost rm' 'err err err err err';
 		--add-col: 1 / -1;
+	}
+	.method {
+		--cols: 6.5rem minmax(0, 1fr) 2rem;
+		--areas: 'sg step rm' 'err err err';
+		--add-col: 2 / -1;
 	}
 	.row,
 	.recipe-card .rc-addrow {
@@ -1402,6 +1709,14 @@
 	}
 	.ctr {
 		grid-area: ctr;
+	}
+	.sg {
+		grid-area: sg;
+		display: flex;
+		min-width: 0;
+	}
+	.step {
+		grid-area: step;
 	}
 	.per {
 		grid-area: per;
@@ -1541,9 +1856,158 @@
 	.text:focus {
 		background-color: var(--bg);
 	}
-	.rc-steps {
-		margin-bottom: 0.5rem;
+	/* One box per step: reads as a line of the method until hovered or edited. */
+	.step-text {
+		display: block;
+		width: 100%;
+		min-height: 32px;
+		padding: 0.25rem 0.4rem;
+		border-color: transparent;
+		background-color: transparent;
+		color: inherit;
+		font-size: 0.95rem;
+		line-height: 1.45;
+		resize: none;
+	}
+	@supports (field-sizing: content) {
+		.step-text {
+			field-sizing: content;
+		}
+	}
+	.row:hover .step-text,
+	.row:focus-within .step-text {
+		border-color: var(--border);
+	}
+	.step-text:focus {
+		background-color: var(--bg);
+	}
+	.method .row {
+		align-items: start;
+	}
+	.method .sg {
+		padding-top: 6px;
+	}
+
+	/* ---- The stage bar (mockup option B) and its chips ---- */
+	.stages {
+		position: relative;
+	}
+	.stagebar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		margin: 4px 0 8px;
+		font-family: system-ui, sans-serif;
+		font-size: 0.8rem;
+	}
+	.sb-label {
 		color: var(--text-dim);
+	}
+	.schip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25em;
+		max-width: 100%;
+		min-height: 0;
+		padding: 2px 7px;
+		border: 1px solid transparent;
+		border-radius: 10px;
+		background: color-mix(in srgb, var(--fill, var(--accent)) 16%, var(--bg));
+		color: color-mix(in srgb, var(--fill, var(--accent)) 70%, var(--text));
+		font-family: system-ui, sans-serif;
+		font-size: 0.72rem;
+		font-weight: 400;
+		line-height: 1.35;
+		overflow-wrap: anywhere;
+		text-align: left;
+	}
+	button.schip {
+		cursor: pointer;
+	}
+	button.schip:hover,
+	button.schip[aria-expanded='true'] {
+		border-color: currentColor;
+	}
+	.schip.invalid {
+		box-shadow: 0 0 0 2px var(--warn);
+	}
+	/* A linked recipe's chain: dashed, as in the mockup. */
+	.schip.link {
+		border: 1px dashed var(--accent);
+		background: var(--bg);
+		color: var(--accent);
+	}
+	.sb-add {
+		min-height: 0;
+		padding: 2px 4px;
+		background: transparent;
+		color: var(--text-dim);
+		font: inherit;
+		font-weight: 400;
+	}
+	.sb-add:hover,
+	.sb-add:focus-visible {
+		color: var(--accent);
+	}
+	.stages [role='alert'] {
+		margin: 0 0 0.4rem;
+		font-family: system-ui, sans-serif;
+		font-size: 0.9rem;
+	}
+	.link-mark {
+		flex: none;
+		color: var(--accent);
+	}
+	.inside {
+		color: var(--text-dim);
+		font-family: system-ui, sans-serif;
+		font-size: 0.8rem;
+	}
+
+	/* ---- Grouped view: stage sections (mockup option A) ---- */
+	.by-stage .stage-h {
+		margin-top: 14px;
+	}
+	.by-stage .ctr-h {
+		margin: 6px 0 2px;
+		font-size: 0.75rem;
+		text-transform: none;
+		letter-spacing: normal;
+	}
+	.out {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		margin: 6px 0 2px;
+		padding: 5px 8px;
+		border-radius: 6px;
+		background: var(--surface-alt);
+		color: var(--text);
+		font-family: system-ui, sans-serif;
+		font-size: 0.8rem;
+	}
+	.linked {
+		margin: 10px 0;
+		padding: 2px 10px 8px;
+		border: 1px dashed var(--accent);
+		border-radius: 8px;
+		background: var(--accent-soft);
+	}
+	.lh {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0.25rem 0.75rem;
+		padding-top: 6px;
+		color: var(--accent);
+		font-family: system-ui, sans-serif;
+		font-size: 0.8rem;
+	}
+	.lh a {
+		display: inline-flex;
+		align-items: center;
 	}
 
 	/* ---- Side column: the live panel, then Save and Cancel (sticky from 1100px) ---- */
@@ -1585,6 +2049,10 @@
 		.c :global(input),
 		.ctr-add,
 		.ctr-name,
+		.schip,
+		.sb-add,
+		.step-text,
+		.lh a,
 		.rm {
 			min-height: 44px;
 		}
@@ -1600,19 +2068,22 @@
 	/* Phones: each row is a stacked card with the same cells in the same order. */
 	@media (max-width: 639.98px) {
 		.ing,
-		.pkg,
-		.ext {
+		.ext,
+		.method {
 			--cols: minmax(0, 1fr) minmax(0, 1fr);
 			--add-col: 1 / -1;
 		}
 		.ing {
-			--areas: 'amt unit' 'item item' 'ctr cost' 'rm rm' 'err err';
-		}
-		.pkg {
-			--areas: 'amt unit' 'item item' 'per cost' 'rm rm' 'err err';
+			--areas: 'amt unit' 'item item' 'sg sg' 'ctr cost' 'rm rm' 'err err';
 		}
 		.ext {
-			--areas: 'desc desc' 'per cost' 'rm rm' 'err err';
+			--areas: 'desc desc' 'per cost' 'sg sg' 'rm rm' 'err err';
+		}
+		.method {
+			--areas: 'sg sg' 'step step' 'rm rm' 'err err';
+		}
+		.step-text {
+			border-color: var(--border);
 		}
 		.row {
 			row-gap: 0.4rem;

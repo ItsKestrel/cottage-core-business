@@ -1,14 +1,15 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { AppDb } from '../db';
 import { ValidationError } from '../errors';
-import { eq } from 'drizzle-orm';
+import { and, eq, lte } from 'drizzle-orm';
 import { recipeStages, recipes } from '../db/schema';
 import { listItems } from '../inventory/items';
-import { listProducts } from '../products/products';
 import { getSettings } from '../settings';
-import { madeItemCost, wouldLoop } from './links';
+import { linesUpTo, madeItemCost, producingStage, wouldLoop } from './links';
+import { recipeOutline } from './outline';
 import { saveRecipe } from './recipes';
 import { newRecipeDraft, type RecipeDraft } from '../../recipe-draft';
+import type { LinkPreview } from '../../recipe-stages';
 import { UNITS, unitsFor, type ItemUnits, type UnitId } from '../../units';
 
 export type EditorItem = {
@@ -28,6 +29,31 @@ export type EditorItem = {
 
 const unitOption = (u: UnitId) => ({ id: u, label: UNITS[u].label });
 
+/**
+ * A made item's producing recipe at 1 batch, up to and including the stage that stores it, for
+ * the editor's linked rows and Grouped view. Null when no stage stores the item. No money.
+ */
+function linkPreview(db: AppDb, itemId: string): LinkPreview | null {
+	const p = producingStage(db, itemId);
+	const outline = p ? recipeOutline(db, p.recipeId, 1) : null;
+	if (!p || !outline) return null;
+	const upTo = new Set(
+		db
+			.select({ id: recipeStages.id })
+			.from(recipeStages)
+			.where(and(eq(recipeStages.recipeId, p.recipeId), lte(recipeStages.position, p.position)))
+			.all()
+			.map((s) => s.id)
+	);
+	return {
+		recipeId: p.recipeId,
+		recipeName: outline.recipeName,
+		ingredientCount: linesUpTo(db, p.recipeId, p.position).filter((l) => l.kind === 'ingredient')
+			.length,
+		stages: outline.blocks.filter((b) => upTo.has(b.stageId))
+	};
+}
+
 /** The recipe each made item's producing stage belongs to, by stage id. */
 function recipeNamesByStage(db: AppDb): Map<string, string> {
 	const rows = db
@@ -39,7 +65,7 @@ function recipeNamesByStage(db: AppDb): Map<string, string> {
 }
 
 /**
- * What the recipe editor needs. Archived items and products are offered only when the recipe
+ * What the recipe editor needs. Archived items are offered only when the recipe
  * already uses them. Made items are offered with the recipe that stores them, except those
  * that would make this recipe use itself.
  */
@@ -75,15 +101,18 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 				archived: i.archived
 			};
 		});
-	// Product margins move to products in a later task; the editor still shows a picker.
-	const products = listProducts(db)
-		.filter((p) => !p.archived)
-		.map((p) => ({ id: p.id, name: p.name, priceCents: p.priceCents }));
+	// Each made item from another recipe: that recipe up to the stage that stores it.
+	const links: Record<string, LinkPreview> = {};
+	for (const i of items) {
+		if (i.kind !== 'made') continue;
+		const preview = linkPreview(db, i.id);
+		if (preview) links[i.id] = preview;
+	}
 	return {
 		items,
 		stages: (draft ?? newRecipeDraft()).stages.map((s) => ({ key: s.key, name: s.name })),
 		allUnits: (Object.keys(UNITS) as UnitId[]).map(unitOption),
-		products,
+		links,
 		currency: getSettings(db)?.currency ?? 'USD'
 	};
 }

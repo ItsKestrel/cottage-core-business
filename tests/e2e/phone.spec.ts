@@ -178,34 +178,39 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 
 	// Grouped view fits too, then back to List.
 	const views = page.getByRole('group', { name: 'Ingredients view' });
+	const byStage = page.getByRole('region', { name: 'Recipe by stage' });
 	await views.getByRole('button', { name: 'Grouped', exact: true }).click();
-	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toBeVisible();
+	await expect(byStage).toBeVisible();
 	await check(`${recipeUrl}/edit (grouped)`, false);
 	await views.getByRole('button', { name: 'List', exact: true }).click();
-	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toHaveCount(0);
+	await expect(byStage).toHaveCount(0);
 
-	// The new page, in both views, with a packaging and an extra row and their add rows.
+	// The new page, in both views, with an extra row, a step and their add rows.
 	await check('/recipes/new');
 	await editorReady(page);
 	await expect(page.getByRole('button', { name: 'Add ingredient', exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Add packaging' }).click();
 	await page.getByRole('button', { name: 'Add extra' }).click();
-	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
+	await page.getByRole('button', { name: 'Add step' }).click();
 	await check('/recipes/new (rows)', false);
+	// The stage settings, open from a stage chip, fit and are tall enough to tap.
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	const settings = page.getByRole('dialog', { name: /^Stage \d+ settings$/ });
+	await settings.getByRole('switch', { name: 'Stores something' }).check();
+	await settings.getByLabel('Counted in').selectOption({ label: 'Weight' });
+	await check('/recipes/new (stage settings)', false);
+	await settings.getByRole('button', { name: 'Done' }).click();
 	await views.getByRole('button', { name: 'Grouped', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'Add ingredient to During baking' })).toBeVisible();
+	await expect(byStage).toBeVisible();
 	await check('/recipes/new (grouped)', false);
 	await views.getByRole('button', { name: 'List', exact: true }).click();
 
-	// A long product name on the meta line still fits.
-	const long = 'Extra large double chocolate chunk cookie';
+	// A long recipe name still fits.
 	await page.goto('/recipes/new');
 	await editorReady(page);
-	await page.getByLabel('Name', { exact: true }).fill('Long product bars');
+	await page
+		.getByLabel('Name', { exact: true })
+		.fill('Long named extra large double chocolate bars');
 	await page.getByLabel('Makes how many (yield)').fill('12');
-	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
-	await page.getByLabel('Product name').fill(long);
-	await page.getByLabel('Price').fill('2.00');
 	const line = page.getByRole('group', { name: 'Ingredient 1', exact: true });
 	await line.getByLabel('Amount').fill('100');
 	await line.getByRole('combobox', { name: 'Item', exact: true }).fill('Sugar');
@@ -213,9 +218,6 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await check(`${new URL(page.url()).pathname}/edit`);
-	await expect(page.getByLabel('Makes product').locator('option:checked')).toHaveText(
-		`${long} ($2.00)`
-	);
 
 	await check('/products');
 	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
