@@ -131,7 +131,8 @@ export function prepSheet(
 	db: AppDb,
 	recipeId: string,
 	batches: number,
-	combined: boolean
+	combined: boolean,
+	occurredAt: number = Date.now()
 ): PrepSheet {
 	checkBatches(batches);
 	const recipe = loadRecipe(db, recipeId);
@@ -151,7 +152,7 @@ export function prepSheet(
 					label: `Batch ${i + 1}`,
 					containers: containersAt(1)
 				}));
-	const warnings = recipeWarnings(
+	const warnings: string[] = recipeWarnings(
 		lines.map((l) => ({
 			kind: l.kind,
 			itemId: l.itemId,
@@ -165,6 +166,12 @@ export function prepSheet(
 		recipe.yieldCount,
 		batches
 	).map((w) => w.message);
+	const noCost = new Set<string>();
+	for (const l of lines)
+		if (l.qtyBase !== null && !noCost.has(l.itemId) && !(avgCostAt(db, l.itemId, occurredAt) > 0)) {
+			noCost.add(l.itemId);
+			warnings.push(`${l.itemName}: no cost yet`);
+		}
 	return { recipeId, recipeName: recipe.name, batches, combined, sets, warnings };
 }
 
@@ -275,7 +282,7 @@ function summaryOf(r: KitRow): KitSummary {
 
 /** Why a line wasn't deducted, worded like the recipe's conversion warning. */
 function lineWarning(db: AppDb, row: KitLineRow): string | null {
-	if (row.qtyBase !== null) return null;
+	if (row.qtyBase !== null) return row.unitCostCents ? null : `${row.itemName}: no cost yet`;
 	const unit = row.unit as UnitId;
 	const item = row.itemId ? getItem(db, row.itemId) : null;
 	if (item) {
@@ -357,11 +364,13 @@ export function waitingKitsFor(db: AppDb, recipeId: string): KitSummary[] {
 	return listKits(db, { status: 'waiting', recipeId });
 }
 
-function waitingKit(db: AppDb, id: string, message: string): KitRow {
+function waitingKit(db: AppDb, id: string, message: string, occurredAt: number): KitRow {
 	const kit = db.select().from(prepKits).where(eq(prepKits.id, id)).get();
 	if (!kit) throw new ValidationError({ kit: 'Kit not found' });
 	if (kit.status !== 'waiting' || kit.voidedAt !== null)
 		throw new ValidationError({ kit: message });
+	if (occurredAt < kit.occurredAt)
+		throw new ValidationError({ occurredAt: "Can't be before the prep date" });
 	return kit;
 }
 
@@ -373,7 +382,7 @@ export function returnKit(
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		waitingKit(t, id, 'Only a waiting kit can be returned');
+		waitingKit(t, id, 'Only a waiting kit can be returned', input.occurredAt);
 		for (const line of kitLinesOf(t, id)) {
 			if (line.itemId === null || line.qtyBase === null || !(line.qtyBase > 0)) continue;
 			// Same kit line id as its prep row; at the kit's cost, never feeding the average.
@@ -402,7 +411,7 @@ export function tossKit(
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		const kit = waitingKit(t, id, 'Only a waiting kit can be tossed');
+		const kit = waitingKit(t, id, 'Only a waiting kit can be tossed', input.occurredAt);
 		t.insert(writeOffs)
 			.values({
 				id: crypto.randomUUID(),

@@ -8,6 +8,9 @@ import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
+import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { markPrepped } from '../../src/lib/server/kitchen/prep';
+import type { RecipeDraft } from '../../src/lib/recipe-draft';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -141,5 +144,38 @@ it('lists products with stock under ready to sell', async () => {
 	expect((await run()).readyToSell).toEqual([
 		{ id: a.id, text: 'Brownie - 3 fresh' },
 		{ id: b.id, text: 'Cookie - 4 fresh · 4 frozen' }
+	]);
+});
+
+it('lists waiting prep kits, oldest first, under prepped and waiting', async () => {
+	const flour = createItem(db, {
+		name: 'Flour',
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'g'
+	}).id;
+	const recipeId = saveRecipe(db, {
+		name: 'Cookies',
+		yieldCount: '12',
+		productId: '',
+		method: '',
+		notes: '',
+		containers: [{ key: 'c1', name: 'Dry mix' }],
+		lines: [
+			{ key: 'l1', kind: 'ingredient', itemId: flour, amount: '5', unit: 'g', container: 'c1' }
+		],
+		extras: []
+	} as unknown as RecipeDraft);
+	expect((await run()).prepKits).toEqual([]);
+	// 2026-11-25 is a Wednesday.
+	const [id] = markPrepped(db, {
+		recipeId,
+		batches: 2,
+		combined: true,
+		occurredAt: Date.UTC(2026, 10, 25, 12),
+		userId: null
+	});
+	expect((await run()).prepKits).toEqual([
+		{ id, recipeId, text: 'Cookies - 2 batches, prepped Wednesday' }
 	]);
 });

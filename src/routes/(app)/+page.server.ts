@@ -5,6 +5,8 @@ import { formatMoney } from '../../lib/money';
 import { expenseTotals } from '../../lib/server/expenses/expenses';
 import { listItems } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
+import { listKits } from '../../lib/server/kitchen/prep';
+import { batchesText, dayText } from '../../lib/server/kitchen/present';
 import { shoppingList } from '../../lib/server/inventory/shopping';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
@@ -35,9 +37,17 @@ export const load: PageServerLoad = () => {
 			id: p.id,
 			text: `${p.name} - ${s!.fresh} fresh${s!.frozen !== 0 ? ` · ${s!.frozen} frozen` : ''}`
 		}));
+	const prepKits = listKits(db, { status: 'waiting' })
+		.slice(0, 5)
+		.map((k) => ({
+			id: k.id,
+			recipeId: k.recipeId,
+			text: `${k.recipeName} - ${batchesText(k.batches)}, prepped ${dayText(k.occurredAt, timezone, 'long').split(',')[0]}`
+		}));
 	return {
 		hasItems: listItems(db).length > 0,
 		readyToSell,
+		prepKits,
 		runningLowCount: low.length,
 		runningLow: low.slice(0, 5).map((l) => {
 			const v = itemView(l.item, currency);

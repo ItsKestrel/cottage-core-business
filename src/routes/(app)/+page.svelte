@@ -72,9 +72,20 @@
 			<p class="dim">Nothing in stock yet</p>
 		{/if}
 	</section>
-	<section class="box">
-		<h2>Prep kits</h2>
-		<p class="dim">No prep kits waiting</p>
+	<section class="box" aria-labelledby="prepped-h">
+		<h2 id="prepped-h">Prepped and waiting</h2>
+		{#if data.prepKits.length > 0}
+			<ul class="low">
+				{#each data.prepKits as k (k.id)}
+					<li>
+						<a class="textlink" href="/batches/new?recipe={k.recipeId}&kit={k.id}">{k.text}</a>
+					</li>
+				{/each}
+			</ul>
+			<a class="more" href="/prep">View prep</a>
+		{:else}
+			<p class="dim">No prep kits waiting</p>
+		{/if}
 	</section>
 	<section class="box">
 		<h2>Upcoming</h2>

@@ -307,6 +307,42 @@ describe('prep kits', () => {
 		);
 	});
 
+	it('a line with no cost yet warns on the sheet and the kit', () => {
+		const free = mass('Cocoa');
+		saveRecipe(
+			db,
+			draft({
+				containers: [{ key: 'c1', name: 'Dry mix' }],
+				lines: [ing(flour, '500', 'g', 'c1'), ing(free, '50', 'g', 'c1')]
+			}),
+			recipeId
+		);
+		expect(prepSheet(db, recipeId, 2, false, T).warnings).toContain('Cocoa: no cost yet');
+		const [id] = prep();
+		const kit = getKit(db, id)!;
+		expect(kit.costIncomplete).toBe(true);
+		expect(kit.warnings).toEqual(['Cocoa: no cost yet']);
+	});
+
+	it('returning or tossing before the prep date is refused', () => {
+		const [a, b] = prep({ batches: 2 });
+		const before = { occurredAt: T - day, userId: null };
+		let fields: Record<string, string> = {};
+		for (const fn of [
+			() => returnKit(db, a, before),
+			() => tossKit(db, b, { ...before, reason: '' })
+		]) {
+			try {
+				fn();
+				expect.unreachable();
+			} catch (e) {
+				fields = (e as ValidationError).fields;
+			}
+			expect(fields).toEqual({ occurredAt: "Can't be before the prep date" });
+		}
+		expect(getKit(db, a)!.status).toBe('waiting');
+	});
+
 	it('a used kit is voided by voiding its batch', () => {
 		const [id] = prep();
 		const raw = (db as unknown as { $client: import('better-sqlite3').Database }).$client;

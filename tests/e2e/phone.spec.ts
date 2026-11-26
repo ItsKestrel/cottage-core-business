@@ -224,3 +224,49 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	);
 	expect(fontSize, 'baking view text size').toBeGreaterThanOrEqual(20);
 });
+
+test('phone layout: prep pages fit and controls are tall enough', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (url: string) => {
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main button, main input:not([type="hidden"]):not([type="checkbox"]), main select, main a.btn, main a.textlink'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(
+					({ el, h }) => `${el.tagName} ${el.getAttribute('name') ?? el.textContent?.trim()}: ${h}`
+				)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	};
+
+	await page.goto('/prep');
+	await check('/prep');
+	await page.goto('/prep/new');
+	await expect(page.locator('#prepform')).toHaveAttribute('data-hydrated', 'true');
+	await page.getByLabel('Recipe').selectOption({ label: 'Chocolate chip cookies' });
+	await expect(page.getByRole('heading', { name: 'Batch 1' })).toBeVisible();
+	await check('/prep/new');
+	const rows = await page
+		.locator('.sheet .check')
+		.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+	expect(Math.min(...rows), 'sheet row height').toBeGreaterThanOrEqual(44);
+	await page.goto('/prep');
+	await page.locator('ul.kits li a').first().click();
+	await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
+	await check('a kit page');
+});
