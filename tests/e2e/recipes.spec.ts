@@ -100,11 +100,10 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chocolate chip cookies');
 	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
-	await viewButton(page, 'Grouped').click();
-	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: '2: Sugar' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
-	await viewButton(page, 'List').click();
+	const byStage = page.getByRole('region', { name: 'Recipe by stage' });
+	await expect(byStage.getByRole('heading', { level: 2, name: '1 · Make' })).toBeVisible();
+	await expect(byStage.getByRole('heading', { name: 'Dry mix' })).toBeVisible();
+	await expect(byStage.getByRole('heading', { name: 'Sugar' })).toBeVisible();
 	await expect(page.getByText('$5.45')).toBeVisible();
 });
 
@@ -123,36 +122,15 @@ test('the recipe page is the recipe card with a side panel and a view switch', a
 	const side = await panel.boundingBox();
 	expect(side!.x).toBeGreaterThan(h1!.x + h1!.width);
 
-	const list = viewButton(page, 'List');
-	const grouped = viewButton(page, 'Grouped');
-	await expect(list).toHaveAttribute('aria-pressed', 'true');
-	const rows = page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem');
-	await expect(rows.first()).toContainText('500 g');
-	await expect(rows.first()).toContainText('Flour, all-purpose');
-	await expect(rows.first()).toContainText('1: Dry mix');
-	await expect(rows.nth(2)).toContainText('During baking');
+	const byStage = page.getByRole('region', { name: 'Recipe by stage' });
+	const flour = byStage.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' });
+	await expect(flour).toContainText('500 g');
+	await expect(byStage.getByRole('heading', { level: 3, name: 'Dry mix' })).toBeVisible();
+	// The view switch is gone: the card is always the recipe by stage.
+	await expect(viewButton(page, 'List')).toHaveCount(0);
+	await expect(viewButton(page, 'Grouped')).toHaveCount(0);
 
-	// Row order matches the editor: amount, unit, item, container badge, cost (rightmost).
-	const first = rows.first();
-	const nameBox = await first.locator('.name').boundingBox();
-	const badgeBox = await first.locator('.ctr').boundingBox();
-	const costBox = await first.locator('.cost').boundingBox();
-	expect(badgeBox!.x).toBeGreaterThan(nameBox!.x);
-	expect(costBox!.x).toBeGreaterThan(badgeBox!.x);
-
-	await grouped.click();
-	await expect(grouped).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();
-	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
-	await page.reload();
-	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
-	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();
-	await viewButton(page, 'List').click();
-	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
-
-	await expect(panel.getByRole('button', { name: 'Bake' })).toBeVisible();
+	await expect(panel.getByRole('link', { name: 'Make', exact: true })).toBeVisible();
 	await expect(panel.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
 
 	await page.setViewportSize({ width: 390, height: 800 });
@@ -296,8 +274,10 @@ test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', 
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter key bars');
 	await expect(
-		page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem').first()
-	).toContainText('1: Dry mix');
+		page
+			.getByRole('region', { name: 'Recipe by stage' })
+			.getByRole('heading', { level: 3, name: 'Dry mix' })
+	).toBeVisible();
 });
 
 test('the editor header is edited in place on the card', async ({ page }) => {
@@ -855,6 +835,44 @@ test('a made item from another recipe shows as linked with its ingredient count'
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 });
 
+test('recipe card shows stages in order with the linked dough first', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Shortbread bites');
+	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
+	const card = page.locator('.recipe-card');
+
+	// The chain comes first, in a dashed box, then this recipe's own stage.
+	const linked = card.getByRole('group', { name: 'Linked recipe Staged shortbread' });
+	await expect(linked).toContainText('Shortbread dough · 0.5 batches');
+	await expect(linked.getByRole('heading', { level: 2, name: '1 · Prep' })).toBeVisible();
+	await expect(
+		linked.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })
+	).toContainText('250');
+	await expect(linked.getByText('Stores → Shortbread dough · in g')).toBeVisible();
+	await expect(linked.getByRole('link', { name: 'Edit in its own recipe →' })).toHaveAttribute(
+		'href',
+		/^\/recipes\/[0-9a-f-]{36}$/
+	);
+	const own = card.getByRole('heading', { level: 2, name: '2 · Make' });
+	await expect(own).toBeVisible();
+	expect((await linked.boundingBox())!.y).toBeLessThan((await own.boundingBox())!.y);
+	await expect(card.getByText('Finished → Shortbread bites · ready to package')).toBeVisible();
+
+	// The side panel keeps the money; the card has none per row, and no product or margin.
+	const panel = sidePanel(page);
+	await expect(panel).toContainText('Batch cost');
+	await expect(panel).toContainText('Per item');
+	await expect(panel).not.toContainText('Margin');
+	await expect(card.getByRole('button', { name: 'List' })).toHaveCount(0);
+});
+
+test('Make link opens the Make starting screen', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Shortbread bites');
+	await sidePanel(page).getByRole('link', { name: 'Make', exact: true }).click();
+	await expect(page).toHaveURL(/\/make\/[0-9a-f-]{36}$/);
+});
+
 test('a link in a later stage sits inside it and takes no stage number', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/recipes/new');
@@ -974,9 +992,6 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await expect(toast).toContainText('Recipe saved - check before baking');
 	await expect(toast).toContainText(FLOUR_CUP);
 	await expect(beforeYouBake(page)).toContainText(FLOUR_CUP);
-	await expect(
-		page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem').first().locator('.rc-tag')
-	).toHaveText('Add how much 1 cup weighs');
 	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
 
 	await page.getByRole('button', { name: 'Dismiss' }).click();
@@ -1090,20 +1105,14 @@ test('an ingredient with no cost marks the cost incomplete', async ({ page }) =>
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(recipeUrl);
 
-	const line = page
-		.getByRole('list', { name: 'Ingredients' })
-		.getByRole('listitem')
-		.filter({ hasText: 'Vanilla' });
-	await expect(line).toContainText('No cost yet');
-	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
+	await expect(page.getByText("Cost incomplete - Vanilla can't be costed yet")).toBeVisible();
 });
 
 test('the baking view scales amounts and shows no money', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await openRecipe(page, 'Chocolate chip cookies');
 	const recipeUrl = page.url();
-	await page.getByLabel('Batches').fill('2');
-	await page.getByRole('button', { name: 'Bake', exact: true }).click();
+	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=2`);
 	await expect(page).toHaveURL(/\/bake\/[0-9a-f-]{36}\?batches=2$/);
 
 	const dry = page.getByRole('checkbox', { name: '1: Dry mix' });

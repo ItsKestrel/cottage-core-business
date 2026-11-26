@@ -10,22 +10,11 @@ import {
 } from '../../../../lib/server/recipes/recipes';
 import { getSettings } from '../../../../lib/server/settings';
 import { formatMoney } from '../../../../lib/money';
-import { shortWarningTag } from '../../../../lib/recipe-tags';
+import { outlinePreview, recipeOutline } from '../../../../lib/server/recipes/outline';
 import type { Actions, PageServerLoad } from './$types';
 
-const NO_COST = 'No cost yet';
 const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
 const perText = (per: 'batch' | 'item') => (per === 'item' ? 'per item' : 'per batch');
-
-type ProductView = {
-	id: string;
-	name: string;
-	archived: boolean;
-	priceText: string;
-	marginText: string | null;
-	marginPercentText: string | null;
-	lowMargin: boolean;
-};
 
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
@@ -35,61 +24,21 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const currency = s?.currency ?? 'USD';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 
-	type ItemRow = {
-		name: string;
-		amountText: string;
-		costText: string;
-		archived: boolean;
-		/** Short tags after the name: the line's own conversion warning, or its item being short. */
-		warnings: string[];
-	};
-	const containers = r.containers.map((c) => ({
-		label: `${c.number}: ${c.name}`,
-		number: c.number,
-		name: c.name,
-		lines: [] as ItemRow[]
-	}));
-	const byContainer = new Map(r.containers.map((c, i) => [c.id, containers[i]]));
-	const duringBaking: ItemRow[] = [];
-	// Packaging moves to products; the page keeps its (empty) section until it is redesigned.
-	const packaging: (ItemRow & { perText: string })[] = [];
 	const extras: { description: string; perText: string; costText: string }[] = [];
-	// List view: every ingredient in saved order, with the container it goes in.
-	const ingredients: (ItemRow & {
-		containerNumber: number | null;
-		containerName: string | null;
-	})[] = [];
-	const ctrById = new Map(r.containers.map((c) => [c.id, c]));
 	const missing: string[] = [];
-
 	r.lines.forEach((l, i) => {
-		const cents = r.cost.lineCents[i];
 		if (l.kind === 'extra') {
-			extras.push({ description: l.description, perText: perText(l.per), costText: money(cents) });
-			return;
-		}
-		const row: ItemRow = {
-			name: l.itemName,
-			amountText: l.amountText,
-			costText: l.hasCost && l.qtyBase !== null ? money(cents) : NO_COST,
-			archived: l.itemArchived,
-			warnings: [
-				...(l.warning ? [{ kind: 'conversion' as const, message: l.warning }] : []),
-				...r.warnings.filter((w) => w.kind === 'short' && w.itemId === l.itemId)
-			].map((w) => shortWarningTag(w, l.itemName))
-		};
-		if (row.costText === NO_COST && !missing.includes(row.name)) missing.push(row.name);
-		((l.containerId && byContainer.get(l.containerId)?.lines) || duringBaking).push(row);
-		const c = l.containerId ? ctrById.get(l.containerId) : undefined;
-		ingredients.push({
-			...row,
-			containerNumber: c?.number ?? null,
-			containerName: c?.name ?? null
-		});
+			extras.push({
+				description: l.description,
+				perText: perText(l.per),
+				costText: money(r.cost.lineCents[i])
+			});
+		} else if (!(l.hasCost && l.qtyBase !== null) && !missing.includes(l.itemName))
+			missing.push(l.itemName);
 	});
 
-	// Product margins move to the product page in a later task.
-	const product = null as ProductView | null;
+	// The card shows the recipe at 1 batch, stage by stage; no money per row.
+	const outline = recipeOutline(db, params.id, 1);
 	return {
 		recipe: {
 			id: r.id,
@@ -97,23 +46,17 @@ export const load: PageServerLoad = ({ params, url }) => {
 			yieldCount: r.yieldCount,
 			archived: r.archived,
 			hasPhoto: r.photo !== null,
-			notes: r.notes,
-			steps: r.steps.map((x) => x.text)
+			notes: r.notes
 		},
-		ingredients,
-		containers,
-		duringBaking,
-		packaging,
+		stages: outline ? outlinePreview(outline.blocks) : [],
 		extras,
 		batchText: money(r.cost.batchCents),
 		perItemText: money(r.cost.perItemCents),
-		costIncomplete: r.cost.missingCost,
 		costIncompleteText: r.cost.missingCost
 			? missing.length
 				? `Cost incomplete - ${listFormat.format(missing)} can't be costed yet`
 				: "Cost incomplete - some lines can't be costed yet"
 			: null,
-		product,
 		warnings: r.warnings,
 		saved: url.searchParams.get('saved') === '1'
 	};

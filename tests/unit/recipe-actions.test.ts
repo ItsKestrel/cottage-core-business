@@ -185,7 +185,7 @@ describe('recipe page and list', () => {
 		]);
 	});
 
-	it('the recipe page loads ingredients in saved order with their containers', async () => {
+	it('the recipe page loads its stages with their containers', async () => {
 		const sugar = createItem(db, {
 			name: 'Sugar',
 			kind: 'ingredient',
@@ -206,30 +206,15 @@ describe('recipe page and list', () => {
 			params: { id },
 			url: new URL('http://localhost/recipes/' + id)
 		});
-		expect(page.ingredients).toEqual([
-			{
-				name: 'Sugar',
-				amountText: expect.stringContaining('200'),
-				costText: 'No cost yet',
-				archived: false,
-				warnings: ['Short: have 0 g'],
-				containerNumber: null,
-				containerName: null
-			},
-			{
-				name: 'Flour',
-				amountText: expect.stringContaining('500'),
-				costText: '$1.10',
-				archived: false,
-				warnings: [],
-				containerNumber: 1,
-				containerName: 'Dry mix'
-			}
+		const [stage] = page.stages;
+		expect(stage.lines.map((l: { itemName: string }) => l.itemName)).toEqual(['Sugar']);
+		expect(stage.lines[0].amountText).toContain('200');
+		expect(stage.containers).toHaveLength(1);
+		expect(stage.containers[0].name).toBe('Dry mix');
+		expect(stage.containers[0].lines.map((l: { itemName: string }) => l.itemName)).toEqual([
+			'Flour'
 		]);
 		expect(page.costIncompleteText).toBe("Cost incomplete - Sugar can't be costed yet");
-		// The grouped shape is still there.
-		expect(page.containers[0].lines.map((l: { name: string }) => l.name)).toEqual(['Flour']);
-		expect(page.duringBaking.map((l: { name: string }) => l.name)).toEqual(['Sugar']);
 	});
 
 	it('list rows carry the cost per item and cost incomplete', async () => {

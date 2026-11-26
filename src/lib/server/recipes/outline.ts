@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, recipeContainers, recipeSteps, recipeStages, recipes } from '../db/schema';
 import { qtyBaseOf } from '../../recipe-cost';
+import { renumber, type PreviewStage } from '../../recipe-stages';
 import { UNITS, UnitConversionError, formatQty, toBase, type UnitId } from '../../units';
 import { linesUpTo, producingStage, unitsOf } from './links';
 import { DEFAULT_AMOUNT_UNIT, stageBasePerBatch } from './recipes';
@@ -231,4 +232,37 @@ export function recipeOutline(db: AppDb, recipeId: string, batches: number): Out
 		yieldCount: recipe.yieldCount * batches,
 		blocks: stagesOf(db, recipeId, batches, undefined, { n: 0 }, new Set())
 	};
+}
+
+/**
+ * An outline's stages in the shape the card components draw (src/lib/recipe-stages.ts): plain
+ * data for a page, with the "(1 batch = N)" note on a stored amount and steps counted on.
+ */
+export function outlinePreview(stages: OutlineStage[]): PreviewStage[] {
+	const convert = (st: OutlineStage): PreviewStage => {
+		let output: PreviewStage['output'] = null;
+		if (st.output) {
+			const label = st.output.unitLabel;
+			const measure = (Object.values(UNITS) as (typeof UNITS)[UnitId][]).find(
+				(u) => u.label === label && (u.dimension === 'mass' || u.dimension === 'volume')
+			);
+			let note: string | undefined;
+			if (st.expectedBase !== null && label !== UNITS.batch.label)
+				note = `(1 batch = ${formatQty(measure ? st.expectedBase / measure.toBase : st.expectedBase)}${measure ? ` ${label}` : ''})`;
+			output = { name: st.output.name, unitLabel: label, note };
+		}
+		const line = (l: OutlineLine) => ({ ...l, warning: l.warning });
+		return {
+			number: st.number,
+			name: st.name,
+			stores: st.stores,
+			finished: st.finished,
+			output,
+			containers: st.containers.map((c) => ({ ...c, lines: c.lines.map(line) })),
+			lines: st.lines.map(line),
+			steps: st.steps,
+			links: st.links.map((l) => ({ ...l, stages: l.stages.map(convert) }))
+		};
+	};
+	return renumber(stages.map(convert));
 }
