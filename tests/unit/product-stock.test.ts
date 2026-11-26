@@ -1,4 +1,6 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { batches } from '../../src/lib/server/db/schema';
+import { saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
 import { ValidationError } from '../../src/lib/server/errors';
 import {
@@ -36,6 +38,38 @@ const entry = (n: number, over: Partial<ProductEntry>): ProductEntry => ({
 	...over
 });
 
+/** A real batches row for batch_id to point at. */
+function batchRow(id: string): string {
+	const recipeId = saveRecipe(db, {
+		name: 'Recipe ' + id,
+		yieldCount: '10',
+		productId: '',
+		method: '',
+		notes: '',
+		containers: [],
+		lines: [{ key: 'x', kind: 'extra', description: 'Gas', cost: '0.10', per: 'batch' }]
+	});
+	db.insert(batches)
+		.values({
+			id,
+			recipeId,
+			recipeName: 'Recipe ' + id,
+			productId: pid,
+			batches: 1,
+			expectedYield: 10,
+			madeCount: 10,
+			frozenCount: 0,
+			costCents: 0,
+			perItemCents: 0,
+			costIncomplete: false,
+			occurredAt: 1,
+			createdAt: 1,
+			createdBy: null
+		})
+		.run();
+	return id;
+}
+
 const byHand = (over: Record<string, unknown> = {}) =>
 	addStockByHand(db, {
 		productId: pid,
@@ -51,12 +85,11 @@ describe('product stock', () => {
 	it('batch rows add stock and set the average from the last N', () => {
 		const batches = [20, 30, 40, 50].map((c, i) => entry(i, { freshDelta: 10, unitCostCents: c }));
 		expect(replayProduct(batches, 3)).toEqual({ fresh: 40, frozen: 0, avgCostCents: 40 });
-		// batch_id is a real foreign key; these rows stand in for Task 5's batches.
-		raw().pragma('foreign_keys = OFF');
+		const ids = [20, 30, 40, 50].map((_, i) => batchRow('b' + i));
 		[20, 30, 40, 50].forEach((c, i) =>
 			recordBatchStock(db, {
 				productId: pid,
-				batchId: 'b' + i,
+				batchId: ids[i],
 				fresh: 10,
 				frozen: 0,
 				unitCostCents: c,
@@ -68,6 +101,24 @@ describe('product stock', () => {
 		voidProductMovementsForBatch(db, 'b3', 'oops', 5000);
 		expect(columns()).toEqual({ f: 30, z: 0, a: 30 });
 		expect(listProductMovements(db, pid)).toHaveLength(3);
+	});
+
+	it('a batch row refuses a negative cost and fractional counts', () => {
+		const b = batchRow('b0');
+		const row = (over: Record<string, unknown>) => () =>
+			recordBatchStock(db, {
+				productId: pid,
+				batchId: b,
+				fresh: 1,
+				frozen: 0,
+				unitCostCents: 10,
+				occurredAt: 1,
+				userId: null,
+				...over
+			});
+		expect(row({ unitCostCents: -1 })).toThrow('Cost must be 0 or more');
+		expect(row({ fresh: 1.5 })).toThrow(ValidationError);
+		expect(row({ unitCostCents: null })).not.toThrow();
 	});
 
 	it('freeze and thaw move stock and can go negative', () => {

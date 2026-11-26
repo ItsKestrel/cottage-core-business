@@ -2,6 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { archiveItem, getItem, listItems } from '../../src/lib/server/inventory/items';
+import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -127,6 +128,26 @@ describe('add item', () => {
 });
 
 describe('inventory list', () => {
+	it('an item below zero is flagged', async () => {
+		await create();
+		await create({ name: 'Salt' });
+		const sugar = listItems(db).find((i) => i.name === 'Sugar')!;
+		const take = (qtyBase: number) =>
+			recordDerivedMovement(db, {
+				itemId: sugar.id,
+				type: 'prep',
+				qtyBase,
+				unitCostCents: null,
+				occurredAt: Date.now(),
+				createdBy: null
+			});
+		take(-4535.9237);
+		const flag = async () =>
+			Object.fromEntries((await list('')).items.map((i: any) => [i.name, i.isNegative]));
+		expect(await flag()).toEqual({ Salt: false, Sugar: false });
+		take(-100);
+		expect(await flag()).toEqual({ Salt: false, Sugar: true });
+	});
 	it('filters by search and kind and formats rows', async () => {
 		await create();
 		await create({ name: 'Salt', onHand: '', cost: '', minimum: '' });

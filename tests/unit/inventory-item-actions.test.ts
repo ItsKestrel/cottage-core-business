@@ -3,6 +3,7 @@ import { createOwner } from '../../src/lib/server/users';
 import { sql } from 'drizzle-orm';
 import { stockMovements } from '../../src/lib/server/db/schema';
 import { addPackage, createItem, getItem } from '../../src/lib/server/inventory/items';
+import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,6 +80,19 @@ const saveValues = (over: Record<string, string> = {}) => ({
 describe('item detail', () => {
 	it('404s for an unknown id', async () => {
 		await expect(page('', 'nope')).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('an item below zero is flagged', async () => {
+		expect((await page()).item.isNegative).toBe(false);
+		recordDerivedMovement(db, {
+			itemId,
+			type: 'prep',
+			qtyBase: -5,
+			unitCostCents: null,
+			occurredAt: Date.now(),
+			createdBy: null
+		});
+		expect((await page()).item.isNegative).toBe(true);
 	});
 
 	it('rejects cups on a mass item without density', async () => {

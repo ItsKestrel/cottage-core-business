@@ -66,7 +66,7 @@
 	<h2 id="summary">Summary</h2>
 	<p>
 		On hand: <strong>{data.item.onHandText}</strong>
-		{#if data.item.isNegative}<span class="badge">Negative</span>{/if}
+		{#if data.item.isNegative}<span class="badge">Below zero</span>{/if}
 		{#if data.item.isLow}<span class="badge">Low</span>{/if}
 		{#if data.item.archived}<span class="badge">Archived</span>{/if}
 	</p>

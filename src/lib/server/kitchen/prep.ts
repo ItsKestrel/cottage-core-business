@@ -280,8 +280,18 @@ function summaryOf(r: KitRow): KitSummary {
 	};
 }
 
+/** The stored fields of a kit or batch line that explain a gap in its cost. */
+export type SnapshotLine = {
+	itemId: string | null;
+	itemName: string;
+	qty: number;
+	unit: string;
+	qtyBase: number | null;
+	unitCostCents: number | null;
+};
+
 /** Why a line wasn't deducted, worded like the recipe's conversion warning. */
-function lineWarning(db: AppDb, row: KitLineRow): string | null {
+export function lineWarning(db: AppDb, row: SnapshotLine, when = 'prepped'): string | null {
 	if (row.qtyBase !== null) return row.unitCostCents ? null : `${row.itemName}: no cost yet`;
 	const unit = row.unit as UnitId;
 	const item = row.itemId ? getItem(db, row.itemId) : null;
@@ -294,7 +304,7 @@ function lineWarning(db: AppDb, row: KitLineRow): string | null {
 		}
 	}
 	// The item has since been given a conversion; the kit still wasn't deducted for it.
-	return `${row.itemName}: Not taken from stock - ${UNITS[unit].label} couldn't be converted when prepped`;
+	return `${row.itemName}: Not taken from stock - ${UNITS[unit].label} couldn't be converted when ${when}`;
 }
 
 function kitLinesOf(db: AppDb, kitId: string): KitLineRow[] {

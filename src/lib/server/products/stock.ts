@@ -198,6 +198,8 @@ export function recordBatchStock(
 ): void {
 	if (!isCount(input.fresh, 0) || !isCount(input.frozen, 0))
 		throw new ValidationError({ made: 'Counts must be whole numbers' });
+	if (input.unitCostCents !== null && !(isNum(input.unitCostCents) && input.unitCostCents >= 0))
+		throw new ValidationError({ unitCost: 'Cost must be 0 or more' });
 	insertRow(db, {
 		productId: input.productId,
 		type: 'batch',
