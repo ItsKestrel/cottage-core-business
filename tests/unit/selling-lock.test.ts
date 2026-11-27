@@ -23,6 +23,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { actions as exitActions } from '../../src/routes/sell/exit/+page.server';
 import { actions as sellActions } from '../../src/routes/sell/+page.server';
 import { load as sellLayoutLoad } from '../../src/routes/sell/+layout.server';
+import { GET as enterGet } from '../../src/routes/sell/enter/+server';
 import { actions as unlockActions } from '../../src/routes/unlock/+page.server';
 
 let ownerId: string;
@@ -145,6 +146,41 @@ describe('entering Selling mode', () => {
 			route: { id: '/sell' }
 		} as never);
 		expect(row(session.id)!.sellingAt).toBe(first);
+	});
+
+	it('a data request (a link preload, say) does not enter: it goes by way of /sell/enter', async () => {
+		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const thrown = await Promise.resolve()
+			.then(() =>
+				sellLayoutLoad({
+					locals: { session, user: getUser(db, ownerId)! },
+					route: { id: '/sell' },
+					isDataRequest: true
+				} as never)
+			)
+			.catch((e) => e);
+		expect(isRedirect(thrown) && thrown.location).toBe('/sell/enter');
+		expect(row(session.id)!.sellingAt).toBeNull();
+		// Already selling: a data request just loads.
+		await sellLayoutLoad({
+			locals: { session: { ...session, selling: true }, user: getUser(db, ownerId)! },
+			route: { id: '/sell' },
+			isDataRequest: true
+		} as never);
+	});
+
+	it('/sell/enter enters Selling mode and goes to /sell', async () => {
+		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const thrown = await Promise.resolve()
+			.then(() => enterGet({ locals: { session, user: getUser(db, ownerId)! } } as never))
+			.catch((e) => e);
+		expect(isRedirect(thrown) && thrown.location).toBe('/sell');
+		expect(row(session.id)!.sellingAt).not.toBeNull();
+		const helper = createSession(db, helperId, { userAgent: '', now: Date.now() }).session;
+		await Promise.resolve()
+			.then(() => enterGet({ locals: { session: helper, user: getUser(db, helperId)! } } as never))
+			.catch((e) => e);
+		expect(row(helper.id)!.sellingAt).toBeNull();
 	});
 
 	it('the exit page itself does not enter Selling mode', async () => {

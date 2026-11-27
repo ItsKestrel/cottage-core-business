@@ -266,3 +266,43 @@ test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
 	await page.goto(`/products/${ids['Sl scone']}`);
 	await expect(page.getByText('Fresh 6 · Frozen 3')).toBeVisible();
 });
+
+test('hovering Checkout or New sale does not enter Selling mode; a click does', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/');
+	const sellRequests: string[] = [];
+	page.on('request', (r) => {
+		const u = new URL(r.url());
+		if (u.pathname.startsWith('/sell')) sellRequests.push(u.pathname);
+	});
+	const main = page.getByRole('navigation', { name: 'Main' });
+	const checkout = main.getByRole('link', { name: 'Checkout' });
+	const newSale = page.getByRole('link', { name: 'New sale' });
+	await expect(checkout).toHaveAttribute('data-sveltekit-preload-data', 'off');
+	await expect(newSale).toHaveAttribute('data-sveltekit-preload-data', 'off');
+	await checkout.hover();
+	await checkout.dispatchEvent('touchstart');
+	await newSale.hover();
+	await newSale.dispatchEvent('touchstart');
+	await page.waitForTimeout(500);
+	expect(sellRequests).toEqual([]);
+
+	// The next click elsewhere is not sent to /sell/exit.
+	await main.getByRole('link', { name: 'Products' }).click();
+	await expect(page).toHaveURL(/\/products$/);
+	await expect(page.getByRole('heading', { name: 'Products' })).toBeVisible();
+
+	// A real click still enters Selling mode.
+	await main.getByRole('link', { name: 'Home' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.getByRole('link', { name: 'New sale' }).click();
+	await expect(page).toHaveURL(/\/sell$/);
+	await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+	await page.goto('/products');
+	await expect(page).toHaveURL(/\/sell\/exit/);
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/products$/);
+});

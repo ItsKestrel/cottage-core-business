@@ -16,7 +16,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions, load } from '../../src/routes/sell/+page.server';
+import { actions, load as pageLoad } from '../../src/routes/sell/+page.server';
 
 let ownerId: string;
 let cookie: string;
@@ -53,6 +53,8 @@ beforeEach(async () => {
 
 const sets: unknown[][] = [];
 const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling: true } });
+/** The page load waits on its layout; here the layout has nothing to say. */
+const load = (event: object) => pageLoad({ parent: async () => ({}), ...event } as never);
 
 async function post(
 	name: 'sell' | 'undo' | 'giveaway' | 'chooseEvent',

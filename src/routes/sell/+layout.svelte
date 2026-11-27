@@ -85,7 +85,8 @@
 	};
 </script>
 
-<div class="sell" class:fit={page.route.id === '/sell'}>
+<!-- No link preloading in Selling mode: a preload of /sell would use up its one-time flash. -->
+<div class="sell" class:fit={page.route.id === '/sell'} data-sveltekit-preload-data="off">
 	<header class="bar">
 		<strong class="title">Selling</strong>
 		{#if screen}

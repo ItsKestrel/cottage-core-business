@@ -29,7 +29,10 @@ const UNDO_WINDOW_MS = 5 * 60_000;
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the
  * loader's JSON is checked against /cost|margin/i.
  */
-export const load: PageServerLoad = ({ cookies }) => {
+export const load: PageServerLoad = async ({ cookies, parent }) => {
+	// After the layout: when it sends a data request on to /sell/enter (a preload, say), the
+	// flash below must not be used up by a response nobody sees.
+	await parent();
 	const db = getDb();
 	const now = Date.now();
 	const s = getSettings(db);

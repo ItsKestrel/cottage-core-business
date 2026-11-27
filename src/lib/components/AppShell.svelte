@@ -10,6 +10,8 @@
 		children
 	}: { businessName: string; displayName: string; children: Snippet } = $props();
 
+	// Checkout enters Selling mode, so it is never preloaded: see src/routes/sell/+layout.server.ts.
+	const preload = (href: string) => (href === '/sell' ? 'off' : undefined);
 	const active = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 </script>
@@ -20,7 +22,13 @@
 		<div class="biz">{businessName}</div>
 		<nav aria-label="Main">
 			{#each topItems as item (item.href)}
-				<a href={item.href} class:on={active(item.href)}>{item.label}</a>
+				<a
+					href={item.href}
+					class:on={active(item.href)}
+					data-sveltekit-preload-data={preload(item.href)}
+				>
+					{item.label}
+				</a>
 			{/each}
 			<div class="grp">Kitchen</div>
 			{#each kitchenItems as item (item.href)}
@@ -46,7 +54,13 @@
 
 	<nav class="tabbar" aria-label="Tabs">
 		{#each tabItems as item (item.href)}
-			<a href={item.href} class:on={active(item.href)}>{item.label}</a>
+			<a
+				href={item.href}
+				class:on={active(item.href)}
+				data-sveltekit-preload-data={preload(item.href)}
+			>
+				{item.label}
+			</a>
 		{/each}
 	</nav>
 </div>

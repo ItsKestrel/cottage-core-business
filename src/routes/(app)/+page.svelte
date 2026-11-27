@@ -7,7 +7,8 @@
 <svelte:head><title>Home</title></svelte:head>
 
 <div class="actions">
-	<a class="btn" href="/sell">New sale</a>
+	<!-- No preload: opening /sell enters Selling mode. -->
+	<a class="btn" href="/sell" data-sveltekit-preload-data="off">New sale</a>
 	<a class="btn alt" href="/expenses/new">Add expense</a>
 	<a class="btn alt" href="/make">Make</a>
 	<a class="btn alt" href="/package">Package</a>

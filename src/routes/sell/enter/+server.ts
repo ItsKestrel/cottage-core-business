@@ -1,0 +1,16 @@
+import { redirect } from '@sveltejs/kit';
+import { enterSelling } from '../../../lib/server/auth/session';
+import { getDb } from '../../../lib/server/db';
+import type { RequestHandler } from './$types';
+
+/**
+ * Entering Selling mode. This is an endpoint, not a page, so the client router never preloads
+ * it: a hover or touch on a Checkout link can't put the owner in Selling mode, only a real visit.
+ */
+export const GET: RequestHandler = ({ locals }) => {
+	if (locals.user?.role === 'owner' && locals.session && !locals.session.selling) {
+		enterSelling(getDb(), locals.session.id, Date.now());
+		locals.session.selling = true;
+	}
+	redirect(303, '/sell');
+};
