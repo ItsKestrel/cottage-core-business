@@ -28,7 +28,7 @@ const includedTax = (totalCents: number, bps: number) => {
 	return Math.sign(x) * Math.round(Math.abs(x));
 };
 
-let before = { mode: 'Off', rate: '' };
+let before: { mode: string; rate: string } | null = null;
 let homeSalesBefore = 0;
 let eventUrl = '';
 
@@ -195,18 +195,33 @@ test('Home marks a sold-out product that needs a count', async ({ page }) => {
 });
 
 test.afterAll(async ({ browser }) => {
-	// Put tax back and archive the event so later specs see the state they expect.
+	// Put the state back for later specs. Each step is independent: one failing must not skip the other.
 	const page = await browser.newPage();
-	await signIn(page);
-	await page.goto('/settings');
-	await page.getByLabel(before.mode).check();
-	await page.getByLabel('Default rate (%)').fill(before.rate);
-	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
-	if (eventUrl) {
-		await page.goto(eventUrl);
-		await page.getByRole('button', { name: 'Archive event' }).click();
-		await expect(page).toHaveURL(/\/events$/);
+	try {
+		await signIn(page);
+		// Archive the event first: a leftover one today would tag later sales and block the phone test.
+		if (eventUrl) {
+			try {
+				await page.goto(eventUrl);
+				await page.getByRole('button', { name: 'Archive event' }).click();
+				await expect(page).toHaveURL(/\/events$/);
+			} catch (e) {
+				console.error('cleanup: archiving Holiday Market failed', e);
+			}
+		}
+		// Only restore tax if the flow captured the old settings, i.e. it got as far as changing them.
+		if (before) {
+			try {
+				await page.goto('/settings');
+				await page.getByLabel(before.mode).check();
+				await page.getByLabel('Default rate (%)').fill(before.rate);
+				await page.getByRole('button', { name: 'Save', exact: true }).click();
+				await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+			} catch (e) {
+				console.error('cleanup: restoring tax settings failed', e);
+			}
+		}
+	} finally {
+		await page.close();
 	}
-	await page.close();
 });
