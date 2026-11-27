@@ -295,6 +295,8 @@
 	async function undo(n: Notice) {
 		const target = n.saleId ?? n.giveawayId;
 		if (undoing || !target) return;
+		// When it was tapped: an undo that syncs late still counts from the tap.
+		const at = Date.now();
 		undoing = true;
 		try {
 			dropped.add(target);
@@ -302,8 +304,8 @@
 				dropped.delete(target);
 				await enqueue(
 					n.saleId
-						? { kind: 'undo', id: newId(), saleId: n.saleId }
-						: { kind: 'undoGiveaway', id: newId(), giveawayId: target }
+						? { kind: 'undo', id: newId(), saleId: n.saleId, at }
+						: { kind: 'undoGiveaway', id: newId(), giveawayId: target, at }
 				);
 			}
 			show({ text: n.saleId ? 'Sale undone' : 'Giveaway undone', tone: 'info' });

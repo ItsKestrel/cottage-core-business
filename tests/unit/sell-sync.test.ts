@@ -138,6 +138,70 @@ describe('applyOps', () => {
 		expect(getSale(db, 's1')!.voidedAt).toBeNull();
 	});
 
+	it('an undo tapped 30 s after the sale but applied 10 min later is ok', () => {
+		const t0 = Date.now();
+		applyOps(db, [saleOp('s1', 2, { occurredAt: t0 })], { userId: ownerId, now: t0 });
+		const undo = { kind: 'undo', id: 'u1', saleId: 's1', at: t0 + 30_000 } satisfies SyncOp;
+		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 10 * 60_000 })).toEqual([
+			{ id: 'u1', status: 'ok' }
+		]);
+		expect(getSale(db, 's1')!.voidReason).toBe('Undone');
+	});
+
+	it('an undo tapped 6 min after the sale is rejected', () => {
+		const t0 = Date.now();
+		applyOps(db, [saleOp('s1', 2, { occurredAt: t0 })], { userId: ownerId, now: t0 });
+		const undo = { kind: 'undo', id: 'u1', saleId: 's1', at: t0 + 6 * 60_000 } satisfies SyncOp;
+		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 6 * 60_000 })).toEqual([
+			{ id: 'u1', status: 'rejected', message: 'Too late to undo here - void it from Sales' }
+		]);
+	});
+
+	it('an undo whose tap time is in the future is clamped to now', () => {
+		const t0 = Date.now();
+		applyOps(db, [saleOp('s1', 2, { occurredAt: t0 })], { userId: ownerId, now: t0 });
+		// Tapped "in an hour" by a wrong clock, applied 10 min after the sale: too late.
+		const undo = { kind: 'undo', id: 'u1', saleId: 's1', at: t0 + 60 * 60_000 } satisfies SyncOp;
+		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 10 * 60_000 })).toEqual([
+			{ id: 'u1', status: 'rejected', message: 'Too late to undo here - void it from Sales' }
+		]);
+		// The same future tap applied promptly is ok.
+		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 60_000 })).toEqual([
+			{ id: 'u1', status: 'ok' }
+		]);
+	});
+
+	it('an undoGiveaway is timed from the tap too', () => {
+		const t0 = Date.now();
+		const give = (id: string) =>
+			({
+				kind: 'giveaway',
+				id,
+				occurredAt: t0,
+				eventId: null,
+				lines: [{ productId: cookie, qty: 1 }]
+			}) satisfies SyncOp;
+		applyOps(db, [give('g1'), give('g2')], { userId: ownerId, now: t0 });
+		const late = { userId: ownerId, now: t0 + 10 * 60_000 };
+		expect(
+			applyOps(
+				db,
+				[
+					{ kind: 'undoGiveaway', id: 'ug1', giveawayId: 'g1', at: t0 + 30_000 },
+					{ kind: 'undoGiveaway', id: 'ug2', giveawayId: 'g2', at: t0 + 6 * 60_000 }
+				],
+				late
+			)
+		).toEqual([
+			{ id: 'ug1', status: 'ok' },
+			{
+				id: 'ug2',
+				status: 'rejected',
+				message: 'Too late to undo here - void it from the product page'
+			}
+		]);
+	});
+
 	it('a validation failure rejects only that op', () => {
 		const results = applyOps(
 			db,

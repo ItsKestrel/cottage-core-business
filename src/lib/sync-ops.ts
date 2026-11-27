@@ -38,8 +38,9 @@ export type SyncOp =
 			eventId: string | null;
 			lines: { productId: string; qty: number }[];
 	  }
-	| { kind: 'undo'; id: string; saleId: string }
-	| { kind: 'undoGiveaway'; id: string; giveawayId: string };
+	// `at`: device time the Undo was tapped. Optional: undos queued before it existed have none.
+	| { kind: 'undo'; id: string; saleId: string; at?: number }
+	| { kind: 'undoGiveaway'; id: string; giveawayId: string; at?: number };
 
 export type SyncResult = { id: string; status: 'ok' | 'rejected' | 'retry'; message?: string };
 
@@ -90,6 +91,10 @@ function lineOf(v: unknown): DeviceSaleLine | null {
 	return null;
 }
 
+/** An undo's tap time when it has a usable one; otherwise the server times it by its own clock. */
+const atOf = (raw: Obj): { at?: number } =>
+	isNum(raw.at) && Number.isFinite(raw.at) ? { at: raw.at } : {};
+
 /** Shape check only (types of fields); value rules stay in recordSale. Null when malformed. */
 export function parseOp(raw: unknown): SyncOp | null {
 	if (!isObj(raw) || !isStr(raw.id)) return null;
@@ -136,10 +141,10 @@ export function parseOp(raw: unknown): SyncOp | null {
 			return { kind: 'giveaway', id, occurredAt: raw.occurredAt, eventId: raw.eventId, lines };
 		}
 		case 'undo':
-			return isStr(raw.saleId) ? { kind: 'undo', id, saleId: raw.saleId } : null;
+			return isStr(raw.saleId) ? { kind: 'undo', id, saleId: raw.saleId, ...atOf(raw) } : null;
 		case 'undoGiveaway':
 			return isStr(raw.giveawayId)
-				? { kind: 'undoGiveaway', id, giveawayId: raw.giveawayId }
+				? { kind: 'undoGiveaway', id, giveawayId: raw.giveawayId, ...atOf(raw) }
 				: null;
 		default:
 			return null;

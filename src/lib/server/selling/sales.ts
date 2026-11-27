@@ -343,6 +343,22 @@ export function recordGiveaway(db: AppDb, input: GiveawayInput): string[] {
 	});
 }
 
+/**
+ * How long after the sale or giveaway its Undo was tapped. With the device's tap time `at`, both
+ * ends are device times (the start already clamped to when the server recorded it), each kept out
+ * of the future, so an Undo that syncs late still counts from the tap. An undo queued before `at`
+ * existed is timed by the server clock alone.
+ */
+export function undoElapsed(
+	at: number | undefined,
+	occurredAt: number,
+	createdAt: number,
+	now: number
+): number {
+	if (at === undefined) return now - createdAt;
+	return Math.min(at, now) - Math.min(occurredAt, createdAt);
+}
+
 /** Voids a sale and its stock rows. Undo calls this with `Undone`. */
 export function voidSale(db: AppDb, id: string, reason: string, now: number): void {
 	const why = reason?.trim();

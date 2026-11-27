@@ -3,7 +3,7 @@ import type { AppDb } from '../db';
 import { clientSubmissions, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { flagIfShort, freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
-import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt } from './sales';
+import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt, undoElapsed } from './sales';
 
 /** 'donated' can be added later (spec 7.12) as another outcome beside given_away. */
 export type LeftoverOutcome = 'stock' | 'frozen' | 'given_away' | 'tossed';
@@ -87,9 +87,16 @@ export function voidWriteOff(db: AppDb, id: string, reason: string, now: number)
 
 /**
  * Undo right after a giveaway: voids each of its write-offs with the reason `Undone`, all or
- * none. Only giveaways made within `windowMs`; past that they are voided from the product page.
+ * none. Only giveaways undone within `windowMs`, timed from `at` (the device's tap time) when
+ * given; past that they are voided from the product page.
  */
-export function undoGiveaway(db: AppDb, ids: string[], now: number, windowMs: number): number {
+export function undoGiveaway(
+	db: AppDb,
+	ids: string[],
+	now: number,
+	windowMs: number,
+	at?: number
+): number {
 	if (ids.length === 0) throw new ValidationError({ writeOff: 'Giveaway not found' });
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
@@ -98,7 +105,7 @@ export function undoGiveaway(db: AppDb, ids: string[], now: number, windowMs: nu
 			if (!row || row.kind !== 'given_away')
 				throw new ValidationError({ writeOff: 'Giveaway not found' });
 			if (row.voidedAt !== null) throw new ValidationError({ writeOff: 'Already undone' });
-			if (now - row.createdAt > windowMs)
+			if (undoElapsed(at, row.occurredAt, row.createdAt, now) > windowMs)
 				throw new ValidationError({
 					writeOff: 'Too late to undo here - void it from the product page'
 				});

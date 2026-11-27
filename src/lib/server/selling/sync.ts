@@ -3,7 +3,7 @@ import type { AppDb } from '../db';
 import { writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { undoGiveaway } from './leftovers';
-import { getSale, giveawayIds, recordGiveaway, recordSale, voidSale } from './sales';
+import { getSale, giveawayIds, recordGiveaway, recordSale, undoElapsed, voidSale } from './sales';
 import { parseOp, type SyncOp, type SyncResult } from '../../sync-ops';
 
 /** Undo is offered right after a sale; past this it is a void from Sales. */
@@ -24,7 +24,7 @@ function apply(db: AppDb, op: SyncOp, ctx: { userId: string; now: number }): voi
 			if (!sale) throw new ValidationError({ sale: 'Sale not found' });
 			// A retry of an undo that already applied.
 			if (sale.voidedAt !== null && sale.voidReason === UNDONE) return;
-			if (ctx.now - sale.createdAt > UNDO_WINDOW_MS)
+			if (undoElapsed(op.at, sale.occurredAt, sale.createdAt, ctx.now) > UNDO_WINDOW_MS)
 				throw new ValidationError({ sale: 'Too late to undo here - void it from Sales' });
 			voidSale(db, sale.id, UNDONE, ctx.now);
 			return;
@@ -40,7 +40,7 @@ function apply(db: AppDb, op: SyncOp, ctx: { userId: string; now: number }): voi
 				return w?.at != null && w.why === UNDONE;
 			});
 			if (ids.length > 0 && done) return;
-			undoGiveaway(db, ids, ctx.now, UNDO_WINDOW_MS);
+			undoGiveaway(db, ids, ctx.now, UNDO_WINDOW_MS, op.at);
 			return;
 		}
 	}
