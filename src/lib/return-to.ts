@@ -45,6 +45,17 @@ const isSellPath = (p: string) => p === '/sell' || p.startsWith('/sell/');
 export function safeExitTarget(raw: unknown): string | null {
 	if (typeof raw !== 'string' || raw.length > 1000) return null;
 	if (!raw.startsWith('/') || raw.startsWith('//') || unsafeChar(raw)) return null;
+	// No dot segments, plain or encoded: normalizing `/.//evil.com` would yield `//evil.com`.
+	const q = raw.search(/[?#]/);
+	const rawPath = q < 0 ? raw : raw.slice(0, q);
+	let rawDecoded: string;
+	try {
+		rawDecoded = decodeURIComponent(rawPath);
+	} catch {
+		return null;
+	}
+	if (unsafeChar(rawDecoded) || rawDecoded.split('/').some((s) => s === '.' || s === '..'))
+		return null;
 	let url: URL;
 	try {
 		url = new URL(raw, 'http://x');
@@ -58,6 +69,8 @@ export function safeExitTarget(raw: unknown): string | null {
 	} catch {
 		return null;
 	}
+	// Re-check what is actually returned: it must never be protocol-relative.
+	if (/^\/[/\\]/.test(url.pathname) || /^\/[/\\]/.test(decoded)) return null;
 	if (isSellPath(url.pathname) || isSellPath(decoded)) return null;
 	return url.pathname + url.search;
 }
