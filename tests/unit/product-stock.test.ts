@@ -6,6 +6,7 @@ import {
 	addStockByHand,
 	freeze,
 	listProductMovements,
+	productAvgAt,
 	recordPackStock,
 	replayProduct,
 	thaw,
@@ -199,5 +200,40 @@ describe('product stock', () => {
 			1
 		);
 		expect(r).toEqual({ fresh: 8, frozen: 2, avgCostCents: 10 });
+	});
+	it('purchase rows count toward the average; sale and write-off rows do not', () => {
+		const r = replayProduct(
+			[
+				entry(1, { type: 'purchase', freshDelta: 4, unitCostCents: 100 }),
+				entry(2, { type: 'opening', freshDelta: 2, unitCostCents: 200 }),
+				entry(3, { type: 'sale', freshDelta: -1, unitCostCents: 999 }),
+				entry(4, { type: 'write_off', freshDelta: -1, unitCostCents: 999 })
+			],
+			3
+		);
+		expect(r).toEqual({ fresh: 4, frozen: 0, avgCostCents: 150 });
+	});
+
+	it('productAvgAt replays to a date', () => {
+		addStockByHand(db, {
+			productId: pid,
+			qty: 5,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: 1000,
+			userId: null
+		});
+		addStockByHand(db, {
+			productId: pid,
+			qty: 5,
+			unitCostCents: 300,
+			frozen: false,
+			occurredAt: 3000,
+			userId: null
+		});
+		expect(productAvgAt(db, pid, 500)).toBe(0);
+		expect(productAvgAt(db, pid, 2000)).toBe(100);
+		expect(productAvgAt(db, pid, 3000)).toBe(200);
+		expect(columns()).toMatchObject({ f: 10, a: 200 });
 	});
 });

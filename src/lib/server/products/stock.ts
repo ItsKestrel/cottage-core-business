@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, max } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
@@ -40,7 +40,7 @@ export function replayProduct(entries: ProductEntry[], window: number): ProductS
 		fresh += e.freshDelta;
 		frozen += e.frozenDelta;
 		if (
-			(e.type === 'opening' || e.type === 'pack') &&
+			(e.type === 'opening' || e.type === 'pack' || e.type === 'purchase') &&
 			e.freshDelta + e.frozenDelta > 0 &&
 			e.unitCostCents !== null
 		)
@@ -80,6 +80,22 @@ function costWindow(db: AppDb): number {
 	return db.select({ w: settings.costWindow }).from(settings).get()?.w ?? 3;
 }
 
+/** The average cost as of `at`: replays live rows dated on or before it. */
+export function productAvgAt(db: AppDb, productId: string, at: number): number {
+	const rows = db
+		.select()
+		.from(productMovements)
+		.where(
+			and(
+				eq(productMovements.productId, productId),
+				isNull(productMovements.voidedAt),
+				lte(productMovements.occurredAt, at)
+			)
+		)
+		.all();
+	return replayProduct(rows.map(toMovement), costWindow(db)).avgCostCents;
+}
+
 export function recomputeProduct(db: AppDb, productId: string): ProductState {
 	const state = replayProduct(liveRows(db, productId).map(toMovement), costWindow(db));
 	db.update(products)
@@ -103,6 +119,8 @@ function insertRow(
 		frozenDelta: number;
 		unitCostCents: number | null;
 		packId?: string | null;
+		saleLineId?: string | null;
+		writeOffId?: string | null;
 		occurredAt: number;
 		userId: string | null;
 		note?: string | null;
@@ -118,12 +136,14 @@ function insertRow(
 		.get()?.v;
 	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
 	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
-	const { userId, note, packId, ...rest } = row;
+	const { userId, note, packId, saleLineId, writeOffId, ...rest } = row;
 	db.insert(productMovements)
 		.values({
 			id: crypto.randomUUID(),
 			...rest,
 			packId: packId ?? null,
+			saleLineId: saleLineId ?? null,
+			writeOffId: writeOffId ?? null,
 			createdBy: userId,
 			note: note?.trim() || null,
 			createdAt
@@ -213,15 +233,64 @@ export function recordPackStock(
 	});
 }
 
-export function voidProductMovementsForPack(
+/**
+ * How many to take for `qty` sold or written off: fresh first, then frozen.
+ * Any shortfall comes off fresh, so fresh can go below zero.
+ */
+export function takeStock(
 	db: AppDb,
-	packId: string,
+	productId: string,
+	qty: number
+): { freshDelta: number; frozenDelta: number } {
+	const p = db
+		.select({ fresh: products.freshQty, frozen: products.frozenQty })
+		.from(products)
+		.where(eq(products.id, productId))
+		.get();
+	if (!p) throw new ValidationError({ product: 'Product not found' });
+	const fromFresh = Math.min(qty, Math.max(0, p.fresh));
+	const fromFrozen = Math.min(qty - fromFresh, Math.max(0, p.frozen));
+	return { freshDelta: -(qty - fromFrozen), frozenDelta: -fromFrozen };
+}
+
+type TakeInput = {
+	productId: string;
+	freshDelta: number;
+	frozenDelta: number;
+	unitCostCents: number | null;
+	occurredAt: number;
+	userId: string | null;
+};
+
+/** The row a sale line writes. Runs inside the caller's transaction. */
+export function recordSaleStock(db: AppDb, input: TakeInput & { saleLineId: string }): void {
+	insertRow(db, { ...input, type: 'sale' });
+}
+
+/** The row a product write-off writes. Runs inside the caller's transaction. */
+export function recordWriteOffStock(db: AppDb, input: TakeInput & { writeOffId: string }): void {
+	insertRow(db, { ...input, type: 'write_off' });
+}
+
+const LINK = {
+	pack: productMovements.packId,
+	saleLine: productMovements.saleLineId,
+	writeOff: productMovements.writeOffId,
+	expenseLine: productMovements.expenseLineId
+} as const;
+
+/** Voids the live rows a parent record wrote (a pack, sale lines, write-offs), then recomputes. */
+export function voidProductMovementsFor(
+	db: AppDb,
+	link: keyof typeof LINK,
+	ids: string[],
 	reason: string,
 	now: number
 ): void {
+	if (ids.length === 0) return;
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		const live = and(eq(productMovements.packId, packId), isNull(productMovements.voidedAt));
+		const live = and(inArray(LINK[link], ids), isNull(productMovements.voidedAt));
 		const rows = t
 			.select({ p: productMovements.productId })
 			.from(productMovements)
@@ -231,6 +300,15 @@ export function voidProductMovementsForPack(
 		t.update(productMovements).set({ voidedAt: now, voidReason: reason }).where(live).run();
 		for (const p of new Set(rows.map((r) => r.p))) recomputeProduct(t, p);
 	});
+}
+
+export function voidProductMovementsForPack(
+	db: AppDb,
+	packId: string,
+	reason: string,
+	now: number
+): void {
+	voidProductMovementsFor(db, 'pack', [packId], reason, now);
 }
 
 /** Voids a hand-recorded row (opening, freeze or thaw) with a reason; pack rows go with their pack. */
@@ -251,6 +329,10 @@ export function voidProductMovement(
 			throw new ValidationError({
 				movement: 'This came from a pack - void the pack instead'
 			});
+		if (row.saleLineId !== null || row.type === 'sale')
+			throw new ValidationError({ movement: 'This came from a sale - void the sale instead' });
+		if (row.writeOffId !== null || row.expenseLineId !== null)
+			throw new ValidationError({ movement: 'This entry is voided through its record' });
 		if (row.voidedAt !== null) return;
 		t.update(productMovements)
 			.set({ voidedAt: now, voidReason: reason.trim() })
