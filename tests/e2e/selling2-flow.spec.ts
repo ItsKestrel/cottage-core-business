@@ -200,6 +200,72 @@ test('Home marks a sold-out product that needs a count', async ({ page }) => {
 	await expect(row).toContainText('Needs a count');
 });
 
+test('tablet: only the menu and a long cart scroll; pay buttons are big', async ({
+	page
+}, testInfo) => {
+	test.skip(testInfo.project.name !== 'chromium', 'wide screens only');
+	test.setTimeout(120_000);
+	await page.setViewportSize({ width: 1024, height: 768 });
+	await signIn(page);
+	const names = Array.from({ length: 12 }, (_, i) => `Sf tab ${String(i + 1).padStart(2, '0')}`);
+	const urls: string[] = [];
+	try {
+		// 12 more for-sale products, so the grid overflows; archived again at the end.
+		for (const name of names) {
+			await page.goto('/products/new');
+			await page.getByLabel('Name').fill(name);
+			await page.getByLabel('Price').fill('1.00');
+			await page.getByRole('button', { name: 'Save product' }).click();
+			await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+			urls.push(page.url());
+		}
+		await page.goto('/sell');
+		await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+		for (const name of names.slice(0, 10)) await tile(page, name).click();
+
+		const noPageScroll = await page.evaluate(
+			() => document.scrollingElement!.scrollHeight <= window.innerHeight + 1
+		);
+		expect(noPageScroll, 'the page itself does not scroll').toBe(true);
+
+		await page.locator('.grid').evaluate((el) => (el.scrollTop = el.scrollHeight));
+		const headerTop = await page
+			.locator('header.bar')
+			.evaluate((el) => el.getBoundingClientRect().top);
+		expect(headerTop, 'the header stays at the top').toBe(0);
+
+		const side = page.locator('.side');
+		const dims = await side.evaluate((el) => ({
+			scroll: el.scrollHeight,
+			client: el.clientHeight,
+			width: el.getBoundingClientRect().width
+		}));
+		expect(dims.scroll, 'a long cart scrolls').toBeGreaterThan(dims.client);
+		expect(dims.width, 'the cart is wide').toBeGreaterThanOrEqual(320);
+		await side.evaluate((el) => (el.scrollTop = el.scrollHeight));
+		await expect(page.getByText('Cash asks for the amount received')).toBeInViewport();
+
+		for (const label of ['Cash', 'Card', 'Venmo', 'Other']) {
+			const box = await pay(page, label).boundingBox();
+			expect(box, `${label} is shown`).not.toBeNull();
+			expect(box!.height, `${label} height`).toBeGreaterThanOrEqual(64);
+		}
+	} finally {
+		// Selling mode keeps the browser on /sell: leave it with the PIN, then tidy up.
+		if (page.url().includes('/sell')) {
+			await page.getByRole('link', { name: 'Exit' }).click();
+			await page.getByLabel('PIN').fill('1234');
+			await page.getByRole('button', { name: 'Leave' }).click();
+			await expect(page).toHaveURL(/\/$/);
+		}
+		for (const url of urls) {
+			await page.goto(url);
+			await page.getByRole('button', { name: 'Archive', exact: true }).click();
+			await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+		}
+	}
+});
+
 test.afterAll(async ({ browser }) => {
 	// Put the state back for later specs. Each step is independent: one failing must not skip the other.
 	const page = await browser.newPage();

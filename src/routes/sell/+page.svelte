@@ -554,20 +554,22 @@
 		font-weight: 700;
 		line-height: 24px;
 	}
+	/* The cart column scrolls on its own, and only when its content is taller than the screen. */
 	.side {
-		width: 15rem;
+		width: 20rem;
 		flex-shrink: 0;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
+		overflow-y: auto;
 	}
 	.side > :global(.cart) {
-		flex: 1;
+		flex: 1 0 auto;
 	}
 	.notice-slot {
 		position: fixed;
 		left: 1rem;
-		right: calc(15rem + 1rem);
+		right: calc(20rem + 1rem);
 		bottom: 1rem;
 		z-index: 30;
 		display: flex;
@@ -624,6 +626,14 @@
 		min-width: 56px;
 		min-height: 56px;
 		font-size: 1.5rem;
+	}
+	@media (min-width: 640px) and (max-width: 899px) {
+		.side {
+			width: 18rem;
+		}
+		.notice-slot {
+			right: calc(18rem + 1rem);
+		}
 	}
 	@media (max-width: 639px) {
 		.screen {

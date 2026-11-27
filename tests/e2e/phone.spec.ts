@@ -313,6 +313,10 @@ test('phone layout: selling screen fits a phone with the cart as a bottom bar', 
 	await cart.getByRole('button', { name: 'More payment types' }).click();
 	await expect(cart.getByRole('button', { name: 'Venmo', exact: true })).toBeVisible();
 	await expect(cart.getByText('2 × Sl cookie')).toBeVisible();
+	for (const label of ['Cash', 'Card', 'Venmo']) {
+		const payBox = (await cart.getByRole('button', { name: label, exact: true }).boundingBox())!;
+		expect(payBox.height, `${label} is at least 56px tall`).toBeGreaterThanOrEqual(56);
+	}
 
 	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 	expect(fits, '/sell scrolls horizontally').toBe(true);

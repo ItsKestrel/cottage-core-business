@@ -194,7 +194,10 @@
 		gap: 0.4rem;
 	}
 	.pb {
+		min-height: 64px;
 		padding: 0.7rem 0.25rem;
+		font-size: 1.15rem;
+		font-weight: 700;
 		border-radius: 8px;
 		overflow-wrap: anywhere;
 	}
@@ -212,6 +215,9 @@
 		display: none;
 	}
 	@media (max-width: 639px) {
+		.pb {
+			min-height: 56px;
+		}
 		.cart {
 			border-left: 0;
 			border-top: 1px solid var(--border);
