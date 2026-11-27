@@ -12,6 +12,8 @@ export type Settings = {
 	barcodeLookup: boolean;
 	marginWarningPercent: number;
 	bakingLockMinutes: number;
+	taxMode: 'off' | 'added' | 'included';
+	taxRateBps: number;
 };
 
 export function getSettings(db: AppDb): Settings | null {
@@ -25,7 +27,9 @@ export function getSettings(db: AppDb): Settings | null {
 		costWindow,
 		barcodeLookup,
 		marginWarningPercent,
-		bakingLockMinutes
+		bakingLockMinutes,
+		taxMode,
+		taxRateBps
 	} = row;
 	return {
 		businessName,
@@ -35,7 +39,9 @@ export function getSettings(db: AppDb): Settings | null {
 		costWindow,
 		barcodeLookup,
 		marginWarningPercent,
-		bakingLockMinutes
+		bakingLockMinutes,
+		taxMode,
+		taxRateBps
 	};
 }
 
@@ -102,6 +108,13 @@ function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings
 			errors.bakingLockMinutes =
 				'Baking view auto-lock must be a whole number of minutes from 0 to 240';
 	}
+	if (present('taxMode') && !['off', 'added', 'included'].includes(merged.taxMode as string))
+		errors.taxMode = 'Tax mode must be off, added or included';
+	if (present('taxRateBps')) {
+		const n = merged.taxRateBps;
+		if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 2500)
+			errors.taxRateBps = 'Tax rate must be 0 to 25%';
+	}
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	return merged as Settings;
 }
@@ -115,6 +128,8 @@ export function checkSettings(patch: Partial<Settings>): void {
 			barcodeLookup: false,
 			marginWarningPercent: 30,
 			bakingLockMinutes: 60,
+			taxMode: 'off',
+			taxRateBps: 0,
 			...patch
 		},
 		patch
@@ -131,7 +146,9 @@ export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
 		'costWindow',
 		'barcodeLookup',
 		'marginWarningPercent',
-		'bakingLockMinutes'
+		'bakingLockMinutes',
+		'taxMode',
+		'taxRateBps'
 	] as const) {
 		if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
 	}
@@ -143,6 +160,8 @@ export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
 			barcodeLookup: false,
 			marginWarningPercent: 30,
 			bakingLockMinutes: 60,
+			taxMode: 'off',
+			taxRateBps: 0,
 			...current,
 			...clean
 		},

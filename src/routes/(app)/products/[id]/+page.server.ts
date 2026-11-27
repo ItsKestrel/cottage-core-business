@@ -29,7 +29,10 @@ const MOVE_LABEL = {
 	opening: 'Added by hand',
 	pack: 'Packed',
 	freeze: 'Frozen',
-	thaw: 'Thawed'
+	thaw: 'Thawed',
+	sale: 'Sold',
+	write_off: 'Written off',
+	purchase: 'Bought'
 } as const;
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));

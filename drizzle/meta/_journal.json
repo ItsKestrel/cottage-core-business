@@ -78,6 +78,13 @@
       "when": 1795730463757,
       "tag": "0010_tough_sleepwalker",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795759245513,
+      "tag": "0011_confused_firebrand",
+      "breakpoints": true
     }
   ]
 }

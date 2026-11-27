@@ -23,7 +23,9 @@ it('updateSettings creates row with autoLock default 5', () => {
 		costWindow: 3,
 		barcodeLookup: false,
 		marginWarningPercent: 30,
-		bakingLockMinutes: 60
+		bakingLockMinutes: 60,
+		taxMode: 'off',
+		taxRateBps: 0
 	});
 });
 it.each([
@@ -60,7 +62,9 @@ it('updateSettings ignores unknown keys', () => {
 		costWindow: 3,
 		barcodeLookup: false,
 		marginWarningPercent: 30,
-		bakingLockMinutes: 60
+		bakingLockMinutes: 60,
+		taxMode: 'off',
+		taxRateBps: 0
 	});
 	expect(getSettings(d)).toEqual(s);
 });
@@ -117,4 +121,16 @@ it.each([-1, 101, 2.5])('refuses marginWarningPercent %s', (n) => {
 			'Margin warning must be a whole number from 0 to 100'
 		);
 	}
+});
+
+it('refuses a tax rate over 25%', () => {
+	const d = db();
+	expect(() =>
+		updateSettings(d, {
+			businessName: 'B',
+			currency: 'USD',
+			timezone: 'UTC',
+			taxRateBps: 2501
+		})
+	).toThrow('Tax rate must be 0 to 25%');
 });

@@ -428,3 +428,46 @@ it('clears kitchen rows and keeps items through the Stage 5c migration', () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('keeps Stage 5c rows through the Stage 6 migration and seeds payment types', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		sqlite.pragma('foreign_keys = ON');
+		migrate(drizzle(sqlite), { migrationsFolder: foldersThrough(dir, 'old', 11) });
+		sqlite
+			.prepare(
+				`insert into products (id, name, name_key, price_cents, created_at)
+				 values ('p1', 'Cookie', 'cookie', 300, 1)`
+			)
+			.run();
+		sqlite
+			.prepare(
+				`insert into recipes (id, name, name_key, yield_count, created_at, updated_at)
+				 values ('r1', 'Cookies', 'cookies', 12, 1, 1)`
+			)
+			.run();
+		migrate(drizzle(sqlite), { migrationsFolder: MIGRATIONS });
+		try {
+			expect(sqlite.prepare('select name, needs_count_at from products').get()).toEqual({
+				name: 'Cookie',
+				needs_count_at: null
+			});
+			expect(sqlite.prepare('select name from recipes').get()).toEqual({ name: 'Cookies' });
+			expect(
+				sqlite.prepare('select label, is_cash from payment_types order by position').all()
+			).toEqual([
+				{ label: 'Cash', is_cash: 1 },
+				{ label: 'Card', is_cash: 0 },
+				{ label: 'Venmo', is_cash: 0 },
+				{ label: 'Other', is_cash: 0 }
+			]);
+			expect(sqlite.prepare('pragma foreign_key_check').all()).toEqual([]);
+		} finally {
+			sqlite.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

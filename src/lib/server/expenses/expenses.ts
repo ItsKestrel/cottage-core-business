@@ -70,7 +70,7 @@ export type ExpenseInput = {
 
 export type ExpenseLineDetail = {
 	id: string;
-	kind: 'stock' | 'other';
+	kind: 'stock' | 'other' | 'resale';
 	categoryId: string;
 	categoryName: string;
 	description: string | null;

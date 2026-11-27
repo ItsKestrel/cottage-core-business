@@ -10,6 +10,10 @@ export const settings = sqliteTable('settings', {
 	barcodeLookup: integer('barcode_lookup', { mode: 'boolean' }).notNull().default(false),
 	marginWarningPercent: integer('margin_warning_percent').notNull().default(30),
 	bakingLockMinutes: integer('baking_lock_minutes').notNull().default(60),
+	taxMode: text('tax_mode', { enum: ['off', 'added', 'included'] })
+		.notNull()
+		.default('off'),
+	taxRateBps: integer('tax_rate_bps').notNull().default(0),
 	updatedAt: integer('updated_at').notNull()
 });
 
@@ -36,7 +40,8 @@ export const sessions = sqliteTable('sessions', {
 	expiresAt: integer('expires_at').notNull(),
 	lockedAt: integer('locked_at'),
 	failedPinAttempts: integer('failed_pin_attempts').notNull().default(0),
-	bakingSeenAt: integer('baking_seen_at')
+	bakingSeenAt: integer('baking_seen_at'),
+	sellingAt: integer('selling_at')
 });
 
 export const items = sqliteTable('items', {
@@ -180,12 +185,13 @@ export const expenseLines = sqliteTable(
 			.notNull()
 			.references(() => expenses.id),
 		position: integer('position').notNull(),
-		kind: text('kind', { enum: ['stock', 'other'] }).notNull(),
+		kind: text('kind', { enum: ['stock', 'other', 'resale'] }).notNull(),
 		categoryId: text('category_id')
 			.notNull()
 			.references(() => expenseCategories.id),
 		description: text('description'),
 		itemId: text('item_id'),
+		productId: text('product_id'),
 		packageId: text('package_id'),
 		count: real('count'),
 		qtyBase: real('qty_base'),
@@ -211,6 +217,7 @@ export const products = sqliteTable('products', {
 	freshQty: integer('fresh_qty').notNull().default(0),
 	frozenQty: integer('frozen_qty').notNull().default(0),
 	avgCostCents: real('avg_cost_cents').notNull().default(0),
+	needsCountAt: integer('needs_count_at'),
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });
@@ -466,11 +473,16 @@ export const productMovements = sqliteTable(
 		productId: text('product_id')
 			.notNull()
 			.references(() => products.id),
-		type: text('type', { enum: ['opening', 'pack', 'freeze', 'thaw'] }).notNull(),
+		type: text('type', {
+			enum: ['opening', 'pack', 'freeze', 'thaw', 'sale', 'write_off', 'purchase']
+		}).notNull(),
 		freshDelta: integer('fresh_delta').notNull(),
 		frozenDelta: integer('frozen_delta').notNull(),
 		unitCostCents: real('unit_cost_cents'),
 		packId: text('pack_id').references(() => packs.id),
+		saleLineId: text('sale_line_id'),
+		writeOffId: text('write_off_id'),
+		expenseLineId: text('expense_line_id'),
 		occurredAt: integer('occurred_at').notNull(),
 		createdAt: integer('created_at').notNull(),
 		createdBy: text('created_by'),
@@ -478,7 +490,12 @@ export const productMovements = sqliteTable(
 		voidedAt: integer('voided_at'),
 		voidReason: text('void_reason')
 	},
-	(t) => [index('product_movements_product_occurred').on(t.productId, t.occurredAt)]
+	(t) => [
+		index('product_movements_product_occurred').on(t.productId, t.occurredAt),
+		index('product_movements_sale_line').on(t.saleLineId),
+		index('product_movements_write_off').on(t.writeOffId),
+		index('product_movements_expense_line').on(t.expenseLineId)
+	]
 );
 
 export const writeOffs = sqliteTable('write_offs', {
@@ -491,6 +508,7 @@ export const writeOffs = sqliteTable('write_offs', {
 	qty: real('qty').notNull(),
 	costCents: real('cost_cents').notNull(),
 	retailCents: integer('retail_cents'),
+	eventId: text('event_id'),
 	reason: text('reason').notNull(),
 	occurredAt: integer('occurred_at').notNull(),
 	createdAt: integer('created_at').notNull(),
@@ -498,3 +516,97 @@ export const writeOffs = sqliteTable('write_offs', {
 	voidedAt: integer('voided_at'),
 	voidReason: text('void_reason')
 });
+
+export const paymentTypes = sqliteTable('payment_types', {
+	id: text('id').primaryKey(),
+	label: text('label').notNull(),
+	position: integer('position').notNull(),
+	isCash: integer('is_cash', { mode: 'boolean' }).notNull().default(false),
+	archivedAt: integer('archived_at')
+});
+
+export const savedDiscounts = sqliteTable('saved_discounts', {
+	id: text('id').primaryKey(),
+	label: text('label').notNull(),
+	kind: text('kind', { enum: ['percent', 'amount'] }).notNull(),
+	/** Basis points for percent, cents for amount. */
+	value: integer('value').notNull(),
+	position: integer('position').notNull(),
+	archivedAt: integer('archived_at')
+});
+
+export const events = sqliteTable('events', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	/** YYYY-MM-DD in the business time zone. */
+	date: text('date').notNull(),
+	/** HH:MM */
+	startTime: text('start_time'),
+	endTime: text('end_time'),
+	location: text('location'),
+	boothFeeCents: integer('booth_fee_cents'),
+	/** Overrides the business tax rate for sales at this event. */
+	taxRateBps: integer('tax_rate_bps'),
+	notes: text('notes'),
+	createdAt: integer('created_at').notNull(),
+	archivedAt: integer('archived_at')
+});
+
+export const sales = sqliteTable(
+	'sales',
+	{
+		/** Client-generated uuid. */
+		id: text('id').primaryKey(),
+		occurredAt: integer('occurred_at').notNull(),
+		eventId: text('event_id').references(() => events.id),
+		paymentTypeId: text('payment_type_id').references(() => paymentTypes.id),
+		/** Snapshot of the payment type label. */
+		paymentLabel: text('payment_label').notNull(),
+		/** Sum of list totals. */
+		subtotalCents: integer('subtotal_cents').notNull(),
+		discountCents: integer('discount_cents').notNull().default(0),
+		saleDiscountKind: text('sale_discount_kind', { enum: ['percent', 'amount'] }),
+		saleDiscountValue: integer('sale_discount_value'),
+		taxMode: text('tax_mode', { enum: ['off', 'added', 'included'] }).notNull(),
+		taxRateBps: integer('tax_rate_bps').notNull(),
+		taxCents: integer('tax_cents').notNull(),
+		/** What the customer paid. */
+		totalCents: integer('total_cents').notNull(),
+		cashReceivedCents: integer('cash_received_cents'),
+		costCents: real('cost_cents').notNull(),
+		costIncomplete: integer('cost_incomplete', { mode: 'boolean' }).notNull(),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		voidedAt: integer('voided_at'),
+		voidReason: text('void_reason')
+	},
+	(t) => [index('sales_occurred_at').on(t.occurredAt), index('sales_event').on(t.eventId)]
+);
+
+export const saleLines = sqliteTable(
+	'sale_lines',
+	{
+		id: text('id').primaryKey(),
+		saleId: text('sale_id')
+			.notNull()
+			.references(() => sales.id),
+		position: integer('position').notNull(),
+		kind: text('kind', { enum: ['product', 'other'] }).notNull(),
+		productId: text('product_id').references(() => products.id),
+		description: text('description').notNull(),
+		qty: integer('qty').notNull(),
+		/** Each. */
+		listPriceCents: integer('list_price_cents').notNull(),
+		lineDiscountKind: text('line_discount_kind', { enum: ['percent', 'amount'] }),
+		lineDiscountValue: integer('line_discount_value'),
+		/** Line discount plus this line's share of the sale discount. */
+		discountCents: integer('discount_cents').notNull().default(0),
+		/** After discounts, before added tax. */
+		chargedCents: integer('charged_cents').notNull(),
+		taxable: integer('taxable', { mode: 'boolean' }).notNull(),
+		taxCents: integer('tax_cents').notNull().default(0),
+		unitCostCents: real('unit_cost_cents'),
+		costCents: real('cost_cents').notNull().default(0)
+	},
+	(t) => [index('sale_lines_sale').on(t.saleId)]
+);

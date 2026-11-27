@@ -3,7 +3,8 @@ import type { AppDb } from '../db';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
 
-export type ProductMovementType = 'opening' | 'pack' | 'freeze' | 'thaw';
+export type ProductMovementType =
+	'opening' | 'pack' | 'freeze' | 'thaw' | 'sale' | 'write_off' | 'purchase';
 
 export type ProductEntry = {
 	id: string;
