@@ -48,7 +48,10 @@
 <section aria-labelledby="cost-h">
 	<h2 id="cost-h">Cost and margin</h2>
 	{#if data.costText}
-		<p>Cost per item: {data.costText}</p>
+		<p>
+			Cost per pack: {data.costText}{#if data.costIncomplete}
+				<span class="badge">Cost incomplete</span>{/if}
+		</p>
 		{#if data.marginText !== null}
 			<p>
 				Margin: {data.marginText}{#if data.marginPercentText}
@@ -57,7 +60,7 @@
 			</p>
 		{/if}
 	{:else}
-		<p>No cost yet - it comes from what you pack</p>
+		<p>No cost yet - add contents, or it comes from what you stock</p>
 	{/if}
 </section>
 
@@ -159,9 +162,12 @@
 		taxable: v ? v.taxable : data.product.taxable,
 		forSale: v ? v.forSale : data.product.forSale,
 		sortOrder: v?.sortOrder ?? data.product.sortOrder,
-		color: v?.color ?? data.product.color
+		color: v?.color ?? data.product.color,
+		lines: v?.lines ?? data.lines
 	}}
 	colors={data.colors}
+	contentChoices={data.contentChoices}
+	packagingChoices={data.packagingChoices}
 	fields={form && 'fields' in form && !('stock' in form) ? form.fields : undefined}
 	action="?/save"
 	submitLabel="Save"

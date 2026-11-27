@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import ProductLinesEditor from './ProductLinesEditor.svelte';
 
 	type Start = {
 		name: string;
@@ -8,10 +9,19 @@
 		forSale: boolean;
 		sortOrder: string;
 		color: string;
+		lines: {
+			key: string;
+			kind: 'content' | 'packaging';
+			itemId: string;
+			amount: string;
+			unit: string;
+		}[];
 	};
 	let {
 		start,
 		colors,
+		contentChoices,
+		packagingChoices,
 		fields,
 		action = undefined,
 		submitLabel,
@@ -20,6 +30,8 @@
 	}: {
 		start: Start;
 		colors: { id: string; label: string; hex: string }[];
+		contentChoices: Parameters<typeof ProductLinesEditor>[1]['contentChoices'];
+		packagingChoices: Parameters<typeof ProductLinesEditor>[1]['packagingChoices'];
 		fields?: Record<string, string>;
 		action?: string;
 		submitLabel: string;
@@ -39,6 +51,8 @@
 	let sortOrder = $state(start.sortOrder);
 	// svelte-ignore state_referenced_locally
 	let color = $state(start.color);
+	// svelte-ignore state_referenced_locally
+	let lines = $state(start.lines.map((l) => ({ ...l })));
 </script>
 
 <form
@@ -92,6 +106,8 @@
 		</div>
 	</fieldset>
 	{#if fields?.color}<p role="alert">{fields.color}</p>{/if}
+
+	<ProductLinesEditor bind:lines {contentChoices} {packagingChoices} {fields} />
 
 	<div class="actions">
 		<button type="submit" class="primary">{submitLabel}</button>

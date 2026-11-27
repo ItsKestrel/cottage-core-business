@@ -1,6 +1,7 @@
 import { ValidationError } from '../errors';
 import { parseMoney } from '../../money';
 import type { ProductInput } from './products';
+import type { ProductLineDraft } from './contents';
 
 export type ProductFormValues = {
 	name: string;
@@ -9,6 +10,7 @@ export type ProductFormValues = {
 	forSale: boolean;
 	sortOrder: string;
 	color: string;
+	lines: ProductLineDraft[];
 };
 
 const text = (data: FormData, key: string) => {
@@ -23,8 +25,30 @@ export function readProductForm(data: FormData): ProductFormValues {
 		taxable: data.get('taxable') === 'on',
 		forSale: data.get('forSale') === 'on',
 		sortOrder: text(data, 'sortOrder'),
-		color: text(data, 'color')
+		color: text(data, 'color'),
+		lines: readLines(text(data, 'lines'))
 	};
+}
+
+/** The editor's hidden JSON field as line drafts; anything malformed reads as no lines. */
+function readLines(json: string): ProductLineDraft[] {
+	let v: unknown;
+	try {
+		v = json === '' ? [] : JSON.parse(json);
+	} catch {
+		return [];
+	}
+	if (!Array.isArray(v)) return [];
+	const str = (x: unknown) => (typeof x === 'string' ? x : '');
+	return v
+		.filter((l): l is Record<string, unknown> => typeof l === 'object' && l !== null)
+		.map((l) => ({
+			key: str(l.key) || crypto.randomUUID(),
+			kind: l.kind === 'packaging' ? 'packaging' : 'content',
+			itemId: str(l.itemId),
+			amount: str(l.amount),
+			unit: str(l.unit)
+		}));
 }
 
 /** Turns typed values into a ProductInput, or throws a ValidationError keyed by field. */

@@ -11,6 +11,13 @@ import {
 	updateProduct
 } from '../../../../lib/server/products/products';
 import { readProductForm, toProductInput } from '../../../../lib/server/products/form';
+import {
+	lineChoices,
+	productCost,
+	productLines,
+	saveProductLines
+} from '../../../../lib/server/products/contents';
+import type { AppDb } from '../../../../lib/server/db';
 import { getSettings } from '../../../../lib/server/settings';
 import { marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
@@ -53,8 +60,12 @@ export const load: PageServerLoad = ({ params }) => {
 		new Intl.DateTimeFormat('en-US', { timeZone: timezone, month: 'short', day: 'numeric' }).format(
 			new Date(ms)
 		);
-	// Cost is the average over what has been packed; none until something is.
-	const margin = st.avgCostCents > 0 ? marginOf(p.priceCents, st.avgCostCents) : null;
+	// Cost per pack comes from the contents and packaging; a product with no contents
+	// (resale, hand-stocked) falls back to the average cost of what has been stocked.
+	const pc = productCost(db, p.id);
+	const packCost = pc ? pc.centsPerPack : st.avgCostCents;
+	const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
+	const lines = productLines(db, p.id);
 	return {
 		product: {
 			id: p.id,
@@ -79,7 +90,17 @@ export const load: PageServerLoad = ({ params }) => {
 			}))
 		},
 		colors: PRODUCT_COLORS,
-		costText: st.avgCostCents > 0 ? money(st.avgCostCents) : null,
+		...lineChoices(db),
+		lines: lines.map((l) => ({
+			key: l.id,
+			kind: l.kind,
+			itemId: l.itemId,
+			amount: l.amountText,
+			unit: l.unit
+		})),
+		hasContents: pc !== null,
+		costIncomplete: pc?.incomplete ?? false,
+		costText: packCost > 0 ? money(packCost) : null,
 		marginText: margin ? money(margin.marginCents) : null,
 		marginPercentText:
 			margin && margin.marginPercent !== null ? `${Math.round(margin.marginPercent)}%` : null,
@@ -197,7 +218,12 @@ export const actions: Actions = {
 		if (!getProduct(db, params.id)) error(404, 'Product not found');
 		const values = readProductForm(await request.formData());
 		try {
-			updateProduct(db, params.id, toProductInput(values));
+			const input = toProductInput(values);
+			db.transaction((tx) => {
+				const t = tx as unknown as AppDb;
+				updateProduct(t, params.id, input);
+				saveProductLines(t, params.id, values.lines);
+			});
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;

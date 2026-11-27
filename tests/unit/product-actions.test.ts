@@ -256,3 +256,32 @@ describe('product stock actions', () => {
 		expect(l.products[0].stockText).toBe('8 fresh · 4 frozen');
 	});
 });
+
+describe('product contents form', () => {
+	it('saves contents from the product form', async () => {
+		const { createItem } = await import('../../src/lib/server/inventory/items');
+		const { productLines } = await import('../../src/lib/server/products/contents');
+		const cookie = createItem(db, {
+			name: 'Choc',
+			kind: 'made',
+			dimension: 'count',
+			displayUnit: 'each'
+		});
+		const p = createProduct(db, { name: 'Pack', priceCents: 100, taxable: true, forSale: true });
+		const lines = [{ key: 'a', kind: 'content', itemId: cookie.id, amount: '4', unit: 'each' }];
+		const r = await post(
+			idActions.save,
+			{ name: 'Pack', price: '1.00', lines: JSON.stringify(lines) },
+			{ id: p.id }
+		);
+		expect(r).toMatchObject({ ok: true });
+		expect(productLines(db, p.id)).toHaveLength(1);
+		const bad = await post(
+			idActions.save,
+			{ name: 'Pack', price: '1.00', lines: JSON.stringify([{ ...lines[0], amount: 'x' }]) },
+			{ id: p.id }
+		);
+		expect(bad.status).toBe(400);
+		expect(bad.data.fields['lines.0.amount']).toBeTruthy();
+	});
+});

@@ -5,6 +5,7 @@ import { marginOf } from '../../../lib/recipe-cost';
 import { PRODUCT_COLORS } from '../../../lib/server/products/products';
 import { formatMoney } from '../../../lib/money';
 import { stockByProduct } from '../../../lib/server/products/stock';
+import { productCost } from '../../../lib/server/products/contents';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {
@@ -18,8 +19,10 @@ export const load: PageServerLoad = ({ url }) => {
 	const products = listProducts(db, { includeArchived: archived })
 		.filter((p) => p.archived === archived)
 		.map((p) => {
-			// Cost is the average over what has been packed; none until something is.
-			const avg = stock.get(p.id)?.avgCostCents ?? 0;
+			// Cost per pack comes from the contents and packaging; with no contents, from the
+			// average over what has been stocked.
+			const pc = productCost(db, p.id);
+			const avg = pc ? pc.centsPerPack : (stock.get(p.id)?.avgCostCents ?? 0);
 			const known = avg > 0;
 			const percent = known ? marginOf(p.priceCents, avg).marginPercent : null;
 			return {
@@ -30,7 +33,7 @@ export const load: PageServerLoad = ({ url }) => {
 				costText: known ? `Cost ${money(avg)}` : 'No cost yet',
 				marginText: percent === null ? 'Margin -' : `Margin ${Math.round(percent)}%`,
 				lowMargin: percent !== null && percent < threshold,
-				costIncomplete: false,
+				costIncomplete: pc?.incomplete ?? false,
 				stockText: `${stock.get(p.id)?.fresh ?? 0} fresh · ${stock.get(p.id)?.frozen ?? 0} frozen`,
 				notForSale: !p.forSale
 			};
