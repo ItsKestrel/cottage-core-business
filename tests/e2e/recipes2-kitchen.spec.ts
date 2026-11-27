@@ -158,7 +158,7 @@ test('make the dough to Bulk dough; Home shows it in progress', async ({ page })
 
 	await page.goto('/');
 	const progress = card(page, 'In progress').getByRole('link', {
-		name: /^Sugar cookie dough - Bulk dough - 1 batch, Fridge, made \w+day$/
+		name: 'Sugar cookie dough - 1 batch Bulk dough (Fridge)'
 	});
 	await expect(progress).toHaveAttribute('href', `/make/${ids.dough}`);
 });
@@ -184,7 +184,7 @@ test('continue Cutouts from the dough to Finish; Home shows it ready to package'
 	await expect(toast(page)).toHaveText('Stored 24 cookies Cutouts');
 
 	await page.goto('/');
-	await expect(card(page, 'In progress')).not.toContainText('Sugar cookie dough - Bulk dough');
+	await expect(card(page, 'In progress')).not.toContainText('Sugar cookie dough');
 	const ready = card(page, 'Ready to package').getByRole('link', { name: 'Cutouts - 24 cookies' });
 	await expect(ready).toHaveAttribute('href', '/package');
 });
@@ -259,7 +259,7 @@ test('void the pack, then the session', async ({ page }) => {
 	await page.goto('/');
 	await expect(
 		card(page, 'In progress').getByRole('link', {
-			name: /^Sugar cookie dough - Bulk dough - 1 batch, Fridge/
+			name: 'Sugar cookie dough - 1 batch Bulk dough (Fridge)'
 		})
 	).toBeVisible();
 	await expect(card(page, 'Ready to package')).not.toContainText('Cutouts');

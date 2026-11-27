@@ -54,6 +54,9 @@
 					<li><a class="textlink" href={l.href}>{l.text}</a></li>
 				{/each}
 			</ul>
+			{#if data.inProgressMore > 0}
+				<a class="more" href="/make">+{data.inProgressMore} more</a>
+			{/if}
 		{:else}
 			<p class="dim">Nothing in progress</p>
 		{/if}
@@ -81,6 +84,9 @@
 					</li>
 				{/each}
 			</ul>
+			{#if data.runningLowMore > 0}
+				<a class="more" href="/inventory">+{data.runningLowMore} more</a>
+			{/if}
 			<a class="more" href="/inventory/shopping">View shopping list</a>
 		{:else}
 			<p class="dim">Nothing running low</p>
@@ -159,6 +165,9 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
+	}
+	.more + .more {
+		margin-left: 1rem;
 	}
 	.links {
 		display: flex;

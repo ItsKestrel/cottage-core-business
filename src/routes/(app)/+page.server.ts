@@ -1,4 +1,6 @@
-import { getDb } from '../../lib/server/db';
+import { getDb, type AppDb } from '../../lib/server/db';
+import { recipes } from '../../lib/server/db/schema';
+import { producingStage } from '../../lib/server/recipes/links';
 import { getSettings } from '../../lib/server/settings';
 import { businessDate, monthLabel } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
@@ -6,7 +8,6 @@ import { expenseTotals } from '../../lib/server/expenses/expenses';
 import { listItems } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
 import { lowStock } from '../../lib/server/inventory/shopping';
-import { weekdayText } from '../../lib/server/kitchen/dates';
 import { openLots, type LotLocation } from '../../lib/server/kitchen/lots';
 import { packOptions } from '../../lib/server/products/packing';
 import { listProducts } from '../../lib/server/products/products';
@@ -20,7 +21,40 @@ const PLACE: Record<LotLocation, string> = {
 	fridge: 'Fridge',
 	freezer: 'Freezer'
 };
-const IN_PROGRESS_MAX = 5;
+const LIST_MAX = 5;
+
+/**
+ * Open lots of made items not ready to package, one row per producing recipe: the recipe with the
+ * oldest lot first, and its lots oldest first.
+ */
+function inProgressRows(db: AppDb, readyIds: Set<string>) {
+	const names = new Map(
+		db
+			.select({ id: recipes.id, name: recipes.name })
+			.from(recipes)
+			.all()
+			.map((r) => [r.id, r.name])
+	);
+	const rows = new Map<string, { recipeId: string | null; name: string; parts: string[] }>();
+	for (const l of openLots(db)) {
+		if (readyIds.has(l.itemId)) continue;
+		const recipeId = producingStage(db, l.itemId)?.recipeId ?? l.recipeId;
+		const key = recipeId ?? `item:${l.itemId}`;
+		const name = (recipeId && names.get(recipeId)) || l.itemName;
+		let row = rows.get(key);
+		if (!row) rows.set(key, (row = { recipeId, name, parts: [] }));
+		// "Sugar cookie dough - Bulk dough" reads as "Bulk dough" inside its recipe's row.
+		const item = l.itemName.startsWith(`${name} - `)
+			? l.itemName.slice(name.length + 3)
+			: l.itemName;
+		row.parts.push(`${l.amountText} ${item} (${PLACE[l.location]})`);
+	}
+	return [...rows].map(([key, r]) => ({
+		id: r.recipeId ?? key,
+		text: `${r.name} - ${r.parts.join(', ')}`,
+		href: r.recipeId ? `/make/${r.recipeId}` : '/make'
+	}));
+}
 
 export const load: PageServerLoad = () => {
 	const db = getDb();
@@ -37,15 +71,12 @@ export const load: PageServerLoad = () => {
 	const low = lowStock(db);
 	// Finished items (and anything a product packs) are ready to package; the rest is in progress.
 	const ready = packOptions(db).ready;
-	const readyIds = new Set(ready.map((r) => r.itemId));
-	const inProgress = openLots(db)
-		.filter((l) => !readyIds.has(l.itemId))
-		.slice(0, IN_PROGRESS_MAX)
-		.map((l) => ({
-			id: l.id,
-			text: `${l.itemName} - ${l.amountText}, ${PLACE[l.location]}, made ${weekdayText(l.occurredAt, timezone)}`,
-			href: l.recipeId ? `/make/${l.recipeId}` : '/make'
-		}));
+	const progress = inProgressRows(db, new Set(ready.map((r) => r.itemId)));
+	// Make lines first, so the cap never hides something only you can make.
+	const lowShown = [
+		...low.filter((l) => l.action === 'make'),
+		...low.filter((l) => l.action === 'buy')
+	].slice(0, LIST_MAX);
 	const netCents = salesCents - expensesCents;
 	const stock = stockByProduct(db);
 	const readyToSell = listProducts(db)
@@ -58,13 +89,15 @@ export const load: PageServerLoad = () => {
 	return {
 		hasItems: listItems(db).length > 0,
 		readyToSell,
-		inProgress,
+		inProgress: progress.slice(0, LIST_MAX),
+		inProgressMore: Math.max(0, progress.length - LIST_MAX),
 		readyToPackage: ready.map((r) => ({
 			itemId: r.itemId,
 			text: `${r.itemName} - ${r.amountText}`
 		})),
 		runningLowCount: low.length,
-		runningLow: low.slice(0, 5).map((l) => {
+		runningLowMore: low.length - lowShown.length,
+		runningLow: lowShown.map((l) => {
 			const v = itemView(l.item, currency);
 			return {
 				id: v.id,

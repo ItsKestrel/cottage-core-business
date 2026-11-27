@@ -189,30 +189,64 @@ describe('kitchen cards', () => {
 		);
 	});
 
-	it('in progress lists open non-finished lots', async () => {
+	/** A one-stage-before-Bake recipe like the dough, for grouping. */
+	const another = (name: string) =>
+		saveRecipe(
+			db,
+			recipeDraft({
+				name,
+				yieldCount: '12',
+				stages: [
+					stageDraft({ key: 'bulk', name: 'Bulk dough', unit: 'batch' }),
+					stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })
+				]
+			})
+		);
+	const makeOf = (id: string, at: number) =>
+		saveSession(db, {
+			recipeId: id,
+			stopStageId: getRecipe(db, id)!.stages[0].id,
+			from: { kind: 'scratch', batches: 1 },
+			count: 1,
+			location: 'freezer',
+			links: {},
+			occurredAt: at,
+			userId: null
+		} as SaveInput);
+
+	it('in progress lists open non-finished lots, grouped by recipe', async () => {
 		make('Bulk dough', 1.5, 'fridge');
 		make('Bulk dough', 1, 'pantry', T0 + DAY);
 		make('Bake', 24, 'pantry');
-		const data = (await run()) as { inProgress: { text: string; href: string }[] };
+		const other = another('Brownies');
+		makeOf(other, T0 - DAY);
+		const data = (await run()) as {
+			inProgress: { id: string; text: string; href: string }[];
+			inProgressMore: number;
+		};
+		// The recipe with the oldest lot first; lots oldest first within a row.
 		expect(data.inProgress).toEqual([
+			{ id: other, text: 'Brownies - 1 batch Bulk dough (Freezer)', href: `/make/${other}` },
 			{
-				id: expect.any(String),
-				text: 'Sugar cookie dough - Bulk dough - 1 1/2 batches, Fridge, made Friday',
-				href: `/make/${recipe}`
-			},
-			{
-				id: expect.any(String),
-				text: 'Sugar cookie dough - Bulk dough - 1 batch, Pantry, made Saturday',
+				id: recipe,
+				text: 'Sugar cookie dough - 1 1/2 batches Bulk dough (Fridge), 1 batch Bulk dough (Pantry)',
 				href: `/make/${recipe}`
 			}
 		]);
+		expect(data.inProgressMore).toBe(0);
 	});
 
-	it('in progress shows at most 5 lots, oldest first', async () => {
-		for (let i = 6; i >= 1; i--) make('Bulk dough', 1, 'fridge', T0 - i * DAY);
-		const data = (await run()) as { inProgress: { text: string }[] };
-		expect(data.inProgress).toHaveLength(5);
-		expect(data.inProgress[0].text).toMatch(/made Saturday$/);
+	it('in progress shows at most 5 recipes and counts the rest', async () => {
+		for (let i = 1; i <= 7; i++) makeOf(another(`R${i}`), T0 - (10 - i) * DAY);
+		const data = (await run()) as { inProgress: { text: string }[]; inProgressMore: number };
+		expect(data.inProgress.map((r) => r.text.split(' - ')[0])).toEqual([
+			'R1',
+			'R2',
+			'R3',
+			'R4',
+			'R5'
+		]);
+		expect(data.inProgressMore).toBe(2);
 	});
 
 	it('ready to package lists finished lots', async () => {
@@ -247,8 +281,41 @@ describe('kitchen cards', () => {
 		};
 		expect(data.runningLowCount).toBe(2);
 		expect(data.runningLow).toMatchObject([
-			{ name: 'Butter', action: 'buy', href: '/inventory/shopping' },
-			{ name: 'Sugar cookie dough - Bulk dough', action: 'make', href: `/make/${recipe}` }
+			{ name: 'Sugar cookie dough - Bulk dough', action: 'make', href: `/make/${recipe}` },
+			{ name: 'Butter', action: 'buy', href: '/inventory/shopping' }
 		]);
+	});
+
+	it('running low puts make lines first so the cap never hides them', async () => {
+		const dough = stageOf('Bulk dough').outputItem!;
+		updateItem(db, dough.id, {
+			name: dough.name,
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch',
+			minimum: 1
+		});
+		for (const name of ['A', 'B', 'C', 'D', 'E', 'F'])
+			createItem(db, {
+				name,
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'lb',
+				minimum: 1
+			});
+		const data = (await run()) as {
+			runningLowCount: number;
+			runningLowMore: number;
+			runningLow: { name: string; action: string }[];
+		};
+		expect(data.runningLowCount).toBe(7);
+		expect(data.runningLow.map((l) => l.name)).toEqual([
+			'Sugar cookie dough - Bulk dough',
+			'A',
+			'B',
+			'C',
+			'D'
+		]);
+		expect(data.runningLowMore).toBe(2);
 	});
 });
