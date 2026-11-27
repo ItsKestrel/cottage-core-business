@@ -298,7 +298,7 @@ describe('Make pages', () => {
 		expect(location).toBe(`/make/${id}?made=${balls.id}`);
 		expect(getLot(db, lotId)!.remainingBase).toBe(0.5);
 		// 30 is far from the 48 expected: saved, with the warning for the next page.
-		expect(JSON.parse(jar.jar.get('make-warnings')!)).toEqual(['Expected about 48']);
+		expect(JSON.parse(jar.jar.get('make-warnings')!)).toEqual(['Expected about 48 cookies']);
 
 		// Unusable input is refused with a message, and nothing is saved.
 		fd.set('count', 'lots');

@@ -257,6 +257,22 @@ export function voidSession(db: AppDb, id: string, reason: string, now: number):
 					)
 					.all()
 			: [];
+		// What it used goes back into its lots; not into one since returned or tossed.
+		const madeSet = new Set(madeIds);
+		const usedLots = [...new Set(used.flatMap((m) => (m.lotId ? [m.lotId] : [])))].filter(
+			(lotId) => !madeSet.has(lotId)
+		);
+		if (
+			usedLots.length &&
+			t
+				.select({ status: lots.status })
+				.from(lots)
+				.where(inArray(lots.id, usedLots))
+				.all()
+				.some((l) => l.status === 'returned' || l.status === 'written_off')
+		)
+			throw new ValidationError({ session: 'Undo the return or toss of that lot first' });
+
 		// A count on a made lot only corrected it; it goes with the lot.
 		const own = onMade.filter((m) => m.type === 'lot_in' || m.type === 'lot_adjust');
 		const rows = [...used, ...own];
@@ -281,9 +297,7 @@ export function voidSession(db: AppDb, id: string, reason: string, now: number):
 			.set({ voidedAt: now, voidReason: why })
 			.where(inArray(makeSessions.id, group))
 			.run();
-		const madeSet = new Set(madeIds);
-		for (const lotId of new Set(used.flatMap((m) => (m.lotId ? [m.lotId] : []))))
-			if (!madeSet.has(lotId)) recomputeLot(t, lotId);
+		for (const lotId of usedLots) recomputeLot(t, lotId);
 		for (const itemId of new Set([...rows.map((m) => m.itemId), ...made.map((l) => l.itemId)]))
 			recomputeItem(t, itemId);
 	});

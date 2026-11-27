@@ -10,9 +10,10 @@ import {
 	type OutlineLink,
 	type OutlineStage
 } from '../recipes/outline';
-import { formatQty } from '../../units';
+import { shownText } from '../../lot-amount';
 import { notBeforeDay } from './dates';
 import { createLot, useLot, type LotLocation } from './lots';
+import { shownUnit } from './make-view';
 import {
 	EPSILON,
 	canStopAt,
@@ -371,7 +372,9 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 		});
 	if (run.count !== null && expected !== null && expected > 0)
 		if (Math.abs(count - expected) > 0.25 * expected)
-			ctx.warnings.push(`Expected about ${formatQty(expected)}`);
+			ctx.warnings.push(
+				`Expected about ${shownText(expected, shownUnit(t, setup.itemId, setup.unitLabel))}`
+			);
 
 	t.update(makeSessions)
 		.set({ costCents: acc.cost, costIncomplete: acc.incomplete })

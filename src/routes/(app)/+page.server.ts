@@ -9,7 +9,7 @@ import { listItems } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
 import { lowStock } from '../../lib/server/inventory/shopping';
 import { openLots, type LotLocation } from '../../lib/server/kitchen/lots';
-import { packOptions } from '../../lib/server/products/packing';
+import { finishedItemIds, packOptions } from '../../lib/server/products/packing';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
 import type { PageServerLoad } from './$types';
@@ -24,10 +24,10 @@ const PLACE: Record<LotLocation, string> = {
 const LIST_MAX = 5;
 
 /**
- * Open lots of made items not ready to package, one row per producing recipe: the recipe with the
+ * Open lots of made items not at a recipe's Finished stage, one row per producing recipe: the recipe with the
  * oldest lot first, and its lots oldest first.
  */
-function inProgressRows(db: AppDb, readyIds: Set<string>) {
+function inProgressRows(db: AppDb, finishedIds: Set<string>) {
 	const names = new Map(
 		db
 			.select({ id: recipes.id, name: recipes.name })
@@ -37,7 +37,7 @@ function inProgressRows(db: AppDb, readyIds: Set<string>) {
 	);
 	const rows = new Map<string, { recipeId: string | null; name: string; parts: string[] }>();
 	for (const l of openLots(db)) {
-		if (readyIds.has(l.itemId)) continue;
+		if (finishedIds.has(l.itemId)) continue;
 		const recipeId = producingStage(db, l.itemId)?.recipeId ?? l.recipeId;
 		const key = recipeId ?? `item:${l.itemId}`;
 		const name = (recipeId && names.get(recipeId)) || l.itemName;
@@ -69,9 +69,10 @@ export const load: PageServerLoad = () => {
 		to: `${month}-${String(today.day).padStart(2, '0')}`
 	}).businessCents;
 	const low = lowStock(db);
-	// Finished items (and anything a product packs) are ready to package; the rest is in progress.
+	// Finished items (and anything a product packs) are ready to package. Everything not
+	// finished is in progress, even a dough a product packs: usable either way.
 	const ready = packOptions(db).ready;
-	const progress = inProgressRows(db, new Set(ready.map((r) => r.itemId)));
+	const progress = inProgressRows(db, new Set(finishedItemIds(db)));
 	// Make lines first, so the cap never hides something only you can make.
 	const lowShown = [
 		...low.filter((l) => l.action === 'make'),

@@ -443,11 +443,22 @@ describe('saveSession', () => {
 	it('warns when the count is far from expected, but saves', () => {
 		const id = chocolateChip();
 		const r = save({ recipeId: id, stopStageId: stageId(id, 'Dough balls'), count: 30 });
-		expect(r.warnings).toEqual(['Expected about 48']);
+		expect(r.warnings).toEqual(['Expected about 48 dough balls']);
 		expect(r.lotIds).toHaveLength(1);
 		expect(
 			save({ recipeId: id, stopStageId: stageId(id, 'Dough balls'), count: 40 }).warnings
 		).toEqual([]);
+		// A weighed dough reads in the unit it's shown in, not grams.
+		const dough = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Shortbread',
+				stages: [stageDraft({ unit: 'mass', amountPerBatch: '1.5', amountUnit: 'kg' })]
+			})
+		);
+		expect(
+			save({ recipeId: dough, stopStageId: stageId(dough, 'Make'), count: 900 }).warnings
+		).toEqual(['Expected about 1.5 kg']);
 	});
 
 	it('defaults a lot to where that item was stored last', () => {
@@ -763,6 +774,39 @@ describe('saveSession', () => {
 		expect(db.select().from(makeSessions).all()).toHaveLength(1);
 	});
 
+	it("doesn't deduct a made item whose stage has no amount per batch, and says why", () => {
+		const glaze = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Glaze',
+				stages: [stageDraft({ unit: 'mass', amountPerBatch: '', amountUnit: 'g' })],
+				lines: [ingDraft(sugar, { amount: '300' })]
+			})
+		);
+		const glazeItem = outputOf(glaze, 'Make');
+		const buns = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Buns',
+				stages: [stageDraft({ key: 'b', name: 'Bake', unit: 'count', countLabel: 'bun' })],
+				lines: [
+					ingDraft(flour, { amount: '100', stage: 'b' }),
+					ingDraft(glazeItem, { amount: '200', unit: 'g', stage: 'b' })
+				]
+			})
+		);
+		const plan = planSession(db, { recipeId: buns, from: { kind: 'scratch', batches: 1 } });
+		const line = plan.blocks[0].lines.find((l) => l.itemId === glazeItem)!;
+		expect(line).toMatchObject({
+			qtyBase: null,
+			warning: 'Glaze: add how much one batch makes to use it from stock'
+		});
+		const r = save({ recipeId: buns, stopStageId: stageId(buns, 'Bake'), count: 12 });
+		expect(sessionMakeItems(r.sessionId)).toEqual([flour]);
+		expect(getSession(db, r.sessionId)!.costIncomplete).toBe(true);
+		expect(onHand(glazeItem)).toBe(0);
+	});
+
 	it('keeps a backdated session just after a same-day lot it used, and refuses an earlier day', () => {
 		const id = chocolateChip();
 		const later = T0 + 3 * 3_600_000;
@@ -894,6 +938,30 @@ describe('voidSession', () => {
 		voidSession(db, r.sessionId, 'oops', T0 + 5);
 		expect(onHand(outputOf(id, 'Bulk dough'))).toBe(0);
 		expect(onHand(butter)).toBe(10000);
+	});
+
+	it('refuses to put stock back into a lot that was since tossed', () => {
+		const id = chocolateChip();
+		const bulk = save({ recipeId: id, stopStageId: stageId(id, 'Bulk dough'), count: 1.5 });
+		const lotId = bulk.lotIds[0];
+		const balls = save({
+			recipeId: id,
+			stopStageId: stageId(id, 'Dough balls'),
+			from: {
+				kind: 'lots',
+				stageId: stageId(id, 'Bulk dough'),
+				lots: [{ lotId, qtyBase: 1 }]
+			},
+			count: 48
+		});
+		writeOffLot(db, lotId, { kind: 'tossed', reason: 'Dry', occurredAt: T0 + 1, userId: null });
+		expect(message(() => voidSession(db, balls.sessionId, 'Oops', T0 + 2))).toBe(
+			'Undo the return or toss of that lot first'
+		);
+		expect(getSession(db, balls.sessionId)!.voided).toBe(false);
+		undoLotClose(db, lotId, 'Not dry', T0 + 3);
+		voidSession(db, balls.sessionId, 'Oops', T0 + 4);
+		expect(getLot(db, lotId)).toMatchObject({ status: 'open', remainingBase: 1.5 });
 	});
 
 	it('needs a reason', () => {

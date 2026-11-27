@@ -106,6 +106,24 @@ describe('made items', () => {
 	});
 });
 
+describe('made items have no opening or set cost', () => {
+	it('refuses opening stock and a set cost on a made item', async () => {
+		const made = createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const open = await act('opening', { qty: '2', unit: 'batch', cost: '5' }, made);
+		expect(open.status).toBe(400);
+		expect(open.data.fields.qty).toBe('Made items are counted by lot');
+		const cost = await act('setCost', { cost: '5' }, made);
+		expect(cost.status).toBe(400);
+		expect(cost.data.fields.cost).toBe('A made item costs what went into its lots');
+		expect(getItem(db, made)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
+	});
+});
+
 describe('item detail', () => {
 	it('404s for an unknown id', async () => {
 		await expect(page('', 'nope')).rejects.toMatchObject({ status: 404 });

@@ -231,6 +231,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 	};
 };
 
+const MADE_BY_LOT = 'Made items are counted by lot';
+
 type Ctx = { request: Request; params: { id: string }; locals: App.Locals };
 
 /** Wraps an action: validation and unit errors become fail(400, { action, fields, values }). */
@@ -370,6 +372,7 @@ export const actions: Actions = {
 	}),
 
 	opening: handler('opening', ({ params, locals }, data, item) => {
+		if (item.kind === 'made') throw new ValidationError({ qty: MADE_BY_LOT });
 		const unit = parseUnit(str(data, 'unit'));
 		if (!unit) throw new ValidationError({ unit: 'Choose a unit' });
 		const qty = num(str(data, 'qty'));
@@ -403,6 +406,8 @@ export const actions: Actions = {
 	}),
 
 	setCost: handler('setCost', ({ params, locals }, data, item) => {
+		if (item.kind === 'made')
+			throw new ValidationError({ cost: 'A made item costs what went into its lots' });
 		const { cascade } = overrideAverageCost(getDb(), {
 			itemId: params.id,
 			unitCostCents: centsPerBase(str(data, 'cost'), item.displayUnit, item),

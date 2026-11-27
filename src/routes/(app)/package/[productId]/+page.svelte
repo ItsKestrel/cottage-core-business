@@ -136,9 +136,6 @@
 					onfocus={(e) => e.currentTarget.select()}
 				/>
 			</label>
-			{#if data.upTo > 0}
-				<p class="note upto">Enough on hand for up to {data.upTo}</p>
-			{/if}
 
 			<section aria-labelledby="takes-h">
 				<h2 id="takes-h">Takes</h2>
@@ -302,9 +299,6 @@
 	.need {
 		display: block;
 		color: var(--warn);
-	}
-	.upto {
-		margin: -0.4rem 0 0;
 	}
 	.check {
 		margin: 0.5rem 0 0;

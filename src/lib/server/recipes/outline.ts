@@ -171,11 +171,16 @@ function stagesOf(
 				});
 				continue;
 			}
+			// A made item is used from its lots, through a link. One that can't link (its stage
+			// has no amount per batch yet) isn't deducted as a plain line: it says why instead.
+			const made = item.kind === 'made';
 			const line: OutlineLine = {
 				key: row.id,
 				...shown,
-				qtyBase,
-				warning: conversionWarning(item, row.qty ?? 0, unit)
+				qtyBase: made ? null : qtyBase,
+				warning:
+					conversionWarning(item, row.qty ?? 0, unit) ??
+					(made ? `${item.name}: add how much one batch makes to use it from stock` : null)
 			};
 			if (row.containerId && containers.some((c) => c.id === row.containerId)) {
 				const list = byContainer.get(row.containerId) ?? [];

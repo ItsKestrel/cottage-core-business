@@ -150,7 +150,7 @@ function onHandByItem(
 }
 
 /** Output items of each recipe's last (Finished) stage. */
-function finishedItemIds(db: AppDb): string[] {
+export function finishedItemIds(db: AppDb): string[] {
 	const stages = db
 		.select({
 			recipeId: recipeStages.recipeId,

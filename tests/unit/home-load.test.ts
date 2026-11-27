@@ -9,6 +9,7 @@ import { createItem, updateItem } from '../../src/lib/server/inventory/items';
 import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
+import { saveProductLines } from '../../src/lib/server/products/contents';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
@@ -256,6 +257,28 @@ describe('kitchen cards', () => {
 		const data = (await run()) as { readyToPackage: { text: string }[] };
 		expect(data.readyToPackage).toEqual([
 			{ itemId: stageOf('Bake').outputItem!.id, text: 'Sugar cookie dough - 44 cookies' }
+		]);
+	});
+
+	it('a dough a product packs is ready to package and still in progress', async () => {
+		make('Bulk dough', 1, 'fridge');
+		const dough = stageOf('Bulk dough').outputItem!.id;
+		const tub = createProduct(db, {
+			name: 'Dough tub',
+			priceCents: 900,
+			taxable: false,
+			forSale: true
+		}).id;
+		saveProductLines(db, tub, [
+			{ key: 'k1', kind: 'content', itemId: dough, amount: '1', unit: 'batch' }
+		]);
+		const data = (await run()) as {
+			inProgress: { text: string }[];
+			readyToPackage: { itemId: string }[];
+		};
+		expect(data.readyToPackage.map((r) => r.itemId)).toEqual([dough]);
+		expect(data.inProgress.map((r) => r.text)).toEqual([
+			'Sugar cookie dough - 1 batch Bulk dough (Fridge)'
 		]);
 	});
 
