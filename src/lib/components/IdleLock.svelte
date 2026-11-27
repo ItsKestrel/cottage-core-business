@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { lockAction } from '../offline/lock-policy';
 	import { checkConnection, seller } from '../offline/seller.svelte';
 	import { makeReturnOf, unlockUrl } from '../return-to';
 
@@ -15,18 +16,40 @@
 	const OFFLINE_RECHECK_MS = 30_000;
 
 	// A lock on a Make page comes back to it after unlocking (the server re-checks the value).
-	// With no signal the lock page can't load, and the selling screen must stay usable, so the
-	// lock waits: it re-arms, and fires on the next online event.
-	function lock() {
-		if (navigator.onLine === false || seller.connection === 'offline') {
-			due = true;
+	// With no signal the lock page can't load. In Selling mode the screen must stay usable, so
+	// the lock waits: it re-arms, and fires on the next online event. Anywhere else the page's
+	// data leaves the screen instead (spec §7.14); the PIN is asked once back online.
+	let locking = false;
+	async function lock() {
+		if (locking) return;
+		locking = true;
+		try {
+			const since = lastActivity;
+			// A stale offline flag must not hold the lock off: confirm while the browser is online.
+			if (navigator.onLine !== false) await checkConnection();
+			// Used while checking: the timer has been re-armed.
+			if (lastActivity !== since) return;
+			const action = lockAction({
+				path: location.pathname,
+				onLine: navigator.onLine !== false,
+				connection: seller.connection
+			});
 			clearTimeout(timer);
-			timer = setTimeout(() => lock(), OFFLINE_RECHECK_MS);
-			return;
+			if (action === 'defer') {
+				due = true;
+				timer = setTimeout(() => void lock(), OFFLINE_RECHECK_MS);
+				return;
+			}
+			due = false;
+			if (action === 'clear') {
+				location.replace('/offline.html');
+				return;
+			}
+			returnTo.value = makeReturnOf(location.pathname, location.search) ?? '';
+			form.submit();
+		} finally {
+			locking = false;
 		}
-		due = false;
-		returnTo.value = makeReturnOf(location.pathname, location.search) ?? '';
-		form.submit();
 	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let lastActivity = Date.now();
@@ -36,8 +59,8 @@
 		due = false;
 		if (minutes <= 0) return;
 		const remaining = minutes * 60_000 - (Date.now() - lastActivity);
-		if (remaining <= 0) lock();
-		else timer = setTimeout(() => lock(), remaining);
+		if (remaining <= 0) void lock();
+		else timer = setTimeout(() => void lock(), remaining);
 	}
 
 	let lastPing = Date.now();
@@ -73,7 +96,7 @@
 		if (!due) return;
 		// The browser says it's back: confirm before posting, so a stale offline flag clears.
 		await checkConnection();
-		if (due) lock();
+		if (due) await lock();
 	}
 
 	$effect(() => {
