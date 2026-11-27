@@ -426,3 +426,89 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		}
 	}
 });
+
+test('the pill shows Online and opens the sync sheet with Nothing waiting', async ({ page }) => {
+	await openSelling(page);
+	await synced(page);
+	const pill = page.getByRole('banner').getByRole('button', { name: 'Online', exact: true });
+	await expect(pill).toBeVisible();
+	await pill.click();
+	const sheet = page.getByRole('dialog', { name: 'Sync' });
+	await expect(sheet).toContainText('Nothing waiting');
+	await expect(sheet).not.toContainText("Couldn't save");
+	await expect(sheet).not.toContainText('HTTPS');
+	await sheet.getByRole('button', { name: 'Sync now' }).click();
+	await expect(sheet).toContainText(/Last synced \d{1,2}:\d{2}/);
+	await sheet.getByRole('button', { name: 'Close' }).click();
+	await expect(sheet).toHaveCount(0);
+});
+
+test('offline: the sale waits on the device, and End of day, Lock and the total need a connection', async ({
+	page,
+	context
+}) => {
+	await openSelling(page);
+	await synced(page);
+	const banner = page.getByRole('banner');
+	await context.setOffline(true);
+	await expect(banner.getByRole('button', { name: 'Offline', exact: true })).toBeVisible();
+
+	const needs = page.getByRole('status').filter({ hasText: 'Needs a connection' });
+	await banner.getByRole('link', { name: 'End of day' }).click();
+	await expect(needs).toBeVisible();
+	await banner.getByRole('button', { name: 'Lock' }).click();
+	await banner.getByRole('button', { name: "Show today's total" }).click();
+	await expect(page.getByRole('dialog', { name: "Today's total" })).toHaveCount(0);
+	await expect(page).toHaveURL(/\/sell$/);
+
+	await tile(page, 'Sl cookie').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText('Sold 1 Sl cookie');
+	const waiting = banner.getByRole('button', { name: 'Offline · 1 waiting', exact: true });
+	await expect(waiting).toBeVisible();
+	await waiting.click();
+	const sheet = page.getByRole('dialog', { name: 'Sync' });
+	await expect(sheet).toContainText('1 sale waiting');
+	await expect(sheet).toContainText('Oldest from less than a minute ago');
+	await sheet.getByRole('button', { name: 'Close' }).click();
+
+	await context.setOffline(false);
+	await expect(banner.getByRole('button', { name: 'Online', exact: true })).toBeVisible();
+	await synced(page);
+});
+
+test('signing out with a sale waiting asks first', async ({ page }) => {
+	await openSelling(page);
+	await synced(page);
+	// The server can't take the sale for now: it stays on the device.
+	await page.route('**/sell/sync', (route) => route.fulfill({ status: 503, body: 'Down' }));
+	await tile(page, 'Sl cookie').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText('Sold 1 Sl cookie');
+	await expect(
+		page.getByRole('banner').getByRole('button', { name: 'Online · 1 waiting', exact: true })
+	).toBeVisible();
+
+	// The unlock page loads the device queue, then tries to sync it.
+	const tried = page.waitForRequest('**/sell/sync');
+	await page.getByRole('banner').getByRole('button', { name: 'Lock' }).click();
+	await expect(page).toHaveURL(/\/unlock/);
+	await tried;
+	await page.getByRole('button', { name: 'Sign out instead' }).click();
+	const confirm = page.getByRole('dialog', { name: 'Sign out' });
+	await expect(confirm).toContainText(
+		"1 sale on this device hasn't synced. They'll sync after you sign in again here. Sign out?"
+	);
+	await confirm.getByRole('button', { name: 'Cancel' }).click();
+	await expect(confirm).toHaveCount(0);
+	await expect(page).toHaveURL(/\/unlock/);
+
+	// Back online, the sale drains (the unlock page syncs too) and nothing is lost.
+	await page.unroute('**/sell/sync');
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Unlock' }).click();
+	await expect(page).not.toHaveURL(/\/unlock/);
+	await page.goto('/sell');
+	await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+	await synced(page);
+});

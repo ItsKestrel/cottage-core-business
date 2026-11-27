@@ -3,9 +3,12 @@
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import type { TodayEvent } from '../../lib/event-pick';
+	import { checkConnection, seller } from '../../lib/offline/seller.svelte';
 	import { todaySales } from './estimate.svelte';
 	import { choose, currentEvent, loadPick } from './event.svelte';
 	import { sellMode } from './mode.svelte';
+	import SyncPill from './SyncPill.svelte';
+	import SyncSheet from './SyncSheet.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -18,9 +21,43 @@
 					today: string;
 					timezone: string;
 					todayCount: number;
+					products: { id: string; name: string }[];
 				})
 			: null
 	);
+	const names = $derived(new Map((screen?.products ?? []).map((p) => [p.id, p.name])));
+
+	// The pill's text depends on the time, so it is re-rendered without other activity.
+	let now = $state(Date.now());
+	onMount(() => {
+		const tickTimer = setInterval(() => (now = Date.now()), 15_000);
+		const check = () => void checkConnection();
+		const checkTimer = setInterval(check, 30_000);
+		window.addEventListener('online', check);
+		window.addEventListener('offline', check);
+		check();
+		return () => {
+			clearInterval(tickTimer);
+			clearInterval(checkTimer);
+			window.removeEventListener('online', check);
+			window.removeEventListener('offline', check);
+		};
+	});
+	let syncOpen = $state(false);
+
+	// With no signal, End of day, Exit, Lock and the total would fail: say so instead.
+	let needsConnection = $state(false);
+	let needsTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => () => clearTimeout(needsTimer));
+	/** True (and the warning shown) when the step needs a connection the device hasn't got. */
+	function offline(e?: Event): boolean {
+		if (seller.connection !== 'offline') return false;
+		e?.preventDefault();
+		needsConnection = true;
+		clearTimeout(needsTimer);
+		needsTimer = setTimeout(() => (needsConnection = false), 4_000);
+		return true;
+	}
 	onMount(loadPick);
 	// The event comes from this device's pick, so it works with no signal.
 	const ev = $derived(screen ? currentEvent(screen) : null);
@@ -107,7 +144,7 @@
 						type="button"
 						class="total"
 						aria-label={totalText ? `Today's total ${totalText}` : "Show today's total"}
-						onclick={() => (totalText ? (totalText = null) : openPin())}
+						onclick={() => (totalText ? (totalText = null) : offline() || openPin())}
 					>
 						{totalText ?? '$ ••••'}
 					</button>
@@ -124,12 +161,20 @@
 			>
 				Samples
 			</button>
-			<a class="pill eod" href="/sell/leftovers">End of day</a>
+			<a class="pill eod" href="/sell/leftovers" onclick={offline}>End of day</a>
 		{/if}
-		<!-- Stage 7 puts the offline pill (and unsynced count) here. -->
-		<form method="post" action="/lock"><button type="submit" class="pill">Lock</button></form>
-		{#if data.role === 'owner'}<a class="pill" href="/sell/exit">Exit</a>{/if}
+		<span class="syncslot" class:row2={!!screen}>
+			<SyncPill {now} onopen={() => (syncOpen = true)} />
+		</span>
+		<form method="post" action="/lock" onsubmit={offline}>
+			<button type="submit" class="pill">Lock</button>
+		</form>
+		{#if data.role === 'owner'}<a class="pill" href="/sell/exit" onclick={offline}>Exit</a>{/if}
 	</header>
+	{#if needsConnection}<p class="needs" role="status">Needs a connection</p>{/if}
+	{#if syncOpen}
+		<SyncSheet {now} role={data.role} {names} onclose={() => (syncOpen = false)} />
+	{/if}
 	<main class:pad={page.route.id !== '/sell'}>{@render children()}</main>
 </div>
 
@@ -257,6 +302,17 @@
 	.brk {
 		display: none;
 	}
+	.syncslot {
+		display: flex;
+		min-width: 0;
+	}
+	.needs {
+		margin: 0;
+		padding: 0.4rem 0.75rem;
+		background: var(--warn-soft);
+		color: var(--warn);
+		font-weight: 600;
+	}
 	.pill.on {
 		background: var(--warn);
 		color: var(--bg);
@@ -276,14 +332,36 @@
 		}
 		.today,
 		.samples,
-		.eod {
+		.eod,
+		.syncslot.row2 {
 			order: 10;
+		}
+		.bar {
+			column-gap: 0.3rem;
 		}
 		.samples,
 		.eod,
 		.today {
-			padding: 0 0.6rem;
-			font-size: 0.85rem;
+			padding: 0 0.5rem;
+			font-size: 0.8rem;
+		}
+		.today {
+			gap: 0.25rem;
+		}
+		.total {
+			padding: 0 0.3rem;
+			margin-right: -0.3rem;
+		}
+		/* End of day goes onto two lines, and the connection pill takes the rest of the row. */
+		.eod {
+			max-width: 4.6em;
+			white-space: normal;
+			line-height: 1.1;
+			text-align: center;
+		}
+		.syncslot.row2 {
+			flex: 1 1 0;
+			min-width: 44px;
 		}
 	}
 	main {

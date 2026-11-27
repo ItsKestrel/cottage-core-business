@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
+	import SignOutForm from './SignOutForm.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 	import { topItems, kitchenItems, businessItems, settingsItem, tabItems } from '../nav';
 
@@ -44,9 +45,7 @@
 			<div class="who">{displayName}</div>
 			<ThemeToggle />
 			<form method="post" action="/lock"><button type="submit" class="quiet">Lock</button></form>
-			<form method="post" action="/logout">
-				<button type="submit" class="quiet">Sign out</button>
-			</form>
+			<SignOutForm quiet />
 		</div>
 	</aside>
 

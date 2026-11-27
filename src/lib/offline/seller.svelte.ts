@@ -76,6 +76,12 @@ export function startSync(): () => void {
 	return stopFn;
 }
 
+/** The sync sheet's Sync now: check the connection, then send what is waiting. */
+export async function syncNow(): Promise<void> {
+	await checkConnection();
+	await runSync();
+}
+
 export async function enqueue(op: SyncOp): Promise<void> {
 	await getStore().put({
 		id: op.id,

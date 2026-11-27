@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import SignOutForm from '../../lib/components/SignOutForm.svelte';
 
 	let { data, form } = $props();
 </script>
@@ -22,6 +23,4 @@
 	<button type="submit">Unlock</button>
 </form>
 
-<form method="post" action="/logout">
-	<button type="submit">Sign out instead</button>
-</form>
+<SignOutForm label="Sign out instead" />

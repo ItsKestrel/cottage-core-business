@@ -5,13 +5,7 @@
 	import { newId } from '../../lib/new-id';
 	import { pendingTaken } from '../../lib/offline/estimate';
 	import type { QueueEntry } from '../../lib/offline/queue';
-	import {
-		dropPending,
-		enqueue,
-		onSynced,
-		seller,
-		startSync
-	} from '../../lib/offline/seller.svelte';
+	import { dropPending, enqueue, onSynced, seller } from '../../lib/offline/seller.svelte';
 	import type { SyncOp } from '../../lib/sync-ops';
 	import { discountText, type DiscountValue } from '../../lib/discount-text';
 	import { priceSale, type MathLine } from '../../lib/sale-math';
@@ -53,8 +47,7 @@
 	onMount(() => {
 		hydrated = true;
 		loadPick();
-		// Task 7 moves this to the root layout. It is never stopped: the queue keeps draining.
-		startSync();
+		// The root layout starts syncing, on every page.
 		// Served from the service worker's cache, this brings in the newest cached data.
 		void invalidate('app:sell');
 		const off = onSynced(() => void invalidate('app:sell'));

@@ -333,11 +333,14 @@ test('phone layout: selling screen fits a phone with the cart as a bottom bar', 
 	const samplesBtn = banner.getByRole('button', { name: 'Samples' });
 	const endOfDay = banner.getByRole('link', { name: 'End of day' });
 	const today = banner.getByText(/^Today: \d+ sales?$/);
-	const [sb, eb, tb, lock] = await Promise.all([
+	const syncPill = banner.locator('button.sync');
+	await expect(syncPill).toHaveAccessibleName(/^(Online|Offline)/);
+	const [sb, eb, tb, lock, pb] = await Promise.all([
 		samplesBtn.boundingBox(),
 		endOfDay.boundingBox(),
 		today.boundingBox(),
-		banner.getByRole('button', { name: 'Lock' }).boundingBox()
+		banner.getByRole('button', { name: 'Lock' }).boundingBox(),
+		syncPill.boundingBox()
 	]);
 	expect(sb!.height).toBeGreaterThanOrEqual(44);
 	expect(eb!.height).toBeGreaterThanOrEqual(44);
@@ -345,6 +348,15 @@ test('phone layout: selling screen fits a phone with the cart as a bottom bar', 
 	expect(Math.abs(sb!.y - eb!.y), 'End of day shares the row').toBeLessThan(4);
 	expect(Math.abs(sb!.y - tb!.y), "today's count shares the row").toBeLessThan(40);
 	expect(eb!.x + eb!.width, 'End of day stays on screen').toBeLessThanOrEqual(viewport.width);
+	// The connection pill fits on the same row, with a full tap target.
+	expect(pb!.height, 'connection pill tap target').toBeGreaterThanOrEqual(44);
+	expect(pb!.width, 'connection pill tap target').toBeGreaterThanOrEqual(44);
+	expect(Math.abs(sb!.y - pb!.y), 'the connection pill shares the row').toBeLessThan(4);
+	expect(pb!.x + pb!.width, 'the connection pill stays on screen').toBeLessThanOrEqual(
+		viewport.width
+	);
+	const pillFits = await syncPill.evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
+	expect(pillFits, 'the connection pill text fits').toBe(true);
 	const fitsBar = await page.evaluate(
 		() => document.documentElement.scrollWidth <= window.innerWidth
 	);

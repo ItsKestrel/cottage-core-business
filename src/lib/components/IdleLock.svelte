@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { checkConnection, seller } from '../offline/seller.svelte';
 	import { makeReturnOf, unlockUrl } from '../return-to';
 
 	// minutes <= 0 arms no lock timer (Make pages set to never lock) but still pings, so the
@@ -9,8 +10,21 @@
 	let form: HTMLFormElement;
 	let returnTo: HTMLInputElement;
 
+	/** A lock came due with no signal: it fires when the connection is back. */
+	let due = false;
+	const OFFLINE_RECHECK_MS = 30_000;
+
 	// A lock on a Make page comes back to it after unlocking (the server re-checks the value).
+	// With no signal the lock page can't load, and the selling screen must stay usable, so the
+	// lock waits: it re-arms, and fires on the next online event.
 	function lock() {
+		if (navigator.onLine === false || seller.connection === 'offline') {
+			due = true;
+			clearTimeout(timer);
+			timer = setTimeout(() => lock(), OFFLINE_RECHECK_MS);
+			return;
+		}
+		due = false;
 		returnTo.value = makeReturnOf(location.pathname, location.search) ?? '';
 		form.submit();
 	}
@@ -19,6 +33,7 @@
 
 	function arm() {
 		clearTimeout(timer);
+		due = false;
 		if (minutes <= 0) return;
 		const remaining = minutes * 60_000 - (Date.now() - lastActivity);
 		if (remaining <= 0) lock();
@@ -54,6 +69,13 @@
 		if (document.visibilityState === 'visible') arm();
 	}
 
+	async function online() {
+		if (!due) return;
+		// The browser says it's back: confirm before posting, so a stale offline flag clears.
+		await checkConnection();
+		if (due) lock();
+	}
+
 	$effect(() => {
 		lastActivity = Date.now();
 		lastPing = Date.now();
@@ -61,7 +83,9 @@
 		const events = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
 		for (const e of events) window.addEventListener(e, activity, { passive: true, capture: true });
 		document.addEventListener('visibilitychange', visibility);
+		window.addEventListener('online', online);
 		return () => {
+			window.removeEventListener('online', online);
 			clearTimeout(timer);
 			for (const e of events) window.removeEventListener(e, activity, { capture: true });
 			document.removeEventListener('visibilitychange', visibility);

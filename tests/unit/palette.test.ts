@@ -29,6 +29,8 @@ const pairs: [string, string, number][] = [
 	['accent-text', 'accent', 4.5],
 	['warn', 'warn-soft', 4.5],
 	['warn', 'bg', 4.5],
+	// The Selling pill's danger tone: bg-coloured text on danger.
+	['bg', 'danger', 4.5],
 	['accent', 'bg', 4.5],
 	['text-dim', 'surface-alt', 4.5],
 	['text-dim', 'accent-soft', 4.5],
