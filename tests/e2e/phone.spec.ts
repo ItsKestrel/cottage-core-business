@@ -235,3 +235,44 @@ test('phone layout: recipe, product and Make pages fit and controls are tall eno
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await check(`${makeUrl}/session (stop sheet)`, false);
 });
+
+test('phone layout: Home quick actions wrap, and More lists the kitchen', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const main = page.getByRole('main');
+	const actions = ['New sale', 'Add expense', 'Make', 'Package', 'New order'];
+	const boxes = [];
+	for (const name of actions) {
+		const box = await main.getByRole('link', { name, exact: true }).boundingBox();
+		expect(box, `${name} is visible`).not.toBeNull();
+		expect(box!.height, `${name} tap target`).toBeGreaterThanOrEqual(44);
+		boxes.push(box!);
+	}
+	// Five don't fit on one phone row, so they wrap onto more than one.
+	expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBeGreaterThan(1);
+	for (const name of ['In progress', 'Ready to package', 'Running low', 'Ready to sell'])
+		await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+	expect(fits, 'Home scrolls horizontally').toBe(true);
+	const small = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('main a')]
+			.filter((el) => el.getClientRects().length > 0)
+			.filter((el) => el.getBoundingClientRect().height < 44)
+			.map((el) => el.textContent?.trim())
+	);
+	expect(small, 'Home links under 44px').toEqual([]);
+
+	await page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'More' }).click();
+	const kitchen = page.getByRole('heading', { name: 'Kitchen' }).locator('+ ul');
+	expect(await kitchen.getByRole('link').allTextContents()).toEqual([
+		'Recipes',
+		'Products',
+		'Make',
+		'Package',
+		'Inventory'
+	]);
+});

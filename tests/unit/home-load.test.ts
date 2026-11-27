@@ -5,9 +5,14 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { createItem } from '../../src/lib/server/inventory/items';
+import { createItem, updateItem } from '../../src/lib/server/inventory/items';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+
+const DAY = 86_400_000;
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -142,4 +147,108 @@ it('lists products with stock under ready to sell', async () => {
 		{ id: a.id, text: 'Brownie - 3 fresh' },
 		{ id: b.id, text: 'Cookie - 4 fresh · 4 frozen' }
 	]);
+});
+
+describe('kitchen cards', () => {
+	// Friday, Nov 20 2026 at noon UTC.
+	const T0 = Date.UTC(2026, 10, 20, 12);
+	let recipe: string;
+
+	const stageOf = (name: string) => getRecipe(db, recipe)!.stages.find((s) => s.name === name)!;
+	const make = (stage: string, count: number, location: 'fridge' | 'pantry', at = T0) =>
+		saveSession(db, {
+			recipeId: recipe,
+			stopStageId: stageOf(stage).id,
+			from: { kind: 'scratch', batches: 1 },
+			count,
+			location,
+			links: {},
+			occurredAt: at,
+			userId: null
+		} as SaveInput);
+
+	beforeEach(() => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		// Bulk dough (in batches), then Bake (Finished, 24 cookies a batch).
+		recipe = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Sugar cookie dough',
+				yieldCount: '24',
+				stages: [
+					stageDraft({ key: 'bulk', name: 'Bulk dough', unit: 'batch' }),
+					stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })
+				],
+				lines: [ingDraft(flour, { amount: '500', stage: 'bulk' })]
+			})
+		);
+	});
+
+	it('in progress lists open non-finished lots', async () => {
+		make('Bulk dough', 1.5, 'fridge');
+		make('Bulk dough', 1, 'pantry', T0 + DAY);
+		make('Bake', 24, 'pantry');
+		const data = (await run()) as { inProgress: { text: string; href: string }[] };
+		expect(data.inProgress).toEqual([
+			{
+				id: expect.any(String),
+				text: 'Sugar cookie dough - Bulk dough - 1 1/2 batches, Fridge, made Friday',
+				href: `/make/${recipe}`
+			},
+			{
+				id: expect.any(String),
+				text: 'Sugar cookie dough - Bulk dough - 1 batch, Pantry, made Saturday',
+				href: `/make/${recipe}`
+			}
+		]);
+	});
+
+	it('in progress shows at most 5 lots, oldest first', async () => {
+		for (let i = 6; i >= 1; i--) make('Bulk dough', 1, 'fridge', T0 - i * DAY);
+		const data = (await run()) as { inProgress: { text: string }[] };
+		expect(data.inProgress).toHaveLength(5);
+		expect(data.inProgress[0].text).toMatch(/made Saturday$/);
+	});
+
+	it('ready to package lists finished lots', async () => {
+		make('Bulk dough', 1, 'fridge');
+		make('Bake', 24, 'pantry');
+		make('Bake', 20, 'pantry', T0 + DAY);
+		const data = (await run()) as { readyToPackage: { text: string }[] };
+		expect(data.readyToPackage).toEqual([
+			{ itemId: stageOf('Bake').outputItem!.id, text: 'Sugar cookie dough - 44 cookies' }
+		]);
+	});
+
+	it('running low marks a made item as make', async () => {
+		const dough = stageOf('Bulk dough').outputItem!;
+		updateItem(db, dough.id, {
+			name: dough.name,
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch',
+			minimum: 2
+		});
+		createItem(db, {
+			name: 'Butter',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb',
+			minimum: 4
+		});
+		const data = (await run()) as {
+			runningLowCount: number;
+			runningLow: { name: string; action: string; href: string }[];
+		};
+		expect(data.runningLowCount).toBe(2);
+		expect(data.runningLow).toMatchObject([
+			{ name: 'Butter', action: 'buy', href: '/inventory/shopping' },
+			{ name: 'Sugar cookie dough - Bulk dough', action: 'make', href: `/make/${recipe}` }
+		]);
+	});
 });

@@ -22,8 +22,9 @@ test('first run: setup creates the owner and lands on Home', async ({ page }) =>
 
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.locator('text=Test Bakery >> visible=true').first()).toBeVisible();
-	for (const name of ['New sale', 'Add expense', 'Record batch', 'New order']) {
-		await expect(page.getByRole('link', { name })).toBeVisible();
+	const main = page.getByRole('main');
+	for (const name of ['New sale', 'Add expense', 'Make', 'Package', 'New order']) {
+		await expect(main.getByRole('link', { name, exact: true })).toBeVisible();
 	}
 	await expect(page.getByText('Net').locator('..')).toContainText('$0.00');
 });

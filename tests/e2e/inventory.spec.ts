@@ -56,7 +56,7 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await expect(runningLow).toContainText('Sugar');
 	await expect(runningLow.getByRole('link', { name: 'Sugar' })).toHaveAttribute(
 		'href',
-		/^\/inventory\/[^/]+$/
+		'/inventory/shopping'
 	);
 	await page.getByRole('link', { name: 'View shopping list' }).click();
 	await expect(page).toHaveURL(/\/inventory\/shopping$/);
