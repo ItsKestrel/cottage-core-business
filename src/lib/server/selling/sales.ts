@@ -5,6 +5,7 @@ import { ValidationError } from '../errors';
 import { taxFor } from '../events/events';
 import { getSettings } from '../settings';
 import {
+	flagIfShort,
 	productAvgAt,
 	recordSaleStock,
 	recordWriteOffStock,
@@ -216,17 +217,6 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 
 		return getSale(t, input.id)!;
 	});
-}
-
-/** Sets `needs_count_at` when stock has gone below zero; an existing flag is kept. */
-function flagIfShort(db: AppDb, productId: string, at: number): void {
-	const p = db
-		.select({ fresh: products.freshQty, frozen: products.frozenQty, n: products.needsCountAt })
-		.from(products)
-		.where(eq(products.id, productId))
-		.get();
-	if (p && p.fresh + p.frozen < 0 && p.n === null)
-		db.update(products).set({ needsCountAt: at }).where(eq(products.id, productId)).run();
 }
 
 export type ProductWriteOffInput = {

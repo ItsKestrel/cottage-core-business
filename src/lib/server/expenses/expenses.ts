@@ -28,7 +28,7 @@ import {
 	type BoughtKind
 } from '../inventory/items';
 import { recordPurchase, voidPurchases } from '../inventory/ledger';
-import { recordPurchaseStock, voidProductMovementsFor } from '../products/stock';
+import { flagIfShort, recordPurchaseStock, voidProductMovementsFor } from '../products/stock';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 import { categoryForKind } from './categories';
 import { findOrCreatePayee, type Payee } from './payees';
@@ -317,7 +317,8 @@ function planResaleLine(
 	db: AppDb,
 	line: ResaleLineInput,
 	key: (field: string) => string,
-	errors: Record<string, string>
+	errors: Record<string, string>,
+	correcting: Set<string>
 ): PlannedLine | null {
 	const product = line.productId
 		? db
@@ -326,7 +327,9 @@ function planResaleLine(
 				.where(eq(products.id, line.productId))
 				.get()
 		: undefined;
-	if (!product || product.archivedAt !== null) errors[key('product')] = 'Choose a product';
+	// An archived product is still fine on a correction of the expense that bought it.
+	if (!product || (product.archivedAt !== null && !correcting.has(line.productId)))
+		errors[key('product')] = 'Choose a product';
 	if (!(isInt(line.count) && line.count >= 1)) errors[key('count')] = COUNT_ERROR;
 	if (!(isInt(line.priceEachCents) && line.priceEachCents >= 0))
 		errors[key('price')] = 'Price must be 0 or more';
@@ -418,12 +421,24 @@ export function recordExpense(
 	} else {
 		const newNames = new Set<string>();
 		const seenCodes = new Set<string>();
+		// The resale products the expense being corrected bought.
+		const correcting = new Set(
+			input.replaces?.id
+				? db
+						.select({ p: expenseLines.productId })
+						.from(expenseLines)
+						.where(eq(expenseLines.expenseId, input.replaces.id))
+						.all()
+						.flatMap((r) => (r.p ? [r.p] : []))
+				: []
+		);
 		lines.forEach((line, i) => {
 			const key = (field: string) => `lines.${i}.${field}`;
 			if (line?.kind === 'stock')
 				planned.push(planStockLine(db, line, key, errors, newNames, seenCodes));
 			else if (line?.kind === 'other') planned.push(planOtherLine(db, line, key, errors));
-			else if (line?.kind === 'resale') planned.push(planResaleLine(db, line, key, errors));
+			else if (line?.kind === 'resale')
+				planned.push(planResaleLine(db, line, key, errors, correcting));
 			else {
 				errors.lines = 'Each line must be an item or other';
 				planned.push(null);
@@ -602,6 +617,8 @@ export function recordExpense(
 		});
 		// Once for the whole save, so a correction counts only what really changed.
 		const cascade = cascadeCosts(t, [...costed], costedFrom, resold);
+		// A correction to fewer than were since sold leaves stock short.
+		for (const productId of new Set(resold.map((r) => r.productId))) flagIfShort(t, productId, now);
 
 		// Last, so a failed write rolls back everything above.
 		let stored: { file: string; mime: string } | null = null;
@@ -678,14 +695,15 @@ export function voidExpense(
 		const t = tx as unknown as AppDb;
 		const voided = voidIn(t, id, reason, now);
 		if (!voided) return { cascade: { sessions: 0, packs: 0, sales: 0 } };
-		return {
-			cascade: cascadeCosts(
-				t,
-				voided.itemIds,
-				voided.occurredAt,
-				voided.productIds.map((productId) => ({ productId, at: voided.occurredAt }))
-			)
-		};
+		const cascade = cascadeCosts(
+			t,
+			voided.itemIds,
+			voided.occurredAt,
+			voided.productIds.map((productId) => ({ productId, at: voided.occurredAt }))
+		);
+		// Taking bought stock back out can leave it short of what was since sold.
+		for (const productId of voided.productIds) flagIfShort(t, productId, now);
+		return { cascade };
 	});
 }
 

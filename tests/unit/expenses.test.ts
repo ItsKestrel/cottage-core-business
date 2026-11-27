@@ -41,7 +41,9 @@ import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/bar
 import { listMovements, recordCount, voidMovement } from '../../src/lib/server/inventory/ledger';
 import { BAD_BARCODE } from '../../src/lib/barcodes';
 import { localNoonUtc } from '../../src/lib/dates';
-import { createProduct } from '../../src/lib/server/products/products';
+import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
+import { recordSale } from '../../src/lib/server/selling/sales';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { addStockByHand } from '../../src/lib/server/products/stock';
 import { productMovements, products } from '../../src/lib/server/db/schema';
 import { eq } from 'drizzle-orm';
@@ -775,6 +777,68 @@ describe('resale lines', () => {
 			replaces: { id: first.id, reason: 'Miscounted' }
 		});
 		expect(prod(mugs.id)).toMatchObject({ freshQty: 5, avgCostCents: 300 });
+	});
+
+	const sellMugs = (productId: string, qty: number) =>
+		recordSale(db, {
+			id: crypto.randomUUID(),
+			occurredAt: NOW + 500,
+			eventId: null,
+			paymentTypeId: listPaymentTypes(db)[0].id,
+			cashReceivedCents: null,
+			saleDiscount: null,
+			lines: [{ kind: 'product', productId, qty, discount: null }],
+			userId: null
+		});
+
+	it('voiding a resale expense that takes stock below zero flags Needs a count', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const { id } = record({ amountCents: 2000, lines: [resale(mugs.id, 4, 500)] });
+		sellMugs(mugs.id, 3);
+		expect(prod(mugs.id)).toMatchObject({ freshQty: 1, needsCountAt: null });
+		voidExpense(db, id, 'Wrong', NOW + 1000);
+		expect(prod(mugs.id)).toMatchObject({ freshQty: -3, needsCountAt: NOW + 1000 });
+	});
+
+	it('a correction to fewer than were sold flags Needs a count', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const first = record({ amountCents: 2000, lines: [resale(mugs.id, 4, 500)] });
+		sellMugs(mugs.id, 3);
+		// A correction voids and re-adds in one step: it flags only for where stock ends up.
+		const second = record(
+			{
+				amountCents: 1500,
+				lines: [resale(mugs.id, 3, 500)],
+				replaces: { id: first.id, reason: 'Miscounted' }
+			},
+			NOW + 1000
+		);
+		expect(prod(mugs.id)).toMatchObject({ freshQty: 0, needsCountAt: null });
+		record(
+			{
+				amountCents: 1000,
+				lines: [resale(mugs.id, 2, 500)],
+				replaces: { id: second.id, reason: 'Miscounted again' }
+			},
+			NOW + 2000
+		);
+		expect(prod(mugs.id)).toMatchObject({ freshQty: -1, needsCountAt: NOW + 2000 });
+	});
+
+	it('correcting an expense whose resale product was archived since still saves', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const first = record({ amountCents: 2000, lines: [resale(mugs.id, 10, 200)] });
+		archiveProduct(db, mugs.id);
+		record({
+			amountCents: 1500,
+			lines: [resale(mugs.id, 5, 300)],
+			replaces: { id: first.id, reason: 'Miscounted' }
+		});
+		expect(prod(mugs.id)).toMatchObject({ freshQty: 5, avgCostCents: 300 });
+		// A new expense still can't buy an archived product.
+		expect(fieldsOf(() => record({ amountCents: 500, lines: [resale(mugs.id, 1, 500)] }))).toEqual({
+			'lines.0.product': 'Choose a product'
+		});
 	});
 
 	it('refuses an unknown product or a bad count', () => {

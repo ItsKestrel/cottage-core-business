@@ -193,6 +193,21 @@ export function addStockByHand(
 }
 
 /**
+ * Sets `needs_count_at` when fresh or frozen has gone below zero; an existing flag is kept.
+ * Called after anything that can take stock short: a sale, a write-off, a freeze of more than
+ * is fresh, a voided or corrected resale purchase.
+ */
+export function flagIfShort(db: AppDb, productId: string, at: number): void {
+	const p = db
+		.select({ fresh: products.freshQty, frozen: products.frozenQty, n: products.needsCountAt })
+		.from(products)
+		.where(eq(products.id, productId))
+		.get();
+	if (p && (p.fresh < 0 || p.frozen < 0) && p.n === null)
+		db.update(products).set({ needsCountAt: at }).where(eq(products.id, productId)).run();
+}
+
+/**
  * A stock count: fresh and frozen become what was counted, by a row holding the difference with
  * no cost, so the average is unchanged. Clears Needs a count. A count that matches writes no row.
  */

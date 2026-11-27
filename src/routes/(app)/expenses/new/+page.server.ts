@@ -145,9 +145,14 @@ export const load: PageServerLoad = ({ url }) => {
 			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
 		),
 		// Products you only buy and resell: the ones with no content lines.
-		products: listProducts(db)
-			.filter((p) => !withContents.has(p.id))
-			.map((p) => ({ id: p.id, name: p.name })),
+		// A correction keeps the products its lines bought, even one archived since.
+		products: listProducts(db, { includeArchived: true })
+			.filter(
+				(p) =>
+					!withContents.has(p.id) &&
+					(!p.archived || (source?.lines ?? []).some((l) => l.productId === p.id))
+			)
+			.map((p) => ({ id: p.id, name: p.archived ? `${p.name} (archived)` : p.name })),
 		prices: lastPrices(db),
 		barcodes: barcodeMap(db),
 		lookupEnabled: s?.barcodeLookup ?? false,

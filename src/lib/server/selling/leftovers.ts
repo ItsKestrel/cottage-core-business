@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
-import { freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
+import { flagIfShort, freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
 import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt } from './sales';
 
 /** 'donated' can be added later (spec 7.12) as another outcome beside given_away. */
@@ -36,6 +36,8 @@ export function recordLeftovers(
 			const base = { productId: e.productId, qty: e.qty, occurredAt: input.occurredAt };
 			if (e.outcome === 'frozen') {
 				freeze(t, { ...base, userId: input.userId });
+				// Freezing more than is fresh takes fresh below zero.
+				flagIfShort(t, e.productId, input.occurredAt);
 				out.frozen += e.qty;
 				continue;
 			}

@@ -60,6 +60,27 @@ describe('recordLeftovers', () => {
 		expect(stock(c)).toEqual({ f: 6, z: 0 });
 	});
 
+	it('freezing more than the fresh stock flags Needs a count', () => {
+		const flag = () =>
+			(raw().prepare('select needs_count_at n from products where id = ?').get(a) as { n: unknown })
+				.n;
+		recordLeftovers(db, {
+			eventId: null,
+			occurredAt: NOW,
+			userId: null,
+			entries: [{ productId: a, qty: 10, outcome: 'frozen' }]
+		});
+		expect(flag()).toBeNull();
+		recordLeftovers(db, {
+			eventId: null,
+			occurredAt: NOW + 1,
+			userId: null,
+			entries: [{ productId: a, qty: 2, outcome: 'frozen' }]
+		});
+		expect(stock(a)).toEqual({ f: -2, z: 12 });
+		expect(flag()).toBe(NOW + 1);
+	});
+
 	it('stock writes nothing', () => {
 		const r = recordLeftovers(db, {
 			eventId: null,

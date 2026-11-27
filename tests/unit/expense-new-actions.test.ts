@@ -10,7 +10,7 @@ import { addPackage, createItem } from '../../src/lib/server/inventory/items';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
 import { barcodesFor, findByBarcode } from '../../src/lib/server/inventory/barcodes';
-import { createProduct } from '../../src/lib/server/products/products';
+import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
 import { stockByProduct } from '../../src/lib/server/products/stock';
 import { businessDate } from '../../src/lib/dates';
 
@@ -464,5 +464,22 @@ describe('add expense load', () => {
 		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
 		const data = await page();
 		expect(data.products).toEqual([{ id: mug.id, name: 'Mug' }]);
+	});
+
+	it('a correction still offers the archived product its line bought', async () => {
+		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const old = createProduct(db, { name: 'Vase', priceCents: 900, taxable: true, forSale: true });
+		const location = await saved({
+			amount: '20.00',
+			payee: 'Wholesaler',
+			linesJson: JSON.stringify([{ kind: 'resale', productId: old.id, count: '10', price: '2.00' }])
+		});
+		archiveProduct(db, old.id);
+		expect((await page()).products).toEqual([{ id: mug.id, name: 'Mug' }]);
+		const data = await page(`?from=${idFrom(location)}&replace=1`);
+		expect(data.products).toEqual([
+			{ id: mug.id, name: 'Mug' },
+			{ id: old.id, name: 'Vase (archived)' }
+		]);
 	});
 });
