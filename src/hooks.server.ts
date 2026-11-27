@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
-import { decideAccess } from './lib/server/auth/access';
+import { decideAccess, isSyncPost } from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
 import {
 	SESSION_COOKIE,
@@ -25,7 +25,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 				now,
 				autoLockMinutes: s?.autoLockMinutes ?? 5,
 				bakingLockMinutes: s?.bakingLockMinutes ?? 60,
-				area: isBakingPath(event.url.pathname) ? 'baking' : 'app'
+				area: isBakingPath(event.url.pathname) ? 'baking' : 'app',
+				// Background syncing must never keep a session awake.
+				passive: isSyncPost(event.url.pathname, event.request.method)
 			})
 		: null;
 	// A locked session with no PIN could never be unlocked: sign it out instead.

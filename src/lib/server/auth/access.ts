@@ -5,6 +5,10 @@ const redirect = (to: string): Access => ({ kind: 'redirect', to });
 
 const is = (path: string, base: string) => path === base || path.startsWith(base + '/');
 
+/** The device's background sync: allowed while locked, so the queue drains before the PIN. */
+export const isSyncPost = (path: string, method: string) =>
+	path === '/sell/sync' && method === 'POST';
+
 export function decideAccess(input: {
 	path: string;
 	method: string;
@@ -14,7 +18,7 @@ export function decideAccess(input: {
 	/** The session is in Selling mode (an owner opened /sell and has not exited with the PIN). */
 	selling: boolean;
 }): Access {
-	const { path, hasOwner, user, locked, selling } = input;
+	const { path, method, hasOwner, user, locked, selling } = input;
 
 	if (is(path, '/health')) return ALLOW;
 
@@ -29,7 +33,7 @@ export function decideAccess(input: {
 
 	if (is(path, '/logout')) return ALLOW;
 
-	if (locked) return is(path, '/unlock') ? ALLOW : redirect('/unlock');
+	if (locked) return is(path, '/unlock') || isSyncPost(path, method) ? ALLOW : redirect('/unlock');
 	// Before the PIN gate: a user still setting a PIN must not be bounced by the ping.
 	if (is(path, '/keepalive')) return ALLOW;
 	if (!user.hasPin) return is(path, '/account/pin') ? ALLOW : redirect('/account/pin');

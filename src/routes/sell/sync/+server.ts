@@ -1,0 +1,31 @@
+import { redirect } from '@sveltejs/kit';
+import { getDb } from '../../../lib/server/db';
+import { applyOps } from '../../../lib/server/selling/sync';
+import { MAX_OPS } from '../../../lib/sync-ops';
+import type { RequestHandler } from './$types';
+
+const noStore = { 'Cache-Control': 'no-store' };
+
+/**
+ * The device's queued sales, giveaways and undos. The hook lets a locked session through so the
+ * queue drains before the PIN is typed, and checks it passively so syncing is not activity.
+ */
+export const POST: RequestHandler = async ({ request, locals }) => {
+	if (!locals.user) redirect(303, '/login');
+	if (!(request.headers.get('content-type') ?? '').includes('application/json'))
+		return new Response('Send JSON', { status: 415, headers: noStore });
+	let body: unknown;
+	try {
+		body = await request.json();
+	} catch {
+		body = null;
+	}
+	const ops = body && typeof body === 'object' ? (body as { ops?: unknown }).ops : undefined;
+	if (!Array.isArray(ops) || ops.length > MAX_OPS)
+		return new Response('Bad ops', { status: 400, headers: noStore });
+	const results = applyOps(getDb(), ops, { userId: locals.user.id, now: Date.now() });
+	return new Response(JSON.stringify({ results }), {
+		status: 200,
+		headers: { ...noStore, 'Content-Type': 'application/json' }
+	});
+};

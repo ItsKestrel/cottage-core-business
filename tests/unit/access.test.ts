@@ -116,6 +116,38 @@ describe('Selling mode', () => {
 	});
 });
 
+it('a locked session may POST /sell/sync, but a locked GET of /sell/sync still redirects to /unlock', () => {
+	const at = (method: string, user: U, locked: boolean, selling = false) =>
+		decideAccess({ path: '/sell/sync', method, hasOwner: true, user, locked, selling });
+	expect(at('POST', owner, true)).toEqual(allow);
+	expect(at('POST', helper, true)).toEqual(allow);
+	expect(at('POST', owner, true, true)).toEqual(allow);
+	expect(at('GET', owner, true)).toEqual(redir('/unlock'));
+	expect(at('POST', null, false)).toEqual(redir('/login'));
+	expect(at('POST', owner, false)).toEqual(allow);
+	expect(at('POST', helper, false)).toEqual(allow);
+	expect(
+		decideAccess({
+			path: '/sell/syncx',
+			method: 'POST',
+			hasOwner: true,
+			user: owner,
+			locked: true,
+			selling: false
+		})
+	).toEqual(redir('/unlock'));
+	expect(
+		decideAccess({
+			path: '/sell',
+			method: 'POST',
+			hasOwner: true,
+			user: owner,
+			locked: true,
+			selling: false
+		})
+	).toEqual(redir('/unlock'));
+});
+
 it('cookieSecure', () => {
 	expect(cookieSecure(new URL('http://192.168.1.5:3000'), false)).toBe(true);
 	expect(cookieSecure(new URL('http://192.168.1.5:3000'), true)).toBe(false);

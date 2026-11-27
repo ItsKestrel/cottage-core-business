@@ -334,3 +334,19 @@ describe('baking area', () => {
 		expect(isBakingPath('/')).toBe(false);
 	});
 });
+
+it('a passive check of an idle session neither locks it nor moves lastSeenAt', async () => {
+	const { db, token, session } = await setup();
+	// Idle past the 5-minute lock, and close enough to expiry that activity would renew it.
+	const now = T0 + 20 * DAY;
+	const r = validateSessionToken(db, token, { ...opts(now), passive: true });
+	expect(r!.session.locked).toBe(false);
+	expect(r!.renewed).toBe(false);
+	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	expect(row.lockedAt).toBeNull();
+	expect(row.lastSeenAt).toBe(T0);
+	expect(row.bakingSeenAt).toBeNull();
+	expect(row.expiresAt).toBe(session.expiresAt);
+	// The same check without passive locks it.
+	expect(validateSessionToken(db, token, opts(now))!.session.locked).toBe(true);
+});

@@ -20,11 +20,9 @@ import {
 	type SaleInput
 } from '../../lib/server/selling/sales';
 import { listPaymentTypes, listSavedDiscounts } from '../../lib/server/selling/setup';
+import { UNDO_WINDOW_MS } from '../../lib/server/selling/sync';
 import { getSettings } from '../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
-
-/** Undo is offered right after a sale; past this it is a void from Sales. */
-const UNDO_WINDOW_MS = 5 * 60_000;
 
 /**
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the

@@ -104,11 +104,18 @@ export type SessionArea = 'app' | 'baking';
  *   never counts, so leaving the baking view after a long bake asks for the PIN.
  * - 'baking' locks after `bakingLockMinutes` (0 = never) without any activity, and records
  *   only `bakingSeenAt`.
+ * A `passive` check (background sync) only reads: no idle lock, no activity write, no renewal.
  */
 export function validateSessionToken(
 	db: AppDb,
 	token: string,
-	opts: { now: number; autoLockMinutes: number; bakingLockMinutes: number; area: SessionArea }
+	opts: {
+		now: number;
+		autoLockMinutes: number;
+		bakingLockMinutes: number;
+		area: SessionArea;
+		passive?: boolean;
+	}
 ): { session: SessionInfo; user: User; renewed: boolean } | null {
 	const { now } = opts;
 	const id = hashToken(token);
@@ -121,8 +128,8 @@ export function validateSessionToken(
 	const user = getUser(db, row.userId);
 	if (!user || user.disabled) return null;
 
-	// A locked session stays locked: no activity update, no expiry extension.
-	if (row.lockedAt !== null) return { session: toInfo(row), user, renewed: false };
+	// A locked session stays locked, and a passive check only reads: no activity update, no expiry extension.
+	if (row.lockedAt !== null || opts.passive) return { session: toInfo(row), user, renewed: false };
 
 	const baking = opts.area === 'baking';
 	const lockMs = (baking ? opts.bakingLockMinutes : opts.autoLockMinutes) * 60_000;

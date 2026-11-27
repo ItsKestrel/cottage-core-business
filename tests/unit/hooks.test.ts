@@ -338,3 +338,34 @@ describe('Selling mode', () => {
 		expect((event.locals as { session: { selling: boolean } }).session.selling).toBe(false);
 	});
 });
+
+it("a locked session's sync post reaches the endpoint", async () => {
+	const MIN = 60_000;
+	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+	const old = Date.now() - 2 * MIN;
+	lockSession(db, session.id, Date.now());
+	db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+	const { res, resolve, event } = call('/sell/sync', token, 'POST');
+	await res;
+	expect(resolve).toHaveBeenCalled();
+	expect((event.locals as { user?: { id: string } }).user?.id).toBe(ownerId);
+	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	expect(row.lockedAt).not.toBeNull();
+	expect(row.lastSeenAt).toBe(old);
+});
+
+it('an idle session syncing is neither locked nor kept awake', async () => {
+	const MIN = 60_000;
+	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+	const old = Date.now() - 10 * MIN;
+	db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+	const { res, resolve } = call('/sell/sync', token, 'POST');
+	await res;
+	expect(resolve).toHaveBeenCalled();
+	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	expect(row.lockedAt).toBeNull();
+	expect(row.lastSeenAt).toBe(old);
+	// The next real request finds it idle and locks it.
+	const thrown = await call('/', token).res.catch((e) => e);
+	expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
+});
