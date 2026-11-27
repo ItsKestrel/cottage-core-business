@@ -14,6 +14,7 @@ export const kitchenItems: NavItem[] = [
 ];
 export const businessItems: NavItem[] = [
 	{ href: '/sales', label: 'Sales' },
+	{ href: '/events', label: 'Events' },
 	{ href: '/expenses', label: 'Expenses' },
 	{ href: '/calendar', label: 'Calendar' },
 	{ href: '/reports', label: 'Reports' }

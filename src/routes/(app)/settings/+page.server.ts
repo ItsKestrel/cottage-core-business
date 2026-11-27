@@ -3,6 +3,7 @@ import { getDb, type AppDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
 import { recomputeAll } from '../../../lib/server/inventory/ledger';
 import { getSettings, updateSettings } from '../../../lib/server/settings';
+import { percentToBps } from '../../../lib/tax-rate';
 import type { Actions, PageServerLoad } from './$types';
 
 const str = (data: FormData, key: string) => {
@@ -47,9 +48,7 @@ export const actions: Actions = {
 				? undefined
 				: taxPct === ''
 					? 0
-					: /^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(taxPct)
-						? Math.round(Number(taxPct) * 100)
-						: NaN
+					: (percentToBps(taxPct) ?? NaN)
 		};
 		try {
 			if (data.has('taxMode') && values.taxMode === undefined)

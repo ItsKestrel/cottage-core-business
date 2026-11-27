@@ -1,0 +1,117 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { onMount } from 'svelte';
+	import type { EventFormValues } from '../../../lib/server/events/form';
+
+	let {
+		action,
+		values,
+		fields,
+		submitLabel,
+		saved = false
+	}: {
+		action: string;
+		values: EventFormValues;
+		fields?: Record<string, string>;
+		submitLabel: string;
+		saved?: boolean;
+	} = $props();
+
+	// Bound, so what is typed before the page's script loads survives hydration.
+	/* svelte-ignore state_referenced_locally */
+	let v = $state({ ...values });
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
+	let posting = $state(false);
+</script>
+
+<form
+	method="post"
+	{action}
+	use:enhance={() => {
+		posting = true;
+		return async ({ update }) => {
+			try {
+				await update({ reset: false });
+			} finally {
+				posting = false;
+			}
+		};
+	}}
+>
+	{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
+		></button>{/if}
+	{#if saved}<p role="status">Saved.</p>{/if}
+
+	<label>
+		Name
+		<input name="name" required bind:value={v.name} />
+	</label>
+	{#if fields?.name}<p role="alert">{fields.name}</p>{/if}
+
+	<label>
+		Date
+		<input name="date" type="date" required bind:value={v.date} />
+	</label>
+	{#if fields?.date}<p role="alert">{fields.date}</p>{/if}
+
+	<div class="times">
+		<label>
+			Start
+			<input name="startTime" type="time" bind:value={v.startTime} />
+		</label>
+		<label>
+			End
+			<input name="endTime" type="time" bind:value={v.endTime} />
+		</label>
+	</div>
+	{#if fields?.endTime}<p role="alert">{fields.endTime}</p>{/if}
+
+	<label>
+		Location
+		<input name="location" bind:value={v.location} />
+	</label>
+
+	<label>
+		Booth fee
+		<input name="boothFee" inputmode="decimal" placeholder="25.00" bind:value={v.boothFee} />
+	</label>
+	{#if fields?.boothFee}<p role="alert">{fields.boothFee}</p>{/if}
+
+	<label>
+		Tax rate for this event (%)
+		<input
+			name="taxRatePercent"
+			inputmode="decimal"
+			placeholder="Blank uses the default rate"
+			bind:value={v.taxRatePercent}
+		/>
+	</label>
+	{#if fields?.taxRate}<p role="alert">{fields.taxRate}</p>{/if}
+
+	<label>
+		Notes
+		<textarea name="notes" rows="3" bind:value={v.notes}></textarea>
+	</label>
+
+	<button type="submit" disabled={posting}>{submitLabel}</button>
+</form>
+
+<style>
+	.times {
+		display: flex;
+		gap: 0.75rem;
+	}
+	.times label {
+		flex: 1;
+		min-width: 0;
+	}
+	.guard {
+		position: absolute;
+		width: 0;
+		height: 0;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+	}
+</style>

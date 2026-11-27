@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { bpsToPercent } from '../../../lib/tax-rate';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -18,9 +19,7 @@
 	// svelte-ignore state_referenced_locally
 	let taxMode = $state(s.taxMode ?? 'off');
 	// svelte-ignore state_referenced_locally
-	let taxRatePercent = $state(
-		Number.isNaN(s.taxRateBps) ? '' : String(Number(((s.taxRateBps ?? 0) / 100).toFixed(2)))
-	);
+	let taxRatePercent = $state(Number.isNaN(s.taxRateBps) ? '' : bpsToPercent(s.taxRateBps ?? 0));
 	// Keep the saved zone selectable even if the runtime list omits it (e.g. "UTC").
 	const zones = $derived(
 		s.timezone && !data.timeZones.includes(s.timezone)
