@@ -114,7 +114,7 @@
 	let stop = $state<Stop | null>(null);
 	let count = $state('');
 	let location = $state('fridge');
-	let separate = $state('0');
+	let separate = $state('1');
 	let day = $state('');
 	let busy = $state(false);
 	let localError = $state<string | null>(null);
@@ -127,7 +127,7 @@
 		count =
 			s.expectedBase === null ? '' : amountNumber(s.expectedBase / s.shown.factor, s.shown.label);
 		location = s.defaultLocation;
-		separate = '0';
+		separate = '1';
 		localError = null;
 		await tick();
 		const input = sheetEl?.querySelector<HTMLInputElement>('input[name=count]');

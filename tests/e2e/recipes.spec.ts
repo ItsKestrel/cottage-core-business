@@ -1219,6 +1219,11 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(2);
 	await packaging.getByRole('button', { name: 'Remove line' }).last().click();
 	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(1);
+	// A packaging item typed in that doesn't exist yet is made when the product saves.
+	await packaging.getByRole('button', { name: 'Add packaging line' }).click();
+	await packaging.getByRole('combobox', { name: 'Packaging item' }).last().fill('Cello bag');
+	await packaging.getByRole('combobox', { name: 'Packaging item' }).last().press('Tab');
+	await expect(packaging.getByText('New item')).toBeVisible();
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 
@@ -1229,8 +1234,11 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 	await expect(contents.getByRole('combobox', { name: 'Contents item' })).toHaveValue(
 		'Shortbread dough'
 	);
-	await expect(packaging.getByLabel('Packaging amount')).toHaveValue('1');
-	await expect(packaging.getByRole('combobox', { name: 'Packaging item' })).toHaveValue(
+	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(2);
+	await expect(packaging.getByRole('combobox', { name: 'Packaging item' }).first()).toHaveValue(
 		'Kraft box'
+	);
+	await expect(packaging.getByRole('combobox', { name: 'Packaging item' }).last()).toHaveValue(
+		'Cello bag'
 	);
 });

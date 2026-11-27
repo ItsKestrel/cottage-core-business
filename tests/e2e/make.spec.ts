@@ -173,6 +173,10 @@ test('start from scratch, stop at bulk dough, lot appears in Bulk dough', async 
 	await expect(stop.getByLabel('How many?')).toHaveValue('1 1/2');
 	await expect(stop.getByText('Expected 1 1/2', { exact: true })).toBeVisible();
 	await stop.getByRole('radio', { name: 'Fridge' }).check();
+	// The chosen option's highlight fills the control top to bottom.
+	const group = await stop.getByRole('radiogroup', { name: 'Where?' }).boundingBox();
+	const chosen = await stop.locator('.seg label:has(input:checked)').first().boundingBox();
+	expect(Math.abs(group!.height - chosen!.height)).toBeLessThanOrEqual(2);
 	await stop.getByRole('button', { name: 'Save' }).click();
 
 	await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}$`));

@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, productLines as productLinesTable } from '../db/schema';
 import { ValidationError } from '../errors';
+import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
 import { madeItemCost, unitsOf } from '../recipes/links';
 import { parseAmount } from '../../amount';
 import { qtyBaseOf } from '../../recipe-cost';
@@ -13,7 +14,12 @@ export type ProductLineDraft = {
 	itemId: string;
 	amount: string;
 	unit: string;
+	/** The typed name when a packaging row asks for a new item (itemId is NEW_ITEM). */
+	newName?: string;
 };
+
+/** The item picker's value for "a new item named newName". */
+export const NEW_ITEM = '__new';
 
 export type ProductLine = {
 	id: string;
@@ -33,37 +39,90 @@ export function checkProductLines(
 	db: AppDb,
 	productId: string,
 	lines: ProductLineDraft[]
-): { rows: (typeof productLinesTable.$inferInsert)[]; errors: Record<string, string> } {
+): {
+	rows: (typeof productLinesTable.$inferInsert)[];
+	newItems: Map<number, { name: string; unit: UnitId }>;
+	errors: Record<string, string>;
+} {
 	const errors: Record<string, string> = {};
 	const rows: (typeof productLinesTable.$inferInsert)[] = [];
+	// Row index -> the packaging item to create for it at save time.
+	const newItems = new Map<number, { name: string; unit: UnitId }>();
 	lines.forEach((l, i) => {
 		const kind = l.kind === 'packaging' ? 'packaging' : 'content';
-		const item = l.itemId ? db.select().from(items).where(eq(items.id, l.itemId)).get() : undefined;
 		const allowed = kind === 'content' ? CONTENT_KINDS : PACKAGING_KINDS;
-		if (!item || !allowed.includes(item.kind)) errors[`lines.${i}.item`] = 'Choose an item';
+		const unitOk = Object.hasOwn(UNITS, l.unit);
+		let itemId: string | null = null;
+		let newItem: { name: string; unit: UnitId } | null = null;
+		if (l.itemId === NEW_ITEM && kind === 'packaging') {
+			const name = (l.newName ?? '').trim().replace(/\s+/g, ' ');
+			const existing = name
+				? db
+						.select()
+						.from(items)
+						.where(eq(items.nameKey, nameKey(name)))
+						.get()
+				: undefined;
+			if (!name) errors[`lines.${i}.item`] = 'Enter a name for the new item';
+			else if (name.length > 80) errors[`lines.${i}.item`] = 'Name must be 1 to 80 characters';
+			else if (existing?.archivedAt != null) errors[`lines.${i}.item`] = ARCHIVED_NAME;
+			else if (existing && !allowed.includes(existing.kind))
+				errors[`lines.${i}.item`] = 'Choose an item';
+			else if (existing) itemId = existing.id;
+			else if (unitOk && UNITS[l.unit as UnitId].dimension === 'batch')
+				errors[`lines.${i}.unit`] = 'Choose a unit';
+			else newItem = { name, unit: (unitOk ? l.unit : 'each') as UnitId };
+		} else {
+			const item =
+				l.itemId && l.itemId !== NEW_ITEM
+					? db.select().from(items).where(eq(items.id, l.itemId)).get()
+					: undefined;
+			if (!item || !allowed.includes(item.kind)) errors[`lines.${i}.item`] = 'Choose an item';
+			else itemId = item.id;
+		}
 		const qty = parseAmount(String(l.amount ?? ''));
 		if (qty === null || !(qty > 0)) errors[`lines.${i}.amount`] = 'Enter an amount above 0';
-		if (!Object.hasOwn(UNITS, l.unit)) errors[`lines.${i}.unit`] = 'Choose a unit';
-		if (item && qty !== null && qty > 0 && Object.hasOwn(UNITS, l.unit))
+		if (!unitOk) errors[`lines.${i}.unit`] = 'Choose a unit';
+		if ((itemId || newItem) && qty !== null && qty > 0 && unitOk) {
+			if (newItem) newItems.set(rows.length, newItem);
 			rows.push({
 				id: crypto.randomUUID(),
 				productId,
 				position: i,
 				kind,
-				itemId: item.id,
+				itemId: itemId ?? '',
 				qty,
 				unit: l.unit
 			});
+		}
 	});
-	return { rows, errors };
+	return { rows, newItems, errors };
 }
 
 /** Replaces a product's contents and packaging lines in one transaction. */
 export function saveProductLines(db: AppDb, productId: string, lines: ProductLineDraft[]): void {
-	const { rows, errors } = checkProductLines(db, productId, lines);
+	const { rows, newItems, errors } = checkProductLines(db, productId, lines);
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
+		// A name typed on two rows makes one item.
+		const created = new Map<string, string>();
+		for (const [row, n] of newItems) {
+			const key = nameKey(n.name);
+			let id = created.get(key);
+			if (!id) {
+				const dimension = UNITS[n.unit].dimension;
+				id = createItem(t, {
+					name: n.name,
+					kind: 'packaging',
+					dimension,
+					displayUnit: dimension === 'count' ? 'each' : n.unit,
+					category: null
+				}).id;
+				created.set(key, id);
+			}
+			rows[row].itemId = id;
+		}
 		t.delete(productLinesTable).where(eq(productLinesTable.productId, productId)).run();
 		if (rows.length) t.insert(productLinesTable).values(rows).run();
 	});

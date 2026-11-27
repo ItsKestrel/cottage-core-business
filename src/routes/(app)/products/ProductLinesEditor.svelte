@@ -17,6 +17,8 @@
 		itemId: string;
 		amount: string;
 		unit: string;
+		/** The typed name when a packaging row asks for a new item. */
+		newName?: string;
 	};
 
 	let {
@@ -108,7 +110,12 @@
 						<ItemCombobox
 							options={options(l)}
 							bind:value={l.itemId}
-							newName=""
+							bind:newName={
+								() => (s.kind === 'packaging' ? (l.newName ?? '') : ''),
+								(v) => {
+									if (s.kind === 'packaging') l.newName = v;
+								}
+							}
 							label="{s.title} item"
 							placeholder={s.hint}
 							invalid={!!err(l, 'item')}

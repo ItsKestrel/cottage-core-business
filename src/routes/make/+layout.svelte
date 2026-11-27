@@ -128,6 +128,8 @@
 	}
 	.make :global(.seg label) {
 		position: relative;
+		/* The global label margin would leave the highlight short of the control. */
+		margin: 0;
 		display: inline-flex;
 		align-items: center;
 		min-height: 36px;

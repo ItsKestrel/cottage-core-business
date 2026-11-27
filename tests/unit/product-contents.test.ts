@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { createProduct } from '../../src/lib/server/products/products';
 import {
+	NEW_ITEM,
 	productCost,
 	productLines,
 	saveProductLines,
@@ -52,6 +53,58 @@ beforeEach(() => {
 		dimension: 'mass',
 		displayUnit: 'g'
 	}).id;
+});
+
+const newPack = (name: string, amount = '1', unit = 'each'): ProductLineDraft => ({
+	key: 'k' + Math.random(),
+	kind: 'packaging',
+	itemId: NEW_ITEM,
+	newName: name,
+	amount,
+	unit
+});
+
+describe('a new packaging item typed on a line', () => {
+	it('creates the packaging item and uses it', () => {
+		saveProductLines(db, pid, [line('content', choc, '12'), newPack('Cello bag')]);
+		const bag = db.select().from(items).where(eq(items.name, 'Cello bag')).get();
+		expect(bag).toMatchObject({ kind: 'packaging', dimension: 'count', displayUnit: 'each' });
+		expect(productLines(db, pid).find((l) => l.kind === 'packaging')).toMatchObject({
+			itemId: bag!.id,
+			itemName: 'Cello bag'
+		});
+	});
+
+	it('makes one item when the same new name is on two lines', () => {
+		saveProductLines(db, pid, [newPack('Sticker'), newPack(' sticker ')]);
+		expect(db.select().from(items).where(eq(items.kind, 'packaging')).all()).toHaveLength(2);
+		const ids = productLines(db, pid).map((l) => l.itemId);
+		expect(new Set(ids).size).toBe(1);
+	});
+
+	it('uses an existing packaging item with that name', () => {
+		saveProductLines(db, pid, [newPack('kraft BOX')]);
+		expect(productLines(db, pid)[0].itemId).toBe(box);
+	});
+
+	it('refuses a name that belongs to a non-packaging item', () => {
+		const err = (() => {
+			try {
+				saveProductLines(db, pid, [newPack('Flour')]);
+			} catch (e) {
+				return e;
+			}
+		})();
+		expect(err).toBeInstanceOf(ValidationError);
+		expect((err as ValidationError).fields).toEqual({ 'lines.0.item': 'Choose an item' });
+	});
+
+	it('does not create a made item from a content line', () => {
+		expect(() =>
+			saveProductLines(db, pid, [{ ...newPack('Mystery cookie'), kind: 'content' }])
+		).toThrow(ValidationError);
+		expect(db.select().from(items).where(eq(items.name, 'Mystery cookie')).get()).toBeUndefined();
+	});
 });
 
 describe('product contents', () => {

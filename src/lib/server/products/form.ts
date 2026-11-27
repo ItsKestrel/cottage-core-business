@@ -50,7 +50,8 @@ function readLines(json: string): ProductLineDraft[] | null {
 			kind: l.kind === 'packaging' ? 'packaging' : 'content',
 			itemId: str(l.itemId),
 			amount: str(l.amount),
-			unit: str(l.unit)
+			unit: str(l.unit),
+			newName: str(l.newName)
 		}));
 }
 
