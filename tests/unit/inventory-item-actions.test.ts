@@ -8,11 +8,14 @@ import {
 	packs,
 	stockMovements
 } from '../../src/lib/server/db/schema';
-import { addPackage, createItem, getItem } from '../../src/lib/server/inventory/items';
+import { addPackage, createItem, getItem, listItems } from '../../src/lib/server/inventory/items';
 import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { createLot, getLot } from '../../src/lib/server/kitchen/lots';
+import { insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 
@@ -455,5 +458,101 @@ describe('package barcodes', () => {
 		expect(r.status).toBe(400);
 		expect(r.data.fields.id).toBe('Not found');
 		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(pkg);
+	});
+});
+
+describe('made item page', () => {
+	function madeItem(): { itemId: string; recipeId: string; sessionId: string } {
+		const recipeId = saveRecipe(
+			db,
+			recipeDraft({ name: 'Cookies', stages: [stageDraft({ countLabel: 'cookie' })] })
+		);
+		const item = listItems(db).find((i) => i.kind === 'made')!;
+		return { itemId: item.id, recipeId, sessionId: insertSession(db, recipeId) };
+	}
+	const lotOf = (m: { itemId: string; sessionId: string }, kit = false) =>
+		createLot(db, {
+			itemId: m.itemId,
+			sessionId: m.sessionId,
+			madeBase: 12,
+			basePerBatch: 12,
+			unitLabel: 'cookie',
+			unitCostCents: 30,
+			location: 'fridge',
+			kit,
+			occurredAt: Date.now(),
+			userId: null
+		});
+
+	it('lists lots and hides purchases', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const d = await page('', m.itemId);
+		expect(d.made).toMatchObject({ recipeId: m.recipeId, recipeName: 'Cookies' });
+		expect(d.made.lots).toHaveLength(1);
+		expect(d.made.lots[0]).toMatchObject({
+			id: lotId,
+			amountText: '12 cookies',
+			location: 'fridge'
+		});
+		expect(d.item.onHandText).toBe('12 cookies');
+		expect((await page('', itemId)).made).toBeNull();
+	});
+
+	it('toss action writes off a lot', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const bad = await act('toss', { lotId, reason: '' }, m.itemId);
+		expect(bad.status).toBe(400);
+		expect(bad.data.fields.reason).toBe('Give a reason');
+		await act('toss', { lotId, reason: 'Dropped' }, m.itemId);
+		expect(getLot(db, lotId)?.status).toBe('written_off');
+		const d = await page('', m.itemId);
+		expect(d.made.lots).toHaveLength(0);
+		expect(d.made.closed).toHaveLength(1);
+		await act('undoClose', { lotId, reason: 'Oops' }, m.itemId);
+		expect(getLot(db, lotId)?.status).toBe('open');
+	});
+
+	it('return action is refused for a non-kit lot', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const r = await act('returnLot', { lotId }, m.itemId);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.lot).toBe('Only a prep kit can be returned');
+	});
+
+	it('refuses a lot of another item', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const r = await act('toss', { lotId, reason: 'x' }, itemId);
+		expect(r.status).toBe(400);
+		expect(getLot(db, lotId)?.status).toBe('open');
+	});
+
+	it('move and count change a lot', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		await act('moveLot', { lotId, to: 'freezer' }, m.itemId);
+		expect(getLot(db, lotId)?.location).toBe('freezer');
+		await act('countLot', { lotId, qty: '10' }, m.itemId);
+		expect(getLot(db, lotId)?.remainingBase).toBe(10);
+	});
+
+	it('save keeps the kind and dimension of a made item', async () => {
+		const m = madeItem();
+		await act(
+			'save',
+			saveValues({ name: 'Cookies', kind: 'supply', dimension: 'mass', displayUnit: 'g' }),
+			m.itemId
+		);
+		expect(getItem(db, m.itemId)).toMatchObject({ kind: 'made', dimension: 'count' });
+	});
+
+	it('movement rows from a lot carry the lot id', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const d = await page('', m.itemId);
+		expect(d.movements.some((x: { lotId: string | null }) => x.lotId === lotId)).toBe(true);
 	});
 });

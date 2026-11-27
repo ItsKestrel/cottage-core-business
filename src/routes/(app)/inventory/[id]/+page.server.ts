@@ -1,4 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { getSettings } from '../../../../lib/server/settings';
@@ -48,6 +49,22 @@ import {
 	type Dimension,
 	type UnitId
 } from '../../../../lib/units';
+import { recipes } from '../../../../lib/server/db/schema';
+import { producingStage } from '../../../../lib/server/recipes/links';
+import {
+	closedLots,
+	countLot,
+	getLot,
+	moveLot,
+	openLots,
+	returnKitLot,
+	undoLotClose,
+	writeOffLot,
+	type LotLocation,
+	type LotView
+} from '../../../../lib/server/kitchen/lots';
+import { lotAmountText } from '../../../../lib/lot-amount';
+import { parseAmount } from '../../../../lib/amount';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOCALE = 'en-US';
@@ -83,6 +100,27 @@ function perUnitText(centsPerBase: number, unit: UnitId, item: Item, currency: s
 	return `${formatUnitPrice(cents, currency, LOCALE)} / ${UNITS[unit].label}`;
 }
 
+const LOCATION_LABELS: Record<LotLocation, string> = {
+	pantry: 'Pantry',
+	fridge: 'Fridge',
+	freezer: 'Freezer'
+};
+
+/** A lot as the item page shows it: no costs, with a closed lot's original size. */
+function lotRow(l: LotView, timezone: string) {
+	return {
+		id: l.id,
+		amountText: l.amountText,
+		madeText: lotAmountText(l.madeBase, l.unitLabel),
+		location: l.location,
+		locationText: LOCATION_LABELS[l.location],
+		kit: l.kit,
+		status: l.status,
+		date: dateText(l.occurredAt, timezone),
+		sessionId: l.sessionId
+	};
+}
+
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
 	const item = getItem(db, params.id);
@@ -105,8 +143,12 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const derived = derivedSources(db, movementList);
 
 	const n = state.costBasis.length;
-	const costExplanation =
-		n === 0
+	const isMade = item.kind === 'made';
+	const costExplanation = isMade
+		? n === 0
+			? `${view.costText}, nothing made yet`
+			: `${view.costText}, average of ${n === 1 ? 'the last lot made' : `the last ${n} lots made`}`
+		: n === 0
 			? `${view.costText}, no purchases yet`
 			: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
 
@@ -116,7 +158,26 @@ export const load: PageServerLoad = ({ params, url }) => {
 		packageList.map((p) => p.id)
 	);
 
+	let made = null;
+	if (item.kind === 'made') {
+		const producing = producingStage(db, item.id);
+		const recipe = producing
+			? db
+					.select({ name: recipes.name })
+					.from(recipes)
+					.where(eq(recipes.id, producing.recipeId))
+					.get()
+			: undefined;
+		made = {
+			recipeId: producing?.recipeId ?? null,
+			recipeName: recipe?.name ?? null,
+			lots: openLots(db, { itemIds: [item.id] }).map((l) => lotRow(l, timezone)),
+			closed: closedLots(db, item.id).map((l) => lotRow(l, timezone))
+		};
+	}
+
 	return {
+		made,
 		item: view,
 		edit: {
 			dimension: item.dimension as Dimension,
@@ -203,6 +264,27 @@ function ownPackage(itemId: string, packageId: string): string {
 	return packageId;
 }
 
+/** The lot id when the lot belongs to this item; otherwise fields.lot = 'Lot not found'. */
+function ownLot(itemId: string, lotId: string): string {
+	if (getLot(getDb(), lotId)?.itemId !== itemId)
+		throw new ValidationError({ lot: 'Lot not found' });
+	return lotId;
+}
+
+function writeOff(
+	{ params, locals }: Ctx,
+	data: FormData,
+	kind: 'tossed' | 'given_away'
+): undefined {
+	const lot = ownLot(params.id, str(data, 'lotId'));
+	writeOffLot(getDb(), lot, {
+		kind,
+		reason: str(data, 'reason'),
+		occurredAt: occurredAtFrom(str(data, 'date')),
+		userId: locals.user?.id ?? null
+	});
+}
+
 const parseUnit = (s: string): UnitId => (Object.hasOwn(UNITS, s) ? (s as UnitId) : ('' as UnitId));
 
 /** Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today. */
@@ -224,10 +306,15 @@ export const actions: Actions = {
 			errors.gramsPerCup = 'Must be greater than 0';
 		const input: ItemInput = {
 			name: str(data, 'name'),
-			kind: (str(data, 'kind') || item.kind) as ItemKind,
+			// A made item's kind, dimension and unit follow its recipe stage; never taken from the form.
+			kind: (item.kind === 'made' ? 'made' : str(data, 'kind') || item.kind) as ItemKind,
 			category: str(data, 'category') || null,
-			dimension: (str(data, 'dimension') || item.dimension) as Dimension,
-			displayUnit: (str(data, 'displayUnit') || item.displayUnit) as UnitId,
+			dimension: (item.kind === 'made'
+				? item.dimension
+				: str(data, 'dimension') || item.dimension) as Dimension,
+			displayUnit: (item.kind === 'made'
+				? item.displayUnit
+				: str(data, 'displayUnit') || item.displayUnit) as UnitId,
 			gramsPerMl:
 				gramsPerCup !== null && Number.isFinite(gramsPerCup) && gramsPerCup > 0
 					? densityFromCupGrams(gramsPerCup)
@@ -323,6 +410,43 @@ export const actions: Actions = {
 			userId: locals.user?.id ?? null
 		});
 		return { action: 'setCost', ok: true, recosted: cascadeMessage(cascade) };
+	}),
+
+	moveLot: handler('moveLot', ({ params, locals }, data) => {
+		const lot = ownLot(params.id, str(data, 'lotId'));
+		moveLot(getDb(), lot, {
+			to: str(data, 'to') as LotLocation,
+			occurredAt: occurredAtFrom(str(data, 'date')),
+			userId: locals.user?.id ?? null
+		});
+	}),
+
+	countLot: handler('countLot', ({ params, locals }, data) => {
+		const lot = ownLot(params.id, str(data, 'lotId'));
+		const qty = parseAmount(str(data, 'qty'));
+		if (qty === null || qty < 0) throw new ValidationError({ qty: 'Enter how much is left' });
+		countLot(getDb(), lot, {
+			remainingBase: qty,
+			occurredAt: occurredAtFrom(str(data, 'date')),
+			userId: locals.user?.id ?? null
+		});
+	}),
+
+	toss: handler('toss', (ctx, data) => writeOff(ctx, data, 'tossed')),
+
+	giveAway: handler('giveAway', (ctx, data) => writeOff(ctx, data, 'given_away')),
+
+	returnLot: handler('returnLot', ({ params, locals }, data) => {
+		const lot = ownLot(params.id, str(data, 'lotId'));
+		returnKitLot(getDb(), lot, {
+			occurredAt: occurredAtFrom(str(data, 'date')),
+			userId: locals.user?.id ?? null
+		});
+	}),
+
+	undoClose: handler('undoClose', ({ params }, data) => {
+		const lot = ownLot(params.id, str(data, 'lotId'));
+		undoLotClose(getDb(), lot, str(data, 'reason'), Date.now());
 	}),
 
 	void: handler('void', ({ params }, data) => {

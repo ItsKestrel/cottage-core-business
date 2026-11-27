@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import {
 	items,
@@ -473,4 +473,19 @@ export function lotHistory(db: AppDb, id: string): LotEvent[] {
 			voided: m.voidedAt !== null
 		});
 	return events.sort((a, b) => a.occurredAt - b.occurredAt || a.createdAt - b.createdAt);
+}
+
+/** An item's returned or tossed lots, newest first: the ones a mis-tap can still be undone on. */
+export function closedLots(db: AppDb, itemId: string): LotView[] {
+	return viewQuery(db)
+		.where(
+			and(
+				eq(lots.itemId, itemId),
+				inArray(lots.status, ['returned', 'written_off']),
+				isNull(lots.voidedAt)
+			)
+		)
+		.orderBy(desc(lots.closedAt), desc(lots.createdAt))
+		.all()
+		.map((r) => toView(r.lot, r.recipeId));
 }

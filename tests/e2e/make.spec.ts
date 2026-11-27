@@ -305,6 +305,33 @@ test('lot actions on the starting screen: move, count and toss', async ({ page }
 	await expect(bulk).toContainText('None on hand');
 });
 
+test('toss a lot from the item page', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
+	await expect(page.getByRole('link', { name: 'Mk iced cookies', exact: true })).toBeVisible();
+	await expect(page.getByText('On hand: 12 cookies')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Packages' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Add stock or set cost' })).toHaveCount(0);
+	await expect(page.getByLabel('Kind')).toHaveCount(0);
+
+	const lots = page.getByRole('region', { name: 'Lots' });
+	await expect(lots.getByRole('link', { name: 'Mk iced cookies' })).toBeVisible();
+	const lot = lots.locator('li[id^="lot-"]').first();
+	await expect(lot).toContainText('12 cookies');
+	await lot.locator('summary', { hasText: /^Toss$/ }).click();
+	await lot.getByRole('button', { name: 'Toss', exact: true }).click();
+	await expect(lot.getByRole('alert')).toHaveText('Give a reason');
+	await lot.getByLabel('Why?').first().fill('Dropped');
+	await lot.getByRole('button', { name: 'Toss', exact: true }).click();
+	await expect(lots).toContainText('None on hand');
+	await expect(page.getByText('On hand: 0 cookies')).toBeVisible();
+	await lots.getByText('Undo...').click();
+	await lots.getByLabel('Reason').fill('Mis-tap');
+	await lots.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(page.getByText('On hand: 12 cookies')).toBeVisible();
+});
+
 test('Make pages request no app-area data', async ({ page }) => {
 	await signIn(page);
 	const appData: string[] = [];
