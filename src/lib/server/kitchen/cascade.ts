@@ -386,7 +386,8 @@ export function cascadeCosts(
 			const lines = t.select().from(saleLines).where(eq(saleLines.saleId, saleId)).all();
 			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0);
 			const costIncomplete = lines.some((l) => l.kind === 'product' && l.unitCostCents === null);
-			if (moved(s.costCents, costCents)) changedSales++;
+			// Like a pack: a cost-incomplete flip is a change even when the total holds.
+			if (moved(s.costCents, costCents) || s.costIncomplete !== costIncomplete) changedSales++;
 			t.update(sales).set({ costCents, costIncomplete }).where(eq(sales.id, saleId)).run();
 		}
 

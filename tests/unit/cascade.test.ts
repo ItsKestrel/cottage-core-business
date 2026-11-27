@@ -12,7 +12,11 @@ import {
 	writeOffs
 } from '../../src/lib/server/db/schema';
 import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { recordOpening, recordPurchase } from '../../src/lib/server/inventory/ledger';
+import { cascadeCosts } from '../../src/lib/server/kitchen/cascade';
+import { addStockByHand } from '../../src/lib/server/products/stock';
+import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
+import { voidSale } from '../../src/lib/server/selling/sales';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { returnKitLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
 import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
@@ -174,6 +178,8 @@ function packed(itemId: string, n = 1) {
 }
 
 const pack = (id: string) => db.select().from(packs).where(eq(packs.id, id)).get()!;
+const packIdOf = (productId: string) =>
+	db.select().from(packs).where(eq(packs.productId, productId)).get()!.id;
 const productAvg = (id: string) =>
 	db.select().from(products).where(eq(products.id, id)).get()!.avgCostCents;
 
@@ -404,6 +410,199 @@ describe('cascadeCosts: sales', () => {
 		expect(fixed.cascade).toEqual({ sessions: 0, packs: 0, sales: 1 });
 		expect(lineOf(id).unitCostCents).toBeCloseTo(300, 9);
 		expect(saleRow(id).costCents).toBeCloseTo(600, 9);
+	});
+
+	const mugWithResale = () => {
+		const mug = createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: false,
+			forSale: true
+		}).id;
+		const resale = (price: number) => ({
+			spentOn: '2026-11-20',
+			amountCents: 10 * price,
+			categoryId: null,
+			payee: 'Wholesaler',
+			lines: [{ kind: 'resale' as const, productId: mug, count: 10, priceEachCents: price }],
+			userId: null
+		});
+		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
+		const first = recordExpense(db, resale(200), opts);
+		const correct = (price: number) =>
+			recordExpense(
+				db,
+				{ ...resale(price), replaces: { id: first.id, reason: 'wrong price' } },
+				{ ...opts, now: T0 + 5 }
+			);
+		return { mug, correct };
+	};
+	const hand = (productId: string, qty: number, cents: number, at: number) =>
+		addStockByHand(db, {
+			productId,
+			qty,
+			unitCostCents: cents,
+			frozen: false,
+			occurredAt: at,
+			userId: null
+		});
+	const toss = (productId: string, qty: number, at: number) =>
+		recordLeftovers(db, {
+			eventId: null,
+			occurredAt: at,
+			userId: null,
+			entries: [{ productId, qty, outcome: 'tossed', reason: 'Spoiled' }]
+		});
+	const offOf = (productId: string, at: number) => {
+		const w = db
+			.select()
+			.from(writeOffs)
+			.where(and(eq(writeOffs.productId, productId), eq(writeOffs.occurredAt, at)))
+			.get()!;
+		const m = db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.writeOffId, w.id))
+			.get()!;
+		return { cost: w.costCents, unit: m.unitCostCents };
+	};
+
+	it('a product write-off after the change re-costs; one before it is left alone', () => {
+		const mug = createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: false,
+			forSale: true
+		}).id;
+		hand(mug, 10, 100, T0 - 5 * DAY);
+		toss(mug, 2, T0 - 2 * DAY);
+		const resale = (price: number) => ({
+			spentOn: '2026-11-20',
+			amountCents: 10 * price,
+			categoryId: null,
+			payee: 'Wholesaler',
+			lines: [{ kind: 'resale' as const, productId: mug, count: 10, priceEachCents: price }],
+			userId: null
+		});
+		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
+		const first = recordExpense(db, resale(200), opts);
+		const purchaseAt = db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.type, 'purchase'))
+			.get()!.occurredAt;
+		const after = purchaseAt + 1000;
+		toss(mug, 3, after);
+		expect(offOf(mug, after)).toEqual({ cost: 3 * 150, unit: 150 });
+
+		recordExpense(
+			db,
+			{ ...resale(400), replaces: { id: first.id, reason: 'wrong price' } },
+			{ ...opts, now: T0 + 5 }
+		);
+		// The average after the purchase is (100 + 400) / 2 = 250.
+		expect(offOf(mug, after)).toEqual({ cost: 3 * 250, unit: 250 });
+		expect(offOf(mug, T0 - 2 * DAY)).toEqual({ cost: 2 * 100, unit: 100 });
+	});
+
+	it('a voided sale is not re-costed', () => {
+		const { mug, correct } = mugWithResale();
+		const id = sell(mug, 2, T0 + 1000);
+		voidSale(db, id, 'Undone', T0 + 2000);
+		expect(correct(300).cascade).toEqual({ sessions: 0, packs: 0, sales: 0 });
+		expect(lineOf(id).unitCostCents).toBeCloseTo(200, 9);
+		expect(saleRow(id).costCents).toBeCloseTo(400, 9);
+	});
+
+	it('a sale whose cost becomes complete counts as changed, even at the same total', () => {
+		const mk = (name: string) =>
+			createProduct(db, { name, priceCents: 1500, taxable: false, forSale: true }).id;
+		const mug = mk('Mug');
+		const cup = mk('Cup');
+		const buy = (lines: { productId: string; price: number }[]) => ({
+			spentOn: '2026-11-20',
+			amountCents: lines.reduce((s, l) => s + 10 * l.price, 0),
+			categoryId: null,
+			payee: 'Wholesaler',
+			lines: lines.map((l) => ({
+				kind: 'resale' as const,
+				productId: l.productId,
+				count: 10,
+				priceEachCents: l.price
+			})),
+			userId: null
+		});
+		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
+		const first = recordExpense(db, buy([{ productId: mug, price: 200 }]), opts);
+		// One mug at 200 and one cup with no cost yet: 200, cost incomplete.
+		const id = crypto.randomUUID();
+		recordSale(db, {
+			id,
+			occurredAt: T0 + 1000,
+			eventId: null,
+			paymentTypeId: listPaymentTypes(db).find((p) => p.label === 'Card')!.id,
+			saleDiscount: null,
+			lines: [
+				{ kind: 'product', productId: mug, qty: 1, discount: null },
+				{ kind: 'product', productId: cup, qty: 1, discount: null }
+			],
+			userId: null
+		});
+		expect(saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: true });
+		// The receipt really was both at 100 each: the same 200, now complete.
+		const fixed = recordExpense(
+			db,
+			{
+				...buy([
+					{ productId: mug, price: 100 },
+					{ productId: cup, price: 100 }
+				]),
+				replaces: { id: first.id, reason: 'missed a line' }
+			},
+			{ ...opts, now: T0 + 5 }
+		);
+		expect(saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: false });
+		expect(fixed.cascade).toEqual({ sessions: 0, packs: 0, sales: 1 });
+	});
+
+	it('each product re-costs from its own changed date, not the earliest of the save', () => {
+		const recipe = cookies();
+		save(recipe, stage(recipe, 'Bake').id, 12);
+		// The cookie product: hand stock early, then its pack at T0.
+		const { productId: box6 } = packed(stage(recipe, 'Bake').outputItem!.id, 2);
+		hand(box6, 4, 100, T0 - 5 * DAY);
+		// Sold between the mug's purchase date and the pack, at a non-zero average.
+		const mid = sell(box6, 1, T0 - DAY / 2);
+		expect(lineOf(mid).unitCostCents).toBeCloseTo(100, 9);
+		// Stock added by hand, backdated before that sale: no cascade, so the sale keeps 100 while
+		// its date's average is now 250. A re-cost of that sale would show.
+		hand(box6, 4, 400, T0 - 3 * DAY);
+
+		const mug = createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: false,
+			forSale: true
+		}).id;
+		// One save: flour bought before the pack (its pack re-costs, from T0), and a mug change
+		// two days back.
+		const before = pack(packIdOf(box6)).perPackCents!;
+		recordPurchase(
+			db,
+			{
+				itemId: flour,
+				qtyBase: 100,
+				totalCents: 400,
+				occurredAt: T0 - DAY,
+				userId: null,
+				expenseLineId: 'x'
+			},
+			{ cascade: false }
+		);
+		const r = cascadeCosts(db, [flour], T0 - DAY, [{ productId: mug, at: T0 - 2 * DAY }]);
+		expect(r.packs).toBe(1);
+		expect(pack(packIdOf(box6)).perPackCents).toBeGreaterThan(before);
+		expect(lineOf(mid).unitCostCents).toBeCloseTo(100, 9);
 	});
 
 	it('prices and tax on the sale never change', () => {
