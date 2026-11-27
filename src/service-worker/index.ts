@@ -5,11 +5,13 @@ import { immutable, assets } from '$app/manifest';
 import { version } from '$app/env';
 import {
 	APP_PREFIX,
+	SELL_TIMEOUT_MS,
 	SELL_PREFIX,
 	cachesToDelete,
 	dataIsCacheable,
 	isLoginPage,
-	routeOf
+	routeOf,
+	useCachedInstead
 } from '../lib/offline/sw-policy';
 
 const APP = APP_PREFIX + version;
@@ -56,31 +58,47 @@ async function asset(request: Request): Promise<Response> {
 	return (await caches.match(request)) ?? fetch(request);
 }
 
-async function sell(request: Request, key: string, isData: boolean): Promise<Response> {
-	let res: Response;
-	try {
-		res = await fetch(request);
-	} catch {
-		const mine = await (await caches.open(SELL)).match(key);
-		return mine ?? (await caches.match(key)) ?? offlinePage();
-	}
-	// A redirect (to /login, /unlock or /sell/enter) is never cached; the browser follows it.
-	if (res.ok && !res.redirected) {
-		const copy = res.clone();
-		let cacheable = true;
-		if (isData) {
-			try {
-				cacheable = dataIsCacheable(await res.clone().json());
-			} catch {
-				cacheable = false;
-			}
-		}
-		if (cacheable) {
-			await (await caches.open(SELL)).put(key, copy);
-			if (!isData) await cleanup();
+/** Stores a good /sell answer. A redirect (to /login, /unlock or /sell/enter) never is. */
+async function store(res: Response, key: string, isData: boolean) {
+	if (!res.ok || res.redirected) return;
+	if (isData) {
+		try {
+			if (!dataIsCacheable(await res.clone().json())) return;
+		} catch {
+			return;
 		}
 	}
-	return res;
+	await (await caches.open(SELL)).put(key, res.clone());
+	if (!isData) await cleanup();
+}
+
+/** This version's copy first, then an older version's (an update that activated offline). */
+async function cachedSell(key: string): Promise<Response | undefined> {
+	return (await (await caches.open(SELL)).match(key)) ?? (await caches.match(key));
+}
+
+const timeout = (ms: number) =>
+	new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), ms));
+
+async function sell(
+	event: FetchEvent,
+	request: Request,
+	key: string,
+	isData: boolean
+): Promise<Response> {
+	const cached = await cachedSell(key);
+	const network = fetch(request).then(async (res) => {
+		await store(res, key, isData);
+		return res;
+	});
+	// A slow answer still refreshes the cache after the cached copy has been served.
+	event.waitUntil(network.catch(() => {}));
+	const settled = network.catch(() => 'error' as const);
+	// With nothing cached, keep waiting on the network: there is nothing better to show.
+	const outcome = cached ? await Promise.race([settled, timeout(SELL_TIMEOUT_MS)]) : await settled;
+	if (cached && useCachedInstead(outcome, true)) return cached;
+	if (outcome === 'error' || outcome === 'timeout') return offlinePage();
+	return outcome;
 }
 
 async function navigate(request: Request): Promise<Response> {
@@ -108,16 +126,10 @@ async function loginData(request: Request): Promise<Response> {
 self.addEventListener('fetch', (event) => {
 	const { request } = event;
 	const url = new URL(request.url);
-	let route = routeOf(url, request, self.location.origin, ASSETS);
-	if (route === 'pass' && request.method === 'GET' && url.origin === self.location.origin) {
-		if (url.pathname.startsWith('/_app/immutable/')) route = 'asset';
-		else if (url.pathname === '/login/__data.json') {
-			event.respondWith(loginData(request));
-			return;
-		}
-	}
+	const route = routeOf(url, request, self.location.origin, ASSETS);
 	if (route === 'asset') event.respondWith(asset(request));
-	else if (route === 'sell-page') event.respondWith(sell(request, SELL_PAGE, false));
-	else if (route === 'sell-data') event.respondWith(sell(request, SELL_DATA, true));
+	else if (route === 'sell-page') event.respondWith(sell(event, request, SELL_PAGE, false));
+	else if (route === 'sell-data') event.respondWith(sell(event, request, SELL_DATA, true));
+	else if (route === 'login-data') event.respondWith(loginData(request));
 	else if (route === 'navigate') event.respondWith(navigate(request));
 });

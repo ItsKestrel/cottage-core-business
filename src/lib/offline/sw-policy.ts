@@ -3,7 +3,7 @@
  * Only Selling mode is cached on the device: no reports, costs or other records.
  */
 
-export type Route = 'asset' | 'sell-page' | 'sell-data' | 'navigate' | 'pass';
+export type Route = 'asset' | 'sell-page' | 'sell-data' | 'login-data' | 'navigate' | 'pass';
 
 export const APP_PREFIX = 'app-';
 export const SELL_PREFIX = 'sell-';
@@ -15,9 +15,13 @@ export function routeOf(
 	assets: Set<string>
 ): Route {
 	if (req.method !== 'GET' || url.origin !== origin) return 'pass';
-	if (assets.has(url.pathname)) return 'asset';
+	// Hashed files never change. An old cached /sell (an update that activated offline) needs
+	// the old version's files, which only that version's cache holds.
+	if (assets.has(url.pathname) || url.pathname.startsWith('/_app/immutable/')) return 'asset';
 	if (url.pathname === '/sell' && req.mode === 'navigate') return 'sell-page';
 	if (url.pathname === '/sell/__data.json') return 'sell-data';
+	// The client router reaching /login (a remote sign-out or an expired session).
+	if (url.pathname === '/login/__data.json') return 'login-data';
 	if (req.mode === 'navigate') return 'navigate';
 	return 'pass';
 }
@@ -42,4 +46,21 @@ export function cachesToDelete(names: string[], version: string, newHasSell: boo
 	return names.filter(
 		(n) => (n.startsWith(APP_PREFIX) || n.startsWith(SELL_PREFIX)) && !keep.has(n)
 	);
+}
+
+/** How long /sell and its data wait on the network before a cached copy is served. */
+export const SELL_TIMEOUT_MS = 4000;
+
+/**
+ * Network-first for Selling mode, but a weak signal or a failing server never blocks a sale:
+ * a timeout, a network error or a 5xx answers from the cache when it holds a copy. Good answers,
+ * redirects (an opaqueredirect has status 0) and 4xx pass through as they come.
+ */
+export function useCachedInstead(
+	outcome: 'timeout' | 'error' | { status: number },
+	hasCached: boolean
+): boolean {
+	if (!hasCached) return false;
+	if (outcome === 'timeout' || outcome === 'error') return true;
+	return outcome.status >= 500;
 }

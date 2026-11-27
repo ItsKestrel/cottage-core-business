@@ -1,8 +1,10 @@
 import {
+	SELL_TIMEOUT_MS,
 	cachesToDelete,
 	dataIsCacheable,
 	isLoginPage,
-	routeOf
+	routeOf,
+	useCachedInstead
 } from '../../src/lib/offline/sw-policy';
 
 const origin = 'https://shop.example.ts.net';
@@ -66,5 +68,50 @@ describe('cachesToDelete', () => {
 	});
 	it('never deletes names without its prefixes', () => {
 		expect(cachesToDelete(['other', 'apps-1', 'seller-1', 'app-3'], '2', true)).toEqual(['app-3']);
+	});
+});
+
+describe('routeOf: offline updates and sign-out', () => {
+	it("any built file is an asset, even one only an older version's cache holds", () => {
+		expect(at('/_app/immutable/nodes/7.OldHash.js')).toBe('asset');
+		expect(at('/_app/immutable/assets/0.OldHash.css')).toBe('asset');
+		expect(at('/_app/immutable/nodes/7.OldHash.js', 'POST')).toBe('pass');
+		expect(at('/_app/immutable/nodes/7.OldHash.js', 'GET', 'cors', 'https://cdn.example.com')).toBe(
+			'pass'
+		);
+		expect(at('/_app/version.json')).toBe('pass');
+	});
+	it("the login page's data is login-data", () => {
+		expect(at('/login/__data.json')).toBe('login-data');
+		expect(at('/login/__data.json?x-sveltekit-invalidated=01')).toBe('login-data');
+		expect(at('/login/__data.json', 'POST')).toBe('pass');
+		expect(at('/login', 'GET', 'navigate')).toBe('navigate');
+	});
+});
+
+describe('useCachedInstead', () => {
+	it('serves the cached copy when the network is slow, down or failing', () => {
+		expect(useCachedInstead('timeout', true)).toBe(true);
+		expect(useCachedInstead('error', true)).toBe(true);
+		expect(useCachedInstead({ status: 500 }, true)).toBe(true);
+		expect(useCachedInstead({ status: 502 }, true)).toBe(true);
+		expect(useCachedInstead({ status: 503 }, true)).toBe(true);
+	});
+	it('passes good answers, redirects and 4xx through as they come', () => {
+		expect(useCachedInstead({ status: 200 }, true)).toBe(false);
+		expect(useCachedInstead({ status: 303 }, true)).toBe(false);
+		// An opaqueredirect (a navigation's redirect) has status 0.
+		expect(useCachedInstead({ status: 0 }, true)).toBe(false);
+		expect(useCachedInstead({ status: 403 }, true)).toBe(false);
+		expect(useCachedInstead({ status: 404 }, true)).toBe(false);
+	});
+	it('with nothing cached, never chooses the cache', () => {
+		expect(useCachedInstead('timeout', false)).toBe(false);
+		expect(useCachedInstead('error', false)).toBe(false);
+		expect(useCachedInstead({ status: 503 }, false)).toBe(false);
+	});
+	it('gives the network about four seconds', () => {
+		expect(SELL_TIMEOUT_MS).toBeGreaterThanOrEqual(3000);
+		expect(SELL_TIMEOUT_MS).toBeLessThanOrEqual(5000);
 	});
 });
