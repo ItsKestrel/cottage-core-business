@@ -20,7 +20,10 @@
 	let text = $state('');
 	let message = $state<string | null>(null);
 	let input = $state<HTMLInputElement>();
-	onMount(() => input?.focus());
+	let chips = $state<HTMLElement>();
+	// With saved discounts, focus the first chip: focusing the typed field would open a phone's
+	// keyboard over the one-tap chips.
+	onMount(() => (chips?.querySelector('button') ?? input)?.focus());
 
 	const asValue = (s: (typeof saved)[number]): DiscountValue =>
 		s.kind === 'percent' ? { kind: 'percent', bps: s.value } : { kind: 'amount', cents: s.value };
@@ -50,7 +53,7 @@
 	<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="disc-h">
 		<h2 id="disc-h">{title}</h2>
 		{#if saved.length}
-			<div class="chips">
+			<div class="chips" bind:this={chips}>
 				{#each saved as s (s.id)}
 					<button type="button" class="chip" onclick={() => onapply(asValue(s))}>
 						{chipText(s)}

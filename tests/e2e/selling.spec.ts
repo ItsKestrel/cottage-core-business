@@ -177,6 +177,9 @@ test('Regulars 10% on the sale', async ({ page }) => {
 	await tile(page, 'Sl cookie').click();
 	await cart(page).getByRole('button', { name: 'Discount', exact: true }).click();
 	const sheet = page.getByRole('dialog', { name: 'Discount' });
+	// The first saved chip has focus, not the typed field, so a phone keyboard stays down.
+	await expect(sheet.locator('.chip').first()).toBeFocused();
+	await expect(sheet.getByLabel('Or type one')).not.toBeFocused();
 	// A typed value that can't be read shows an error and applies nothing.
 	await sheet.getByLabel('Or type one').fill('lots');
 	await sheet.getByRole('button', { name: 'Apply' }).click();
