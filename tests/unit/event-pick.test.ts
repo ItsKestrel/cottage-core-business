@@ -1,4 +1,7 @@
 import { pickEvent, type TodayEvent } from '../../src/lib/event-pick';
+import { localEvents } from '../../src/lib/offline/local-events';
+import type { QueueEntry } from '../../src/lib/offline/queue';
+import type { SyncOp } from '../../src/lib/sync-ops';
 
 const tax = { mode: 'off', rateBps: 0 } as const;
 const a: TodayEvent = { id: 'a', name: 'Morning market', tax };
@@ -35,5 +38,39 @@ describe('pickEvent', () => {
 	});
 	it('no events means no event and no question', () => {
 		expect(pickEvent([], null, today)).toEqual({ event: null, needsChoice: false });
+	});
+});
+
+describe('localEvents', () => {
+	const entry = (op: SyncOp, state: QueueEntry['state'] = 'pending'): QueueEntry => ({
+		id: op.id,
+		op,
+		createdAt: 1,
+		state,
+		message: null,
+		attempts: 0
+	});
+	const ev = (id: string, date: string): SyncOp => ({
+		kind: 'event',
+		id,
+		name: `Pop-up ${id}`,
+		date,
+		createdAt: 1
+	});
+	const added = { mode: 'added', rateBps: 825 } as const;
+
+	it('pending event ops dated today, with the business tax', () => {
+		expect(
+			localEvents(
+				[
+					entry(ev('x', today)),
+					entry(ev('y', '2026-11-26')),
+					entry(ev('z', today), 'rejected'),
+					entry({ kind: 'undo', id: 'u', saleId: 's' })
+				],
+				added,
+				today
+			)
+		).toEqual([{ id: 'x', name: 'Pop-up x', tax: added }]);
 	});
 });

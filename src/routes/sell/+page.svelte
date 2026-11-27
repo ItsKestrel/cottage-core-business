@@ -75,7 +75,7 @@
 	const taken = $derived(pendingTaken(shownEntries()));
 	const waiting = $derived(seller.entries.filter((e) => e.state === 'pending').length);
 	// The event and tax come from this device's pick; cached data from another day has none.
-	const ev = $derived(currentEvent(data));
+	const ev = $derived(currentEvent(data, shownEntries()));
 	const event = $derived(ev.event);
 	const tax = $derived(event?.tax ?? data.defaultTax);
 

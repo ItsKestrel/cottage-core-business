@@ -60,5 +60,7 @@ export function entrySummary(op: SyncOp, names: Map<string, string>): string {
 			return 'Undo of a sale';
 		case 'undoGiveaway':
 			return 'Undo of a giveaway';
+		case 'event':
+			return `New event: ${op.name}`;
 	}
 }

@@ -40,7 +40,10 @@ export type SyncOp =
 	  }
 	// `at`: device time the Undo was tapped. Optional: undos queued before it existed have none.
 	| { kind: 'undo'; id: string; saleId: string; at?: number }
-	| { kind: 'undoGiveaway'; id: string; giveawayId: string; at?: number };
+	| { kind: 'undoGiveaway'; id: string; giveawayId: string; at?: number }
+	// An event started on the selling screen. `id` is both the op's and the event's; `date` is
+	// the device's business day, YYYY-MM-DD.
+	| { kind: 'event'; id: string; name: string; date: string; createdAt: number };
 
 export type SyncResult = { id: string; status: 'ok' | 'rejected' | 'retry'; message?: string };
 
@@ -145,6 +148,11 @@ export function parseOp(raw: unknown): SyncOp | null {
 		case 'undoGiveaway':
 			return isStr(raw.giveawayId)
 				? { kind: 'undoGiveaway', id, giveawayId: raw.giveawayId, ...atOf(raw) }
+				: null;
+		case 'event':
+			// The name and date rules are createEvent's.
+			return isStr(raw.name) && isStr(raw.date) && isNum(raw.createdAt)
+				? { kind: 'event', id, name: raw.name, date: raw.date, createdAt: raw.createdAt }
 				: null;
 		default:
 			return null;

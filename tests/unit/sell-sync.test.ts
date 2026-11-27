@@ -7,7 +7,9 @@ import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { getSale } from '../../src/lib/server/selling/sales';
 import { sales, writeOffs } from '../../src/lib/server/db/schema';
 import { eq } from 'drizzle-orm';
-import { MAX_OPS, type SyncOp } from '../../src/lib/sync-ops';
+import { MAX_OPS, parseOp, type SyncOp } from '../../src/lib/sync-ops';
+import { getEvent } from '../../src/lib/server/events/events';
+import { events } from '../../src/lib/server/db/schema';
 import { UNDO_WINDOW_MS, applyOps } from '../../src/lib/server/selling/sync';
 
 let db: AppDb;
@@ -284,6 +286,52 @@ describe('applyOps', () => {
 		expect(applyOps(db, [{ kind: 'undoGiveaway', id: 'ug2', giveawayId: 'nope' }], ctx())).toEqual([
 			{ id: 'ug2', status: 'rejected', message: 'Giveaway not found' }
 		]);
+	});
+});
+
+describe('event ops', () => {
+	const eventOp = (over: Partial<Extract<SyncOp, { kind: 'event' }>> = {}) =>
+		({
+			kind: 'event',
+			id: 'e1',
+			name: 'Farmers market',
+			date: '2026-11-27',
+			createdAt: 1_000,
+			...over
+		}) satisfies SyncOp;
+
+	it('parseOp accepts a well-formed event op and rejects a bad one', () => {
+		expect(parseOp(eventOp())).toEqual(eventOp());
+		const { name: _name, ...noName } = eventOp();
+		expect(parseOp(noName)).toBeNull();
+		expect(parseOp({ ...eventOp(), date: 20261127 })).toBeNull();
+	});
+
+	it('creates the event with that id, name and date', () => {
+		expect(applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
+		const e = getEvent(db, 'e1')!;
+		expect(e).toMatchObject({ name: 'Farmers market', date: '2026-11-27', taxRateBps: null });
+	});
+
+	it('the same op again is ok and still makes one event', () => {
+		applyOps(db, [eventOp()], ctx());
+		expect(applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
+		expect(db.select().from(events).all()).toHaveLength(1);
+	});
+
+	it('a sale for the event in the same batch belongs to it', () => {
+		expect(applyOps(db, [eventOp(), saleOp('s1', 1, { eventId: 'e1' })], ctx())).toEqual([
+			{ id: 'e1', status: 'ok' },
+			{ id: 's1', status: 'ok' }
+		]);
+		expect(getSale(db, 's1')!.eventId).toBe('e1');
+	});
+
+	it('a blank name is rejected', () => {
+		expect(applyOps(db, [eventOp({ name: '  ' })], ctx())).toEqual([
+			{ id: 'e1', status: 'rejected', message: 'Enter a name' }
+		]);
+		expect(getEvent(db, 'e1')).toBeNull();
 	});
 });
 

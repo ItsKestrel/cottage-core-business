@@ -2,9 +2,12 @@
 	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
+	import { todayYmd } from '../../lib/dates';
 	import type { TodayEvent } from '../../lib/event-pick';
-	import { checkConnection, seller } from '../../lib/offline/seller.svelte';
-	import { todaySales } from './estimate.svelte';
+	import { newId } from '../../lib/new-id';
+	import { checkConnection, enqueue, seller, syncNow } from '../../lib/offline/seller.svelte';
+	import type { TaxSetup } from '../../lib/sale-math';
+	import { shownEntries, todaySales } from './estimate.svelte';
 	import { choose, currentEvent, loadPick } from './event.svelte';
 	import { sellMode } from './mode.svelte';
 	import SyncPill from './SyncPill.svelte';
@@ -20,6 +23,7 @@
 					events: TodayEvent[];
 					today: string;
 					timezone: string;
+					defaultTax: TaxSetup;
 					todayCount: number;
 					products: { id: string; name: string }[];
 				})
@@ -60,7 +64,7 @@
 	}
 	onMount(loadPick);
 	// The event comes from this device's pick, so it works with no signal.
-	const ev = $derived(screen ? currentEvent(screen) : null);
+	const ev = $derived(screen ? currentEvent(screen, shownEntries()) : null);
 	// Sales saved on this device count at once, before they reach the server.
 	const count = $derived(screen && ev ? todaySales(screen, ev.stale) : 0);
 
@@ -81,7 +85,42 @@
 	function pick(id: string) {
 		if (!screen) return;
 		choose(id, screen.today);
+		closeChooser();
+	}
+	function closeChooser() {
 		chooserOpen = false;
+		naming = false;
+		newName = '';
+	}
+
+	// New event: saved on this device like a sale and synced when there is a signal, so it works
+	// the same with none. The owner fills in the rest in Events.
+	let naming = $state(false);
+	let newName = $state('');
+	let starting = $state(false);
+	let nameInput = $state<HTMLInputElement>();
+	async function openNaming() {
+		naming = true;
+		await tick();
+		nameInput?.focus();
+	}
+	async function startEvent(e: SubmitEvent) {
+		e.preventDefault();
+		const name = newName.trim();
+		if (!screen || !name || starting) return;
+		starting = true;
+		try {
+			const id = newId();
+			// The device's business day, which the pick is checked against.
+			const day = todayYmd(screen.timezone, new Date());
+			// Queued before any sale for it, so the server makes it first.
+			await enqueue({ kind: 'event', id, name, date: day, createdAt: Date.now() });
+			choose(id, day);
+			closeChooser();
+			void syncNow();
+		} finally {
+			starting = false;
+		}
 	}
 
 	let pinOpen = $state(false);
@@ -125,13 +164,9 @@
 	<header class="bar">
 		<strong class="title">Selling</strong>
 		{#if screen}
-			{#if ev?.events.length}
-				<button type="button" class="pill" onclick={() => (chooserOpen = true)}>
-					{ev.event?.name ?? 'No event'}
-				</button>
-			{:else}
-				<span class="pill">No event</span>
-			{/if}
+			<button type="button" class="pill" onclick={() => (chooserOpen = true)}>
+				{ev?.event?.name ?? 'No event'}
+			</button>
 		{/if}
 		<span class="grow"></span>
 		{#if screen}
@@ -182,21 +217,43 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
 		class="sheet-wrap"
-		onclick={(e) => e.target === e.currentTarget && !ev?.needsChoice && (chooserOpen = false)}
-		onkeydown={(e) => e.key === 'Escape' && !ev?.needsChoice && (chooserOpen = false)}
+		onclick={(e) => e.target === e.currentTarget && !ev?.needsChoice && closeChooser()}
+		onkeydown={(e) => e.key === 'Escape' && !ev?.needsChoice && closeChooser()}
 	>
 		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="event-h">
-			<h2 id="event-h">Which event?</h2>
-			<div class="choices">
-				{#each ev?.events ?? [] as e (e.id)}
-					<button type="button" onclick={() => pick(e.id)}>{e.name}</button>
-				{/each}
-				<button type="button" class="plain" onclick={() => pick('none')}>No event</button>
-			</div>
-			{#if !ev?.needsChoice}
-				<div class="acts">
-					<button type="button" class="plain" onclick={() => (chooserOpen = false)}>Cancel</button>
+			<h2 id="event-h">{naming ? 'New event' : 'Which event?'}</h2>
+			{#if naming}
+				<form onsubmit={startEvent}>
+					<label>
+						Name
+						<input
+							bind:this={nameInput}
+							bind:value={newName}
+							aria-label="Event name"
+							required
+							maxlength="100"
+							pattern=".*\S.*"
+							autocomplete="off"
+						/>
+					</label>
+					<div class="acts">
+						<button type="submit" disabled={starting}>Start event</button>
+						<button type="button" class="plain" onclick={() => (naming = false)}>Back</button>
+					</div>
+				</form>
+			{:else}
+				<div class="choices">
+					{#each ev?.events ?? [] as e (e.id)}
+						<button type="button" onclick={() => pick(e.id)}>{e.name}</button>
+					{/each}
+					<button type="button" class="plain" onclick={openNaming}>New event</button>
+					<button type="button" class="plain" onclick={() => pick('none')}>No event</button>
 				</div>
+				{#if !ev?.needsChoice}
+					<div class="acts">
+						<button type="button" class="plain" onclick={closeChooser}>Cancel</button>
+					</div>
+				{/if}
 			{/if}
 		</div>
 	</div>

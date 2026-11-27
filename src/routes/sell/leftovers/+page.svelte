@@ -46,11 +46,15 @@
 	});
 	// Which event these leftovers belong to: this device's pick, sent with the form.
 	const event = $derived(
-		currentEvent({
-			events: data.events.map((e) => ({ ...e, tax: { mode: 'off' as const, rateBps: 0 } })),
-			today: data.today,
-			timezone: data.timezone
-		}).event
+		currentEvent(
+			{
+				events: data.events.map((e) => ({ ...e, tax: { mode: 'off' as const, rateBps: 0 } })),
+				today: data.today,
+				timezone: data.timezone,
+				defaultTax: { mode: 'off', rateBps: 0 }
+			},
+			seller.entries
+		).event
 	);
 	// Kept until a save succeeds, so a retry after a lost connection sends the same id.
 	let saveId = $state(newId());

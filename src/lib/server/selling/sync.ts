@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
+import { createEvent, getEvent } from '../events/events';
 import { undoGiveaway } from './leftovers';
 import { getSale, giveawayIds, recordGiveaway, recordSale, undoElapsed, voidSale } from './sales';
 import { parseOp, type SyncOp, type SyncResult } from '../../sync-ops';
@@ -43,6 +44,11 @@ function apply(db: AppDb, op: SyncOp, ctx: { userId: string; now: number }): voi
 			undoGiveaway(db, ids, ctx.now, UNDO_WINDOW_MS, op.at);
 			return;
 		}
+		case 'event':
+			// A retry of an event already made. Two devices' events of the same name stay two.
+			if (getEvent(db, op.id)) return;
+			createEvent(db, { name: op.name, date: op.date }, { id: op.id, now: op.createdAt });
+			return;
 	}
 }
 

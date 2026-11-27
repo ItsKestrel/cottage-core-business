@@ -58,11 +58,20 @@ function clean(input: EventInput) {
 	};
 }
 
-export function createEvent(db: AppDb, input: EventInput): EventRow {
+/** `opts.id`: an id the device chose, for an event started on the selling screen. */
+export function createEvent(
+	db: AppDb,
+	input: EventInput,
+	opts: { id?: string; now?: number } = {}
+): EventRow {
 	const values = clean(input);
 	return db
 		.insert(events)
-		.values({ id: crypto.randomUUID(), ...values, createdAt: Date.now() })
+		.values({
+			id: opts.id ?? crypto.randomUUID(),
+			...values,
+			createdAt: opts.now ?? Date.now()
+		})
 		.returning()
 		.get();
 }

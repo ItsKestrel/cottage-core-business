@@ -130,6 +130,10 @@ describe('waitingText', () => {
 		expect(waitingText([entry(sale('a'))])).toBe('1 sale waiting');
 		expect(waitingText([entry(giveaway('a')), entry(giveaway('b'))])).toBe('2 giveaways waiting');
 	});
+	it('a new event is not a sale', () => {
+		const ev: SyncOp = { kind: 'event', id: 'e', name: 'Pop-up', date: '2026-11-27', createdAt: 1 };
+		expect(waitingText([entry(ev), entry(sale('a'))])).toBe('1 sale waiting');
+	});
 	it('only undos: changes', () => {
 		expect(waitingText([entry(undo('u'))])).toBe('1 change waiting');
 		expect(waitingText([entry(undo('u')), entry(undo('v'))])).toBe('2 changes waiting');
@@ -157,6 +161,14 @@ describe('entrySummary', () => {
 		expect(entrySummary({ kind: 'undoGiveaway', id: 'x', giveawayId: 'g' }, names)).toBe(
 			'Undo of a giveaway'
 		);
+	});
+	it('a new event names it', () => {
+		expect(
+			entrySummary(
+				{ kind: 'event', id: 'e', name: 'Farmers market', date: '2026-11-27', createdAt: 1 },
+				names
+			)
+		).toBe('New event: Farmers market');
 	});
 	it('an unknown product shows as item', () => {
 		expect(entrySummary(giveaway('g'), new Map())).toBe('Giveaway: 1 item');

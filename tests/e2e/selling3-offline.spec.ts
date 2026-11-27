@@ -242,3 +242,76 @@ test('End of day: sales still waiting come off the counts, and a lost save keeps
 	await page.goto(`/products/${ids['So scone']}`);
 	await expect(page.getByText('Fresh 1 · Frozen 3')).toBeVisible();
 });
+
+test('offline: start an event on the selling screen, sell in it, and both sync', async ({
+	page,
+	context
+}) => {
+	test.setTimeout(90_000);
+	const banner = page.getByRole('banner');
+	try {
+		// No event is on today (the earlier specs archived theirs).
+		await signIn(page);
+		await page.goto('/sell');
+		await hydrated(page);
+		await synced(page);
+		await context.setOffline(true);
+		await expect(pill(page, 'Offline')).toBeVisible();
+
+		// The event pill is a button even with nothing scheduled; New event needs only a name.
+		await pill(page, 'No event').click();
+		const sheet = page.getByRole('dialog', { name: 'Which event?' });
+		await sheet.getByRole('button', { name: 'New event' }).click();
+		const naming = page.getByRole('dialog', { name: 'New event' });
+		await naming.getByLabel('Event name').fill('Pop-up');
+		await naming.getByRole('button', { name: 'Start event' }).click();
+		await expect(naming).toBeHidden();
+		await expect(pill(page, 'Pop-up')).toBeVisible();
+
+		// A sale in it waits on the device, behind the event.
+		await tile(page, 'So cookie').click();
+		await pay(page, 'Card').click();
+		await expect(saleToast(page)).toContainText(/^Sold 1 So cookie/);
+		await expect(pill(page, 'Offline · 2 waiting')).toBeVisible();
+
+		// Back online: the event and the sale reach the server, and the pick still holds.
+		await context.setOffline(false);
+		await expect(pill(page, 'Online')).toBeVisible({ timeout: 20_000 });
+		await synced(page);
+		await expect(pill(page, 'Pop-up')).toBeVisible();
+		// Reloaded from the server with nothing waiting: Pop-up is one of today's events there.
+		await page.reload();
+		await hydrated(page);
+		await synced(page);
+		await expect(pill(page, 'Pop-up')).toBeVisible();
+
+		// The sale belongs to it.
+		await banner.getByRole('link', { name: 'Exit' }).click();
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Leave' }).click();
+		await expect(page).toHaveURL(/\/$/);
+		const card = (await salesOf(page, 'So cookie')).filter({ hasText: 'Pop-up' });
+		await expect(card).toHaveCount(1);
+	} finally {
+		// Archive it, even if the test failed, so later specs are not tagged with it.
+		try {
+			await context.setOffline(false);
+			await page.goto('/sell/exit');
+			if (await page.getByLabel('PIN').isVisible()) {
+				await page.getByLabel('PIN').fill('1234');
+				await page.getByRole('button', { name: 'Leave' }).click();
+				await expect(page).not.toHaveURL(/\/sell/);
+			}
+			await page.goto('/events');
+			const links = await page.getByRole('link', { name: /Pop-up/ }).all();
+			const urls = await Promise.all(links.map((l) => l.getAttribute('href')));
+			for (const href of urls) {
+				await page.goto(new URL(href!, page.url()).pathname);
+				await page.getByRole('button', { name: 'Archive event' }).click();
+				await expect(page).toHaveURL(/\/events$/);
+			}
+		} catch (e) {
+			console.error('cleanup: archiving the Pop-up event failed', e);
+		}
+	}
+});

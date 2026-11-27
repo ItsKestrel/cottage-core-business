@@ -1,5 +1,8 @@
 import { todayYmd } from '../../lib/dates';
 import { pickEvent, type StoredPick, type TodayEvent } from '../../lib/event-pick';
+import { localEvents } from '../../lib/offline/local-events';
+import type { QueueEntry } from '../../lib/offline/queue';
+import type { TaxSetup } from '../../lib/sale-math';
 
 const KEY = 'sell-event';
 
@@ -28,13 +31,24 @@ export function loadPick() {
 
 /**
  * Today's event as this device sees it. Cached data from another day (the load's `today` is
- * not the device's today) gives no events, so yesterday's event is never used. The question is
- * only asked once the device's saved pick has been read.
+ * not the device's today) gives no events, so yesterday's event is never used. Events started
+ * on this device and still in `entries` join them, once each, so a pick of one holds before and
+ * after it syncs. The question is only asked once the device's saved pick has been read.
  */
-export function currentEvent(d: { events: TodayEvent[]; today: string; timezone: string }) {
+export function currentEvent(
+	d: { events: TodayEvent[]; today: string; timezone: string; defaultTax: TaxSetup },
+	entries: QueueEntry[]
+) {
 	const deviceToday = todayYmd(d.timezone, new Date());
 	const stale = deviceToday !== d.today;
-	const events = stale ? [] : d.events;
+	const loaded = stale ? [] : d.events;
+	const seen = new Set(loaded.map((e) => e.id));
+	const events = [...loaded];
+	for (const e of localEvents(entries, d.defaultTax, deviceToday)) {
+		if (seen.has(e.id)) continue;
+		seen.add(e.id);
+		events.push(e);
+	}
 	const { event, needsChoice } = pickEvent(events, sellEvent.pick, deviceToday);
 	return { events, event, needsChoice: needsChoice && sellEvent.ready, stale };
 }
