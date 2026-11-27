@@ -55,7 +55,8 @@ Phones only keep selling without signal, and only scan barcodes, over an `https:
 
 1. Get a web address that points at your home. A free one from [DuckDNS](https://www.duckdns.org) works well (for example `yourbakery.duckdns.org`), or use a domain you bought. Point it at your home's public IP address. DuckDNS has a small updater that keeps it right if your IP changes.
 2. In your router's settings, forward ports 80 and 443 to the server.
-3. Add these lines to your `.env` file (see `.env.example`):
+3. Finish the setup page first. On the server, run plain `docker compose up -d`, open <http://localhost:3000> and create the owner account. Then continue below. (The internet address never shows the setup page, so nobody else can take it over.)
+4. Add these lines to your `.env` file (see `.env.example`):
 
    ```
    DOMAIN=yourbakery.duckdns.org
@@ -64,7 +65,7 @@ Phones only keep selling without signal, and only scan barcodes, over an `https:
 
    Do not also set `ORIGIN`; it is filled in for you.
 
-4. Start the app with:
+5. Start the app with:
 
    ```
    docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
@@ -72,8 +73,8 @@ Phones only keep selling without signal, and only scan barcodes, over an `https:
 
    This needs Docker Compose 2.24 or newer.
 
-5. Open `https://yourbakery.duckdns.org` (your own address). The padlock is set up and renewed for you. The first visit can take a few seconds.
-6. Install it. On iPhone: Share, then Add to Home Screen. On Android: tap the Install app prompt.
+6. Open `https://yourbakery.duckdns.org` (your own address). The padlock is set up and renewed for you. The first visit can take a few seconds.
+7. Install it. On iPhone: Share, then Add to Home Screen. On Android: tap the Install app prompt.
 
 The same address works at home and at a market.
 

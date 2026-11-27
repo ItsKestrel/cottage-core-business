@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { normalizeUsername } from '../../../lib/server/auth/password';
-import { loginLimiter } from '../../../lib/server/auth/rate-limit';
+import { loginGuard } from '../../../lib/server/auth/rate-limit';
 import { getDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
 import { authenticate, isValidPin, setPin } from '../../../lib/server/users';
@@ -24,16 +24,17 @@ export const actions: Actions = {
 		const db = getDb();
 		if (user.hasPin) {
 			// Shares the sign-in limiter: this form checks the password too.
-			const key = `${normalizeUsername(user.username)}|${getClientAddress()}`;
+			const name = normalizeUsername(user.username);
+			const ip = getClientAddress();
 			const now = Date.now();
-			if (loginLimiter.isBlocked(key, now))
+			if (loginGuard.isBlocked(name, ip, now))
 				return fail(429, { message: 'Too many attempts. Try again in 15 minutes.' });
 			// Record first so concurrent attempts are counted; reset on success.
-			loginLimiter.recordFailure(key, now);
+			loginGuard.recordFailure(name, ip, now);
 			if (!(await authenticate(db, user.username, str(data, 'password')))) {
 				return fail(400, { message: 'Wrong password' });
 			}
-			loginLimiter.reset(key);
+			loginGuard.reset(name, ip);
 		}
 		try {
 			await setPin(db, user.id, pin);

@@ -1,6 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { loginLimiter } from '../../src/lib/server/auth/rate-limit';
+import { loginGuard } from '../../src/lib/server/auth/rate-limit';
 import { createSession, validateSessionToken } from '../../src/lib/server/auth/session';
 import { sessions } from '../../src/lib/server/db/schema';
 import { createOwner, createUser, setPin } from '../../src/lib/server/users';
@@ -90,8 +90,8 @@ const sessionCount = () => db.select().from(sessions).all().length;
 
 beforeEach(async () => {
 	db = openDb(':memory:');
-	loginLimiter.reset('quinn|1.2.3.4');
-	loginLimiter.reset('sam|1.2.3.4');
+	loginGuard.reset('quinn', '1.2.3.4');
+	loginGuard.reset('sam', '1.2.3.4');
 	const owner = await createOwner(db, {
 		username: 'quinn',
 		displayName: 'Quinn',

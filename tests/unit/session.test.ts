@@ -1,7 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { openDb } from '../../src/lib/server/db';
 import { sessions, users } from '../../src/lib/server/db/schema';
-import { LoginRateLimiter } from '../../src/lib/server/auth/rate-limit';
+import {
+	LoginRateLimiter,
+	loginGuard,
+	ipGroup,
+	loginLimiter,
+	userLimiter
+} from '../../src/lib/server/auth/rate-limit';
 import {
 	createSession,
 	deviceLabel,
@@ -179,6 +185,46 @@ it('rate limiter blocks after 5 failures, expires, and resets', () => {
 	for (let i = 0; i < 5; i++) l.recordFailure('k2', T0);
 	l.reset('k2');
 	expect(l.isBlocked('k2', T0)).toBe(false);
+});
+
+it('ipGroup keeps IPv4 and mapped IPv4, groups IPv6 by /64', () => {
+	expect(ipGroup('1.2.3.4')).toBe('1.2.3.4');
+	expect(ipGroup('::ffff:1.2.3.4')).toBe('::ffff:1.2.3.4');
+	expect(ipGroup('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2');
+	expect(ipGroup('2001:db8:1:2::1')).toBe('2001:db8:1:2');
+	expect(ipGroup('2001:DB8:0:0:0:0:0:5')).toBe('2001:db8:0:0');
+	expect(ipGroup('2001:db8::1')).toBe('2001:db8:0:0');
+	expect(ipGroup('::1')).toBe('0:0:0:0');
+});
+
+it('loginGuard: one IPv6 /64 shares a per-IP bucket', () => {
+	loginGuard.reset('v6user', '2001:db8:1:2::1');
+	for (let i = 0; i < 5; i++) loginGuard.recordFailure('v6user', `2001:db8:1:2::${i + 10}`, T0);
+	expect(loginGuard.isBlocked('v6user', '2001:db8:1:2:ffff::9', T0)).toBe(true);
+	expect(loginGuard.isBlocked('v6user', '2001:db8:1:3::1', T0)).toBe(false);
+	loginGuard.reset('v6user', '2001:db8:1:2::1');
+	expect(loginGuard.isBlocked('v6user', '2001:db8:1:2::1', T0)).toBe(false);
+});
+
+it('loginGuard: IPv4 buckets stay per address', () => {
+	loginGuard.reset('v4user', '9.9.9.1');
+	for (let i = 0; i < 5; i++) loginGuard.recordFailure('v4user', '9.9.9.1', T0);
+	expect(loginGuard.isBlocked('v4user', '9.9.9.1', T0)).toBe(true);
+	expect(loginGuard.isBlocked('v4user', '9.9.9.2', T0)).toBe(false);
+	expect(loginLimiter.isBlocked('v4user|9.9.9.1', T0)).toBe(true);
+	loginGuard.reset('v4user', '9.9.9.1');
+});
+
+it('loginGuard: 20 failures from 20 different IPs lock the username', () => {
+	for (let i = 0; i < 19; i++) loginGuard.recordFailure('spray', `10.0.0.${i}`, T0);
+	expect(loginGuard.isBlocked('spray', '10.0.1.1', T0)).toBe(false);
+	loginGuard.recordFailure('spray', '10.0.0.19', T0);
+	expect(loginGuard.isBlocked('spray', '10.0.1.1', T0)).toBe(true);
+	expect(loginGuard.isBlocked('other', '10.0.1.1', T0)).toBe(false);
+	expect(loginGuard.isBlocked('spray', '10.0.1.1', T0 + 15 * MIN + 1)).toBe(false);
+	loginGuard.reset('spray', '10.0.1.1');
+	expect(loginGuard.isBlocked('spray', '10.0.1.1', T0)).toBe(false);
+	expect(userLimiter.isBlocked('spray', T0)).toBe(false);
 });
 
 it('deviceLabel', () => {

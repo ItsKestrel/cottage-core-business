@@ -21,5 +21,10 @@
 		max_size 12MB
 	}
 
+	# The setup page makes whoever opens it first the owner, so it is never reachable from outside.
+	# Finish setup on the server itself at http://localhost:3000. After that /setup only redirects.
+	@setup path /setup /setup/*
+	respond @setup "Finish setup on the server itself at http://localhost:3000 first." 403
+
 	reverse_proxy app:3000
 }
