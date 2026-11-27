@@ -1,0 +1,123 @@
+// Caches Selling mode only: the built code, /sell and its data, and the offline page.
+// No reports, costs or other records are ever cached on a device.
+import { self } from '$app/service-worker';
+import { immutable, assets } from '$app/manifest';
+import { version } from '$app/env';
+import {
+	APP_PREFIX,
+	SELL_PREFIX,
+	cachesToDelete,
+	dataIsCacheable,
+	isLoginPage,
+	routeOf
+} from '../lib/offline/sw-policy';
+
+const APP = APP_PREFIX + version;
+const SELL = SELL_PREFIX + version;
+const OFFLINE = '/offline.html';
+const SELL_PAGE = '/sell';
+const SELL_DATA = '/sell/__data.json';
+
+const abs = (p: string) => '/' + p.replace(/^\//, '');
+const PRECACHE = [
+	...immutable.map((f) => abs(f.path)),
+	...assets.map((f) => abs(f.path)).filter((p) => p === OFFLINE || p.startsWith('/icons/'))
+];
+const ASSETS = new Set(PRECACHE);
+
+self.addEventListener('install', (event) => {
+	// No skipWaiting: a new version takes over only once every tab has closed.
+	event.waitUntil(caches.open(APP).then((cache) => cache.addAll(PRECACHE)));
+});
+
+/** Deletes other versions' caches, but only once this version holds /sell. */
+async function cleanup() {
+	const newHasSell = !!(await (await caches.open(SELL)).match(SELL_PAGE));
+	const old = cachesToDelete(await caches.keys(), version, newHasSell);
+	await Promise.all(old.map((name) => caches.delete(name)));
+}
+
+/** Signed out (by hand, remotely, or an expired session): no cached selling data stays. */
+async function clearSell() {
+	const names = await caches.keys();
+	await Promise.all(names.filter((n) => n.startsWith(SELL_PREFIX)).map((n) => caches.delete(n)));
+}
+
+self.addEventListener('activate', (event) => {
+	event.waitUntil(self.clients.claim().then(cleanup));
+});
+
+async function offlinePage(): Promise<Response> {
+	return (await caches.match(OFFLINE)) ?? Response.error();
+}
+
+/** Hashed files never change, so any version's copy is right (an old cached /sell needs its own). */
+async function asset(request: Request): Promise<Response> {
+	return (await caches.match(request)) ?? fetch(request);
+}
+
+async function sell(request: Request, key: string, isData: boolean): Promise<Response> {
+	let res: Response;
+	try {
+		res = await fetch(request);
+	} catch {
+		const mine = await (await caches.open(SELL)).match(key);
+		return mine ?? (await caches.match(key)) ?? offlinePage();
+	}
+	// A redirect (to /login, /unlock or /sell/enter) is never cached; the browser follows it.
+	if (res.ok && !res.redirected) {
+		const copy = res.clone();
+		let cacheable = true;
+		if (isData) {
+			try {
+				cacheable = dataIsCacheable(await res.clone().json());
+			} catch {
+				cacheable = false;
+			}
+		}
+		if (cacheable) {
+			await (await caches.open(SELL)).put(key, copy);
+			if (!isData) await cleanup();
+		}
+	}
+	return res;
+}
+
+async function navigate(request: Request): Promise<Response> {
+	let res: Response;
+	try {
+		res = await fetch(request);
+	} catch {
+		return offlinePage();
+	}
+	if (isLoginPage(new URL(res.url || request.url)) && res.ok) await clearSell();
+	return res;
+}
+
+/** The login page reached by the client router (a remote sign-out or an expired session). */
+async function loginData(request: Request): Promise<Response> {
+	const res = await fetch(request);
+	try {
+		if (res.ok && dataIsCacheable(await res.clone().json())) await clearSell();
+	} catch {
+		// Not JSON: nothing to decide.
+	}
+	return res;
+}
+
+self.addEventListener('fetch', (event) => {
+	const { request } = event;
+	const url = new URL(request.url);
+	let route = routeOf(url, request, self.location.origin, ASSETS);
+	if (route === 'pass' && request.method === 'GET' && url.origin === self.location.origin) {
+		if (url.pathname.startsWith('/_app/immutable/')) route = 'asset';
+		else if (url.pathname === '/login/__data.json') {
+			event.respondWith(loginData(request));
+			return;
+		}
+	}
+	if (route === 'asset') event.respondWith(asset(request));
+	else if (route === 'sell-page') event.respondWith(sell(request, SELL_PAGE, false));
+	else if (route === 'sell-data') event.respondWith(sell(request, SELL_DATA, true));
+	else if (route === 'navigate') event.respondWith(navigate(request));
+});

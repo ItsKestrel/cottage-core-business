@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>No connection</title>
+		<style>
+			:root {
+				--bg: #fffdf8;
+				--text: #2b2420;
+				--text-dim: #7a6a5c;
+				--accent: #8a5a2b;
+				--accent-text: #ffffff;
+				color-scheme: light dark;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #1c1815;
+					--text: #f1e8dc;
+					--text-dim: #b3a392;
+					--accent: #d2a06b;
+					--accent-text: #1c1209;
+				}
+			}
+			body {
+				margin: 0;
+				min-height: 100vh;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				padding: 0 16px;
+				box-sizing: border-box;
+				background: var(--bg);
+				color: var(--text);
+				font-family: system-ui, sans-serif;
+				line-height: 1.4;
+				text-align: center;
+			}
+			main {
+				max-width: 24rem;
+			}
+			p {
+				color: var(--text-dim);
+			}
+			a {
+				display: inline-flex;
+				align-items: center;
+				min-height: 44px;
+				padding: 0 1.25rem;
+				border-radius: 8px;
+				background: var(--accent);
+				color: var(--accent-text);
+				font-weight: 600;
+				text-decoration: none;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>No connection</h1>
+			<p>This page needs a connection. Selling keeps working offline.</p>
+			<a href="/sell">Back to selling</a>
+		</main>
+	</body>
+</html>

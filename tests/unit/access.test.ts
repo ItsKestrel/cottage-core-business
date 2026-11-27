@@ -155,3 +155,14 @@ it('cookieSecure', () => {
 	expect(cookieSecure(new URL('http://127.0.0.1:3000'), false)).toBe(false);
 	expect(cookieSecure(new URL('https://x.ts.net'), true)).toBe(true);
 });
+
+it('the manifest is public', () => {
+	const at = (hasOwner: boolean, user: U, locked: boolean, selling: boolean) =>
+		decideAccess({ path: '/manifest.webmanifest', method: 'GET', hasOwner, user, locked, selling });
+	expect(at(false, null, false, false)).toEqual(allow);
+	expect(at(true, null, false, false)).toEqual(allow);
+	expect(at(true, owner, true, false)).toEqual(allow);
+	expect(at(true, owner, false, true)).toEqual(allow);
+	expect(at(true, helper, false, false)).toEqual(allow);
+	expect(at(true, noPinOwner, false, false)).toEqual(allow);
+});

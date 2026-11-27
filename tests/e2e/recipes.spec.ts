@@ -529,41 +529,46 @@ test('switching views keeps everything typed, including unpicked item text', asy
 	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('typing before the page is live stays in List even when Grouped is remembered', async ({
-	page,
-	context
-}) => {
-	await signIn(page, 'Owner', 'correct horse');
-	await context.addInitScript(() => {
-		try {
-			localStorage.setItem('recipeEditorView', 'grouped');
-		} catch {
-			// Storage blocked: nothing to set.
-		}
-	});
-	// Hold the page's scripts back so the typing lands before hydration.
-	let release!: () => void;
-	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route('**/_app/**/*.js', async (route) => {
-		await held;
-		await route.continue();
-	});
-	await page.goto('/recipes/new', { waitUntil: 'domcontentloaded' });
-	const first = ingredient(page, 1);
-	await itemCell(first).click();
-	await page.keyboard.type('Vanila');
-	release();
-	await page.waitForLoadState('networkidle');
-	await page.unroute('**/_app/**/*.js');
+test.describe(() => {
+	// page.route can't see requests the service worker answers from its cache.
+	test.use({ serviceWorkers: 'block' });
 
-	await expect(itemCell(first)).toHaveValue('Vanila');
-	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
-	await expect(itemCell(first)).toBeFocused();
-	await page.keyboard.press('Tab');
-	await expect(itemCell(first)).toHaveValue('Vanila');
-	await expect(first.getByText('New item', { exact: true })).toBeVisible();
-	// The stored choice was left alone.
-	expect(await page.evaluate(() => localStorage.getItem('recipeEditorView'))).toBe('grouped');
+	test('typing before the page is live stays in List even when Grouped is remembered', async ({
+		page,
+		context
+	}) => {
+		await signIn(page, 'Owner', 'correct horse');
+		await context.addInitScript(() => {
+			try {
+				localStorage.setItem('recipeEditorView', 'grouped');
+			} catch {
+				// Storage blocked: nothing to set.
+			}
+		});
+		// Hold the page's scripts back so the typing lands before hydration.
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/_app/**/*.js', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto('/recipes/new', { waitUntil: 'domcontentloaded' });
+		const first = ingredient(page, 1);
+		await itemCell(first).click();
+		await page.keyboard.type('Vanila');
+		release();
+		await page.waitForLoadState('networkidle');
+		await page.unroute('**/_app/**/*.js');
+
+		await expect(itemCell(first)).toHaveValue('Vanila');
+		await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
+		await expect(itemCell(first)).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(itemCell(first)).toHaveValue('Vanila');
+		await expect(first.getByText('New item', { exact: true })).toBeVisible();
+		// The stored choice was left alone.
+		expect(await page.evaluate(() => localStorage.getItem('recipeEditorView'))).toBe('grouped');
+	});
 });
 
 test('a refused save shows the error under its row and keeps every row and step', async ({

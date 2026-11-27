@@ -10,5 +10,6 @@
 		"prettier.config.js",
 		"playwright.config.ts",
 		"tests/**/*.ts"
-	]
+	],
+	"exclude": ["src/service-worker"]
 }

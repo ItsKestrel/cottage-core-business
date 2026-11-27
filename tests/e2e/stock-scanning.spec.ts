@@ -74,38 +74,43 @@ const nativeEan13 = (page: Page) =>
 		return BD ? (await BD.getSupportedFormats()).includes('ean_13') : false;
 	});
 
-test('a decoder that fails to load turns the camera off and says so', async ({
-	page,
-	browserName
-}) => {
-	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
-	await watchStreams(page);
-	const thirdParty: string[] = [];
-	page.on('request', (r) => {
-		if (new URL(r.url()).hostname !== 'localhost') thirdParty.push(r.url());
-	});
-	let blocked = 0;
-	await page.route(/zxing_reader.*\.wasm$/, (route) => {
-		blocked++;
-		return route.abort();
-	});
+test.describe(() => {
+	// page.route can't see requests the service worker answers from its cache.
+	test.use({ serviceWorkers: 'block' });
 
-	await signIn(page, 'Owner', 'correct horse');
-	await openItem(page, 'Sugar');
-	test.skip(await nativeEan13(page), 'This browser decodes natively, without the wasm');
-	const addForm = page.locator('form[action="?/addPackage"]');
-	await addForm.getByRole('button', { name: 'Scan' }).click();
-	await expect(addForm.getByRole('alert')).toHaveText(
-		"The camera didn't start - type the barcode instead."
-	);
-	await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
-	const states = await trackStates(page);
-	expect(states.length).toBeGreaterThan(0);
-	expect(states.every((s) => s === 'ended')).toBe(true);
-	expect(blocked).toBeGreaterThan(0);
-	await expect(addForm.getByLabel('Barcode (optional)')).toHaveValue('');
-	// Even after the failed load is purged, nothing falls back to a CDN.
-	expect(thirdParty).toEqual([]);
+	test('a decoder that fails to load turns the camera off and says so', async ({
+		page,
+		browserName
+	}) => {
+		test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+		await watchStreams(page);
+		const thirdParty: string[] = [];
+		page.on('request', (r) => {
+			if (new URL(r.url()).hostname !== 'localhost') thirdParty.push(r.url());
+		});
+		let blocked = 0;
+		await page.route(/zxing_reader.*\.wasm$/, (route) => {
+			blocked++;
+			return route.abort();
+		});
+
+		await signIn(page, 'Owner', 'correct horse');
+		await openItem(page, 'Sugar');
+		test.skip(await nativeEan13(page), 'This browser decodes natively, without the wasm');
+		const addForm = page.locator('form[action="?/addPackage"]');
+		await addForm.getByRole('button', { name: 'Scan' }).click();
+		await expect(addForm.getByRole('alert')).toHaveText(
+			"The camera didn't start - type the barcode instead."
+		);
+		await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
+		const states = await trackStates(page);
+		expect(states.length).toBeGreaterThan(0);
+		expect(states.every((s) => s === 'ended')).toBe(true);
+		expect(blocked).toBeGreaterThan(0);
+		await expect(addForm.getByLabel('Barcode (optional)')).toHaveValue('');
+		// Even after the failed load is purged, nothing falls back to a CDN.
+		expect(thirdParty).toEqual([]);
+	});
 });
 
 test('the camera reads a barcode and turns off', async ({ page, browserName }) => {

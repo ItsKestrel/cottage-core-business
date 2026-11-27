@@ -21,6 +21,8 @@ export function decideAccess(input: {
 	const { path, method, hasOwner, user, locked, selling } = input;
 
 	if (is(path, '/health')) return ALLOW;
+	// The install manifest: public, so the browser can fetch it before sign-in.
+	if (path === '/manifest.webmanifest') return ALLOW;
 
 	if (!hasOwner) return is(path, '/setup') ? ALLOW : redirect('/setup');
 	if (is(path, '/setup')) return redirect(user ? '/' : '/login');
