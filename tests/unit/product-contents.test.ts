@@ -107,4 +107,19 @@ describe('product contents', () => {
 		saveProductLines(db, pid, [line('content', choc, '4'), line('content', none, '4')]);
 		expect(productCost(db, pid)).toEqual({ centsPerPack: 40, incomplete: true });
 	});
+
+	it('converts a content line in batch or grams through the made item', () => {
+		const dough = createItem(db, {
+			name: 'Dough',
+			kind: 'made',
+			dimension: 'mass',
+			displayUnit: 'g',
+			basePerBatch: 600
+		}).id;
+		db.update(items).set({ avgCostCentsPerBase: 0.5 }).where(eq(items.id, dough)).run();
+		saveProductLines(db, pid, [line('content', dough, '1/2', 'batch')]);
+		expect(productCost(db, pid)).toEqual({ centsPerPack: 150, incomplete: false });
+		saveProductLines(db, pid, [line('content', dough, '100', 'g')]);
+		expect(productCost(db, pid)).toEqual({ centsPerPack: 50, incomplete: false });
+	});
 });

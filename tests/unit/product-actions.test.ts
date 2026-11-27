@@ -284,4 +284,32 @@ describe('product contents form', () => {
 		expect(bad.status).toBe(400);
 		expect(bad.data.fields['lines.0.amount']).toBeTruthy();
 	});
+
+	it('leaves lines alone when the form sends none, and shows both kinds of error', async () => {
+		const { createItem } = await import('../../src/lib/server/inventory/items');
+		const { productLines } = await import('../../src/lib/server/products/contents');
+		const cookie = createItem(db, {
+			name: 'Choc2',
+			kind: 'made',
+			dimension: 'count',
+			displayUnit: 'each'
+		});
+		const p = createProduct(db, { name: 'Pack2', priceCents: 100, taxable: true, forSale: true });
+		const lines = [{ key: 'a', kind: 'content', itemId: cookie.id, amount: '4', unit: 'each' }];
+		await post(
+			idActions.save,
+			{ name: 'Pack2', price: '1.00', lines: JSON.stringify(lines) },
+			{ id: p.id }
+		);
+		await post(idActions.save, { name: 'Pack2', price: '2.00' }, { id: p.id });
+		await post(idActions.save, { name: 'Pack2', price: '2.00', lines: '{oops' }, { id: p.id });
+		expect(productLines(db, p.id)).toHaveLength(1);
+		const both = await post(
+			idActions.save,
+			{ name: 'Pack2', price: 'abc', lines: JSON.stringify([{ ...lines[0], amount: '0' }]) },
+			{ id: p.id }
+		);
+		expect(both.data.fields.price).toBeTruthy();
+		expect(both.data.fields['lines.0.amount']).toBeTruthy();
+	});
 });

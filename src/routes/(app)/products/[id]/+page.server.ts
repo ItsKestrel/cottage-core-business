@@ -7,17 +7,10 @@ import {
 	getProduct,
 	PRODUCT_COLORS,
 	restoreProduct,
-	setProductPhoto,
-	updateProduct
+	setProductPhoto
 } from '../../../../lib/server/products/products';
-import { readProductForm, toProductInput } from '../../../../lib/server/products/form';
-import {
-	lineChoices,
-	productCost,
-	productLines,
-	saveProductLines
-} from '../../../../lib/server/products/contents';
-import type { AppDb } from '../../../../lib/server/db';
+import { readProductForm, saveProductForm } from '../../../../lib/server/products/form';
+import { lineChoices, productCost, productLines } from '../../../../lib/server/products/contents';
 import { getSettings } from '../../../../lib/server/settings';
 import { marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
@@ -64,6 +57,8 @@ export const load: PageServerLoad = ({ params }) => {
 	// (resale, hand-stocked) falls back to the average cost of what has been stocked.
 	const pc = productCost(db, p.id);
 	const packCost = pc ? pc.centsPerPack : st.avgCostCents;
+	// The low-margin flag is checked here rather than with isLowMargin, which stays quiet on an
+	// incomplete cost; a pack whose cost is partly known still flags when it is already too low.
 	const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
 	const lines = productLines(db, p.id);
 	return {
@@ -218,12 +213,7 @@ export const actions: Actions = {
 		if (!getProduct(db, params.id)) error(404, 'Product not found');
 		const values = readProductForm(await request.formData());
 		try {
-			const input = toProductInput(values);
-			db.transaction((tx) => {
-				const t = tx as unknown as AppDb;
-				updateProduct(t, params.id, input);
-				saveProductLines(t, params.id, values.lines);
-			});
+			saveProductForm(db, values, params.id);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;

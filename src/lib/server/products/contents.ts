@@ -28,8 +28,12 @@ export type ProductLine = {
 const CONTENT_KINDS = ['made'];
 const PACKAGING_KINDS = ['packaging', 'supply'];
 
-/** Replaces a product's contents and packaging lines in one transaction. */
-export function saveProductLines(db: AppDb, productId: string, lines: ProductLineDraft[]): void {
+/** Checks line drafts, returning the rows to store and the errors keyed `lines.<i>.<field>`. */
+export function checkProductLines(
+	db: AppDb,
+	productId: string,
+	lines: ProductLineDraft[]
+): { rows: (typeof productLinesTable.$inferInsert)[]; errors: Record<string, string> } {
 	const errors: Record<string, string> = {};
 	const rows: (typeof productLinesTable.$inferInsert)[] = [];
 	lines.forEach((l, i) => {
@@ -51,6 +55,12 @@ export function saveProductLines(db: AppDb, productId: string, lines: ProductLin
 				unit: l.unit
 			});
 	});
+	return { rows, errors };
+}
+
+/** Replaces a product's contents and packaging lines in one transaction. */
+export function saveProductLines(db: AppDb, productId: string, lines: ProductLineDraft[]): void {
+	const { rows, errors } = checkProductLines(db, productId, lines);
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;

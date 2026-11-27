@@ -1188,3 +1188,49 @@ test('products show margin and flag a low one', async ({ page }) => {
 	await expect(back).toContainText('$3.00');
 	await expect(back).not.toContainText('Low margin');
 });
+
+test('a product lists its contents and packaging, and they persist', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	// A packaging item with a cost.
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name').fill('Kraft box');
+	await page.getByLabel('Kind').selectOption('packaging');
+	await page.getByLabel('Measured by').selectOption('count');
+	await page.getByLabel(/^On hand now/).fill('10');
+	await page.getByLabel(/^Cost per/).fill('0.50');
+	await page.getByRole('button', { name: 'Add item' }).click();
+	await expect(page).not.toHaveURL(/\/inventory\/new/);
+
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill('Shortbread box');
+	await page.getByLabel('Price').fill('9.00');
+	const contents = page.getByRole('region', { name: 'Contents' });
+	const packaging = page.getByRole('region', { name: 'Packaging' });
+	await contents.getByRole('button', { name: 'Add contents line' }).click();
+	await contents.getByRole('combobox', { name: 'Contents item' }).fill('Shortbread d');
+	await contents.getByRole('option', { name: 'Shortbread dough', exact: true }).click();
+	await contents.getByLabel('Contents amount').fill('100');
+	await contents.getByLabel('Contents unit').selectOption({ label: 'g' });
+	await packaging.getByRole('button', { name: 'Add packaging line' }).click();
+	await packaging.getByRole('combobox', { name: 'Packaging item' }).fill('Kraft');
+	await packaging.getByRole('option', { name: 'Kraft box', exact: true }).click();
+	// A second packaging row by Enter on the last row, then removed again.
+	await packaging.getByLabel('Packaging amount').first().press('Enter');
+	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(2);
+	await packaging.getByRole('button', { name: 'Remove line' }).last().click();
+	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+
+	await page.reload();
+	await expect(page.getByText(/^Cost per pack: \$/)).toBeVisible();
+	await expect(contents.getByLabel('Contents amount')).toHaveValue('100');
+	await expect(contents.getByLabel('Contents unit')).toHaveValue('g');
+	await expect(contents.getByRole('combobox', { name: 'Contents item' })).toHaveValue(
+		'Shortbread dough'
+	);
+	await expect(packaging.getByLabel('Packaging amount')).toHaveValue('1');
+	await expect(packaging.getByRole('combobox', { name: 'Packaging item' })).toHaveValue(
+		'Kraft box'
+	);
+});
