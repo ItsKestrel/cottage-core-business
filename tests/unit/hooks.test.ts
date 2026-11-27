@@ -298,3 +298,43 @@ describe('baking area', () => {
 			expect((await call(path, token, method).res).status).toBe(403);
 	});
 });
+
+describe('Selling mode', () => {
+	const selling = (id: string) =>
+		db.update(sessions).set({ sellingAt: Date.now() }).where(eq(sessions.id, id)).run();
+
+	it('a selling owner is sent to /sell/exit from any other page, and may use /sell', async () => {
+		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		selling(session.id);
+		expect(await call('/', token).res.catch((e) => e)).toMatchObject({
+			status: 303,
+			location: '/sell/exit?to=%2F'
+		});
+		expect(await call('/settings', token, 'POST').res.catch((e) => e)).toMatchObject({
+			status: 303,
+			location: '/sell/exit?to=%2Fsettings'
+		});
+		const { res, resolve, event } = call('/sell', token);
+		await res;
+		expect(resolve).toHaveBeenCalled();
+		expect((event.locals as { session: { selling: boolean } }).session.selling).toBe(true);
+	});
+
+	it('a locked selling owner is sent to /unlock first', async () => {
+		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		selling(session.id);
+		lockSession(db, session.id, Date.now());
+		expect(await call('/', token).res.catch((e) => e)).toMatchObject({
+			status: 303,
+			location: '/unlock'
+		});
+	});
+
+	it('an owner not in Selling mode is not redirected', async () => {
+		const { token } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const { res, resolve, event } = call('/', token);
+		await res;
+		expect(resolve).toHaveBeenCalled();
+		expect((event.locals as { session: { selling: boolean } }).session.selling).toBe(false);
+	});
+});

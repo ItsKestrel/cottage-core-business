@@ -19,6 +19,8 @@ export type SessionInfo = {
 	lastSeenAt: number;
 	expiresAt: number;
 	locked: boolean;
+	/** In Selling mode: everything but /sell needs the PIN at /sell/exit. */
+	selling: boolean;
 };
 
 type Row = typeof sessions.$inferSelect;
@@ -33,7 +35,8 @@ function toInfo(r: Row): SessionInfo {
 		createdAt: r.createdAt,
 		lastSeenAt: r.lastSeenAt,
 		expiresAt: r.expiresAt,
-		locked: r.lockedAt !== null
+		locked: r.lockedAt !== null,
+		selling: r.sellingAt !== null
 	};
 }
 
@@ -167,6 +170,19 @@ export function touchBakingSession(db: AppDb, id: string, now: number): void {
 
 export function lockSession(db: AppDb, id: string, now: number): void {
 	db.update(sessions).set({ lockedAt: now }).where(eq(sessions.id, id)).run();
+}
+
+/** Puts the session in Selling mode. Keeps the first time when it is already selling. */
+export function enterSelling(db: AppDb, id: string, now: number): void {
+	db.update(sessions)
+		.set({ sellingAt: now })
+		.where(and(eq(sessions.id, id), isNull(sessions.sellingAt)))
+		.run();
+}
+
+/** Takes the session out of Selling mode. Call only after the PIN was checked. */
+export function leaveSelling(db: AppDb, id: string): void {
+	db.update(sessions).set({ sellingAt: null }).where(eq(sessions.id, id)).run();
 }
 
 export async function unlockWithPin(

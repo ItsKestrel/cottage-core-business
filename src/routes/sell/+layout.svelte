@@ -9,7 +9,7 @@
 		<strong>{data.businessName}</strong>
 		<div class="acts">
 			<form method="post" action="/lock"><button type="submit">Lock</button></form>
-			{#if data.role === 'owner'}<a class="exit" href="/">Exit</a>{/if}
+			{#if data.role === 'owner'}<a class="exit" href="/sell/exit">Exit</a>{/if}
 		</div>
 	</header>
 	<main>{@render children()}</main>

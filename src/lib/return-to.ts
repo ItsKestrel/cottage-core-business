@@ -31,3 +31,33 @@ export function makeReturnOf(pathname: string, search: string): string | null {
 export function unlockUrl(target: string | null): string {
 	return target ? `/unlock?returnTo=${encodeURIComponent(target)}` : '/unlock';
 }
+
+/** Control characters or a backslash, which browsers may read as a slash. */
+const unsafeChar = (s: string) =>
+	[...s].some((c) => c === '\\' || c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+const isSellPath = (p: string) => p === '/sell' || p.startsWith('/sell/');
+
+/**
+ * Where to go after leaving Selling mode: a same-origin path outside /sell, re-encoded so it can
+ * be used as a Location as it is. Off-origin targets, path tricks and anything under /sell are
+ * null (go Home).
+ */
+export function safeExitTarget(raw: unknown): string | null {
+	if (typeof raw !== 'string' || raw.length > 1000) return null;
+	if (!raw.startsWith('/') || raw.startsWith('//') || unsafeChar(raw)) return null;
+	let url: URL;
+	try {
+		url = new URL(raw, 'http://x');
+	} catch {
+		return null;
+	}
+	if (url.origin !== 'http://x' || url.hash) return null;
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(url.pathname);
+	} catch {
+		return null;
+	}
+	if (isSellPath(url.pathname) || isSellPath(decoded)) return null;
+	return url.pathname + url.search;
+}

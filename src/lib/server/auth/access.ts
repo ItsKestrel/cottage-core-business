@@ -11,8 +11,10 @@ export function decideAccess(input: {
 	hasOwner: boolean;
 	user: { role: 'owner' | 'helper'; hasPin: boolean } | null;
 	locked: boolean;
+	/** The session is in Selling mode (an owner opened /sell and has not exited with the PIN). */
+	selling: boolean;
 }): Access {
-	const { path, hasOwner, user, locked } = input;
+	const { path, hasOwner, user, locked, selling } = input;
 
 	if (is(path, '/health')) return ALLOW;
 
@@ -38,6 +40,12 @@ export function decideAccess(input: {
 		if (path === '/') return redirect('/sell');
 		return { kind: 'forbidden' };
 	}
+	// Selling mode keeps the device on /sell until the PIN is given at /sell/exit.
+	if (
+		selling &&
+		!(is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/logout'))
+	)
+		return redirect(`/sell/exit?to=${encodeURIComponent(path)}`);
 	return ALLOW;
 }
 

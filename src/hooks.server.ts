@@ -45,7 +45,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		method: event.request.method,
 		hasOwner: hasOwner(db),
 		user: found ? { role: found.user.role, hasPin: found.user.hasPin } : null,
-		locked: found?.session.locked ?? false
+		locked: found?.session.locked ?? false,
+		selling: found?.session.selling ?? false
 	});
 	// Throw (not return) so SvelteKit writes cookie changes and turns redirects into
 	// action_json_redirect for enhanced form posts. A 303 is not cacheable, so no-store

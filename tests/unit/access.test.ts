@@ -74,9 +74,45 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 it.each(rows)(
 	'%s %s hasOwner=%s user=%j locked=%s',
 	(path, method, hasOwner, user, locked, expected) => {
-		expect(decideAccess({ path, method, hasOwner, user, locked })).toEqual(expected);
+		expect(decideAccess({ path, method, hasOwner, user, locked, selling: false })).toEqual(
+			expected
+		);
 	}
 );
+
+describe('Selling mode', () => {
+	const sell = (path: string, user: U = owner, locked = false, method = 'GET') =>
+		decideAccess({ path, method, hasOwner: true, user, locked, selling: true });
+
+	it('a selling owner is sent to /sell/exit from /', () => {
+		expect(sell('/')).toEqual(redir('/sell/exit?to=%2F'));
+		expect(sell('/reports')).toEqual(redir('/sell/exit?to=%2Freports'));
+		expect(sell('/settings/users', owner, false, 'POST')).toEqual(
+			redir('/sell/exit?to=%2Fsettings%2Fusers')
+		);
+		expect(sell('/sellx')).toEqual(redir('/sell/exit?to=%2Fsellx'));
+		expect(sell('/make/keepalive', owner, false, 'POST')).toEqual(
+			redir('/sell/exit?to=%2Fmake%2Fkeepalive')
+		);
+	});
+
+	it('a selling owner may open /sell/leftovers and /lock', () => {
+		for (const p of ['/sell', '/sell/leftovers', '/sell/exit', '/lock', '/unlock', '/logout'])
+			expect(sell(p)).toEqual(allow);
+		expect(sell('/keepalive', owner, false, 'POST')).toEqual(allow);
+	});
+
+	it('a locked selling owner goes to /unlock first', () => {
+		expect(sell('/', owner, true)).toEqual(redir('/unlock'));
+		expect(sell('/sell', owner, true)).toEqual(redir('/unlock'));
+	});
+
+	it('helpers are unchanged', () => {
+		expect(sell('/sell', helper)).toEqual(allow);
+		expect(sell('/', helper)).toEqual(redir('/sell'));
+		expect(sell('/settings', helper)).toEqual(forbidden);
+	});
+});
 
 it('cookieSecure', () => {
 	expect(cookieSecure(new URL('http://192.168.1.5:3000'), false)).toBe(true);

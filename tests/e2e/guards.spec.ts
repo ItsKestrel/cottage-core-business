@@ -38,3 +38,48 @@ test('a helper cannot open Make pages or their keepalive', async ({ page }) => {
 	const photo = await page.request.get('/make/x/photo', { maxRedirects: 0 });
 	expect(photo.status()).toBe(403);
 });
+
+test('a helper gets 403 on /sales and /events', async ({ page }) => {
+	await signIn(page, 'helper1', 'helper pass');
+	for (const path of ['/sales', '/events', '/sales/__data.json', '/events/__data.json']) {
+		const res = await page.request.get(path, { maxRedirects: 0 });
+		expect(res.status(), path).toBe(403);
+	}
+});
+
+test('Selling mode keeps an owner on /sell until the PIN is given', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/sell');
+	await expect(page).toHaveURL(/\/sell$/);
+
+	await page.goto('/settings');
+	await expect(page).toHaveURL(/\/sell\/exit\?to=%2Fsettings$/);
+	// The server enforces it for data requests too, not just the screen.
+	const data = await page.request.get('/__data.json', { maxRedirects: 0 });
+	expect(JSON.parse(await data.text())).toMatchObject({
+		type: 'redirect',
+		location: '/sell/exit?to=%2F'
+	});
+
+	await page.getByLabel('PIN').fill('0000');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page.getByRole('alert')).toContainText('4 tries left');
+	await expect(page).toHaveURL(/\/sell\/exit\?to=%2Fsettings$/);
+
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/settings$/);
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/$/);
+});
+
+test('the Exit button on /sell asks for the PIN and goes Home', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/sell');
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await expect(page).toHaveURL(/\/sell\/exit$/);
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByRole('link', { name: 'New sale' })).toBeVisible();
+});
