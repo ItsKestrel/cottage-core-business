@@ -1,0 +1,66 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import {
+	listPaymentTypes,
+	listSavedDiscounts,
+	savePaymentType
+} from '../../src/lib/server/selling/setup';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions } from '../../src/routes/(app)/settings/selling/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+const run = (name: string, values: Record<string, string>) => {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return (actions as unknown as Record<string, Fn>)[name]({
+		request: new Request('http://localhost/x', { method: 'POST', body: fd })
+	});
+};
+
+beforeEach(() => {
+	db = openDb(':memory:');
+});
+
+describe('saved discount actions', () => {
+	it('adds a saved discount typed as 10%', async () => {
+		const r = await run('addDiscount', { label: 'Regulars', amount: '10%' });
+		expect(r.ok).toBe(true);
+		expect(listSavedDiscounts(db)[0]).toMatchObject({
+			label: 'Regulars',
+			kind: 'percent',
+			value: 1000
+		});
+	});
+	it('adds one typed as $2.00', async () => {
+		await run('addDiscount', { label: 'Coupon', amount: '$2.00' });
+		expect(listSavedDiscounts(db)[0]).toMatchObject({ kind: 'amount', value: 200 });
+	});
+	it('refuses "ten"', async () => {
+		const r = await run('addDiscount', { label: 'Bad', amount: 'ten' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.amount).toBe('Enter an amount like 10% or $2.00');
+		expect(listSavedDiscounts(db)).toHaveLength(0);
+	});
+});
+
+describe('payment type actions', () => {
+	it('archives a payment type', async () => {
+		const extra = savePaymentType(db, { label: 'Zelle', isCash: false });
+		const r = await run('archivePayment', { id: extra.id });
+		expect(r.ok).toBe(true);
+		expect(listPaymentTypes(db).map((p) => p.label)).not.toContain('Zelle');
+	});
+	it('refuses to archive the last live payment type', async () => {
+		const live = listPaymentTypes(db);
+		for (const p of live.slice(1)) await run('archivePayment', { id: p.id });
+		const r = await run('archivePayment', { id: live[0].id });
+		expect(r.status).toBe(400);
+		expect(r.data.fields.paymentType).toBe('Keep at least one payment type');
+		expect(listPaymentTypes(db)).toHaveLength(1);
+	});
+});

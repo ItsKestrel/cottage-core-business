@@ -250,3 +250,14 @@ test('saving settings keeps every field filled in', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 });
+
+test('an owner adds a saved discount and sees it listed', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/settings/selling');
+	await expect(page.getByRole('heading', { name: 'Payment types' })).toBeVisible();
+	await page.getByLabel('Name', { exact: true }).last().fill('Regulars 10%');
+	await page.getByLabel('Amount (10% or $2.00)').fill('10%');
+	await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+	await expect(page.getByLabel('Name of Regulars 10%')).toBeVisible();
+	await expect(page.getByLabel('Amount of Regulars 10%')).toHaveValue('10%');
+});

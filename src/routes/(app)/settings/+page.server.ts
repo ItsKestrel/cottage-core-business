@@ -22,6 +22,7 @@ export const actions: Actions = {
 		const window = str(data, 'costWindow').trim();
 		const margin = str(data, 'marginWarningPercent').trim();
 		const baking = str(data, 'bakingLockMinutes').trim();
+		const taxPct = str(data, 'taxRatePercent').trim();
 		const values = {
 			businessName: str(data, 'businessName'),
 			currency: str(data, 'currency').trim().toUpperCase(),
@@ -38,7 +39,15 @@ export const actions: Actions = {
 				? undefined
 				: baking === ''
 					? NaN
-					: Number(baking)
+					: Number(baking),
+			taxMode: data.has('taxMode') ? (str(data, 'taxMode') as 'off') : undefined,
+			taxRateBps: !data.has('taxRatePercent')
+				? undefined
+				: taxPct === ''
+					? 0
+					: /^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(taxPct)
+						? Math.round(Number(taxPct) * 100)
+						: NaN
 		};
 		try {
 			// One transaction, so a failed recompute leaves the old setting in place.

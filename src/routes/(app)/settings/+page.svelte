@@ -15,6 +15,12 @@
 	let bakingLockMinutes = $state(
 		Number.isNaN(s.bakingLockMinutes) ? '' : (s.bakingLockMinutes ?? 60)
 	);
+	// svelte-ignore state_referenced_locally
+	let taxMode = $state(s.taxMode ?? 'off');
+	// svelte-ignore state_referenced_locally
+	let taxRatePercent = $state(
+		Number.isNaN(s.taxRateBps) ? '' : String(Number(((s.taxRateBps ?? 0) / 100).toFixed(2)))
+	);
 	// Keep the saved zone selectable even if the runtime list omits it (e.g. "UTC").
 	const zones = $derived(
 		s.timezone && !data.timeZones.includes(s.timezone)
@@ -120,6 +126,28 @@
 	</label>
 	{#if form?.fields?.bakingLockMinutes}<p role="alert">{form.fields.bakingLockMinutes}</p>{/if}
 
+	<fieldset class="tax">
+		<legend>Sales tax</legend>
+		{#each [['off', 'Off'], ['added', 'Added at checkout'], ['included', 'Included in price']] as [v, l] (v)}
+			<label class="check">
+				<input type="radio" name="taxMode" value={v} bind:group={taxMode} />
+				{l}
+			</label>
+		{/each}
+		<label>
+			Default rate (%)
+			<input
+				name="taxRatePercent"
+				inputmode="decimal"
+				placeholder="7.25"
+				bind:value={taxRatePercent}
+			/>
+		</label>
+		<small>Not required in every state. Check with a tax professional.</small>
+	</fieldset>
+	{#if form?.fields?.taxMode}<p role="alert">{form.fields.taxMode}</p>{/if}
+	{#if form?.fields?.taxRateBps}<p role="alert">{form.fields.taxRateBps}</p>{/if}
+
 	<label class="check">
 		<input type="checkbox" name="barcodeLookup" bind:checked={barcodeLookup} />
 		Suggest names for unknown barcodes (Open Food Facts)
@@ -130,6 +158,7 @@
 </form>
 
 <ul class="links">
+	<li><a href="/settings/selling">Payment types and discounts</a></li>
 	<li><a href="/settings/categories">Expense categories</a></li>
 	<li><a href="/settings/users">Users</a></li>
 	<li><a href="/settings/devices">Devices</a></li>
@@ -137,6 +166,11 @@
 </ul>
 
 <style>
+	.tax {
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		margin: 1rem 0;
+	}
 	.links {
 		list-style: none;
 		padding: 0;

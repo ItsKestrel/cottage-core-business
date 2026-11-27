@@ -112,6 +112,19 @@ describe('settings', () => {
 	});
 });
 
+describe('sales tax setting', () => {
+	it('saves included tax at 7.25%', async () => {
+		const { result } = await saveSettings({ taxMode: 'included', taxRatePercent: '7.25' });
+		expect(result).toMatchObject({ success: true });
+		expect(getSettings(db)).toMatchObject({ taxMode: 'included', taxRateBps: 725 });
+	});
+	it('refuses a rate over 25%', async () => {
+		const { result } = await saveSettings({ taxMode: 'added', taxRatePercent: '30' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.taxRateBps).toBe('Tax rate must be 0 to 25%');
+	});
+});
+
 describe('barcode lookup setting', () => {
 	it('stores a ticked box as true and an unchecked one as false', async () => {
 		await saveSettings({ barcodeLookup: 'on' });
