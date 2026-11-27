@@ -66,7 +66,10 @@
 
 <section aria-labelledby="stock-h">
 	<h2 id="stock-h">Stock</h2>
-	<p class="summary">{data.stock.summary}</p>
+	<p class="summary">
+		{data.stock.summary}{#if data.needsCount}
+			<span class="badge">Needs a count</span>{/if}
+	</p>
 
 	<div class="pair">
 		<form method="post" action="?/freeze" use:enhance={track('freeze', () => (freezeQty = ''))}>

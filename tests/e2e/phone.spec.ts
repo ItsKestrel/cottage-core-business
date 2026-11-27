@@ -276,3 +276,55 @@ test('phone layout: Home quick actions wrap, and More lists the kitchen', async 
 		'Inventory'
 	]);
 });
+
+test('phone layout: selling screen fits a phone with the cart as a bottom bar', async ({
+	page
+}) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/sell');
+	await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+
+	const cookie = page.locator('.grid').getByRole('button', { name: /^Sl cookie,/ });
+	await cookie.click();
+	await cookie.click();
+	await page
+		.locator('.grid')
+		.getByRole('button', { name: /^Sl brownie,/ })
+		.click();
+
+	const cart = page.getByRole('region', { name: 'This sale' });
+	const bar = cart.getByRole('button', { name: /^3 items/ });
+	await expect(bar).toContainText('$8.00');
+	const viewport = page.viewportSize()!;
+	const box = (await cart.boundingBox())!;
+	expect(Math.round(box.y + box.height), 'cart sits on the bottom edge').toBeGreaterThanOrEqual(
+		viewport.height - 2
+	);
+	expect(box.height, 'collapsed cart leaves room for the grid').toBeLessThan(viewport.height / 2);
+	// Collapsed: the lines are hidden, the first two payment types show, the rest are behind More.
+	await expect(cart.getByText('2 × Sl cookie')).toBeHidden();
+	await expect(cart.getByRole('button', { name: 'Cash', exact: true })).toBeVisible();
+	await expect(cart.getByRole('button', { name: 'Card', exact: true })).toBeVisible();
+	await expect(cart.getByRole('button', { name: 'Venmo', exact: true })).toBeHidden();
+	await cart.getByRole('button', { name: 'More payment types' }).click();
+	await expect(cart.getByRole('button', { name: 'Venmo', exact: true })).toBeVisible();
+	await expect(cart.getByText('2 × Sl cookie')).toBeVisible();
+
+	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+	expect(fits, '/sell scrolls horizontally').toBe(true);
+	const tileBox = (await cookie.boundingBox())!;
+	expect(tileBox.height, 'product buttons are at least 72px tall').toBeGreaterThanOrEqual(72);
+	const small = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('.sell button, .sell a')]
+			.filter((el) => el.getClientRects().length > 0)
+			.filter((el) => el.getBoundingClientRect().height < 44)
+			.map((el) => el.textContent?.trim())
+	);
+	expect(small, 'controls under 44px').toEqual([]);
+	await expect(page.getByRole('banner')).toContainText('Selling');
+	await expect(page.getByRole('banner').getByText(/^Today: \d+ sales?$/)).toBeVisible();
+});

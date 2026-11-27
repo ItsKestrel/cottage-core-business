@@ -3,9 +3,70 @@ import { clearSessionCookie } from '../../lib/server/auth/cookies';
 import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
 import { formatMoney } from '../../lib/money';
-import { todaySummary } from '../../lib/server/selling/sales';
+import { ValidationError } from '../../lib/server/errors';
+import { eventsOn, taxFor } from '../../lib/server/events/events';
+import { listProducts } from '../../lib/server/products/products';
+import { stockByProduct } from '../../lib/server/products/stock';
+import {
+	getSale,
+	recordSale,
+	todaySummary,
+	voidSale,
+	type SaleInput
+} from '../../lib/server/selling/sales';
+import { listPaymentTypes, listSavedDiscounts } from '../../lib/server/selling/setup';
 import { getSettings } from '../../lib/server/settings';
-import type { Actions } from './$types';
+import { todayYmd } from '../../lib/dates';
+import type { Actions, PageServerLoad } from './$types';
+
+/** Undo is offered right after a sale; past this it is a void from the sales pages (Task 10). */
+const UNDO_WINDOW_MS = 5 * 60_000;
+
+/**
+ * The selling screen. Nothing here carries a cost: helpers use this screen, and the
+ * loader's JSON is checked against /cost|margin/i.
+ */
+export const load: PageServerLoad = () => {
+	const db = getDb();
+	const now = Date.now();
+	const s = getSettings(db);
+	const stock = stockByProduct(db);
+	const events = eventsOn(db, todayYmd(s?.timezone ?? 'UTC', new Date(now))).map((e) => ({
+		id: e.id,
+		name: e.name
+	}));
+	// One event today is the one; with none or several the sale is untagged for now.
+	const event = events.length === 1 ? events[0] : null;
+	return {
+		currency: s?.currency ?? 'USD',
+		products: listProducts(db)
+			.filter((p) => p.forSale)
+			.map((p) => ({
+				id: p.id,
+				name: p.name,
+				priceCents: p.priceCents,
+				fresh: stock.get(p.id)?.fresh ?? 0,
+				taxable: p.taxable
+			})),
+		paymentTypes: listPaymentTypes(db).map((p) => ({ id: p.id, label: p.label, isCash: p.isCash })),
+		savedDiscounts: listSavedDiscounts(db).map((d) => ({
+			id: d.id,
+			label: d.label,
+			kind: d.kind,
+			value: d.value
+		})),
+		tax: taxFor(db, event?.id ?? null),
+		events,
+		event,
+		todayCount: todaySummary(db, now).count
+	};
+};
+
+/** The sale's lines as the toast reads them: "2 Cookie, 1 Brownie". */
+const summaryOf = (lines: { qty: number; description: string }[]) =>
+	lines.map((l) => `${l.qty} ${l.description}`).join(', ');
+
+const firstMessage = (e: ValidationError) => Object.values(e.fields)[0] ?? 'Check the sale';
 
 export const actions: Actions = {
 	/**
@@ -34,6 +95,77 @@ export const actions: Actions = {
 				remaining: pinAttemptsRemaining(db, locals.session.id)
 			});
 		const currency = getSettings(db)?.currency ?? 'USD';
-		return { todayTotalText: formatMoney(todaySummary(db, now).totalCents, currency) };
+		return { todayTotalText: formatMoney(todaySummary(db, now).totalCents, currency, 'en-US') };
+	},
+
+	/**
+	 * Records the posted sale. The id comes from the client and is kept until this succeeds, so
+	 * a retry returns the stored sale without a second deduction. The server prices it again.
+	 */
+	sell: async ({ request, locals }) => {
+		if (!locals.session || !locals.user) redirect(303, '/login');
+		const raw = (await request.formData()).get('sale');
+		let body: Partial<SaleInput>;
+		try {
+			body = JSON.parse(typeof raw === 'string' ? raw : '');
+			if (!body || typeof body !== 'object') throw new SyntaxError('not an object');
+		} catch {
+			return fail(400, { sellMessage: 'Something went wrong - try again' });
+		}
+		// A broken or hostile client gets the same 400 as a bad sale, not a 500.
+		const lines: unknown[] = Array.isArray(body.lines) ? body.lines : [];
+		const shapeOk = lines.every(
+			(l) =>
+				!!l &&
+				typeof l === 'object' &&
+				(('productId' in l && typeof l.productId === 'string') ||
+					('description' in l && typeof l.description === 'string'))
+		);
+		if (!shapeOk) return fail(400, { sellMessage: 'Something went wrong - try again' });
+		const db = getDb();
+		try {
+			const sale = recordSale(db, {
+				id: typeof body.id === 'string' ? body.id : '',
+				occurredAt: Date.now(),
+				eventId: typeof body.eventId === 'string' ? body.eventId : null,
+				paymentTypeId: typeof body.paymentTypeId === 'string' ? body.paymentTypeId : '',
+				cashReceivedCents: body.cashReceivedCents ?? null,
+				saleDiscount: body.saleDiscount ?? null,
+				lines: lines as SaleInput['lines'],
+				userId: locals.user.id
+			});
+			const currency = getSettings(db)?.currency ?? 'USD';
+			return {
+				sale: {
+					id: sale.id,
+					totalCents: sale.totalCents,
+					totalText: formatMoney(sale.totalCents, currency, 'en-US'),
+					paymentLabel: sale.paymentLabel,
+					summary: summaryOf(sale.lines)
+				}
+			};
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { sellMessage: firstMessage(e) });
+			throw e;
+		}
+	},
+
+	/** Undo right after a sale: a void with the reason `Undone`. */
+	undo: async ({ request, locals }) => {
+		if (!locals.session || !locals.user) redirect(303, '/login');
+		const id = (await request.formData()).get('id');
+		const db = getDb();
+		const now = Date.now();
+		const sale = typeof id === 'string' ? getSale(db, id) : null;
+		if (!sale) return fail(400, { undoMessage: 'Sale not found' });
+		if (now - sale.createdAt > UNDO_WINDOW_MS)
+			return fail(400, { undoMessage: 'Too late to undo - it is over 5 minutes old' });
+		try {
+			voidSale(db, sale.id, 'Undone', now);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { undoMessage: firstMessage(e) });
+			throw e;
+		}
+		return { undone: sale.id };
 	}
 };

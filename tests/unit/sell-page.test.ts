@@ -1,0 +1,136 @@
+import type Database from 'better-sqlite3';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createOwner, getUser } from '../../src/lib/server/users';
+import { createProduct } from '../../src/lib/server/products/products';
+import { addStockByHand } from '../../src/lib/server/products/stock';
+import { createEvent } from '../../src/lib/server/events/events';
+import { listPaymentTypes, saveSavedDiscount } from '../../src/lib/server/selling/setup';
+import { getSale } from '../../src/lib/server/selling/sales';
+import { todayYmd } from '../../src/lib/dates';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions, load } from '../../src/routes/sell/+page.server';
+
+let ownerId: string;
+let cookie: string;
+let card: string;
+const raw = () => (db as unknown as { $client: Database.Database }).$client;
+const fresh = (id: string) =>
+	(raw().prepare('select fresh_qty f from products where id = ?').get(id) as { f: number }).f;
+
+beforeEach(async () => {
+	db = openDb(':memory:');
+	ownerId = (
+		await createOwner(db, {
+			username: 'quinn',
+			displayName: 'Quinn',
+			password: 'password123',
+			pin: '1234',
+			businessName: 'Quinn Bakes',
+			currency: 'USD',
+			timezone: 'UTC'
+		})
+	).id;
+	cookie = createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true }).id;
+	addStockByHand(db, {
+		productId: cookie,
+		qty: 10,
+		unitCostCents: 120,
+		frozen: false,
+		occurredAt: Date.now() - 60_000,
+		userId: null
+	});
+	card = listPaymentTypes(db).find((p) => p.label === 'Card')!.id;
+});
+
+const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling: true } });
+
+async function post(name: 'sell' | 'undo', fields: Record<string, string>) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+	const url = new URL(`http://localhost/sell?/${name}`);
+	return (await actions[name]({
+		request: new Request(url, { method: 'POST', body: fd }),
+		url,
+		locals: locals(),
+		cookies: { get: () => undefined, set: () => {}, delete: () => {} }
+	} as never)) as Record<string, unknown> & { status?: number; data?: Record<string, unknown> };
+}
+
+const sell = (id: string, qty = 2) =>
+	post('sell', {
+		sale: JSON.stringify({
+			id,
+			eventId: null,
+			paymentTypeId: card,
+			cashReceivedCents: null,
+			saleDiscount: null,
+			lines: [{ kind: 'product', productId: cookie, qty, discount: null }]
+		})
+	});
+
+describe('/sell page', () => {
+	it('load has no cost fields', async () => {
+		saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
+		createEvent(db, {
+			name: 'Fair',
+			date: todayYmd('UTC', new Date()),
+			boothFeeCents: 4000
+		});
+		const data = await load({ locals: locals(), cookies: { get: () => undefined } } as never);
+		const json = JSON.stringify(data);
+		expect(json).not.toMatch(/cost|margin/i);
+		expect(data).toMatchObject({
+			products: [{ id: cookie, name: 'Cookie', priceCents: 250, fresh: 10, taxable: true }],
+			events: [{ name: 'Fair' }],
+			event: { name: 'Fair' },
+			todayCount: 0,
+			tax: { mode: 'off' }
+		});
+		expect((data as { paymentTypes: unknown[] }).paymentTypes.length).toBeGreaterThan(0);
+		expect((data as { savedDiscounts: unknown[] }).savedDiscounts).toHaveLength(1);
+	});
+
+	it('sell records a sale and returns it', async () => {
+		const id = crypto.randomUUID();
+		const r = await sell(id);
+		expect(r).toMatchObject({
+			sale: { id, totalCents: 500, paymentLabel: 'Card', summary: '2 Cookie' }
+		});
+		expect(JSON.stringify(r)).not.toMatch(/cost|margin/i);
+		expect(getSale(db, id)?.createdBy).toBe(ownerId);
+		expect(fresh(cookie)).toBe(8);
+	});
+
+	it('sell with a repeated id returns the first sale', async () => {
+		const id = crypto.randomUUID();
+		await sell(id, 2);
+		const again = await sell(id, 5);
+		expect(again).toMatchObject({ sale: { id, totalCents: 500 } });
+		expect(fresh(cookie)).toBe(8);
+	});
+
+	it('sell refuses a sale it cannot use with a message', async () => {
+		const r = await post('sell', {
+			sale: JSON.stringify({ id: crypto.randomUUID(), paymentTypeId: card, lines: [] })
+		});
+		expect(r).toMatchObject({ status: 400, data: { sellMessage: 'Add something to the sale' } });
+		expect(await post('sell', { sale: 'not json' })).toMatchObject({ status: 400 });
+	});
+
+	it('undo voids the sale', async () => {
+		const id = crypto.randomUUID();
+		await sell(id);
+		expect(await post('undo', { id })).toMatchObject({ undone: id });
+		expect(getSale(db, id)).toMatchObject({ voidReason: 'Undone' });
+		expect(fresh(cookie)).toBe(10);
+		const loaded = await load({ locals: locals(), cookies: { get: () => undefined } } as never);
+		expect(loaded).toMatchObject({ todayCount: 0 });
+		expect(await post('undo', { id })).toMatchObject({ status: 400 });
+	});
+});

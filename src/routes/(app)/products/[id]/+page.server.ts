@@ -23,6 +23,8 @@ import {
 	thaw,
 	voidProductMovement
 } from '../../../../lib/server/products/stock';
+import { products } from '../../../../lib/server/db/schema';
+import { eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 
 const MOVE_LABEL = {
@@ -64,7 +66,12 @@ export const load: PageServerLoad = ({ params }) => {
 	// incomplete cost; a pack whose cost is partly known still flags when it is already too low.
 	const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
 	const lines = productLines(db, p.id);
+	// Set when a sale or write-off took stock below zero. Nothing clears it yet (backlog).
+	const needsCount =
+		db.select({ at: products.needsCountAt }).from(products).where(eq(products.id, p.id)).get()
+			?.at != null;
 	return {
+		needsCount,
 		product: {
 			id: p.id,
 			name: p.name,
