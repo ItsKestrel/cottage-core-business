@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import type { TodayEvent } from '../../lib/event-pick';
+	import { todaySales } from './estimate.svelte';
 	import { choose, currentEvent, loadPick } from './event.svelte';
 	import { sellMode } from './mode.svelte';
 	import type { LayoutProps } from './$types';
@@ -16,14 +17,15 @@
 					events: TodayEvent[];
 					today: string;
 					timezone: string;
-					todayCount?: number;
+					todayCount: number;
 				})
 			: null
 	);
 	onMount(loadPick);
 	// The event comes from this device's pick, so it works with no signal.
 	const ev = $derived(screen ? currentEvent(screen) : null);
-	const count = $derived(ev?.stale ? 0 : (screen?.todayCount ?? 0));
+	// Sales saved on this device count at once, before they reach the server.
+	const count = $derived(screen && ev ? todaySales(screen, ev.stale) : 0);
 
 	// Today's total, after an owner's PIN: shown for 60 s, or until the count changes (a sale
 	// or an Undo), and never kept anywhere.

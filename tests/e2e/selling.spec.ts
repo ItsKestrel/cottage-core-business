@@ -24,6 +24,8 @@ const cart = (page: Page) => page.getByRole('region', { name: 'This sale' });
 const pay = (page: Page, label: string) =>
 	cart(page).getByRole('button', { name: label, exact: true });
 const saleToast = (page: Page) => page.getByRole('status').filter({ hasText: /^Sold|undone/ });
+/** Everything this device saved has reached the server. */
+const synced = (page: Page) => expect(page.locator('.grid[data-pending="0"]')).toBeAttached();
 const todayCount = async (page: Page) =>
 	Number((await page.getByText(/^Today: \d+ sales?$/).textContent())!.match(/\d+/)![0]);
 
@@ -117,6 +119,7 @@ test('a sold-out product still sells and shows Needs a count on its product page
 	await pay(page, 'Card').click();
 	await expect(saleToast(page)).toContainText('Sold 1 Sl lemon bar · $3.00 · Card');
 	await expect(tile(page, 'Sl lemon bar')).toContainText('Sold out');
+	await synced(page);
 
 	await page.getByRole('link', { name: 'Exit' }).click();
 	await page.getByLabel('PIN').fill('1234');
@@ -127,29 +130,34 @@ test('a sold-out product still sells and shows Needs a count on its product page
 	await expect(page.getByText('Fresh -1 · Frozen 0')).toBeVisible();
 });
 
-test('the pay button is disabled while posting, and taps meanwhile are kept', async ({ page }) => {
+test('a sale shows its toast at once and reaches Sales', async ({ page }) => {
 	await openSelling(page);
+	// Hold the sync: paying must not wait on the network.
 	let release!: () => void;
 	const held = new Promise<void>((r) => (release = r));
-	const selling = (u: URL) => u.pathname === '/sell' && u.search.includes('/sell');
-	await page.route(selling, async (route) => {
-		if (route.request().method() !== 'POST') return route.continue();
+	const sync = (u: URL) => u.pathname === '/sell/sync';
+	await page.route(sync, async (route) => {
 		await held;
 		await route.continue();
 	});
-	await tile(page, 'Sl cookie').click();
-	await pay(page, 'Card').click();
-	await expect(pay(page, 'Card')).toBeDisabled();
-	await expect(pay(page, 'Cash')).toBeDisabled();
-	// The next customer's taps while the sale posts stay in the cart.
-	await tile(page, 'Sl cookie').click();
 	await tile(page, 'Sl brownie').click();
+	await tile(page, 'Sl brownie').click();
+	await tile(page, 'Sl brownie').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText('Sold 3 Sl brownie · $9.00 · Card');
+	await expect(cart(page)).not.toContainText('Sl brownie');
 	release();
-	await expect(saleToast(page)).toContainText('Sold 1 Sl cookie ·');
-	await expect(cart(page).getByText('1 × Sl cookie')).toBeVisible();
-	await expect(cart(page).getByText('1 × Sl brownie')).toBeVisible();
-	await expect(pay(page, 'Card')).toBeEnabled();
-	await page.unroute(selling);
+	await synced(page);
+	await page.unroute(sync);
+
+	await page.goto('/sell/exit');
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).not.toHaveURL(/\/sell/);
+	await page.goto('/sales');
+	await expect(
+		page.locator('a.card:not(.voided)').filter({ hasText: '3 x Sl brownie' }).first()
+	).toContainText('$9.00');
 });
 
 test("an owner's PIN shows today's total until the next sale", async ({ page }) => {
@@ -291,6 +299,7 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 	await tile(page, 'Sl count tart').click();
 	await pay(page, 'Card').click();
 	await expect(saleToast(page)).toContainText('Sold 2 Sl count tart');
+	await synced(page);
 	await page.getByRole('link', { name: 'Exit' }).click();
 	await page.getByLabel('PIN').fill('1234');
 	await page.getByRole('button', { name: 'Leave' }).click();
@@ -394,6 +403,7 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		await tile(page, 'Sl scone').click();
 		await pay(page, 'Card').click();
 		await expect(saleToast(page)).toContainText('Sold 1 Sl scone');
+		await synced(page);
 		// Leave Selling mode (its pages are all that opens inside it), then read the sale back.
 		await page.goto('/sell/exit');
 		await page.getByLabel('PIN').fill('1234');

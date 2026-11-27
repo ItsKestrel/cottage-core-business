@@ -18,6 +18,8 @@ const tile = (page: Page, name: string) =>
 const cart = (page: Page) => page.getByRole('region', { name: 'This sale' });
 const pay = (page: Page, label: string) =>
 	cart(page).getByRole('button', { name: label, exact: true });
+/** Everything this device saved has reached the server. */
+const synced = (page: Page) => expect(page.locator('.grid[data-pending="0"]')).toBeAttached();
 const saleToast = (page: Page) => page.getByRole('status').filter({ hasText: /^Sold|undone/ });
 
 const cents = (text: string) => Math.round(Number(text.replace(/[^0-9.-]/g, '')) * 100);
@@ -123,6 +125,8 @@ test('the whole selling day: cash, discount card, undo, sample, end of day, exit
 	await expect(cart(page).locator('.tot')).toContainText('$2.25');
 	await pay(page, 'Card').click();
 	await expect(saleToast(page)).toContainText('Sold 1 Sf cookie · $2.25 · Card');
+	// Synced first, so the Undo is a void that Sales shows.
+	await synced(page);
 	await saleToast(page).getByRole('button', { name: 'Undo' }).click();
 	await expect(saleToast(page)).toContainText('Sale undone');
 	await expect(tile(page, 'Sf cookie')).toContainText('18 left');
@@ -136,6 +140,8 @@ test('the whole selling day: cash, discount card, undo, sample, end of day, exit
 		'Gave away 1 Sf cookie'
 	);
 	await expect(tile(page, 'Sf cookie')).toContainText('17 left');
+	// End of day reads the server's stock.
+	await synced(page);
 
 	// End of day: freeze the rest.
 	await page.getByRole('link', { name: 'End of day' }).click();

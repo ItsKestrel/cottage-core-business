@@ -1,11 +1,22 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
-	import { onMount, tick } from 'svelte';
+	import { invalidate } from '$app/navigation';
+	import { onMount, tick, untrack } from 'svelte';
 	import { formatMoney } from '../../lib/money';
 	import { newId } from '../../lib/new-id';
+	import { pendingTaken } from '../../lib/offline/estimate';
+	import type { QueueEntry } from '../../lib/offline/queue';
+	import {
+		dropPending,
+		enqueue,
+		onSynced,
+		seller,
+		startSync
+	} from '../../lib/offline/seller.svelte';
+	import type { SyncOp } from '../../lib/sync-ops';
 	import { discountText, type DiscountValue } from '../../lib/discount-text';
 	import { priceSale, type MathLine } from '../../lib/sale-math';
 	import DiscountSheet from './DiscountSheet.svelte';
+	import { landed, shownEntries } from './estimate.svelte';
 	import { currentEvent, loadPick } from './event.svelte';
 	import { sellFlash } from './flash.svelte';
 	import { sellMode } from './mode.svelte';
@@ -42,7 +53,34 @@
 	onMount(() => {
 		hydrated = true;
 		loadPick();
+		// Task 7 moves this to the root layout. It is never stopped: the queue keeps draining.
+		startSync();
+		// Served from the service worker's cache, this brings in the newest cached data.
+		void invalidate('app:sell');
+		const off = onSynced(() => void invalidate('app:sell'));
+		return () => void off();
 	});
+
+	// ---- the device queue: stock and the count are estimates until the server has the ops ----
+	/** Ids Undo took off the queue before they were sent: they never happened. */
+	const dropped = new Set<string>();
+	let lastEntries: QueueEntry[] = [];
+	$effect.pre(() => {
+		const now = seller.entries;
+		const ids = new Set(now.map((e) => e.id));
+		const gone = lastEntries.filter(
+			(e) => e.state === 'pending' && !ids.has(e.id) && !dropped.has(e.id)
+		);
+		lastEntries = now;
+		if (gone.length) untrack(() => landed.entries.push(...gone));
+	});
+	// Fresh data shows everything that had landed.
+	$effect(() => {
+		void data;
+		untrack(() => (landed.entries = []));
+	});
+	const taken = $derived(pendingTaken(shownEntries()));
+	const waiting = $derived(seller.entries.filter((e) => e.state === 'pending').length);
 	// The event and tax come from this device's pick; cached data from another day has none.
 	const ev = $derived(currentEvent(data));
 	const event = $derived(ev.event);
@@ -138,90 +176,44 @@
 	// ---- Other ----
 	let otherOpen = $state(false);
 
-	// ---- paying ----
-	/** Kept from the first try until the post succeeds, so a retry can't record the sale twice. */
+	// ---- paying: saved on this device first, then synced; never waits on the network ----
+	/** Kept from the first try until it is saved, so a retry can't record the sale twice. */
 	let saleId: string | null = null;
-	let posting = $state(false);
+	let saving = $state(false);
 	let cashFor = $state<PayButton | null>(null);
-	let body: Record<string, unknown> | null = null;
-	/** What each line held when the sale went: taps made while it posts stay in the cart. */
-	let sent = new Map<string, number>();
-	let sellForm = $state<HTMLFormElement>();
 
 	function pay(p: PayButton) {
-		if (posting || lines.length === 0) return;
+		if (saving || lines.length === 0) return;
 		if (p.isCash) cashFor = p;
-		else send(p, null);
+		else void send(p, null);
 	}
 
-	// ---- Samples: a giveaway is its own post, with its own id ----
-	let giveId: string | null = null;
-	let giveBody: Record<string, unknown> | null = null;
-	let giveForm = $state<HTMLFormElement>();
+	/** The sale's lines as the toast reads them: "2 Cookie, 1 Brownie". */
+	const summaryOf = (ls: Line[]) =>
+		ls.map((l) => (l.kind === 'product' ? `${l.qty} ${l.name}` : `1 ${l.description}`)).join(', ');
 
-	function give() {
-		if (posting || lines.length === 0) return;
-		const products = lines.filter((l) => l.kind === 'product');
-		if (products.length < lines.length)
-			show({ text: 'Other amounts are not given away - they were left out', tone: 'warning' });
-		if (products.length === 0) return;
-		giveId ??= newId();
-		sent = new Map(lines.map((l) => [l.key, l.kind === 'product' ? l.qty : 1]));
-		giveBody = {
-			id: giveId,
-			eventId: event?.id ?? null,
-			lines: products.map((l) => ({ productId: l.productId, qty: l.qty }))
-		};
-		giveForm?.requestSubmit();
-	}
-
-	const submitGive: SubmitFunction = ({ formData, cancel }) => {
-		if (!giveBody || posting) return cancel();
-		formData.set('giveaway', JSON.stringify(giveBody));
-		posting = true;
-		const what = lines
-			.filter((l) => l.kind === 'product')
-			.map((l) => `${l.qty} ${l.name}`)
-			.join(', ');
-		return async ({ result, update }) => {
-			try {
-				if (result.type === 'success') {
-					lines = lines.flatMap((l) => {
-						const q = sent.get(l.key);
-						if (q === undefined || l.kind !== 'product') return [l];
-						return l.qty > q ? [{ ...l, qty: l.qty - q }] : [];
-					});
-					giveId = null;
-					const ids = Array.isArray(result.data?.ids) ? (result.data.ids as string[]) : [];
-					show({ text: `Gave away ${what}`, giveIds: ids.length ? ids : undefined, tone: 'info' });
-					await update({ reset: false });
-				} else if (result.type === 'failure') {
-					show({
-						text: String(result.data?.sellMessage ?? 'Not saved - try again'),
-						tone: 'warning'
-					});
-				} else if (result.type === 'error') {
-					show({ text: 'Not saved - check the connection and try again', tone: 'warning' });
-				} else await update();
-			} finally {
-				posting = false;
-				giveBody = null;
-			}
-		};
-	};
-
-	function send(p: PayButton, cashReceivedCents: number | null) {
-		saleId ??= newId();
-		sent = new Map(lines.map((l) => [l.key, l.kind === 'product' ? l.qty : 1]));
-		body = {
-			id: saleId,
+	async function send(p: PayButton, cashReceivedCents: number | null) {
+		if (saving || lines.length === 0) return;
+		const id = (saleId ??= newId());
+		const op: SyncOp = {
+			kind: 'sale',
+			id,
+			occurredAt: Date.now(),
 			eventId: event?.id ?? null,
 			paymentTypeId: p.id,
 			cashReceivedCents,
 			saleDiscount,
+			tax,
 			lines: lines.map((l) =>
 				l.kind === 'product'
-					? { kind: 'product', productId: l.productId, qty: l.qty, discount: l.discount }
+					? {
+							kind: 'product',
+							productId: l.productId,
+							qty: l.qty,
+							listPriceCents: l.priceCents,
+							taxable: l.taxable,
+							discount: l.discount
+						}
 					: {
 							kind: 'other',
 							description: l.description,
@@ -231,56 +223,60 @@
 						}
 			)
 		};
-		sellForm?.requestSubmit();
+		const text = `Sold ${summaryOf(lines)} · ${money(priced.totalCents)} · ${p.label}`;
+		saving = true;
+		try {
+			await enqueue($state.snapshot(op) as SyncOp);
+		} catch {
+			// Storage refused: the cart and its id stay, so paying again retries the same sale.
+			cashFor = null;
+			show({ text: 'Not saved on this device - try again', tone: 'warning' });
+			return;
+		} finally {
+			saving = false;
+		}
+		lines = [];
+		saleId = null;
+		saleDiscount = null;
+		cashFor = null;
+		show({ text, saleId: id, tone: 'info' });
 	}
 
-	const submitSale: SubmitFunction = ({ formData, cancel }) => {
-		if (!body || posting) return cancel();
-		formData.set('sale', JSON.stringify(body));
-		posting = true;
-		return async ({ result, update }) => {
-			try {
-				if (result.type === 'success' && result.data?.sale) {
-					const s = result.data.sale as {
-						id: string;
-						totalText: string;
-						paymentLabel: string;
-						summary: string;
-					};
-					lines = lines.flatMap((l) => {
-						const q = sent.get(l.key);
-						if (q === undefined) return [l];
-						return l.kind === 'product' && l.qty > q ? [{ ...l, qty: l.qty - q }] : [];
-					});
-					saleId = null;
-					saleDiscount = null;
-					cashFor = null;
-					show({
-						text: `Sold ${s.summary} · ${s.totalText} · ${s.paymentLabel}`,
-						saleId: s.id,
-						tone: 'info'
-					});
-					await update({ reset: false });
-				} else if (result.type === 'failure') {
-					cashFor = null;
-					show({
-						text: String(result.data?.sellMessage ?? 'Not saved - try again'),
-						tone: 'warning'
-					});
-				} else if (result.type === 'error') {
-					// Keep the cart and its id: tapping pay again retries the same sale.
-					cashFor = null;
-					show({ text: 'Not saved - check the connection and try again', tone: 'warning' });
-				} else await update();
-			} finally {
-				posting = false;
-				body = null;
-			}
+	// ---- Samples: a giveaway is its own op, with its own id ----
+	let giveId: string | null = null;
+
+	async function give() {
+		if (saving || lines.length === 0) return;
+		const products = lines.filter((l) => l.kind === 'product');
+		if (products.length < lines.length)
+			show({ text: 'Other amounts are not given away - they were left out', tone: 'warning' });
+		if (products.length === 0) return;
+		const id = (giveId ??= newId());
+		const op: SyncOp = {
+			kind: 'giveaway',
+			id,
+			occurredAt: Date.now(),
+			eventId: event?.id ?? null,
+			lines: products.map((l) => ({ productId: l.productId, qty: l.qty }))
 		};
-	};
+		const what = summaryOf(products);
+		saving = true;
+		try {
+			await enqueue($state.snapshot(op) as SyncOp);
+		} catch {
+			show({ text: 'Not saved on this device - try again', tone: 'warning' });
+			return;
+		} finally {
+			saving = false;
+		}
+		// Other amounts were never given away: they stay in the cart.
+		lines = lines.filter((l) => l.kind !== 'product');
+		giveId = null;
+		show({ text: `Gave away ${what}`, giveawayId: id, tone: 'info' });
+	}
 
 	// ---- the toast: a sale or a giveaway with Undo for 8 s, or a message ----
-	type Notice = { text: string; saleId?: string; giveIds?: string[]; tone: 'info' | 'warning' };
+	type Notice = { text: string; saleId?: string; giveawayId?: string; tone: 'info' | 'warning' };
 	let notice = $state<(Notice & { n: number }) | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 	let noticeSeq = 0;
@@ -293,30 +289,37 @@
 				() => {
 					if (notice?.n === id) notice = null;
 				},
-				n.saleId || n.giveIds ? 8000 : 5000
+				n.saleId || n.giveawayId ? 8000 : 5000
 			);
 	}
 	$effect(() => () => clearTimeout(noticeTimer));
 
+	/**
+	 * Undo takes a sale or giveaway off the queue if it hasn't been sent; otherwise it queues an
+	 * undo, which the server may refuse once the undo window has passed.
+	 */
 	let undoing = $state(false);
-	const submitUndo: SubmitFunction = () => {
+	async function undo(n: Notice) {
+		const target = n.saleId ?? n.giveawayId;
+		if (undoing || !target) return;
 		undoing = true;
-		return async ({ result, update }) => {
-			try {
-				if (result.type === 'success') {
-					const gift = typeof result.data?.undoneGiveaway === 'number';
-					show({ text: gift ? 'Giveaway undone' : 'Sale undone', tone: 'info' });
-					await update({ reset: false });
-				} else if (result.type === 'failure')
-					show({ text: String(result.data?.undoMessage ?? 'Not undone'), tone: 'warning' });
-				else if (result.type === 'error')
-					show({ text: 'Not undone - check the connection and try again', tone: 'warning' });
-				else await update();
-			} finally {
-				undoing = false;
+		try {
+			dropped.add(target);
+			if (!(await dropPending(target))) {
+				dropped.delete(target);
+				await enqueue(
+					n.saleId
+						? { kind: 'undo', id: newId(), saleId: n.saleId }
+						: { kind: 'undoGiveaway', id: newId(), giveawayId: target }
+				);
 			}
-		};
-	};
+			show({ text: n.saleId ? 'Sale undone' : 'Giveaway undone', tone: 'info' });
+		} catch {
+			show({ text: 'Not undone on this device - try again', tone: 'warning' });
+		} finally {
+			undoing = false;
+		}
+	}
 
 	// A note from another /sell page, such as Saved leftovers.
 	$effect(() => {
@@ -337,20 +340,22 @@
 <svelte:head><title>Selling</title></svelte:head>
 
 <div class="screen" style:--side-h="{sideHeight}px">
-	<div class="grid" class:samples data-hydrated={hydrated ? 'true' : undefined}>
+	<div
+		class="grid"
+		class:samples
+		data-hydrated={hydrated ? 'true' : undefined}
+		data-pending={hydrated ? waiting : undefined}
+	>
 		{#each data.products as p (p.id)}
 			{@const n = inCart.get(p.id) ?? 0}
+			{@const fresh = p.fresh - (taken.get(p.id) ?? 0)}
 			{@const left =
-				p.fresh > 0
-					? `${p.fresh} left`
-					: p.frozen > 0
-						? `Sold out · ${p.frozen} frozen`
-						: 'Sold out'}
+				fresh > 0 ? `${fresh} left` : p.frozen > 0 ? `Sold out · ${p.frozen} frozen` : 'Sold out'}
 			<button
 				type="button"
 				class="it"
-				class:low={p.fresh > 0 && p.fresh <= 3}
-				class:out={p.fresh <= 0}
+				class:low={fresh > 0 && fresh <= 3}
+				class:out={fresh <= 0}
 				aria-label="{p.name}, {money(p.priceCents)}, {left}{n ? `, ${n} in this sale` : ''}"
 				onclick={() => addProduct(p)}
 			>
@@ -373,16 +378,9 @@
 			{#if notice}
 				<div class="notice" class:warning={notice.tone === 'warning'} role="status">
 					<span class="msg">{notice.text}</span>
-					{#if notice.saleId}
-						<form method="post" action="?/undo" use:enhance={submitUndo}>
-							<input type="hidden" name="id" value={notice.saleId} />
-							<button type="submit" disabled={undoing}>Undo</button>
-						</form>
-					{:else if notice.giveIds}
-						<form method="post" action="?/undoGiveaway" use:enhance={submitUndo}>
-							{#each notice.giveIds as id (id)}<input type="hidden" name="id" value={id} />{/each}
-							<button type="submit" disabled={undoing}>Undo</button>
-						</form>
+					{#if notice.saleId || notice.giveawayId}
+						{@const n = notice}
+						<button type="button" disabled={undoing} onclick={() => undo(n)}>Undo</button>
 					{:else if notice.tone === 'warning'}
 						<button type="button" onclick={() => (notice = null)}>Dismiss</button>
 					{/if}
@@ -395,7 +393,7 @@
 			totalText={money(priced.totalCents)}
 			{taxText}
 			paymentTypes={data.paymentTypes}
-			{posting}
+			posting={saving}
 			{samples}
 			saleDiscount={saleDiscountRow}
 			onpay={pay}
@@ -405,14 +403,6 @@
 		/>
 	</div>
 </div>
-
-<!-- The sale goes as JSON; the buttons above fill it in and submit this form. -->
-<form bind:this={sellForm} method="post" action="?/sell" use:enhance={submitSale} hidden>
-	<input type="hidden" name="sale" value="" />
-</form>
-<form bind:this={giveForm} method="post" action="?/giveaway" use:enhance={submitGive} hidden>
-	<input type="hidden" name="giveaway" value="" />
-</form>
 
 {#if openLine}
 	{@const l = openLine}
@@ -488,9 +478,9 @@
 	<CashSheet
 		totalCents={priced.totalCents}
 		currency={data.currency}
-		{posting}
+		posting={saving}
 		onclose={() => (cashFor = null)}
-		ondone={(received) => send(c, received)}
+		ondone={(received) => void send(c, received)}
 	/>
 {/if}
 
@@ -610,9 +600,6 @@
 		color: var(--text);
 		border: 1px solid var(--warn);
 		border-left-width: 4px;
-	}
-	.notice form {
-		margin: 0;
 	}
 	.notice button {
 		flex-shrink: 0;
