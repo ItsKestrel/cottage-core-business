@@ -30,14 +30,14 @@ describe('syncOnce', () => {
 	it('ok results delete entries', async () => {
 		const store = await seeded('a', 'b');
 		const out = await syncOnce(store, withStatus('ok'));
-		expect(out).toEqual({ kind: 'ok', synced: 2, rejected: 0 });
+		expect(out).toMatchObject({ kind: 'ok', synced: 2, rejected: 0 });
 		expect(await store.all()).toEqual([]);
 	});
 
 	it('rejected entries are kept with their message and not sent again', async () => {
 		const store = await seeded('a');
 		const out = await syncOnce(store, withStatus('rejected'));
-		expect(out).toEqual({ kind: 'ok', synced: 0, rejected: 1 });
+		expect(out).toMatchObject({ kind: 'ok', synced: 0, rejected: 1 });
 		const [e] = await store.all();
 		expect(e.state).toBe('rejected');
 		expect(e.message).toBe('why');
@@ -62,7 +62,7 @@ describe('syncOnce', () => {
 		const out = await syncOnce(store, async () => {
 			throw new TypeError('Failed to fetch');
 		});
-		expect(out).toEqual({ kind: 'offline' });
+		expect(out).toMatchObject({ kind: 'offline' });
 		expect(await store.all()).toHaveLength(1);
 	});
 
@@ -72,13 +72,13 @@ describe('syncOnce', () => {
 			store,
 			async () => ({ type: 'opaqueredirect', status: 0 }) as Response
 		);
-		expect(out).toEqual({ kind: 'signed-out' });
+		expect(out).toMatchObject({ kind: 'signed-out' });
 		expect(await store.all()).toHaveLength(1);
 	});
 
 	it('a 401 is signed-out', async () => {
 		const store = await seeded('a');
-		expect(await syncOnce(store, async () => new Response(null, { status: 401 }))).toEqual({
+		expect(await syncOnce(store, async () => new Response(null, { status: 401 }))).toMatchObject({
 			kind: 'signed-out'
 		});
 	});
@@ -86,7 +86,7 @@ describe('syncOnce', () => {
 	it('a 500 is server-error and keeps everything', async () => {
 		const store = await seeded('a');
 		const out = await syncOnce(store, async () => new Response(null, { status: 500 }));
-		expect(out).toEqual({ kind: 'server-error' });
+		expect(out).toMatchObject({ kind: 'server-error' });
 		expect(await store.all()).toHaveLength(1);
 	});
 
@@ -99,5 +99,40 @@ describe('syncOnce', () => {
 		});
 		expect(sizes).toEqual([50, 50, 20]);
 		expect(await store.all()).toEqual([]);
+	});
+
+	it('an empty queue posts nothing', async () => {
+		const out = await syncOnce(memoryStore(), async () => {
+			throw new Error('should not post');
+		});
+		expect(out).toMatchObject({ kind: 'ok', synced: 0, posted: 0 });
+	});
+
+	it('earlier batches are reported when a later batch fails', async () => {
+		const store = await seeded(...Array.from({ length: 60 }, (_, i) => `e${i}`));
+		let n = 0;
+		const out = await syncOnce(store, async (ops) => {
+			if (n++ === 0) return withStatus('ok')(ops);
+			throw new TypeError('Failed to fetch');
+		});
+		expect(out).toMatchObject({ kind: 'offline', synced: 50, posted: 50 });
+		expect(await store.all()).toHaveLength(10);
+	});
+
+	it('an entry dropped while its post is in flight is not resurrected', async () => {
+		const store = await seeded('a');
+		const inFlight = new Set<string>();
+		const out = await syncOnce(
+			store,
+			async (ops) => {
+				expect(inFlight.has('a')).toBe(true);
+				await store.delete('a');
+				return withStatus('retry')(ops);
+			},
+			inFlight
+		);
+		expect(out).toMatchObject({ kind: 'ok', synced: 0 });
+		expect(await store.all()).toEqual([]);
+		expect(inFlight.size).toBe(0);
 	});
 });
