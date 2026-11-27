@@ -9,7 +9,7 @@
 	import { checkConnection, enqueue, seller, syncNow } from '../../lib/offline/seller.svelte';
 	import type { TaxSetup } from '../../lib/sale-math';
 	import { shownEntries, todaySales } from './estimate.svelte';
-	import { choose, currentEvent, loadPick } from './event.svelte';
+	import { choose, currentEvent, loadPick, rememberStarted } from './event.svelte';
 	import { sellMode } from './mode.svelte';
 	import SyncPill from './SyncPill.svelte';
 	import SyncSheet from './SyncSheet.svelte';
@@ -94,6 +94,7 @@
 		chooserOpen = false;
 		naming = false;
 		newName = '';
+		startError = false;
 	}
 
 	// New event: saved on this device like a sale and synced when there is a signal, so it works
@@ -101,8 +102,11 @@
 	let naming = $state(false);
 	let newName = $state('');
 	let starting = $state(false);
+	/** The device couldn't keep the event (storage blocked or full): say so, offer the list. */
+	let startError = $state(false);
 	let nameInput = $state<HTMLInputElement>();
 	async function openNaming() {
+		startError = false;
 		naming = true;
 		await tick();
 		nameInput?.focus();
@@ -117,7 +121,15 @@
 			// The device's business day, which the pick is checked against.
 			const day = todayYmd(screen.timezone, new Date());
 			// Queued before any sale for it, so the server makes it first.
-			await enqueue({ kind: 'event', id, name, date: day, createdAt: Date.now() });
+			try {
+				await enqueue({ kind: 'event', id, name, date: day, createdAt: Date.now() });
+			} catch {
+				startError = true;
+				naming = false;
+				return;
+			}
+			// Kept apart from the queue, so the pick holds even if the data after sync is older.
+			rememberStarted({ day, id, name });
 			choose(id, day);
 			closeChooser();
 			void syncNow();
@@ -245,6 +257,7 @@
 					</div>
 				</form>
 			{:else}
+				{#if startError}<p role="alert">Couldn't save the event on this device</p>{/if}
 				<div class="choices">
 					{#each ev?.events ?? [] as e (e.id)}
 						<button type="button" onclick={() => pick(e.id)}>{e.name}</button>

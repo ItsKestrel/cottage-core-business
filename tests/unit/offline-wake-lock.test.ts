@@ -1,9 +1,19 @@
 import { keepAwake } from '../../src/lib/offline/wake-lock';
 
 function fakes(visible = true) {
-	const sentinels: { release: ReturnType<typeof vi.fn> }[] = [];
+	type Fake = {
+		release: ReturnType<typeof vi.fn<() => Promise<void>>>;
+		addEventListener: (t: 'release', fn: () => void) => void;
+		fire: () => void;
+	};
+	const sentinels: Fake[] = [];
 	const request = vi.fn(async () => {
-		const s = { release: vi.fn(async () => {}) };
+		let onRelease: (() => void) | undefined;
+		const s: Fake = {
+			release: vi.fn(async () => {}),
+			addEventListener: (_t, fn) => (onRelease = fn),
+			fire: () => onRelease?.()
+		};
 		sentinels.push(s);
 		return s;
 	});
@@ -67,6 +77,25 @@ describe('keepAwake', () => {
 		stop();
 		await flush();
 		expect(f.sentinels[0].release).toHaveBeenCalledTimes(1);
+	});
+	it('after the browser releases the lock itself, the next visible event requests again', async () => {
+		const f = fakes();
+		keepAwake(f.nav, f.doc);
+		await flush();
+		f.sentinels[0].fire();
+		f.change('visible');
+		await flush();
+		expect(f.request).toHaveBeenCalledTimes(2);
+	});
+	it('a lock granted after the page was hidden is released, and asked again once visible', async () => {
+		const f = fakes();
+		keepAwake(f.nav, f.doc);
+		f.doc.visibilityState = 'hidden';
+		await flush();
+		expect(f.sentinels[0].release).toHaveBeenCalledTimes(1);
+		f.change('visible');
+		await flush();
+		expect(f.request).toHaveBeenCalledTimes(2);
 	});
 	it('does nothing without wakeLock', () => {
 		const f = fakes();

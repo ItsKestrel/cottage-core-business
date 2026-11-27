@@ -1,6 +1,9 @@
 /** Keeps the screen awake while the page is visible. Does nothing where the API is missing. */
 
-type Sentinel = { release(): Promise<void> };
+type Sentinel = {
+	release(): Promise<void>;
+	addEventListener?(type: 'release', fn: () => void): void;
+};
 type WakeNav = { wakeLock?: { request(type: 'screen'): Promise<Sentinel> } };
 type WakeDoc = {
 	visibilityState: string;
@@ -24,9 +27,17 @@ export function keepAwake(
 		lock.request('screen').then(
 			(sentinel) => {
 				asking = false;
-				// Cleaned up while the request was in flight: don't leak the lock.
-				if (stopped) void sentinel.release().catch(() => {});
-				else held = sentinel;
+				// Cleaned up, or hidden, while the request was in flight: don't keep that lock. A
+				// hidden page asks again when it is visible.
+				if (stopped || doc.visibilityState !== 'visible') {
+					void sentinel.release().catch(() => {});
+					return;
+				}
+				held = sentinel;
+				// The browser may release it itself (battery saver): ask again on the next visible.
+				sentinel.addEventListener?.('release', () => {
+					if (held === sentinel) held = undefined;
+				});
 			},
 			() => {
 				asking = false;

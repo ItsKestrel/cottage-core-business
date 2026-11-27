@@ -5,6 +5,24 @@ import type { QueueEntry } from '../../lib/offline/queue';
 import type { TaxSetup } from '../../lib/sale-math';
 
 const KEY = 'sell-event';
+const STARTED_KEY = 'sell-started';
+
+/** An event started on this device: kept apart from the queue, so it outlives its op. */
+export type StartedEvent = { day: string; id: string; name: string };
+
+function storedStarted(): StartedEvent[] {
+	try {
+		if (typeof localStorage === 'undefined') return [];
+		const v = JSON.parse(localStorage.getItem(STARTED_KEY) ?? '[]');
+		if (!Array.isArray(v)) return [];
+		return v.filter(
+			(e): e is StartedEvent =>
+				!!e && typeof e.day === 'string' && typeof e.id === 'string' && typeof e.name === 'string'
+		);
+	} catch {
+		return [];
+	}
+}
 
 /** Read on the device only (never during SSR), and only when it has the shape we wrote. */
 export function storedPick(): StoredPick | null {
@@ -18,15 +36,35 @@ export function storedPick(): StoredPick | null {
 }
 
 /** The device's pick, shared by the top bar and the selling screen. Filled on the device only. */
-export const sellEvent = $state<{ pick: StoredPick | null; ready: boolean }>({
+export const sellEvent = $state<{
+	pick: StoredPick | null;
+	started: StartedEvent[];
+	ready: boolean;
+}>({
 	pick: null,
+	started: [],
 	ready: false
 });
 
 /** Reads what was saved on this device; call from onMount. */
 export function loadPick() {
 	sellEvent.pick = storedPick();
+	// Other days' started events are ignored by currentEvent and pruned by the next one started.
+	sellEvent.started = storedStarted();
 	sellEvent.ready = true;
+}
+
+/**
+ * Remembers an event started here for its day. The data that reloads after it syncs may be an
+ * older cached copy without it, and by then its op has left the queue: this keeps the pick.
+ */
+export function rememberStarted(e: StartedEvent) {
+	sellEvent.started = [...sellEvent.started.filter((s) => s.day === e.day), e];
+	try {
+		localStorage.setItem(STARTED_KEY, JSON.stringify(sellEvent.started));
+	} catch {
+		/* blocked storage: it holds until the page is closed */
+	}
 }
 
 /**
@@ -48,6 +86,11 @@ export function currentEvent(
 		if (seen.has(e.id)) continue;
 		seen.add(e.id);
 		events.push(e);
+	}
+	for (const e of sellEvent.started) {
+		if (e.day !== deviceToday || seen.has(e.id)) continue;
+		seen.add(e.id);
+		events.push({ id: e.id, name: e.name, tax: d.defaultTax });
 	}
 	const { event, needsChoice } = pickEvent(events, sellEvent.pick, deviceToday);
 	return { events, event, needsChoice: needsChoice && sellEvent.ready, stale };

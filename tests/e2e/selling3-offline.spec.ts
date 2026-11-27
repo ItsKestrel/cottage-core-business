@@ -255,6 +255,29 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 		await page.goto('/sell');
 		await hydrated(page);
 		await synced(page);
+
+		// Storage that refuses the event says so, and No event is still there to tap.
+		await page.evaluate(() => {
+			const w = window as unknown as { realPut: unknown };
+			w.realPut = IDBObjectStore.prototype.put;
+			IDBObjectStore.prototype.put = () => {
+				throw new DOMException('full', 'QuotaExceededError');
+			};
+		});
+		await pill(page, 'No event').click();
+		await page.getByRole('button', { name: 'New event' }).click();
+		await page.getByLabel('Event name').fill('Broken');
+		await page.getByRole('button', { name: 'Start event' }).click();
+		const chooser = page.getByRole('dialog', { name: 'Which event?' });
+		await expect(chooser.getByRole('alert')).toHaveText("Couldn't save the event on this device");
+		await chooser.getByRole('button', { name: 'No event' }).click();
+		await expect(chooser).toBeHidden();
+		await expect(pill(page, 'No event')).toBeVisible();
+		await page.evaluate(() => {
+			const w = window as unknown as { realPut: typeof IDBObjectStore.prototype.put };
+			IDBObjectStore.prototype.put = w.realPut;
+		});
+
 		await context.setOffline(true);
 		await expect(pill(page, 'Offline')).toBeVisible();
 

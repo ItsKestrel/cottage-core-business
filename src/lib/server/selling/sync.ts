@@ -47,7 +47,12 @@ function apply(db: AppDb, op: SyncOp, ctx: { userId: string; now: number }): voi
 		case 'event':
 			// A retry of an event already made. Two devices' events of the same name stay two.
 			if (getEvent(db, op.id)) return;
-			createEvent(db, { name: op.name, date: op.date }, { id: op.id, now: op.createdAt });
+			// The device's clock may run ahead: never later than the server's now.
+			createEvent(
+				db,
+				{ name: op.name, date: op.date },
+				{ id: op.id, now: Math.min(op.createdAt, ctx.now) }
+			);
 			return;
 	}
 }

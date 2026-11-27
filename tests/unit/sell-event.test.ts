@@ -1,5 +1,11 @@
 import { afterEach, beforeEach } from 'vitest';
-import { currentEvent, sellEvent, storedPick } from '../../src/routes/sell/event.svelte';
+import {
+	currentEvent,
+	loadPick,
+	rememberStarted,
+	sellEvent,
+	storedPick
+} from '../../src/routes/sell/event.svelte';
 import { todayYmd } from '../../src/lib/dates';
 import type { QueueEntry } from '../../src/lib/offline/queue';
 
@@ -13,6 +19,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW);
 	sellEvent.pick = null;
+	sellEvent.started = [];
 	sellEvent.ready = true;
 });
 afterEach(() => {
@@ -74,6 +81,66 @@ describe('currentEvent with events started on this device', () => {
 	});
 	it('an event op dated another day does not appear', () => {
 		expect(currentEvent(d([]), [entry('2026-11-26')]).events).toEqual([]);
+	});
+});
+
+describe('events started on this device, kept apart from the queue', () => {
+	const d = (events: (typeof a)[]) => ({ events, today, timezone: 'UTC', defaultTax: tax });
+	const pop = { id: 'p', name: 'Pop-up', tax };
+
+	it('a pick of one that left the queue before the data showed it still holds', () => {
+		sellEvent.pick = { day: today, id: 'p' };
+		sellEvent.started = [{ day: today, id: 'p', name: 'Pop-up' }];
+		const r = currentEvent(d([a]), []);
+		expect(r.events).toEqual([a, pop]);
+		expect(r.event).toEqual(pop);
+	});
+	it('once loaded it appears once', () => {
+		sellEvent.started = [{ day: today, id: 'p', name: 'Pop-up' }];
+		expect(currentEvent(d([pop]), []).events).toEqual([pop]);
+	});
+	it('a record from another day is ignored', () => {
+		sellEvent.pick = { day: today, id: 'p' };
+		sellEvent.started = [{ day: '2026-11-26', id: 'p', name: 'Pop-up' }];
+		expect(currentEvent(d([a]), [])).toMatchObject({ events: [a], event: a });
+	});
+	it('is saved on the device, read back, and other days are pruned', () => {
+		const saved = new Map<string, string>();
+		saved.set(
+			'sell-started',
+			JSON.stringify([
+				{ day: '2026-11-26', id: 'old', name: 'Old' },
+				{ day: today, id: 'q', name: 'Q' },
+				{ day: 5, id: 'bad' }
+			])
+		);
+		vi.stubGlobal('localStorage', {
+			getItem: (k: string) => saved.get(k) ?? null,
+			setItem: (k: string, v: string) => saved.set(k, v)
+		});
+		loadPick();
+		expect(sellEvent.started).toEqual([
+			{ day: '2026-11-26', id: 'old', name: 'Old' },
+			{ day: today, id: 'q', name: 'Q' }
+		]);
+		rememberStarted({ day: today, id: 'p', name: 'Pop-up' });
+		expect(JSON.parse(saved.get('sell-started')!)).toEqual([
+			{ day: today, id: 'q', name: 'Q' },
+			{ day: today, id: 'p', name: 'Pop-up' }
+		]);
+	});
+	it('blocked storage still keeps it for now', () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => {
+				throw new Error('blocked');
+			},
+			setItem: () => {
+				throw new Error('blocked');
+			}
+		});
+		loadPick();
+		rememberStarted({ day: today, id: 'p', name: 'Pop-up' });
+		expect(sellEvent.started).toEqual([{ day: today, id: 'p', name: 'Pop-up' }]);
 	});
 });
 

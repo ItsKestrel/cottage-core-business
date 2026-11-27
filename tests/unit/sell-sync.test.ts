@@ -313,6 +313,12 @@ describe('event ops', () => {
 		expect(e).toMatchObject({ name: 'Farmers market', date: '2026-11-27', taxRateBps: null });
 	});
 
+	it('a createdAt in the future is stored as now at the latest', () => {
+		const now = Date.now();
+		applyOps(db, [eventOp({ createdAt: now + 86_400_000 })], { userId: ownerId, now });
+		expect(getEvent(db, 'e1')!.createdAt).toBeLessThanOrEqual(now);
+	});
+
 	it('the same op again is ok and still makes one event', () => {
 		applyOps(db, [eventOp()], ctx());
 		expect(applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
