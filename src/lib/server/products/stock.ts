@@ -3,8 +3,9 @@ import type { AppDb } from '../db';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
 
+/** `count` is a stock count: it moves stock to what was counted and never joins the average. */
 export type ProductMovementType =
-	'opening' | 'pack' | 'freeze' | 'thaw' | 'sale' | 'write_off' | 'purchase';
+	'opening' | 'pack' | 'freeze' | 'thaw' | 'sale' | 'write_off' | 'purchase' | 'count';
 
 export type ProductEntry = {
 	id: string;
@@ -185,6 +186,49 @@ export function addStockByHand(
 	);
 }
 
+/**
+ * A stock count: fresh and frozen become what was counted, by a row holding the difference with
+ * no cost, so the average is unchanged. Clears Needs a count. A count that matches writes no row.
+ */
+export function recordCount(
+	db: AppDb,
+	input: {
+		productId: string;
+		fresh: number;
+		frozen: number;
+		occurredAt: number;
+		userId: string | null;
+	}
+): void {
+	const errors: Record<string, string> = {};
+	const COUNT_ERROR = 'Enter a whole number of 0 or more';
+	if (!isCount(input.fresh, 0)) errors.fresh = COUNT_ERROR;
+	if (!isCount(input.frozen, 0)) errors.frozen = COUNT_ERROR;
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const p = t
+			.select({ fresh: products.freshQty, frozen: products.frozenQty })
+			.from(products)
+			.where(eq(products.id, input.productId))
+			.get();
+		if (!p) throw new ValidationError({ product: 'Product not found' });
+		const freshDelta = input.fresh - p.fresh;
+		const frozenDelta = input.frozen - p.frozen;
+		if (freshDelta !== 0 || frozenDelta !== 0)
+			insertRow(t, {
+				productId: input.productId,
+				type: 'count',
+				freshDelta,
+				frozenDelta,
+				unitCostCents: null,
+				occurredAt: input.occurredAt,
+				userId: input.userId
+			});
+		t.update(products).set({ needsCountAt: null }).where(eq(products.id, input.productId)).run();
+	});
+}
+
 type MoveInput = { productId: string; qty: number; occurredAt: number; userId: string | null };
 
 function move(db: AppDb, input: MoveInput, sign: 1 | -1): void {
@@ -337,7 +381,7 @@ export function voidProductMovementsForPack(
 	voidProductMovementsFor(db, 'pack', [packId], reason, now);
 }
 
-/** Voids a hand-recorded row (opening, freeze or thaw) with a reason; pack rows go with their pack. */
+/** Voids a hand-recorded row (opening, freeze, thaw or count) with a reason; pack rows go with their pack. */
 export function voidProductMovement(
 	db: AppDb,
 	id: string,

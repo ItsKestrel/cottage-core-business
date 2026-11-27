@@ -214,12 +214,47 @@ describe('product stock actions', () => {
 		expect(stock(p.id)).toMatchObject({ fresh: 9, frozen: 5 });
 	});
 
-	it('Counted clears the needs-a-count flag', async () => {
+	it('Counted sets the stock to the count, keeps the average and clears the flag', async () => {
+		const p = make();
+		await post(idActions.addStock, { qty: '4', cost: '0.50', date: '' }, { id: p.id });
+		await post(idActions.addStock, { qty: '2', cost: '1', frozen: 'on', date: '' }, { id: p.id });
+		// Sold past what was there: fresh went below zero and the product needs a count.
+		db.update(products).set({ needsCountAt: 5 }).where(eq(products.id, p.id)).run();
+		const before = stock(p.id).avgCostCents;
+		expect(await idLoad({ params: { id: p.id } } as never)).toMatchObject({
+			needsCount: true,
+			count: { fresh: '4', frozen: '2' }
+		});
+		const r = await post(idActions.counted, { fresh: '7', frozen: '0' }, { id: p.id });
+		expect(r).toMatchObject({ stock: 'counted', saved: true });
+		expect(stock(p.id)).toMatchObject({ fresh: 7, frozen: 0, avgCostCents: before });
+		const loaded = (await idLoad({ params: { id: p.id } } as never)) as {
+			needsCount: boolean;
+			stock: { history: { text: string; voidable: boolean }[] };
+		};
+		expect(loaded).toMatchObject({ needsCount: false });
+		const row = loaded.stock.history[0];
+		expect(row.text).toMatch(/Counted: \+3 fresh, -2 frozen$/);
+		expect(row.voidable).toBe(true);
+	});
+
+	it('Counted with nothing changed writes no entry and still clears the flag', async () => {
 		const p = make();
 		db.update(products).set({ needsCountAt: 5 }).where(eq(products.id, p.id)).run();
-		expect(await idLoad({ params: { id: p.id } } as never)).toMatchObject({ needsCount: true });
-		await post(idActions.counted, {}, { id: p.id });
-		expect(await idLoad({ params: { id: p.id } } as never)).toMatchObject({ needsCount: false });
+		await post(idActions.counted, { fresh: '0', frozen: '0' }, { id: p.id });
+		const loaded = (await idLoad({ params: { id: p.id } } as never)) as {
+			needsCount: boolean;
+			stock: { history: { text: string; voidable: boolean }[] };
+		};
+		expect(loaded).toMatchObject({ needsCount: false });
+		expect(loaded.stock.history).toEqual([]);
+	});
+
+	it('Counted refuses a count that is not a whole number', async () => {
+		const p = make();
+		const r = await post(idActions.counted, { fresh: '-1', frozen: 'x' }, { id: p.id });
+		expect(r.status).toBe(400);
+		expect(r.data.fields).toMatchObject({ fresh: expect.any(String), frozen: expect.any(String) });
 	});
 
 	it('a bad qty returns fields.qty', async () => {

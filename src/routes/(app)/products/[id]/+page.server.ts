@@ -19,6 +19,7 @@ import {
 	addStockByHand,
 	freeze,
 	listProductMovements,
+	recordCount,
 	stockByProduct,
 	thaw,
 	voidProductMovement
@@ -34,7 +35,8 @@ const MOVE_LABEL = {
 	thaw: 'Thawed',
 	sale: 'Sold',
 	write_off: 'Written off',
-	purchase: 'Bought'
+	purchase: 'Bought',
+	count: 'Counted'
 } as const;
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
@@ -72,6 +74,8 @@ export const load: PageServerLoad = ({ params }) => {
 			?.at != null;
 	return {
 		needsCount,
+		// The count form starts from what the app thinks is there.
+		count: { fresh: String(st.fresh), frozen: String(st.frozen) },
 		product: {
 			id: p.id,
 			name: p.name,
@@ -116,7 +120,7 @@ export const load: PageServerLoad = ({ params }) => {
 	};
 };
 
-type StockAction = 'freeze' | 'thaw' | 'addStock' | 'voidMove';
+type StockAction = 'freeze' | 'thaw' | 'addStock' | 'voidMove' | 'counted';
 
 /** Runs a stock write and reports success, or the field errors for the form that sent it. */
 function stockAction(
@@ -198,12 +202,16 @@ export const actions: Actions = {
 	voidMove: stockAction('voidMove', (data, productId) =>
 		voidProductMovement(getDb(), text(data, 'id'), text(data, 'reason'), Date.now(), { productId })
 	),
-	counted: ({ params }) => {
-		const db = getDb();
-		if (!getProduct(db, params.id)) error(404, 'Product not found');
-		db.update(products).set({ needsCountAt: null }).where(eq(products.id, params.id)).run();
-		return { stock: 'counted', saved: true };
-	},
+	/** A count: stock becomes what was counted, at no cost, and Needs a count clears. */
+	counted: stockAction('counted', (data, productId, userId) =>
+		recordCount(getDb(), {
+			productId,
+			fresh: wholeNumber(text(data, 'fresh')),
+			frozen: wholeNumber(text(data, 'frozen')),
+			occurredAt: Date.now(),
+			userId
+		})
+	),
 	photo: async ({ request, params }) => {
 		const db = getDb();
 		if (!getProduct(db, params.id)) error(404, 'Product not found');

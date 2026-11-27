@@ -7,6 +7,7 @@ import {
 	freeze,
 	listProductMovements,
 	productAvgAt,
+	recordCount,
 	recordPackStock,
 	replayProduct,
 	thaw,
@@ -212,6 +213,38 @@ describe('product stock', () => {
 			3
 		);
 		expect(r).toEqual({ fresh: 4, frozen: 0, avgCostCents: 150 });
+	});
+
+	it('a count sets fresh and frozen to what was counted and leaves the average alone', () => {
+		addStockByHand(db, {
+			productId: pid,
+			qty: 5,
+			unitCostCents: 40,
+			frozen: false,
+			occurredAt: 1000,
+			userId: null
+		});
+		freeze(db, { productId: pid, qty: 8, occurredAt: 2000, userId: null });
+		raw().prepare('update products set needs_count_at = 5').run();
+		expect(columns()).toEqual({ f: -3, z: 8, a: 40 });
+		recordCount(db, { productId: pid, fresh: 2, frozen: 6, occurredAt: 3000, userId: null });
+		expect(columns()).toEqual({ f: 2, z: 6, a: 40 });
+		const row = listProductMovements(db, pid)[0];
+		expect(row).toMatchObject({
+			type: 'count',
+			freshDelta: 5,
+			frozenDelta: -2,
+			unitCostCents: null
+		});
+		expect(productAvgAt(db, pid, 4000)).toBe(40);
+		expect(raw().prepare('select needs_count_at n from products').get()).toEqual({ n: null });
+		// A count row is never a cost row, even with a cost on it.
+		expect(
+			replayProduct([entry(1, { type: 'count', freshDelta: 3, unitCostCents: 999 })], 3)
+		).toEqual({ fresh: 3, frozen: 0, avgCostCents: 0 });
+		expect(() =>
+			recordCount(db, { productId: pid, fresh: -1, frozen: 1.5, occurredAt: 1, userId: null })
+		).toThrow(ValidationError);
 	});
 
 	it('productAvgAt replays to a date', () => {

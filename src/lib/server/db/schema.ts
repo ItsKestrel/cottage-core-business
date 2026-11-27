@@ -474,7 +474,7 @@ export const productMovements = sqliteTable(
 			.notNull()
 			.references(() => products.id),
 		type: text('type', {
-			enum: ['opening', 'pack', 'freeze', 'thaw', 'sale', 'write_off', 'purchase']
+			enum: ['opening', 'pack', 'freeze', 'thaw', 'sale', 'write_off', 'purchase', 'count']
 		}).notNull(),
 		freshDelta: integer('fresh_delta').notNull(),
 		frozenDelta: integer('frozen_delta').notNull(),

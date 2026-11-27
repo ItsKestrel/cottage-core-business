@@ -20,6 +20,11 @@
 	let addCost = $state('');
 	let addFrozen = $state(false);
 	let addDate = $state('');
+	// The count starts from what the app thinks is there.
+	// svelte-ignore state_referenced_locally
+	let countFresh = $state(data.count.fresh);
+	// svelte-ignore state_referenced_locally
+	let countFrozen = $state(data.count.frozen);
 	/** The stock form whose post is in flight; its buttons are disabled so a double tap posts once. */
 	let pending = $state<string | null>(null);
 	const track =
@@ -71,9 +76,28 @@
 			<span class="badge">Needs a count</span>{/if}
 	</p>
 	{#if data.needsCount}
-		<form method="post" action="?/counted" use:enhance={track('counted')}>
-			<p class="dim">Stock went below zero. Count what you have, fix it by adding stock, then:</p>
-			<button type="submit" disabled={pending === 'counted'}>Counted</button>
+		<form
+			method="post"
+			action="?/counted"
+			use:enhance={track('counted', () => {
+				countFresh = data.count.fresh;
+				countFrozen = data.count.frozen;
+			})}
+		>
+			<p class="dim">Stock went below zero. Count what you have and enter it here.</p>
+			<div class="pair">
+				<label>
+					Fresh
+					<input name="fresh" inputmode="numeric" required bind:value={countFresh} />
+				</label>
+				<label>
+					Frozen
+					<input name="frozen" inputmode="numeric" required bind:value={countFrozen} />
+				</label>
+			</div>
+			{#if errs('counted').fresh}<p role="alert">{errs('counted').fresh}</p>{/if}
+			{#if errs('counted').frozen}<p role="alert">{errs('counted').frozen}</p>{/if}
+			<button type="submit" disabled={pending !== null}>Counted</button>
 		</form>
 	{/if}
 
