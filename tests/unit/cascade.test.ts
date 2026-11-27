@@ -1,0 +1,331 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import {
+	lots,
+	makeSessionLines,
+	makeSessions,
+	packs,
+	productMovements,
+	products,
+	stockMovements,
+	writeOffs
+} from '../../src/lib/server/db/schema';
+import { createItem, getItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { returnKitLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { createProduct } from '../../src/lib/server/products/products';
+import { saveProductLines } from '../../src/lib/server/products/contents';
+import { recordPack } from '../../src/lib/server/products/packing';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 10, 20, 12);
+
+let db: AppDb;
+let flour: string;
+let sugar: string;
+let box: string;
+
+function stockItem(name: string, kind: 'ingredient' | 'packaging', cents: number): string {
+	const count = kind === 'packaging';
+	const id = createItem(db, {
+		name,
+		kind,
+		dimension: count ? 'count' : 'mass',
+		displayUnit: count ? 'each' : 'g'
+	}).id;
+	recordOpening(db, {
+		itemId: id,
+		qtyBase: 10000,
+		unitCostCents: cents,
+		occurredAt: T0 - 10 * DAY,
+		userId: null
+	});
+	return id;
+}
+
+/** A backdated purchase-like row, returning its cascade. */
+const backdate = (itemId: string, cents: number, at = T0 - DAY) =>
+	recordOpening(db, { itemId, qtyBase: 100, unitCostCents: cents, occurredAt: at, userId: null })
+		.cascade;
+
+const stagesOf = (id: string) => getRecipe(db, id)!.stages;
+const stage = (id: string, name: string) => stagesOf(id).find((s) => s.name === name)!;
+
+function save(recipeId: string, stopStageId: string, count: number, at = T0) {
+	return saveSession(db, {
+		recipeId,
+		stopStageId,
+		from: { kind: 'scratch', batches: 1 },
+		count,
+		location: 'pantry',
+		links: {},
+		occurredAt: at,
+		userId: null
+	} as SaveInput);
+}
+
+const session = (id: string) =>
+	db.select().from(makeSessions).where(eq(makeSessions.id, id)).get()!;
+const lot = (id: string) => db.select().from(lots).where(eq(lots.id, id)).get()!;
+const lotIn = (lotId: string) =>
+	db
+		.select()
+		.from(stockMovements)
+		.where(and(eq(stockMovements.lotId, lotId), eq(stockMovements.type, 'lot_in')))
+		.get()!;
+
+/** 600 g flour makes 12 cookies: 50 cents a cookie at 1 cent a gram. */
+function cookies(): string {
+	return saveRecipe(
+		db,
+		recipeDraft({
+			name: 'Cookies',
+			yieldCount: '12',
+			stages: [stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })],
+			lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
+		})
+	);
+}
+
+/** Cutouts: 1 batch of Sugar cookie dough and 20 g flour, then 200 g Royal icing. */
+function cutouts() {
+	const dough = saveRecipe(
+		db,
+		recipeDraft({
+			name: 'Sugar cookie dough',
+			stages: [
+				stageDraft({ key: 'prep', name: 'Prep', stores: false }),
+				stageDraft({ key: 'mix', name: 'Mix dough', unit: 'batch' })
+			],
+			lines: [
+				ingDraft(flour, { amount: '500', stage: 'prep' }),
+				ingDraft(sugar, { amount: '200', stage: 'mix' })
+			]
+		})
+	);
+	const icing = saveRecipe(
+		db,
+		recipeDraft({
+			name: 'Royal icing',
+			stages: [stageDraft({ unit: 'mass', amountPerBatch: '600', amountUnit: 'g' })],
+			lines: [ingDraft(sugar, { amount: '300' })]
+		})
+	);
+	const id = saveRecipe(
+		db,
+		recipeDraft({
+			name: 'Cutouts',
+			yieldCount: '24',
+			stages: [
+				stageDraft({ key: 'roll', name: 'Roll & cut', unit: 'count', countLabel: 'cookie' }),
+				stageDraft({ key: 'dec', name: 'Decorate', unit: 'count', countLabel: 'cookie' })
+			],
+			lines: [
+				ingDraft(stage(dough, 'Mix dough').outputItem!.id, {
+					amount: '1',
+					unit: 'batch',
+					stage: 'roll'
+				}),
+				ingDraft(flour, { amount: '20', stage: 'roll' }),
+				ingDraft(stage(icing, 'Make').outputItem!.id, { amount: '200', unit: 'g', stage: 'dec' })
+			]
+		})
+	);
+	return { id, dough, icing };
+}
+
+const line = (kind: 'content' | 'packaging', itemId: string, amount: string) => ({
+	key: 'k' + Math.random(),
+	kind,
+	itemId,
+	amount,
+	unit: 'each'
+});
+
+/** A product of 6 of the item in 1 box, packed once at T0. */
+function packed(itemId: string, n = 1) {
+	const productId = createProduct(db, {
+		name: 'Half dozen',
+		priceCents: 1200,
+		taxable: false,
+		forSale: true
+	}).id;
+	saveProductLines(db, productId, [line('content', itemId, '6'), line('packaging', box, '1')]);
+	const { packId } = recordPack(db, {
+		productId,
+		packs: n,
+		location: 'fresh',
+		occurredAt: T0,
+		userId: null
+	});
+	return { productId, packId };
+}
+
+const pack = (id: string) => db.select().from(packs).where(eq(packs.id, id)).get()!;
+const productAvg = (id: string) =>
+	db.select().from(products).where(eq(products.id, id)).get()!.avgCostCents;
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	flour = stockItem('Flour', 'ingredient', 1);
+	sugar = stockItem('Sugar', 'ingredient', 2);
+	box = stockItem('Kraft box', 'packaging', 50);
+});
+
+describe('cascadeCosts', () => {
+	it('a backdated purchase re-costs a later session and its lot', () => {
+		const recipe = cookies();
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		const cookie = stage(recipe, 'Bake').outputItem!.id;
+		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
+		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
+
+		// Flour's average becomes (1 + 4) / 2 = 2.5 cents a gram.
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0 });
+
+		const s = session(r.sessionId);
+		expect(s.costCents).toBeCloseTo(1500, 9);
+		expect(s.costIncomplete).toBe(false);
+		const ing = db
+			.select()
+			.from(makeSessionLines)
+			.where(eq(makeSessionLines.sessionId, r.sessionId))
+			.get()!;
+		expect(ing.unitCostCents).toBeCloseTo(2.5, 9);
+		expect(ing.costCents).toBeCloseTo(1500, 9);
+		const make = db
+			.select()
+			.from(stockMovements)
+			.where(eq(stockMovements.makeLineId, ing.id))
+			.get()!;
+		expect(make.unitCostCents).toBeCloseTo(2.5, 9);
+		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(125, 9);
+		expect(lotIn(r.lotIds[0]).unitCostCents).toBeCloseTo(125, 9);
+		expect(getItem(db, cookie)!.avgCostCentsPerBase).toBeCloseTo(125, 9);
+	});
+
+	it('the change flows through a linked recipe and a pack', () => {
+		const { id, dough } = cutouts();
+		const r = save(id, stage(id, 'Decorate').id, 24);
+		const cutout = stage(id, 'Decorate').outputItem!.id;
+		const { productId, packId } = packed(cutout);
+		const children = db
+			.select()
+			.from(makeSessions)
+			.where(eq(makeSessions.parentSessionId, r.sessionId))
+			.all();
+		const child = children.find((c) => c.recipeId === dough)!;
+		const icing = children.find((c) => c.recipeId !== dough)!;
+		// Dough 500 + 400 = 900; Cutouts 900 + 20 + 200 g icing (at 1 cent a gram) = 1120.
+		expect(child.costCents).toBeCloseTo(900, 9);
+		expect(session(r.sessionId).costCents).toBeCloseTo(1120, 9);
+		const before = pack(packId);
+		expect(before.costCents).toBeCloseTo((6 * 1120) / 24 + 50, 9);
+		const avgBefore = productAvg(productId);
+
+		expect(backdate(flour, 4)).toEqual({ sessions: 2, packs: 1 });
+
+		// Flour 2.5: dough 1250 + 400 = 1650; Cutouts 1650 + 50 + 200 = 1900.
+		expect(session(child.id).costCents).toBeCloseTo(1650, 9);
+		expect(session(icing.id).costCents).toBeCloseTo(600, 9);
+		expect(session(r.sessionId).costCents).toBeCloseTo(1900, 9);
+		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(1900 / 24, 9);
+		const after = pack(packId);
+		expect(after.costCents).toBeCloseTo((6 * 1900) / 24 + 50, 9);
+		expect(after.perPackCents).toBeCloseTo(after.costCents, 9);
+		const content = db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.packId, packId))
+			.get()!;
+		expect(content.unitCostCents).toBeCloseTo(after.costCents, 9);
+		expect(productAvg(productId)).not.toBeCloseTo(avgBefore, 6);
+		expect(productAvg(productId)).toBeCloseTo(after.costCents, 9);
+	});
+
+	it('sessions dated before the purchase are untouched', () => {
+		const recipe = cookies();
+		const early = save(recipe, stage(recipe, 'Bake').id, 12, T0 - 3 * DAY);
+		const late = save(recipe, stage(recipe, 'Bake').id, 12, T0);
+		expect(backdate(flour, 4, T0 - 2 * DAY)).toEqual({ sessions: 1, packs: 0 });
+		expect(session(early.sessionId).costCents).toBeCloseTo(600, 9);
+		expect(lot(early.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
+		expect(session(late.sessionId).costCents).toBeCloseTo(1500, 9);
+	});
+
+	it('a packaging purchase re-costs packs only', () => {
+		const recipe = cookies();
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		const { productId, packId } = packed(stage(recipe, 'Bake').outputItem!.id);
+		expect(pack(packId).costCents).toBeCloseTo(300 + 50, 9);
+
+		// The box's average becomes (50 + 150) / 2 = 100.
+		expect(backdate(box, 150)).toEqual({ sessions: 0, packs: 1 });
+		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
+		expect(pack(packId).costCents).toBeCloseTo(400, 9);
+		expect(pack(packId).perPackCents).toBeCloseTo(400, 9);
+		const packaging = db
+			.select()
+			.from(stockMovements)
+			.where(and(eq(stockMovements.itemId, box), eq(stockMovements.type, 'pack')))
+			.get()!;
+		expect(packaging.unitCostCents).toBeCloseTo(100, 9);
+		expect(productAvg(productId)).toBeCloseTo(400, 9);
+	});
+
+	it("a tossed lot's write-off follows its new cost", () => {
+		const recipe = cookies();
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		writeOffLot(db, r.lotIds[0], {
+			kind: 'tossed',
+			reason: 'burnt',
+			occurredAt: T0,
+			userId: null
+		});
+		const wo = () => db.select().from(writeOffs).where(eq(writeOffs.lotId, r.lotIds[0])).get()!;
+		expect(wo().costCents).toBeCloseTo(600, 9);
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0 });
+		expect(wo().costCents).toBeCloseTo(12 * 125, 9);
+		const out = db
+			.select()
+			.from(stockMovements)
+			.where(and(eq(stockMovements.lotId, r.lotIds[0]), eq(stockMovements.type, 'lot_out')))
+			.get()!;
+		expect(out.unitCostCents).toBeCloseTo(125, 9);
+	});
+
+	it("a kit return follows its line's new cost", () => {
+		const recipe = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Kit cookies',
+				stages: [
+					stageDraft({ key: 'prep', name: 'Prep', kit: true, unit: 'batch' }),
+					stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })
+				],
+				lines: [ingDraft(flour, { amount: '500', stage: 'prep' })]
+			})
+		);
+		const r = save(recipe, stage(recipe, 'Prep').id, 1);
+		returnKitLot(db, r.lotIds[0], { occurredAt: T0, userId: null });
+		const ret = () =>
+			db
+				.select()
+				.from(stockMovements)
+				.where(and(eq(stockMovements.itemId, flour), eq(stockMovements.type, 'kit_return')))
+				.get()!;
+		expect(ret().unitCostCents).toBeCloseTo(1, 9);
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0 });
+		expect(ret().unitCostCents).toBeCloseTo(2.5, 9);
+	});
+
+	it('changes nothing when no later record used the item', () => {
+		const recipe = cookies();
+		save(recipe, stage(recipe, 'Bake').id, 12);
+		expect(backdate(sugar, 9)).toEqual({ sessions: 0, packs: 0 });
+	});
+});

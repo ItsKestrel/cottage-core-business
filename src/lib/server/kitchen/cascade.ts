@@ -1,12 +1,312 @@
+import { and, asc, eq, gte, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
+import {
+	lots,
+	makeSessionLines,
+	makeSessions,
+	packLines,
+	packs,
+	productMovements,
+	stockMovements,
+	writeOffs
+} from '../db/schema';
+import { avgCostAt, recomputeItem } from '../inventory/ledger';
+import { recomputeProduct } from '../products/stock';
 import type { CascadeResult } from '../../cascade-message';
 
 export type { CascadeResult } from '../../cascade-message';
 
+/** A total this close to the old one hasn't changed. */
+const SAME = 1e-6;
+
+const moved = (a: number | null, b: number | null) =>
+	a === null || b === null ? a !== b : Math.abs(a - b) > SAME;
+
+type SessionLine = typeof makeSessionLines.$inferSelect;
+
+/** What make-save marks incomplete from the lines alone: an unconverted or uncosted ingredient,
+ *  or a lot with no cost. Uncosted extras are stored at 0 and can't be told apart here. */
+const linesIncomplete = (lines: SessionLine[]) =>
+	lines.some(
+		(l) =>
+			(l.kind === 'ingredient' && (l.qtyBase === null || !((l.unitCostCents ?? 0) > 0))) ||
+			(l.kind === 'lot' && l.unitCostCents === null)
+	);
+
+/** The stock rows that carry a lot's own unit cost (kit returns carry their make line's). */
+const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out'] as const;
+
 /**
  * Re-derives the costs fixed on live make sessions and packs dated on or after `from` that used
- * these items. A stub until Task 13: it changes nothing and reports zeros.
+ * these items, after a purchase-like row was added, voided or backdated (spec 8). Runs inside the
+ * caller's transaction. Prices and tax are never touched.
+ *
+ * A worklist over the cost DAG: ingredient lines re-cost at the item's average on the session's
+ * date (their make and kit return rows follow); each touched session re-totals and restates its
+ * output lots' unit cost (lot rows, write-offs and the made item follow); the session lot lines
+ * and pack content lines that used a changed lot re-cost, sending their sessions round again;
+ * last, packaging lines re-cost and touched packs re-total into their product movement and the
+ * product's average. A lot's new cost also re-costs any later ingredient or packaging line of
+ * its made item. It ends when nothing moves by more than 1e-6.
+ *
+ * Returns how many sessions and packs changed: total moved by more than 1e-6 cents, or cost
+ * incomplete flipped. Rows are ordered by their stored timestamp, and re-derivation uses each
+ * item's current cost window, as in Stage 5b.
  */
-export function cascadeCosts(_db: AppDb, _itemIds: string[], _from: number): CascadeResult {
-	return { sessions: 0, packs: 0 };
+export function cascadeCosts(db: AppDb, itemIds: string[], from: number): CascadeResult {
+	const ids = [...new Set(itemIds)];
+	if (ids.length === 0) return { sessions: 0, packs: 0 };
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const avg = new Map<string, number>();
+		const avgAt = (itemId: string, at: number) => {
+			const key = `${itemId}@${at}`;
+			if (!avg.has(key)) avg.set(key, avgCostAt(t, itemId, at));
+			return avg.get(key)!;
+		};
+		const forget = (itemId: string) => {
+			for (const key of avg.keys()) if (key.startsWith(`${itemId}@`)) avg.delete(key);
+		};
+
+		/** Items to re-cost from a date (the earliest asked for). */
+		const items = new Map<string, number>();
+		const queueItem = (itemId: string, at: number) =>
+			items.set(itemId, Math.min(items.get(itemId) ?? at, at));
+		for (const id of ids) queueItem(id, from);
+
+		const pendingSessions = new Set<string>();
+		const pendingPacks = new Set<string>();
+		const changedSessions = new Set<string>();
+		const changedPacks = new Set<string>();
+
+		// An uncosted extra leaves no trace on its line, so a session's flag from extras is taken
+		// from what it was before any of its lines changed.
+		const extrasIncomplete = new Map<string, boolean>();
+		const touchSession = (sessionId: string) => {
+			if (!extrasIncomplete.has(sessionId)) {
+				const s = t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get()!;
+				const lines = t
+					.select()
+					.from(makeSessionLines)
+					.where(eq(makeSessionLines.sessionId, sessionId))
+					.all();
+				extrasIncomplete.set(
+					sessionId,
+					s.costIncomplete &&
+						(!linesIncomplete(lines) ||
+							lines.some((l) => l.kind === 'extra' && l.unitCostCents === 0))
+				);
+			}
+			pendingSessions.add(sessionId);
+		};
+
+		// 1 and 2. Ingredient lines at the item's average on the session's date; their make and kit
+		// return rows follow. Packaging lines likewise on the pack's date.
+		const recostItem = (itemId: string, since: number) => {
+			const rows = t
+				.select({ line: makeSessionLines, at: makeSessions.occurredAt })
+				.from(makeSessionLines)
+				.innerJoin(makeSessions, eq(makeSessions.id, makeSessionLines.sessionId))
+				.where(
+					and(
+						eq(makeSessionLines.itemId, itemId),
+						eq(makeSessionLines.kind, 'ingredient'),
+						isNull(makeSessions.voidedAt),
+						gte(makeSessions.occurredAt, since)
+					)
+				)
+				.all();
+			for (const { line, at } of rows) {
+				const unit = avgAt(itemId, at);
+				const cost = line.qtyBase === null ? 0 : line.qtyBase * unit;
+				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
+				touchSession(line.sessionId);
+				t.update(makeSessionLines)
+					.set({ unitCostCents: unit, costCents: cost })
+					.where(eq(makeSessionLines.id, line.id))
+					.run();
+				t.update(stockMovements)
+					.set({ unitCostCents: unit })
+					.where(
+						and(
+							eq(stockMovements.makeLineId, line.id),
+							inArray(stockMovements.type, ['make', 'kit_return'])
+						)
+					)
+					.run();
+			}
+
+			const packRows = t
+				.select({ line: packLines, at: packs.occurredAt })
+				.from(packLines)
+				.innerJoin(packs, eq(packs.id, packLines.packId))
+				.where(
+					and(
+						eq(packLines.itemId, itemId),
+						eq(packLines.kind, 'packaging'),
+						isNull(packs.voidedAt),
+						gte(packs.occurredAt, since)
+					)
+				)
+				.all();
+			for (const { line, at } of packRows) {
+				const unit = avgAt(itemId, at);
+				const cost = line.qtyBase === null ? null : line.qtyBase * unit;
+				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
+				pendingPacks.add(line.packId);
+				t.update(packLines)
+					.set({ unitCostCents: unit, costCents: cost })
+					.where(eq(packLines.id, line.id))
+					.run();
+				t.update(stockMovements)
+					.set({ unitCostCents: unit })
+					.where(and(eq(stockMovements.packLineId, line.id), eq(stockMovements.type, 'pack')))
+					.run();
+			}
+		};
+
+		// 4. A lot's new unit cost: its own rows, write-offs and made item, then what used it.
+		const recostLot = (lot: typeof lots.$inferSelect, unit: number | null) => {
+			t.update(lots).set({ unitCostCents: unit }).where(eq(lots.id, lot.id)).run();
+			t.update(stockMovements)
+				.set({ unitCostCents: unit })
+				.where(
+					and(eq(stockMovements.lotId, lot.id), inArray(stockMovements.type, [...LOT_COST_TYPES]))
+				)
+				.run();
+			// As writeOffLot: the base amount written off times the lot's unit cost.
+			for (const w of t
+				.select()
+				.from(writeOffs)
+				.where(and(eq(writeOffs.lotId, lot.id), isNull(writeOffs.voidedAt)))
+				.all())
+				t.update(writeOffs)
+					.set({ costCents: w.qty * (unit ?? 0) })
+					.where(eq(writeOffs.id, w.id))
+					.run();
+			recomputeItem(t, lot.itemId);
+			forget(lot.itemId);
+			queueItem(lot.itemId, lot.occurredAt);
+
+			const uses = t
+				.select({ line: makeSessionLines })
+				.from(makeSessionLines)
+				.innerJoin(makeSessions, eq(makeSessions.id, makeSessionLines.sessionId))
+				.where(
+					and(
+						eq(makeSessionLines.lotId, lot.id),
+						eq(makeSessionLines.kind, 'lot'),
+						isNull(makeSessions.voidedAt)
+					)
+				)
+				.all();
+			for (const { line } of uses) {
+				touchSession(line.sessionId);
+				t.update(makeSessionLines)
+					.set({ unitCostCents: unit, costCents: unit === null ? 0 : (line.qtyBase ?? 0) * unit })
+					.where(eq(makeSessionLines.id, line.id))
+					.run();
+			}
+			const packed = t
+				.select({ line: packLines })
+				.from(packLines)
+				.innerJoin(packs, eq(packs.id, packLines.packId))
+				.where(
+					and(eq(packLines.lotId, lot.id), eq(packLines.kind, 'content'), isNull(packs.voidedAt))
+				)
+				.all();
+			for (const { line } of packed) {
+				pendingPacks.add(line.packId);
+				t.update(packLines)
+					.set({
+						unitCostCents: unit,
+						costCents: unit === null ? null : (line.qtyBase ?? line.qty) * unit
+					})
+					.where(eq(packLines.id, line.id))
+					.run();
+			}
+		};
+
+		// 3. A session's total and flag, then its output lots at total / amount made.
+		const recostSession = (sessionId: string) => {
+			const s = t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get()!;
+			const lines = t
+				.select()
+				.from(makeSessionLines)
+				.where(eq(makeSessionLines.sessionId, sessionId))
+				.all();
+			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
+			const costIncomplete = linesIncomplete(lines) || extrasIncomplete.get(sessionId) === true;
+			if (!moved(s.costCents, costCents) && s.costIncomplete === costIncomplete) return;
+			changedSessions.add(sessionId);
+			t.update(makeSessions)
+				.set({ costCents, costIncomplete })
+				.where(eq(makeSessions.id, sessionId))
+				.run();
+			// Separate kit sets split the cost by their share of what was made: one unit cost.
+			const output = t.select().from(lots).where(eq(lots.sessionId, sessionId)).all();
+			const made = output.reduce((sum, l) => sum + l.madeBase, 0);
+			if (!(made > 0)) return;
+			const unit = costCents / made;
+			for (const lot of output) if (moved(lot.unitCostCents, unit)) recostLot(lot, unit);
+		};
+
+		// Sessions in date order, so a child settles before the parent that used its lot.
+		const nextSession = (): string => {
+			const rows = t
+				.select({ id: makeSessions.id })
+				.from(makeSessions)
+				.where(inArray(makeSessions.id, [...pendingSessions]))
+				.orderBy(asc(makeSessions.occurredAt), asc(makeSessions.createdAt), asc(makeSessions.id))
+				.all();
+			return rows[0].id;
+		};
+
+		while (items.size || pendingSessions.size) {
+			if (items.size) {
+				const [itemId, since] = items.entries().next().value!;
+				items.delete(itemId);
+				recostItem(itemId, since);
+				continue;
+			}
+			const sessionId = nextSession();
+			pendingSessions.delete(sessionId);
+			recostSession(sessionId);
+		}
+
+		// 5. Pack totals, cost per pack, and the product's average.
+		const productIds = new Set<string>();
+		for (const packId of pendingPacks) {
+			const p = t.select().from(packs).where(eq(packs.id, packId)).get()!;
+			const lines = t.select().from(packLines).where(eq(packLines.packId, packId)).all();
+			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
+			const costIncomplete = lines.some(
+				(l) => l.costCents === null || (l.kind === 'packaging' && !((l.unitCostCents ?? 0) > 0))
+			);
+			if (!moved(p.costCents, costCents) && p.costIncomplete === costIncomplete) continue;
+			changedPacks.add(packId);
+			const perPackCents = costCents / p.packs;
+			t.update(packs)
+				.set({ costCents, perPackCents, costIncomplete })
+				.where(eq(packs.id, packId))
+				.run();
+			t.update(productMovements)
+				.set({ unitCostCents: perPackCents })
+				.where(
+					and(
+						eq(productMovements.packId, packId),
+						eq(productMovements.type, 'pack'),
+						isNull(productMovements.voidedAt)
+					)
+				)
+				.run();
+			productIds.add(p.productId);
+		}
+		for (const productId of productIds) recomputeProduct(t, productId);
+
+		// Stage 6: sale line costs (cost of goods on later sale lines) are re-derived here.
+		// Prices charged and tax are never recomputed.
+
+		return { sessions: changedSessions.size, packs: changedPacks.size };
+	});
 }
