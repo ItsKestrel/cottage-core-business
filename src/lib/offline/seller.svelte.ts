@@ -1,0 +1,126 @@
+const browser = typeof window !== 'undefined' && typeof indexedDB !== 'undefined';
+
+import type { SyncOp } from '../sync-ops';
+import { idbStore } from './idb-store';
+import type { QueueEntry, QueueStore } from './queue';
+import { syncOnce } from './sync';
+
+export const seller: {
+	connection: 'unknown' | 'online' | 'offline' | 'signed-out';
+	entries: QueueEntry[];
+	lastSyncedAt: number | null;
+	syncing: boolean;
+} = $state({ connection: 'unknown', entries: [], lastSyncedAt: null, syncing: false });
+
+let store: QueueStore | null = null;
+const getStore = () => (store ??= idbStore());
+
+let rerun = false;
+let persistAsked = false;
+let stopFn: (() => void) | null = null;
+const listeners = new Set<() => void>();
+
+async function refresh() {
+	seller.entries = await getStore().all();
+}
+
+async function runSync(): Promise<void> {
+	if (!browser) return;
+	if (seller.syncing) {
+		rerun = true;
+		return;
+	}
+	seller.syncing = true;
+	try {
+		do {
+			rerun = false;
+			const out = await syncOnce(getStore());
+			if (out.kind === 'ok' || out.kind === 'server-error') seller.connection = 'online';
+			else seller.connection = out.kind;
+			if (out.kind === 'ok') {
+				seller.lastSyncedAt = Date.now();
+				await refresh();
+				if (out.synced >= 1) for (const fn of [...listeners]) fn();
+			}
+		} while (rerun);
+	} finally {
+		seller.syncing = false;
+	}
+	await refresh().catch(() => {});
+}
+
+export function startSync(): () => void {
+	if (!browser) return () => {};
+	if (stopFn) return stopFn;
+	const hasPending = () => seller.entries.some((e) => e.state === 'pending');
+	const onOnline = () => void runSync();
+	const onVisible = () => {
+		if (document.visibilityState === 'visible') void runSync();
+	};
+	window.addEventListener('online', onOnline);
+	document.addEventListener('visibilitychange', onVisible);
+	const timer = setInterval(() => {
+		if (document.visibilityState === 'visible' && hasPending()) void runSync();
+	}, 15_000);
+	void refresh().then(runSync);
+	stopFn = () => {
+		window.removeEventListener('online', onOnline);
+		document.removeEventListener('visibilitychange', onVisible);
+		clearInterval(timer);
+		stopFn = null;
+	};
+	return stopFn;
+}
+
+export async function enqueue(op: SyncOp): Promise<void> {
+	await getStore().put({
+		id: op.id,
+		op,
+		createdAt: Date.now(),
+		state: 'pending',
+		message: null,
+		attempts: 0
+	});
+	await refresh();
+	if (!persistAsked) {
+		persistAsked = true;
+		void navigator.storage?.persist?.();
+	}
+	void runSync();
+}
+
+export async function dropPending(id: string): Promise<boolean> {
+	const entry = (await getStore().all()).find((e) => e.id === id);
+	if (!entry || entry.state !== 'pending') return false;
+	await getStore().delete(id);
+	await refresh();
+	return true;
+}
+
+export async function retryEntry(id: string): Promise<void> {
+	const entry = (await getStore().all()).find((e) => e.id === id);
+	if (!entry) return;
+	await getStore().put({ ...entry, state: 'pending', message: null });
+	await refresh();
+	void runSync();
+}
+
+export async function discardEntry(id: string): Promise<void> {
+	await getStore().delete(id);
+	await refresh();
+}
+
+export async function checkConnection(): Promise<void> {
+	if (!browser) return;
+	try {
+		await fetch('/health', { cache: 'no-store' });
+		if (seller.connection !== 'signed-out') seller.connection = 'online';
+	} catch {
+		seller.connection = 'offline';
+	}
+}
+
+export function onSynced(fn: () => void): () => void {
+	listeners.add(fn);
+	return () => listeners.delete(fn);
+}

@@ -1,0 +1,103 @@
+import { describe, it, expect } from 'vitest';
+import { memoryStore, type QueueEntry } from '../../src/lib/offline/queue';
+import { syncOnce } from '../../src/lib/offline/sync';
+import type { SyncOp, SyncResult } from '../../src/lib/sync-ops';
+
+const entry = (id: string, createdAt = 1): QueueEntry => ({
+	id,
+	op: { kind: 'undo', id, saleId: 's' },
+	createdAt,
+	state: 'pending',
+	message: null,
+	attempts: 0
+});
+
+const json = (results: SyncResult[]) =>
+	new Response(JSON.stringify({ results }), {
+		status: 200,
+		headers: { 'content-type': 'application/json' }
+	});
+const withStatus = (status: SyncResult['status']) => async (ops: SyncOp[]) =>
+	json(ops.map((o) => ({ id: o.id, status, message: status === 'ok' ? undefined : 'why' })));
+
+async function seeded(...ids: string[]) {
+	const store = memoryStore();
+	for (const [i, id] of ids.entries()) await store.put(entry(id, i));
+	return store;
+}
+
+describe('syncOnce', () => {
+	it('ok results delete entries', async () => {
+		const store = await seeded('a', 'b');
+		const out = await syncOnce(store, withStatus('ok'));
+		expect(out).toEqual({ kind: 'ok', synced: 2, rejected: 0 });
+		expect(await store.all()).toEqual([]);
+	});
+
+	it('rejected entries are kept with their message and not sent again', async () => {
+		const store = await seeded('a');
+		const out = await syncOnce(store, withStatus('rejected'));
+		expect(out).toEqual({ kind: 'ok', synced: 0, rejected: 1 });
+		const [e] = await store.all();
+		expect(e.state).toBe('rejected');
+		expect(e.message).toBe('why');
+		let sent = 0;
+		await syncOnce(store, async (ops) => {
+			sent += ops.length;
+			return json([]);
+		});
+		expect(sent).toBe(0);
+	});
+
+	it('retry stays pending with attempts + 1', async () => {
+		const store = await seeded('a');
+		await syncOnce(store, withStatus('retry'));
+		const [e] = await store.all();
+		expect(e.state).toBe('pending');
+		expect(e.attempts).toBe(1);
+	});
+
+	it('a network error is offline and keeps everything', async () => {
+		const store = await seeded('a');
+		const out = await syncOnce(store, async () => {
+			throw new TypeError('Failed to fetch');
+		});
+		expect(out).toEqual({ kind: 'offline' });
+		expect(await store.all()).toHaveLength(1);
+	});
+
+	it('a redirect is signed-out and keeps everything', async () => {
+		const store = await seeded('a');
+		const out = await syncOnce(
+			store,
+			async () => ({ type: 'opaqueredirect', status: 0 }) as Response
+		);
+		expect(out).toEqual({ kind: 'signed-out' });
+		expect(await store.all()).toHaveLength(1);
+	});
+
+	it('a 401 is signed-out', async () => {
+		const store = await seeded('a');
+		expect(await syncOnce(store, async () => new Response(null, { status: 401 }))).toEqual({
+			kind: 'signed-out'
+		});
+	});
+
+	it('a 500 is server-error and keeps everything', async () => {
+		const store = await seeded('a');
+		const out = await syncOnce(store, async () => new Response(null, { status: 500 }));
+		expect(out).toEqual({ kind: 'server-error' });
+		expect(await store.all()).toHaveLength(1);
+	});
+
+	it('120 pending entries go in batches of 50, 50, 20', async () => {
+		const store = await seeded(...Array.from({ length: 120 }, (_, i) => `e${i}`));
+		const sizes: number[] = [];
+		await syncOnce(store, async (ops) => {
+			sizes.push(ops.length);
+			return withStatus('ok')(ops);
+		});
+		expect(sizes).toEqual([50, 50, 20]);
+		expect(await store.all()).toEqual([]);
+	});
+});
