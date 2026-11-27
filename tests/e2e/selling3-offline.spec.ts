@@ -1,0 +1,177 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { SyncOp } from '../../src/lib/sync-ops';
+
+// Runs after selling2-flow.spec.ts (alphabetical, one worker): Owner has PIN 1234. A whole offline
+// selling session in one browser context, so the service worker, its caches and the device queue
+// carry from step to step. The "So" products are this spec's own, so other specs' stock is untouched.
+// It ends signed in, online, out of Selling mode and with nothing waiting on the device.
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page: Page) {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+}
+
+const tile = (page: Page, name: string) =>
+	page.locator('.grid').getByRole('button', { name: new RegExp(`^${name},`) });
+const cart = (page: Page) => page.getByRole('region', { name: 'This sale' });
+const pay = (page: Page, label: string) =>
+	cart(page).getByRole('button', { name: label, exact: true });
+const saleToast = (page: Page) => page.getByRole('status').filter({ hasText: /^Sold|undone/ });
+const pill = (page: Page, name: string) =>
+	page.getByRole('banner').getByRole('button', { name, exact: true });
+/** Everything this device saved has reached the server. */
+const synced = (page: Page) => expect(page.locator('.grid[data-pending="0"]')).toBeAttached();
+const hydrated = (page: Page) => expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+const leftOf = async (page: Page, name: string) =>
+	Number((await tile(page, name).locator('.left').textContent())!.match(/^(\d+) left$/)![1]);
+
+const ids: Record<string, string> = {};
+
+async function product(page: Page, name: string, price: string, stock: number) {
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill(name);
+	await page.getByLabel('Price').fill(price);
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+	ids[name] = page.url().split('/').pop()!;
+	const form = page.locator('form[action="?/addStock"]');
+	await form.getByLabel('Quantity').fill(String(stock));
+	await form.getByLabel('Cost each').fill('0.80');
+	await form.getByRole('button', { name: 'Add stock' }).click();
+	await expect(page.getByText(`Fresh ${stock} · Frozen 0`)).toBeVisible();
+}
+
+/** Today's sales cards on /sales that list this product. */
+async function salesOf(page: Page, name: string) {
+	await page.goto('/sales');
+	return page.locator('a.card').filter({ hasText: name });
+}
+
+test.beforeAll(async ({ browser }) => {
+	const page = await browser.newPage();
+	await signIn(page);
+	await product(page, 'So cookie', '2.50', 20);
+	await product(page, 'So brownie', '3.00', 10);
+	await page.close();
+});
+
+test('offline: sell, reload, undo, the offline page, then sync exactly once', async ({
+	page,
+	context
+}) => {
+	test.setTimeout(120_000);
+	// Every op that reached the server (attempts with no signal fail and are left out), so the
+	// synced sale's op can be posted again unchanged.
+	const posted: SyncOp[] = [];
+	page.on('requestfinished', (req) => {
+		if (req.method() === 'POST' && new URL(req.url()).pathname === '/sell/sync')
+			posted.push(...((req.postDataJSON() as { ops: SyncOp[] }).ops ?? []));
+	});
+
+	// 1. Selling mode, with the service worker in control and /sell in its cache.
+	await signIn(page);
+	await page.goto('/sell');
+	await hydrated(page);
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+	await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+	// The first visit came before the worker took over, so it was not cached: load it through it.
+	await page.reload();
+	await hydrated(page);
+	await expect.poll(() => page.evaluate(async () => !!(await caches.match('/sell')))).toBe(true);
+	await synced(page);
+	const cookieLeft = await leftOf(page, 'So cookie');
+
+	// 2. No signal.
+	await context.setOffline(true);
+	await expect(pill(page, 'Offline')).toBeVisible();
+
+	// 3. A sale waits on the device.
+	await tile(page, 'So cookie').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText(/^Sold 1 So cookie/);
+	await expect(pill(page, 'Offline · 1 waiting')).toBeVisible();
+	await expect(tile(page, 'So cookie')).toContainText(`${cookieLeft - 1} left`);
+
+	// 4. Reloading with no signal: the service worker serves the cached selling screen, and the
+	// waiting sale is still on the device. (This also proves setOffline cuts the worker's fetches.)
+	await page.reload();
+	await hydrated(page);
+	await expect(pill(page, 'Offline · 1 waiting')).toBeVisible();
+
+	// 5. A brownie sold and undone before it synced: it never leaves the device.
+	await tile(page, 'So brownie').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText(/^Sold 1 So brownie/);
+	await expect(pill(page, 'Offline · 2 waiting')).toBeVisible();
+	await saleToast(page).getByRole('button', { name: 'Undo' }).click();
+	await expect(saleToast(page)).toContainText('Sale undone');
+	await expect(pill(page, 'Offline · 1 waiting')).toBeVisible();
+
+	// 6. Other pages are never cached: the offline page, and its way back.
+	await page.goto('/items');
+	await expect(page).toHaveTitle('No connection');
+	await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible();
+	await page.getByRole('link', { name: 'Back to selling' }).click();
+	await expect(page).toHaveURL(/\/sell$/);
+	await hydrated(page);
+	await expect(pill(page, 'Offline · 1 waiting')).toBeVisible();
+	expect(posted).toHaveLength(0);
+
+	// 7. Back online: the queue drains.
+	await context.setOffline(false);
+	await expect(pill(page, 'Online')).toBeVisible({ timeout: 20_000 });
+	await synced(page);
+
+	// 8. Exactly one cookie sale reached the server, and no brownie sale.
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	const cookies = await salesOf(page, 'So cookie');
+	await expect(cookies).toHaveCount(1);
+	await expect(page.locator('a.card').filter({ hasText: 'So brownie' })).toHaveCount(0);
+	await cookies.click();
+	await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}$/);
+	const saleId = page.url().split('/').pop()!;
+	const sales = posted.filter((op) => op.kind === 'sale');
+	expect(sales.map((op) => op.id)).toEqual([saleId]);
+	await page.goto(`/products/${ids['So cookie']}`);
+	const stock = `Fresh ${cookieLeft - 1} · Frozen 0`;
+	await expect(page.getByText(stock)).toBeVisible();
+
+	// 9. Idempotency: the same op posted again is ok and changes nothing.
+	const op = sales[0];
+	expect(op).toMatchObject({
+		kind: 'sale',
+		lines: [{ kind: 'product', productId: ids['So cookie'], qty: 1 }]
+	});
+	const res = await page.request.post('/sell/sync', {
+		data: { ops: [op] },
+		headers: { 'content-type': 'application/json' }
+	});
+	expect(res.status()).toBe(200);
+	expect((await res.json()).results).toMatchObject([{ id: saleId, status: 'ok' }]);
+	await expect(await salesOf(page, 'So cookie')).toHaveCount(1);
+	await page.goto(`/products/${ids['So cookie']}`);
+	await expect(page.getByText(stock)).toBeVisible();
+
+	// 10. Signing out clears the cached selling screen: offline, /sell is the offline page.
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+	await expect(page).toHaveURL(/\/login/);
+	await expect
+		.poll(() =>
+			page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('sell-')))
+		)
+		.toEqual([]);
+	await context.setOffline(true);
+	await page.goto('/sell');
+	await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible();
+	await context.setOffline(false);
+	await signIn(page);
+});
