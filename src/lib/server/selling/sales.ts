@@ -9,14 +9,22 @@ import {
 	productAvgAt,
 	recordSaleStock,
 	recordWriteOffStock,
-	takeStock,
+	takeStockAt,
 	voidProductMovementsFor
 } from '../products/stock';
-import { priceSale, type Discount, type MathLine } from '../../sale-math';
+import { priceSale, type Discount, type MathLine, type TaxSetup } from '../../sale-math';
 import { todayYmd } from '../../dates';
 
 export type SaleLineInput =
-	| { kind: 'product'; productId: string; qty: number; discount: Discount | null }
+	| {
+			kind: 'product';
+			productId: string;
+			qty: number;
+			discount: Discount | null;
+			/** The device's price and taxable flag; used instead of the product's current ones. */
+			listPriceCents?: number;
+			taxable?: boolean;
+	  }
 	| {
 			kind: 'other';
 			description: string;
@@ -35,6 +43,8 @@ export type SaleInput = {
 	saleDiscount: Discount | null;
 	lines: SaleLineInput[];
 	userId: string | null;
+	/** The device's tax setup; used instead of the event's or the settings'. */
+	tax?: TaxSetup;
 };
 
 export type SaleRow = typeof sales.$inferSelect;
@@ -92,6 +102,16 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 		if (!Array.isArray(input.lines) || input.lines.length === 0)
 			throw new ValidationError({ lines: 'Add something to the sale' });
 		checkDiscount(input.saleDiscount);
+		if (input.tax !== undefined) {
+			const ok =
+				['off', 'added', 'included'].includes(input.tax?.mode) &&
+				isInt(input.tax.rateBps) &&
+				input.tax.rateBps >= 0 &&
+				input.tax.rateBps <= 10000;
+			if (!ok) throw new ValidationError({ tax: 'Check the tax' });
+		}
+		const createdAt = Date.now();
+		const occurredAt = Math.min(input.occurredAt, createdAt);
 
 		type Prepared = MathLine & {
 			kind: 'product' | 'other';
@@ -108,13 +128,15 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 					.where(eq(products.id, l.productId))
 					.get();
 				if (!p) throw new ValidationError({ product: 'Product not found' });
+				if (l.listPriceCents !== undefined && !(isInt(l.listPriceCents) && l.listPriceCents >= 0))
+					throw new ValidationError({ price: 'Enter a valid price' });
 				return {
 					kind: 'product',
 					productId: l.productId,
 					description: p.name,
 					qty: l.qty,
-					listPriceCents: p.price,
-					taxable: p.taxable,
+					listPriceCents: l.listPriceCents ?? p.price,
+					taxable: l.taxable ?? p.taxable,
 					discount: l.discount ?? null
 				};
 			}
@@ -132,11 +154,10 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 		});
 
 		const pay = t.select().from(paymentTypes).where(eq(paymentTypes.id, input.paymentTypeId)).get();
-		if (!pay || pay.archivedAt !== null)
-			throw new ValidationError({ paymentType: 'Choose how they paid' });
+		if (!pay) throw new ValidationError({ paymentType: 'Choose how they paid' });
 		checkEvent(t, input.eventId);
 
-		const tax = taxFor(t, input.eventId);
+		const tax = input.tax ?? taxFor(t, input.eventId);
 		const priced = priceSale(prepared, input.saleDiscount, tax);
 
 		let cashReceived: number | null = null;
@@ -150,7 +171,7 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 
 		const costs = prepared.map((l) => {
 			if (l.productId === null) return { unit: null, cost: 0, missing: false };
-			const avg = productAvgAt(t, l.productId, input.occurredAt);
+			const avg = productAvgAt(t, l.productId, occurredAt);
 			return avg > 0
 				? { unit: avg, cost: l.qty * avg, missing: false }
 				: { unit: null, cost: 0, missing: true };
@@ -159,7 +180,7 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 		t.insert(sales)
 			.values({
 				id: input.id,
-				occurredAt: input.occurredAt,
+				occurredAt,
 				eventId: input.eventId,
 				paymentTypeId: pay.id,
 				paymentLabel: pay.label,
@@ -174,7 +195,7 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 				cashReceivedCents: cashReceived,
 				costCents: costs.reduce((s, c) => s + c.cost, 0),
 				costIncomplete: costs.some((c) => c.missing),
-				createdAt: Date.now(),
+				createdAt,
 				createdBy: input.userId
 			})
 			.run();
@@ -207,12 +228,12 @@ export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
 			recordSaleStock(t, {
 				productId: l.productId,
 				saleLineId: lineId,
-				...takeStock(t, l.productId, l.qty),
+				...takeStockAt(t, l.productId, l.qty, occurredAt),
 				unitCostCents: costs[i].unit,
-				occurredAt: input.occurredAt,
+				occurredAt: occurredAt,
 				userId: input.userId
 			});
-			flagIfShort(t, l.productId, input.occurredAt);
+			flagIfShort(t, l.productId, occurredAt);
 		});
 
 		return getSale(t, input.id)!;
@@ -262,7 +283,7 @@ export function insertProductWriteOff(db: AppDb, input: ProductWriteOffInput): v
 		writeOffId: input.id,
 		...(input.freshOnly
 			? { freshDelta: -input.qty, frozenDelta: 0 }
-			: takeStock(db, input.productId, input.qty)),
+			: takeStockAt(db, input.productId, input.qty, input.occurredAt)),
 		unitCostCents: avg > 0 ? avg : null,
 		occurredAt: input.occurredAt,
 		userId: input.userId
@@ -279,18 +300,22 @@ export type GiveawayInput = {
 	userId: string | null;
 };
 
+/** The write-off ids `<id>:1..n` that exist for a giveaway. */
+export function giveawayIds(db: AppDb, id: string): string[] {
+	const has = (wid: string) =>
+		!!db.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, wid)).get();
+	const ids: string[] = [];
+	for (let n = 1; has(`${id}:${n}`); n++) ids.push(`${id}:${n}`);
+	return ids;
+}
+
 /** Samples and giveaways: a write-off per line at cost, with the regular price as retail value. */
 export function recordGiveaway(db: AppDb, input: GiveawayInput): string[] {
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const idFor = (n: number) => `${input.id}:${n}`;
-		const has = (id: string) =>
-			!!t.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, id)).get();
-		if (has(idFor(1))) {
-			const ids: string[] = [];
-			for (let n = 1; has(idFor(n)); n++) ids.push(idFor(n));
-			return ids;
-		}
+		const existing = giveawayIds(t, input.id);
+		if (existing.length > 0) return existing;
 
 		if (!input.id?.trim()) throw new ValidationError({ giveaway: 'Missing giveaway id' });
 		if (!(typeof input.occurredAt === 'number' && Number.isFinite(input.occurredAt)))

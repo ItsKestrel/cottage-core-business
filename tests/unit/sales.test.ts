@@ -2,11 +2,12 @@ import type Database from 'better-sqlite3';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
 import { createProduct, updateProduct } from '../../src/lib/server/products/products';
-import { addStockByHand } from '../../src/lib/server/products/stock';
+import { addStockByHand, recordCount } from '../../src/lib/server/products/stock';
 import { createEvent } from '../../src/lib/server/events/events';
 import { archivePaymentType, listPaymentTypes } from '../../src/lib/server/selling/setup';
 import {
 	getSale,
+	giveawayIds,
 	listSales,
 	recordGiveaway,
 	recordSale,
@@ -295,8 +296,116 @@ describe('sales', () => {
 			)
 		).toThrow('Enter an amount');
 		expect(() => recordSale(db, sale({ paymentTypeId: 'nope' }))).toThrow('Choose how they paid');
-		archivePaymentType(db, card);
-		expect(() => recordSale(db, sale())).toThrow('Choose how they paid');
 		expect(stock(cookie).f).toBe(10);
+	});
+
+	it('an archived payment type is accepted with its label', () => {
+		const venmo = listPaymentTypes(db).find((p) => p.label === 'Venmo')!;
+		archivePaymentType(db, venmo.id);
+		expect(recordSale(db, sale({ paymentTypeId: venmo.id })).paymentLabel).toBe('Venmo');
+	});
+
+	it('a sale with device prices records the price charged, not the current price', () => {
+		const s = recordSale(
+			db,
+			sale({
+				lines: [
+					{
+						kind: 'product',
+						productId: cookie,
+						qty: 1,
+						discount: null,
+						listPriceCents: 250,
+						taxable: false
+					}
+				]
+			})
+		);
+		expect(s.lines[0]).toMatchObject({ listPriceCents: 250, taxable: false });
+		expect(s.totalCents).toBe(250);
+	});
+
+	it('a sale with device tax records that tax', () => {
+		updateSettings(db, { taxMode: 'added', taxRateBps: 800 });
+		const s = recordSale(db, sale({ tax: { mode: 'added', rateBps: 500 } }));
+		expect(s.taxRateBps).toBe(500);
+		expect(s.taxCents).toBe(15);
+	});
+
+	it('a future occurredAt is clamped to the time it is recorded', () => {
+		const s = recordSale(db, sale({ occurredAt: Date.now() + 3_600_000 }));
+		expect(s.occurredAt).toBeLessThanOrEqual(s.createdAt);
+	});
+
+	it('a bad device price is a ValidationError', () => {
+		for (const bad of [-1, 1.5]) {
+			expect(() =>
+				recordSale(
+					db,
+					sale({
+						lines: [
+							{
+								kind: 'product',
+								productId: cookie,
+								qty: 1,
+								discount: null,
+								listPriceCents: bad,
+								taxable: true
+							}
+						]
+					})
+				)
+			).toThrow(expect.objectContaining({ fields: { price: 'Enter a valid price' } }));
+		}
+	});
+
+	it('a bad device tax is a ValidationError', () => {
+		for (const tax of [
+			{ mode: 'x', rateBps: 100 },
+			{ mode: 'added', rateBps: 10001 }
+		]) {
+			expect(() => recordSale(db, sale({ tax: tax as unknown as SaleInput['tax'] }))).toThrow(
+				expect.objectContaining({ fields: { tax: 'Check the tax' } })
+			);
+		}
+	});
+
+	it('a sale dated before a later count takes no stock and notes it', () => {
+		recordCount(db, { productId: cookie, fresh: 5, frozen: 0, occurredAt: NOW, userId: null });
+		const s = recordSale(db, sale({ occurredAt: NOW - 3_600_000 }));
+		const row = raw()
+			.prepare('select * from product_movements where sale_line_id = ?')
+			.get(s.lines[0].id);
+		expect(row).toMatchObject({ fresh_delta: 0, frozen_delta: 0, note: 'Counted after this' });
+		expect(stock(cookie)).toMatchObject({ f: 5, z: 0 });
+	});
+
+	it('a giveaway dated before a later count takes no stock', () => {
+		recordCount(db, { productId: cookie, fresh: 5, frozen: 0, occurredAt: NOW, userId: null });
+		recordGiveaway(db, {
+			id: 'g1',
+			occurredAt: NOW - 3_600_000,
+			eventId: null,
+			lines: [{ productId: cookie, qty: 2 }],
+			userId: null
+		});
+		const row = raw().prepare('select * from product_movements where write_off_id = ?').get('g1:1');
+		expect(row).toMatchObject({ fresh_delta: 0, frozen_delta: 0, note: 'Counted after this' });
+		expect(stock(cookie).f).toBe(5);
+	});
+
+	it("giveawayIds lists a giveaway's write-offs", () => {
+		recordGiveaway(db, {
+			id: 'g1',
+			occurredAt: NOW,
+			eventId: null,
+			lines: [
+				{ productId: cookie, qty: 1 },
+				{ productId: cookie, qty: 1 }
+			],
+			userId: null
+		});
+		expect(giveawayIds(db, 'g1')).toEqual(['g1:1', 'g1:2']);
+		expect(giveawayIds(db, 'nope')).toEqual([]);
 	});
 });

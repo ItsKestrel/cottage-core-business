@@ -10,6 +10,7 @@ import {
 	recordCount,
 	recordPackStock,
 	replayProduct,
+	takeStockAt,
 	thaw,
 	voidProductMovement,
 	voidProductMovementsForPack,
@@ -268,5 +269,26 @@ describe('product stock', () => {
 		expect(productAvgAt(db, pid, 2000)).toBe(100);
 		expect(productAvgAt(db, pid, 3000)).toBe(200);
 		expect(columns()).toMatchObject({ f: 10, a: 200 });
+	});
+});
+
+describe('takeStockAt', () => {
+	it('takes stock normally, but nothing when a live count is dated later', () => {
+		addStockByHand(db, {
+			productId: pid,
+			qty: 5,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: 1000,
+			userId: null
+		});
+		expect(takeStockAt(db, pid, 2, 2000)).toMatchObject({ freshDelta: -2, note: null });
+		recordCount(db, { productId: pid, fresh: 3, frozen: 0, occurredAt: 3000, userId: null });
+		expect(takeStockAt(db, pid, 2, 2000)).toEqual({
+			freshDelta: 0,
+			frozenDelta: 0,
+			note: 'Counted after this'
+		});
+		expect(takeStockAt(db, pid, 2, 3000).note).toBeNull();
 	});
 });

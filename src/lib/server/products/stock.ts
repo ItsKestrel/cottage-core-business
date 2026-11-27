@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lte, max } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
@@ -320,6 +320,32 @@ export function takeStock(
 	return { freshDelta: -(qty - fromFrozen), frozenDelta: -fromFrozen };
 }
 
+/**
+ * `takeStock` for a record dated `at` that may arrive late. A live count dated after `at` has
+ * already seen it, so it takes nothing and says so.
+ */
+export function takeStockAt(
+	db: AppDb,
+	productId: string,
+	qty: number,
+	at: number
+): { freshDelta: number; frozenDelta: number; note: string | null } {
+	const counted = db
+		.select({ id: productMovements.id })
+		.from(productMovements)
+		.where(
+			and(
+				eq(productMovements.productId, productId),
+				eq(productMovements.type, 'count'),
+				isNull(productMovements.voidedAt),
+				gt(productMovements.occurredAt, at)
+			)
+		)
+		.get();
+	if (counted) return { freshDelta: 0, frozenDelta: 0, note: 'Counted after this' };
+	return { ...takeStock(db, productId, qty), note: null };
+}
+
 type TakeInput = {
 	productId: string;
 	freshDelta: number;
@@ -327,6 +353,7 @@ type TakeInput = {
 	unitCostCents: number | null;
 	occurredAt: number;
 	userId: string | null;
+	note?: string | null;
 };
 
 /** The row a sale line writes. Runs inside the caller's transaction. */
