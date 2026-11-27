@@ -12,6 +12,7 @@ import {
 } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
+import { belowZeroWarnings } from '../inventory/present';
 import { notBeforeDay } from '../kitchen/dates';
 import { openLots, recomputeLot, useLot, type LotView } from '../kitchen/lots';
 import { unitsOf } from '../recipes/links';
@@ -413,6 +414,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 					packLineId: lineId
 				});
 			else if (qtyBase === null) warnings.push(`Couldn't work out how much ${pk.item.name} to use`);
+			touched.add(pk.item.id);
 		}
 
 		const perPack = cost / input.packs;
@@ -430,6 +432,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 			userId: input.userId
 		});
 		for (const id of touched) recomputeItem(t, id);
+		warnings.push(...belowZeroWarnings(t, touched));
 	});
 	return { packId, warnings };
 }

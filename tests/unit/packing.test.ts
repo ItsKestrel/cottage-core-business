@@ -243,6 +243,21 @@ describe('recordPack', () => {
 		).toBe("Can't be before the day it was made");
 	});
 
+	it('warns when packaging goes below zero, but packs', () => {
+		bake(12);
+		saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '6')]);
+		const { warnings } = recordPack(db, {
+			productId: dozen,
+			packs: 2,
+			location: 'fresh',
+			occurredAt: T0 + DAY,
+			userId: null
+		});
+		expect(warnings).toEqual(['Kraft box is below zero: -2 each']);
+		expect(onHand(box)).toBe(-2);
+		expect(stock().fresh).toBe(2);
+	});
+
 	it('keeps a same-day pack, its packaging and its stock just after the latest lot used', () => {
 		bake(6, T0);
 		bake(6, T0 + 3_600_000);

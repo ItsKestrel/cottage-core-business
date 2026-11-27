@@ -1,12 +1,14 @@
 import { eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items } from '../db/schema';
+import { items, recipeLines } from '../db/schema';
+import { unitsOf } from '../recipes/links';
+import { recipeWarnings, type WarningLine } from '../../recipe-cost';
 import { getSettings } from '../settings';
 import { UNITS, type UnitId } from '../../units';
 import type { Shown } from '../../lot-amount';
 import { dayText } from './dates';
 import type { LotLocation, LotView } from './lots';
-import type { PlanStage } from './make';
+import type { PlanStage, SessionPlan } from './make';
 
 // What Make pages are built from. Every shape here is built field by field and carries no money:
 // never spread a lot, stage or session into one.
@@ -120,4 +122,43 @@ export function makeStage(s: PlanStage): MakeStage {
 			stages: l.stages.map(makeStage)
 		}))
 	};
+}
+
+/**
+ * What to check before making, for the stages a session has left at its scale: ingredients short
+ * on hand and lines whose unit can't be used. Text only, no money. A linked item still to choose
+ * (use on hand or make now) is left out; one that's always made now is counted.
+ */
+export function sessionWarnings(db: AppDb, plan: SessionPlan): string[] {
+	const choices = new Set(plan.linkChoices.map((c) => c.lineKey));
+	const messages: string[] = [];
+	const lines: WarningLine[] = [];
+	const walk = (stages: PlanStage[]) => {
+		for (const s of stages) {
+			for (const l of s.links) if (!choices.has(l.lineKey)) walk(l.stages);
+			if (s.done) continue;
+			for (const l of [...s.containers.flatMap((c) => c.lines), ...s.lines]) {
+				if (l.warning) {
+					messages.push(l.warning);
+					continue;
+				}
+				const item = db.select().from(items).where(eq(items.id, l.itemId)).get();
+				const row = db.select().from(recipeLines).where(eq(recipeLines.id, l.key)).get();
+				if (!item || !row || item.kind === 'made') continue;
+				lines.push({
+					kind: item.kind === 'packaging' ? 'packaging' : 'ingredient',
+					itemId: item.id,
+					itemName: item.name,
+					qty: l.qty,
+					unit: row.unit as UnitId,
+					per: 'batch',
+					units: unitsOf(item),
+					onHandBase: item.onHandBase
+				});
+			}
+		}
+	};
+	walk(plan.blocks);
+	messages.push(...recipeWarnings(lines, 1, 1).map((w) => w.message));
+	return [...new Set(messages)];
 }

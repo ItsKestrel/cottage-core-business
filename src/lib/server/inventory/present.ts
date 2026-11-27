@@ -1,7 +1,8 @@
 import { UNITS, fromBase, formatQty, toBase, type UnitId } from '../../units';
 import { formatUnitPrice } from '../../money';
 import { lotAmountText } from '../../lot-amount';
-import { qtyEpsilon, type Item, type ItemKind } from './items';
+import type { AppDb } from '../db';
+import { getItem, qtyEpsilon, type Item, type ItemKind } from './items';
 
 export type ItemView = {
 	id: string;
@@ -47,4 +48,20 @@ export function itemView(item: Item, currency: string): ItemView {
 		isNegative: item.onHandBase < -qtyEpsilon(item.minimumBase),
 		archived: item.archived
 	};
+}
+
+/**
+ * "Flour is below zero: -5000 g" for each of these items now below zero (made items aside:
+ * their lots can't go below zero). A warning after a save, never a refusal.
+ */
+export function belowZeroWarnings(db: AppDb, itemIds: Iterable<string>): string[] {
+	const out: string[] = [];
+	for (const id of itemIds) {
+		const item = getItem(db, id);
+		if (!item || item.kind === 'made' || !(item.onHandBase < -qtyEpsilon(item.minimumBase)))
+			continue;
+		const qty = formatQty(fromBase(item.onHandBase, item.displayUnit, item));
+		out.push(`${item.name} is below zero: ${qty} ${UNITS[item.displayUnit].label}`);
+	}
+	return out;
 }

@@ -14,7 +14,8 @@ async function signIn(page: Page, username = 'Owner', password = 'correct horse'
 	await expect(page).not.toHaveURL(/\/login/);
 }
 
-const toast = (page: Page) => page.getByRole('status');
+// The toast's own message; warnings (an ingredient below zero) are listed under it.
+const toast = (page: Page) => page.getByRole('status').locator('.message');
 const sheet = (page: Page) => page.getByRole('dialog');
 const card = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const ingredient = (page: Page, n: number) =>

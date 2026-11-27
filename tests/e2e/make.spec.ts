@@ -91,7 +91,8 @@ async function openStart(page: Page, name: string) {
 }
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const sheet = (page: Page) => page.getByRole('dialog');
-const toast = (page: Page) => page.getByRole('status');
+// The toast's own message; warnings (an ingredient below zero) are listed under it.
+const toast = (page: Page) => page.getByRole('status').locator('.message');
 
 async function startScratch(page: Page, batches: string) {
 	await page.getByRole('button', { name: 'Start from scratch' }).click();
@@ -157,6 +158,10 @@ test('start from scratch, stop at bulk dough, lot appears in Bulk dough', async 
 
 	await startScratch(page, '1 1/2');
 	await expect(page.getByText('From scratch - 1 1/2 batches')).toBeVisible();
+	// Nothing is on hand yet: the session says what to check, and saving still works.
+	const check = page.getByRole('status');
+	await expect(check.locator('.message')).toHaveText('Check before making');
+	await expect(check).toContainText('Short on Mk flour: need 750 g, have 0 g');
 	const bulk = page.getByRole('region', { name: '1 Bulk dough' });
 	await expect(bulk.getByRole('checkbox', { name: '750 g Mk flour' })).toBeVisible();
 	await expect(bulk.getByRole('checkbox', { name: 'Cream the butter' })).toBeVisible();
@@ -172,6 +177,7 @@ test('start from scratch, stop at bulk dough, lot appears in Bulk dough', async 
 
 	await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}$`));
 	await expect(toast(page)).toHaveText('Stored 1 1/2 batches Mk cookies - Bulk dough');
+	await expect(page.getByRole('status')).toContainText('Mk flour is below zero: -750 g');
 	await expect(
 		section(page, 'Bulk dough').getByRole('button', { name: /^1 1\/2 batches, Made .+, Fridge$/ })
 	).toBeVisible();

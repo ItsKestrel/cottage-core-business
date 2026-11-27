@@ -3,6 +3,7 @@ import type { AppDb } from '../db';
 import { lots, makeSessionLines, makeSessions, recipeLines } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
+import { belowZeroWarnings } from '../inventory/present';
 import {
 	recipeOutline,
 	type OutlineLine,
@@ -455,6 +456,6 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 			parentId: null
 		});
 		for (const itemId of ctx.touched) recomputeItem(t, itemId);
-		return { ...r, warnings: ctx.warnings };
+		return { ...r, warnings: [...ctx.warnings, ...belowZeroWarnings(t, ctx.touched)] };
 	});
 }

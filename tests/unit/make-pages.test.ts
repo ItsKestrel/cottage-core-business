@@ -312,6 +312,55 @@ describe('Make pages', () => {
 		expect(refused).toMatchObject({ status: 400, data: { message: 'Enter how many you made' } });
 	});
 
+	it('session loader warns of shortages and conversions for the stages left, with no money', () => {
+		const id = cookies();
+		// 30 batches need 15000 g of flour (10000 on hand) and 7500 g of butter (enough).
+		const big = session(id, '?from=scratch&batches=30');
+		expect(big.warnings).toEqual(['Short on Flour: need 15000 g, have 10000 g']);
+		expect(JSON.stringify(big.warnings)).not.toMatch(MONEY);
+		expect(session(id, '?from=scratch&batches=1').warnings).toEqual([]);
+
+		// From bulk dough on hand, the flour is already in it: only later stages count.
+		const lotId = bulkLot(id);
+		const bulk = stageId(id, 'Bulk dough');
+		expect(session(id, `?from=${bulk}&lot=${lotId}:1`).warnings).toEqual([]);
+
+		// A line whose unit can't convert says so.
+		const odd = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Odd',
+				stages: [stageDraft({ key: 'make', name: 'Make', unit: 'count', countLabel: 'bar' })],
+				lines: [ingDraft(butter, { amount: '2', unit: 'cup', stage: 'make' })]
+			})
+		);
+		const warnings = session(odd, '?from=scratch&batches=1').warnings;
+		expect(warnings).toEqual([expect.stringMatching(/^Butter: Add how much 1 cup weighs/)]);
+	});
+
+	it('save action warns when an ingredient goes below zero', async () => {
+		const id = cookies();
+		const fd = new FormData();
+		fd.set('stop', stageId(id, 'Bulk dough'));
+		fd.set('count', '30');
+		fd.set('location', 'fridge');
+		fd.set('links', '{}');
+		const jar = cookieJar();
+		const url = new URL(`http://localhost/make/${id}/session?from=scratch&batches=30`);
+		try {
+			await (sessionActions.save as unknown as Fn)({
+				params: { recipeId: id },
+				url,
+				request: new Request(url, { method: 'POST', body: fd }),
+				locals: { user: { id: ownerId } },
+				cookies: jar
+			});
+		} catch (e) {
+			if (!isRedirect(e)) throw e;
+		}
+		expect(JSON.parse(jar.jar.get('make-warnings')!)).toEqual(['Flour is below zero: -5000 g']);
+	});
+
 	it('save action backdates a session to noon of the day chosen', async () => {
 		const id = cookies();
 		const query = '?from=scratch&batches=1';

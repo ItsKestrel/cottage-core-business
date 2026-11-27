@@ -17,6 +17,7 @@ import {
 	WARNINGS_COOKIE,
 	makeLot,
 	makeStage,
+	sessionWarnings,
 	shownUnit,
 	timeZoneOf
 } from '../../../../lib/server/kitchen/make-view';
@@ -121,6 +122,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		metaText,
 		used,
 		stages: plan.blocks.map(makeStage),
+		/** "Check before making": short ingredients and lines that can't be used. No money. */
+		warnings: sessionWarnings(db, plan),
 		stops: plan.stops.map((s) => {
 			const setup = storeSetup(db, s.stageId);
 			return {

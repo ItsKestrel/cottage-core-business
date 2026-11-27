@@ -5,6 +5,7 @@
 	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
 	import { amountNumber, shownText, unitPlural } from '../../../../lib/lot-amount';
+	import { toast } from '../../../../lib/toast.svelte';
 	import { formatQty } from '../../../../lib/units';
 	import type { PageProps } from './$types';
 
@@ -28,7 +29,13 @@
 		amountNumber(base / lot.shown.factor, lot.shown.label);
 
 	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
+	const CHECK = 'Check before making';
+	onMount(() => {
+		hydrated = true;
+		// Short ingredients and lines that can't be used: a warning, never a block.
+		if (data.warnings.length)
+			toast.show({ message: CHECK, details: data.warnings, tone: 'warning' });
+	});
 
 	// Ticks live only on this page: leaving records nothing.
 	let ticked = $state<Record<string, boolean>>({});
@@ -106,6 +113,8 @@
 	let sheetEl: HTMLElement | undefined = $state();
 
 	async function openStop(s: Stop) {
+		// The check has been seen by now; it would cover the sheet's buttons.
+		if (toast.current?.message === CHECK) toast.dismiss();
 		stop = s;
 		count =
 			s.expectedBase === null ? '' : amountNumber(s.expectedBase / s.shown.factor, s.shown.label);
