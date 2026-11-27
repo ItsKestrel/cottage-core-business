@@ -11,7 +11,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { POST as keepalive } from '../../src/routes/keepalive/+server';
-import { POST as bakeKeepalive } from '../../src/routes/bake/keepalive/+server';
+import { POST as makeKeepalive } from '../../src/routes/make/keepalive/+server';
 import { handle } from '../../src/hooks.server';
 
 function call(path: string, token?: string, method = 'GET') {
@@ -72,10 +72,13 @@ it('locked owner requesting / is redirected (303) to /unlock', async () => {
 it('a locked GET of a baking page is sent to /unlock with a return target', async () => {
 	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 	lockSession(db, session.id, Date.now());
-	const thrown = await call('/bake/abc?batches=1%201%2F2', token).res.catch((e) => e);
+	const thrown = await call('/make/abc/session?from=scratch&batches=1%201%2F2', token).res.catch(
+		(e) => e
+	);
 	expect(thrown).toMatchObject({
 		status: 303,
-		location: '/unlock?returnTo=' + encodeURIComponent('/bake/abc?batches=1 1/2')
+		location:
+			'/unlock?returnTo=' + encodeURIComponent('/make/abc/session?from=scratch&batches=1+1%2F2')
 	});
 });
 
@@ -223,10 +226,10 @@ describe('baking area', () => {
 		return s;
 	}
 
-	it('a /bake/<id> request validates with area baking', async () => {
+	it('a /make/<id> request validates with area baking', async () => {
 		const { token, session } = idleOwner();
 		const before = row(session.id).lastSeenAt;
-		const { res, resolve } = call('/bake/abc', token);
+		const { res, resolve } = call('/make/abc', token);
 		await res;
 		expect(resolve).toHaveBeenCalled();
 		expect(row(session.id).lockedAt).toBeNull();
@@ -243,7 +246,7 @@ describe('baking area', () => {
 
 	it('the baking data request is in the baking area too', async () => {
 		const { token } = idleOwner();
-		const { res, resolve } = call('/bake/abc/__data.json', token);
+		const { res, resolve } = call('/make/abc/__data.json', token);
 		await res;
 		expect(resolve).toHaveBeenCalled();
 	});
@@ -251,21 +254,21 @@ describe('baking area', () => {
 	it('uses the baking lock setting', async () => {
 		db.update(settings).set({ bakingLockMinutes: 5 }).run();
 		const { token } = idleOwner();
-		const thrown = await call('/bake/abc', token).res.catch((e) => e);
-		expect(thrown).toMatchObject({ status: 303, location: '/unlock?returnTo=%2Fbake%2Fabc' });
+		const thrown = await call('/make/abc', token).res.catch((e) => e);
+		expect(thrown).toMatchObject({ status: 303, location: '/unlock?returnTo=%2Fmake%2Fabc' });
 	});
 
-	it('/bake/keepalive refreshes bakingSeenAt only', async () => {
+	it('/make/keepalive refreshes bakingSeenAt only', async () => {
 		const { token, session } = idleOwner();
 		const before = row(session.id).lastSeenAt;
 		db.update(sessions)
 			.set({ bakingSeenAt: Date.now() - 30_000 })
 			.where(eq(sessions.id, session.id))
 			.run();
-		const { res, event } = call('/bake/keepalive', token, 'POST');
+		const { res, event } = call('/make/keepalive', token, 'POST');
 		await res;
 		const t = Date.now();
-		expect((await bakeKeepalive(event as never)).status).toBe(204);
+		expect((await makeKeepalive(event as never)).status).toBe(204);
 		expect(row(session.id).bakingSeenAt).toBeGreaterThanOrEqual(t);
 		expect(row(session.id).lastSeenAt).toBe(before);
 	});
@@ -274,8 +277,8 @@ describe('baking area', () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 		lockSession(db, session.id, Date.now());
 		for (const [path, method, location] of [
-			['/bake/abc', 'GET', '/unlock?returnTo=%2Fbake%2Fabc'],
-			['/bake/keepalive', 'POST', '/unlock']
+			['/make/abc', 'GET', '/unlock?returnTo=%2Fmake%2Fabc'],
+			['/make/keepalive', 'POST', '/unlock']
 		])
 			expect(await call(path, token, method).res.catch((e) => e)).toMatchObject({
 				status: 303,
@@ -287,10 +290,10 @@ describe('baking area', () => {
 	it('a helper gets 403 from the baking view and its keepalive', async () => {
 		const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 		for (const [path, method] of [
-			['/bake/abc', 'GET'],
-			['/bake/keepalive', 'POST'],
-			['/bake/abc/photo', 'GET'],
-			['/bake', 'GET']
+			['/make/abc', 'GET'],
+			['/make/keepalive', 'POST'],
+			['/make/abc/photo', 'GET'],
+			['/make', 'GET']
 		])
 			expect((await call(path, token, method).res).status).toBe(403);
 	});

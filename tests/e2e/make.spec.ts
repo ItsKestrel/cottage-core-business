@@ -1,0 +1,449 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { editorReady } from './editor';
+
+// Runs after foundation.spec.ts (alphabetical, one worker), which creates Owner. Make pages are
+// the baking area: their own auto-lock, no app-area requests, and no money.
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page: Page, username = 'Owner', password = 'correct horse') {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+}
+
+const ingredient = (page: Page, n: number) =>
+	page.getByRole('group', { name: `Ingredient ${n}`, exact: true });
+const itemCell = (row: Locator) => row.getByRole('combobox', { name: 'Item', exact: true });
+const stageCell = (row: Locator) => row.getByRole('combobox', { name: 'Stage', exact: true });
+const stageChip = (page: Page, name: RegExp) =>
+	page.getByRole('group', { name: 'Stages' }).getByRole('button', { name });
+const stageSettings = (page: Page) => page.getByRole('dialog', { name: /^Stage \d+ settings$/ });
+
+/** Adds a stage before the finished one and sets how it stores. */
+async function addStage(
+	page: Page,
+	name: string,
+	unit: 'Batches' | 'Items' | 'Weight',
+	extra?: string
+) {
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	const settings = stageSettings(page);
+	await expect(settings.getByLabel('Name', { exact: true })).toBeFocused();
+	await page.keyboard.type(name);
+	await settings.getByRole('switch', { name: 'Stores something' }).check();
+	await settings.getByLabel('Counted in').selectOption({ label: unit });
+	if (unit === 'Items' && extra) await settings.getByLabel('Item name').fill(extra);
+	await settings.getByRole('button', { name: 'Done' }).click();
+	await expect(settings).toHaveCount(0);
+}
+
+/** Renames the finished stage and sets its unit. */
+async function finishedStage(
+	page: Page,
+	chip: RegExp,
+	name: string,
+	unit: 'Items' | 'Weight',
+	extra: string
+) {
+	await stageChip(page, chip).click();
+	const settings = stageSettings(page);
+	await settings.getByLabel('Name', { exact: true }).fill(name);
+	await settings.getByLabel('Counted in').selectOption({ label: unit });
+	if (unit === 'Items') await settings.getByLabel('Item name').fill(extra);
+	else await settings.getByLabel('One batch makes', { exact: true }).fill(extra);
+	await settings.getByRole('button', { name: 'Done' }).click();
+	await expect(settings).toHaveCount(0);
+}
+
+/** Fills ingredient row n with a new or existing item in a stage. */
+async function line(page: Page, n: number, stage: string, amount: string, item: string) {
+	if (n > 1) await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	const row = ingredient(page, n);
+	await stageCell(row).selectOption({ label: stage });
+	await row.getByLabel('Amount').fill(amount);
+	await itemCell(row).fill(item);
+	await itemCell(row).press('Tab');
+	await expect(itemCell(row)).toHaveValue(item);
+	await row.getByRole('combobox', { name: 'Unit' }).selectOption('g');
+}
+
+async function stepIn(page: Page, n: number, stage: string, text: string) {
+	if (n > 1) await page.getByRole('button', { name: 'Add step' }).click();
+	const group = page.getByRole('group', { name: `Step ${n}`, exact: true });
+	await stageCell(group).selectOption({ label: stage });
+	await group.getByRole('textbox', { name: `Step ${n}` }).fill(text);
+}
+
+async function saveRecipe(page: Page) {
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+}
+
+const recipeIds: Record<string, string> = {};
+
+async function openStart(page: Page, name: string) {
+	await page.goto('/make');
+	await page.getByRole('link', { name, exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+	await expect(page.locator('.start[data-hydrated="true"]')).toBeAttached();
+}
+const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+const sheet = (page: Page) => page.getByRole('dialog');
+const toast = (page: Page) => page.getByRole('status');
+
+async function startScratch(page: Page, batches: string) {
+	await page.getByRole('button', { name: 'Start from scratch' }).click();
+	await expect(sheet(page).getByRole('heading', { name: 'How many batches?' })).toBeVisible();
+	await sheet(page).getByLabel('Batches').fill(batches);
+	await sheet(page).getByRole('button', { name: 'Continue' }).click();
+	await expect(page).toHaveURL(/\/session\?from=scratch&batches=/);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+}
+
+test('set up recipes to make', async ({ page }) => {
+	await signIn(page);
+	// Bulk dough (batches) -> Dough balls (cookies) -> Bake (finished, cookies).
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Mk cookies');
+	await page.getByLabel('Makes how many (yield)').fill('48');
+	await addStage(page, 'Bulk dough', 'Batches');
+	await addStage(page, 'Dough balls', 'Items', 'cookie');
+	await finishedStage(page, /^3 Make · finished$/, 'Bake', 'Items', 'cookie');
+	await line(page, 1, '1 Bulk dough', '500', 'Mk flour');
+	await line(page, 2, '2 Dough balls', '250', 'Mk butter');
+	await stepIn(page, 1, '1 Bulk dough', 'Cream the butter');
+	await stepIn(page, 2, '2 Dough balls', 'Scoop 2 tbsp balls');
+	await stepIn(page, 3, '3 Bake', 'Bake 11 minutes');
+	await saveRecipe(page);
+	recipeIds.cookies = page.url().split('/').pop()!;
+
+	// Royal icing: one stage, 500 g a batch.
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Mk icing');
+	await page.getByLabel('Makes how many (yield)').fill('1');
+	await finishedStage(page, /^1 Make · finished$/, 'Make', 'Weight', '500');
+	await line(page, 1, '1 Make', '400', 'Mk sugar');
+	await saveRecipe(page);
+	recipeIds.icing = page.url().split('/').pop()!;
+
+	// Iced cookies: 250 g of icing in Decorate, a later stage, so it's an ingredient choice.
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Mk iced cookies');
+	await page.getByLabel('Makes how many (yield)').fill('12');
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	await page.keyboard.type('Bake');
+	await page.keyboard.press('Enter');
+	await finishedStage(page, /^2 Make · finished$/, 'Decorate', 'Items', 'cookie');
+	await line(page, 1, '1 Bake', '100', 'Mk flour');
+	await line(page, 2, '2 Decorate', '250', 'Mk icing');
+	await stepIn(page, 1, '2 Decorate', 'Pipe the icing');
+	await saveRecipe(page);
+	recipeIds.iced = page.url().split('/').pop()!;
+});
+
+test('start from scratch, stop at bulk dough, lot appears in Bulk dough', async ({ page }) => {
+	await signIn(page);
+	await openStart(page, 'Mk cookies');
+	await expect(page.getByText('1 batch makes 48 cookies')).toBeVisible();
+	await expect(section(page, 'Bulk dough')).toContainText('None on hand');
+	await expect(section(page, 'Dough balls')).toContainText('None on hand');
+	await expect(section(page, 'Bake')).toContainText('0 cookies on hand · ready to package');
+	await expect(page.getByRole('link', { name: 'History' })).toHaveAttribute('href', '/sessions');
+
+	await startScratch(page, '1 1/2');
+	await expect(page.getByText('From scratch - 1 1/2 batches')).toBeVisible();
+	const bulk = page.getByRole('region', { name: '1 Bulk dough' });
+	await expect(bulk.getByRole('checkbox', { name: '750 g Mk flour' })).toBeVisible();
+	await expect(bulk.getByRole('checkbox', { name: 'Cream the butter' })).toBeVisible();
+	await bulk.getByRole('checkbox', { name: 'Cream the butter' }).check();
+
+	await bulk.getByRole('button', { name: 'Stop here - store Mk cookies - Bulk dough' }).click();
+	const stop = sheet(page);
+	await expect(stop.getByRole('heading', { name: 'Store Mk cookies - Bulk dough' })).toBeVisible();
+	await expect(stop.getByLabel('How many?')).toHaveValue('1 1/2');
+	await expect(stop.getByText('Expected 1 1/2', { exact: true })).toBeVisible();
+	await stop.getByRole('radio', { name: 'Fridge' }).check();
+	await stop.getByRole('button', { name: 'Save' }).click();
+
+	await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}$`));
+	await expect(toast(page)).toHaveText('Stored 1 1/2 batches Mk cookies - Bulk dough');
+	await expect(
+		section(page, 'Bulk dough').getByRole('button', { name: /^1 1\/2 batches, Made .+, Fridge$/ })
+	).toBeVisible();
+});
+
+test('continue from 1 of 1 1/2 batches; the 1/2 stays', async ({ page }) => {
+	await signIn(page);
+	await openStart(page, 'Mk cookies');
+	await section(page, 'Bulk dough')
+		.getByRole('button', { name: /^1 1\/2 batches, Made/ })
+		.click();
+	const amount = sheet(page);
+	await expect(amount.getByRole('heading', { name: 'How much are you using?' })).toBeVisible();
+	await expect(amount.getByLabel('Amount')).toHaveValue('1 1/2');
+	await amount.getByLabel('Amount').fill('2');
+	await amount.getByRole('button', { name: 'Use' }).click();
+	await expect(amount.getByRole('alert')).toContainText('That is more than the lot holds');
+	await amount.getByLabel('Amount').fill('1');
+	await amount.getByRole('button', { name: 'Use' }).click();
+	const using = page.getByRole('region', { name: 'Starting from' });
+	await expect(using).toContainText('1 of 1 1/2 batches');
+	await using.getByRole('link', { name: 'Continue' }).click();
+
+	await expect(page).toHaveURL(/\/session\?from=[0-9a-f-]+&lot=/);
+	await expect(page.getByText(/^Using 1 batch bulk dough \(.+, fridge\)$/)).toBeVisible();
+	await expect(page.getByRole('region', { name: '1 Bulk dough, done' })).toBeVisible();
+	const balls = page.getByRole('region', { name: '2 Dough balls' });
+	await expect(balls.getByRole('checkbox', { name: '250 g Mk butter' })).toBeVisible();
+	await balls.getByRole('button', { name: 'Stop here - store Mk cookies - Dough balls' }).click();
+	const stop = sheet(page);
+	await expect(stop.getByLabel('How many?')).toHaveValue('48');
+	await expect(
+		stop.getByText('Expected 48 - counted in cookies from here on', { exact: true })
+	).toBeVisible();
+	await expect(stop).toContainText('1 of 1 1/2 batches bulk dough');
+	await expect(stop).toContainText('1/2 batch stays in the fridge');
+	await stop.getByLabel('How many?').fill('46');
+	await stop.getByRole('radio', { name: 'Freezer' }).check();
+	await stop.getByRole('button', { name: 'Save' }).click();
+
+	await expect(toast(page)).toHaveText('Stored 46 cookies Mk cookies - Dough balls');
+	await expect(
+		section(page, 'Bulk dough').getByRole('button', { name: /^1\/2 batch, Made .+, Fridge$/ })
+	).toBeVisible();
+	await expect(
+		section(page, 'Dough balls').getByRole('button', { name: /^46 cookies, Made .+, Freezer$/ })
+	).toBeVisible();
+});
+
+test('Finish stores baked cookies; starting screen shows ready to package', async ({ page }) => {
+	await signIn(page);
+	await openStart(page, 'Mk cookies');
+	await section(page, 'Dough balls')
+		.getByRole('button', { name: /^46 cookies/ })
+		.click();
+	await sheet(page).getByRole('button', { name: 'Use' }).click();
+	await page
+		.getByRole('region', { name: 'Starting from' })
+		.getByRole('link', { name: 'Continue' })
+		.click();
+
+	await expect(page.getByRole('region', { name: '1 Bulk dough, done' })).toBeVisible();
+	await expect(page.getByRole('region', { name: '2 Dough balls, done' })).toBeVisible();
+	const bake = page.getByRole('region', { name: '3 Bake' });
+	await bake.getByRole('checkbox', { name: 'Bake 11 minutes' }).check();
+	await page.getByRole('button', { name: 'Finish - store Mk cookies' }).click();
+	const stop = sheet(page);
+	// A count carries through: 46 dough balls make 46 cookies.
+	await expect(stop.getByLabel('How many?')).toHaveValue('46');
+	await expect(stop.getByText('Expected 46', { exact: true })).toBeVisible();
+	await stop.getByRole('button', { name: 'Save' }).click();
+
+	await expect(toast(page)).toHaveText('Stored 46 cookies Mk cookies');
+	await expect(section(page, 'Bake')).toContainText('46 cookies on hand · ready to package');
+	await expect(section(page, 'Dough balls')).toContainText('None on hand');
+});
+
+test('make icing inline while decorating', async ({ page }) => {
+	await signIn(page);
+	await openStart(page, 'Mk iced cookies');
+	await startScratch(page, '1');
+	const decorate = page.getByRole('region', { name: '2 Decorate' });
+	const icing = decorate.getByRole('group', { name: 'Mk icing' });
+	await expect(icing).toContainText('250 g Mk icing');
+	await expect(icing).toContainText('None on hand - make it now.');
+	await expect(icing.getByLabel('Batches of Mk icing to make')).toHaveValue('1');
+	// Its stages are inline, scaled to the whole batch being made.
+	await expect(icing.getByRole('checkbox', { name: '400 g Mk sugar' })).toBeVisible();
+	await page.getByRole('button', { name: 'Finish - store Mk iced cookies' }).click();
+	await expect(sheet(page).getByLabel('How many?')).toHaveValue('12');
+	await sheet(page).getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page)).toHaveText('Stored 12 cookies Mk iced cookies');
+
+	// The icing made now was stored, and what wasn't used stays.
+	await openStart(page, 'Mk icing');
+	await expect(section(page, 'Make')).toContainText('250 g on hand · ready to package');
+
+	// Now there's icing on hand, it's the default.
+	await openStart(page, 'Mk iced cookies');
+	await startScratch(page, '1');
+	const again = page
+		.getByRole('region', { name: '2 Decorate' })
+		.getByRole('group', { name: 'Mk icing' });
+	await expect(again.getByRole('radio', { name: 'Use on hand' })).toBeChecked();
+	await expect(again.getByRole('textbox', { name: /^Use from 250 g/ })).toHaveValue('250');
+});
+
+test('lot actions on the starting screen: move, count and toss', async ({ page }) => {
+	await signIn(page);
+	await openStart(page, 'Mk cookies');
+	const bulk = section(page, 'Bulk dough');
+	await bulk.getByRole('button', { name: /^More for 1\/2 batch/ }).click();
+	await sheet(page).getByRole('button', { name: 'Move' }).click();
+	await sheet(page).getByRole('radio', { name: 'Freezer' }).check();
+	await sheet(page).getByRole('button', { name: 'Save' }).click();
+	await expect(sheet(page)).toHaveCount(0);
+	await expect(bulk.getByRole('button', { name: /^1\/2 batch, Made .+, Freezer$/ })).toBeVisible();
+
+	await bulk.getByRole('button', { name: /^More for 1\/2 batch/ }).click();
+	await sheet(page).getByRole('button', { name: 'Count' }).click();
+	await sheet(page).getByLabel('How much is left?').fill('1/4');
+	await sheet(page).getByRole('button', { name: 'Save' }).click();
+	await expect(bulk.getByRole('button', { name: /^1\/4 batch, Made/ })).toBeVisible();
+
+	await bulk.getByRole('button', { name: /^More for 1\/4 batch/ }).click();
+	await sheet(page).getByRole('button', { name: 'Toss' }).click();
+	await sheet(page).getByRole('button', { name: 'Toss' }).click();
+	await expect(sheet(page).getByRole('alert')).toHaveText('Give a reason');
+	await sheet(page).getByLabel('Why?').fill('Freezer burn');
+	await sheet(page).getByRole('button', { name: 'Toss' }).click();
+	await expect(bulk).toContainText('None on hand');
+});
+
+test('Make pages request no app-area data', async ({ page }) => {
+	await signIn(page);
+	const appData: string[] = [];
+	page.on('request', (r) => {
+		const u = new URL(r.url());
+		if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/make'))
+			appData.push(u.pathname);
+	});
+	await page.goto('/make');
+	await page.getByRole('link', { name: 'Mk cookies', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Mk cookies' })).toBeVisible();
+	expect(await page.locator('body').innerText()).not.toMatch(/\$\d|cost|price|margin/i);
+	// Only Make pages' own idle lock: the app's would ping app activity.
+	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
+	await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
+
+	await startScratch(page, '2');
+	await expect(page.getByRole('checkbox', { name: '1000 g Mk flour' })).toBeVisible();
+	await page.getByRole('button', { name: 'Finish - store Mk cookies' }).click();
+	expect(await page.locator('body').innerText()).not.toMatch(/\$\d|cost|price|margin/i);
+	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
+	await sheet(page).getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('link', { name: 'Back' }).click();
+	await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}$`));
+	expect(appData).toEqual([]);
+});
+
+test('the save button is disabled while posting', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/make/${recipeIds.cookies}/session?from=scratch&batches=1`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	let release!: () => void;
+	const held = new Promise<void>((r) => (release = r));
+	const saving = (u: URL) => u.pathname.endsWith('/session') && u.search.includes('/save');
+	await page.route(saving, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		await held;
+		await route.continue();
+	});
+	await page.getByRole('button', { name: 'Stop here - store Mk cookies - Bulk dough' }).click();
+	const save = sheet(page).locator('button[type="submit"]');
+	await save.click();
+	await expect(save).toBeDisabled();
+	await expect(save).toHaveText('Saving...');
+	release();
+	await expect(toast(page)).toHaveText('Stored 1 batch Mk cookies - Bulk dough');
+	await page.unroute(saving);
+});
+
+test('a recipe photo shows on the Make page from the baking area', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/recipes/${recipeIds.cookies}`);
+	await page.getByLabel('Photo (optional)').setInputFiles('tests/e2e/fixtures/receipt.jpg');
+	await page.getByRole('button', { name: 'Save photo' }).click();
+	await expect(page.getByRole('img', { name: /Photo of Mk cookies/ })).toBeVisible();
+
+	const requested: string[] = [];
+	page.on('request', (r) => requested.push(new URL(r.url()).pathname));
+	await page.goto(`/make/${recipeIds.cookies}/session?from=scratch&batches=1`);
+	const img = page.getByRole('img', { name: /Photo of Mk cookies/ });
+	await expect(img).toBeVisible();
+	expect(await img.getAttribute('src')).toBe(`/make/${recipeIds.cookies}/photo`);
+	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+	// Make pages must stay in the baking area: an app-area request would lock a baker mid-bake.
+	expect(requested).toContain(`/make/${recipeIds.cookies}/photo`);
+	expect(requested.filter((p) => p.startsWith('/recipes') || p.startsWith('/products'))).toEqual(
+		[]
+	);
+});
+
+test('Make pages outlast the main auto-lock, and leaving them asks for the PIN', async ({
+	page,
+	browser
+}) => {
+	// The server's clock can't be faked, so this waits out a real 1-minute main auto-lock.
+	test.setTimeout(150_000);
+	await signIn(page);
+	await page.goto('/settings');
+	await page.getByLabel('Auto-lock after (minutes)').fill('1');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+
+	try {
+		await openStart(page, 'Mk cookies');
+		await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
+
+		const appData: string[] = [];
+		page.on('request', (r) => {
+			const u = new URL(r.url());
+			if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/make'))
+				appData.push(u.pathname);
+		});
+
+		await page.waitForTimeout(65_000);
+
+		// Hovering or touching a link must not preload an app page: that would lock the session.
+		const history = page.getByRole('link', { name: 'History' });
+		const ping = page.waitForResponse((r) => r.url().endsWith('/make/keepalive'));
+		await history.hover();
+		await history.dispatchEvent('touchstart');
+		expect((await ping).status()).toBe(204);
+		await page.waitForTimeout(500);
+		expect(appData).toEqual([]);
+		await page.reload();
+		await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}$`));
+		await expect(page.getByRole('button', { name: 'Start from scratch' })).toBeVisible();
+
+		// Moving around Make pages stays in the baking area; leaving checks the main auto-lock.
+		await page.getByRole('link', { name: 'Recipes' }).click();
+		await expect(page).toHaveURL(/\/make$/);
+		await page.getByRole('link', { name: 'Home' }).click();
+		await expect(page).toHaveURL(/\/unlock$/);
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Unlock' }).click();
+		await expect(page).not.toHaveURL(/\/unlock$/);
+
+		// A lock on a making session returns to it, with its start, after the PIN.
+		await page.clock.install();
+		await page.goto(`/make/${recipeIds.cookies}/session?from=scratch&batches=2`);
+		await expect(page.getByRole('checkbox', { name: '1000 g Mk flour' })).toBeVisible();
+		await page.clock.fastForward('01:01:00');
+		await expect(page).toHaveURL(/\/unlock\?returnTo=/);
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Unlock' }).click();
+		await expect(page).toHaveURL(
+			new RegExp(`/make/${recipeIds.cookies}/session\\?from=scratch&batches=2$`)
+		);
+		await expect(page.getByRole('checkbox', { name: '1000 g Mk flour' })).toBeVisible();
+	} finally {
+		// The page may be locked, so put the default back from a fresh sign-in.
+		const fresh = await browser.newPage();
+		try {
+			await signIn(fresh);
+			await fresh.goto('/settings');
+			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
+			await fresh.getByRole('button', { name: 'Save' }).click();
+			await expect(fresh.getByText('Saved.')).toBeVisible();
+		} finally {
+			await fresh.close();
+		}
+	}
+});

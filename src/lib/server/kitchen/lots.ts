@@ -11,7 +11,7 @@ import {
 } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem, recordDerivedMovement } from '../inventory/ledger';
-import { formatQty, parseUnit } from '../../units';
+import { lotAmountText } from '../../lot-amount';
 import { notBeforeDay } from './dates';
 
 export type LotLocation = 'pantry' | 'fridge' | 'freezer';
@@ -56,41 +56,9 @@ const DATE_MESSAGE = "Can't be before the day it was made";
 const GONE = 'This lot is no longer available';
 const LOT_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out'] as const;
 
+export { lotAmountText };
+
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-
-/** Batches read as kitchen fractions ("1 1/2"); anything else, or an odd fraction, as formatQty. */
-function batchNumber(n: number): string {
-	const whole = Math.floor(n + EPSILON);
-	const frac = n - whole;
-	if (frac < 0.005) return String(whole);
-	for (const d of [2, 3, 4, 8]) {
-		const k = Math.round(frac * d);
-		if (k > 0 && k < d && Math.abs(frac - k / d) < 0.005) {
-			const g = gcd(k, d);
-			const f = `${k / g}/${d / g}`;
-			return whole ? `${whole} ${f}` : f;
-		}
-	}
-	return formatQty(n);
-}
-
-const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
-
-function plural(label: string): string {
-	return /(ch|sh|s|x|z)$/.test(label) ? `${label}es` : `${label}s`;
-}
-
-/**
- * "1 1/2 batches", "46 cookies", "400 g". Batch and count labels take a plural; measured units
- * (g, ml, each) don't.
- */
-export function lotAmountText(n: number, unitLabel: string): string {
-	const isBatch = unitLabel === 'batch';
-	const number = isBatch ? batchNumber(n) : formatQty(n);
-	const pluralises = isBatch || parseUnit(unitLabel) === null;
-	const one = n > EPSILON && n <= 1 + EPSILON;
-	return `${number} ${pluralises && !one ? plural(unitLabel) : unitLabel}`;
-}
 
 type LotRow = typeof lots.$inferSelect;
 

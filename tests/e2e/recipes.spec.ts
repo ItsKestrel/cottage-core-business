@@ -1108,138 +1108,18 @@ test('an ingredient with no cost marks the cost incomplete', async ({ page }) =>
 	await expect(page.getByText("Cost incomplete - Vanilla can't be costed yet")).toBeVisible();
 });
 
-test('the baking view scales amounts and shows no money', async ({ page }) => {
+test('a recipe photo shows on the recipe page and can be removed', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await openRecipe(page, 'Chocolate chip cookies');
-	const recipeUrl = page.url();
-	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=2`);
-	await expect(page).toHaveURL(/\/bake\/[0-9a-f-]{36}\?batches=2$/);
-
-	const dry = page.getByRole('checkbox', { name: '1: Dry mix' });
-	await expect(dry).toBeVisible();
-	await expect(page.getByText('1000 g Flour, all-purpose')).toBeVisible();
-	await expect(page.getByText(/makes 48/)).toBeVisible();
-	expect(await page.locator('body').innerText()).not.toMatch(/\$\d/);
-	// Only the baking view's own idle lock: the app's would ping app activity.
-	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
-
-	await dry.check();
-	await page.reload();
-	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeChecked();
-
-	await page.getByRole('link', { name: 'Back to recipe' }).click();
-	await expect(page).toHaveURL(recipeUrl);
-
-	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=100`);
-	const toast = page.getByRole('status').filter({ hasText: 'Check before baking' });
-	await expect(toast).toContainText('Short on Flour, all-purpose');
-	await expect(beforeYouBake(page)).toContainText('Short on Flour, all-purpose');
-	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).not.toBeChecked();
-});
-
-test('a recipe photo shows on the recipe page and the baking view, and can be removed', async ({
-	page
-}) => {
-	await signIn(page, 'Owner', 'correct horse');
-	await openRecipe(page, 'Chocolate chip cookies');
-	const recipeUrl = page.url();
 	await page.getByLabel('Photo (optional)').setInputFiles('tests/e2e/fixtures/receipt.jpg');
 	await page.getByRole('button', { name: 'Save photo' }).click();
 	const img = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
 	await expect(img).toBeVisible();
 	expect(await img.getAttribute('src')).toMatch(/\/recipes\/[0-9a-f-]{36}\/photo$/);
 
-	const requested: string[] = [];
-	page.on('request', (r) => requested.push(new URL(r.url()).pathname));
-	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
-	const baked = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
-	await expect(baked).toBeVisible();
-	expect(await baked.getAttribute('src')).toMatch(/^\/bake\/[0-9a-f-]{36}\/photo$/);
-	expect(await baked.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
-	// The baking view must stay in the baking area: an app-area request would lock a baker mid-bake.
-	const bakeId = recipeUrl.split('/').pop();
-	expect(requested).toContain(`/bake/${bakeId}/photo`);
-	expect(requested.filter((p) => p.startsWith('/recipes') || p.startsWith('/products'))).toEqual(
-		[]
-	);
-	page.removeAllListeners('request');
-
-	await page.goto(recipeUrl);
 	await page.getByRole('button', { name: 'Remove photo' }).click();
 	await expect(page.getByRole('img', { name: /Photo of/ })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Save photo' })).toBeVisible();
-});
-
-test('the baking view outlasts the main auto-lock, and leaving it asks for the PIN', async ({
-	page,
-	browser
-}) => {
-	// The server's clock can't be faked, so this waits out a real 1-minute main auto-lock.
-	test.setTimeout(150_000);
-	await signIn(page, 'Owner', 'correct horse');
-	await page.goto('/settings');
-	await page.getByLabel('Auto-lock after (minutes)').fill('1');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
-
-	try {
-		await openRecipe(page, 'Chocolate chip cookies');
-		const recipeUrl = page.url();
-		await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-		await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
-
-		const appData: string[] = [];
-		page.on('request', (r) => {
-			const u = new URL(r.url());
-			if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/bake/'))
-				appData.push(u.pathname);
-		});
-
-		await page.waitForTimeout(65_000);
-
-		// Hovering or touching a link must not preload an app page: that would lock the session.
-		const back = page.getByRole('link', { name: 'Back to recipe' });
-		const ping = page.waitForResponse((r) => r.url().endsWith('/bake/keepalive'));
-		await back.hover();
-		await back.dispatchEvent('touchstart');
-		expect((await ping).status()).toBe(204);
-		await page.waitForTimeout(500);
-		expect(appData).toEqual([]);
-		await page.reload();
-		await expect(page).toHaveURL(/\/bake\//);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-
-		// Leaving checks the main auto-lock.
-		await page.getByRole('link', { name: 'Back to recipe' }).click();
-		await expect(page).toHaveURL(/\/unlock$/);
-		await page.getByLabel('PIN').fill('1234');
-		await page.getByRole('button', { name: 'Unlock' }).click();
-		await expect(page).not.toHaveURL(/\/unlock$/);
-
-		// A lock on a baking page returns to it after the PIN.
-		await page.clock.install();
-		await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=2`);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-		await page.clock.fastForward('01:01:00');
-		await expect(page).toHaveURL(/\/unlock\?returnTo=/);
-		await page.getByLabel('PIN').fill('1234');
-		await page.getByRole('button', { name: 'Unlock' }).click();
-		await expect(page).toHaveURL(/\/bake\/[0-9a-f-]+\?batches=2$/);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-	} finally {
-		// The page may be locked, so put the default back from a fresh sign-in.
-		const fresh = await browser.newPage();
-		try {
-			await signIn(fresh, 'Owner', 'correct horse');
-			await fresh.goto('/settings');
-			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
-			await fresh.getByRole('button', { name: 'Save' }).click();
-			await expect(fresh.getByText('Saved.')).toBeVisible();
-		} finally {
-			await fresh.close();
-		}
-	}
 });
 
 test('products get stock by hand, freeze and thaw', async ({ page }) => {

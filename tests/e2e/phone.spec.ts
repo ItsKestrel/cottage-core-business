@@ -122,7 +122,7 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await check(new URL(page.url()).pathname);
 });
 
-test('phone layout: recipe, product and baking pages fit and controls are tall enough', async ({
+test('phone layout: recipe, product and Make pages fit and controls are tall enough', async ({
 	page
 }) => {
 	await page.goto('/login');
@@ -220,9 +220,18 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	await check(`${new URL(page.url()).pathname}/edit`);
 
 	await check('/products');
-	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
+	// Make pages: the picker, a starting screen, and a making session.
+	const makeUrl = recipeUrl.replace('/recipes/', '/make/');
+	await check('/make');
+	await check(makeUrl);
+	await check(`${makeUrl}/session?from=scratch&batches=1`);
 	const fontSize = await page.evaluate(() =>
-		parseFloat(getComputedStyle(document.querySelector('main.bake')!).fontSize)
+		parseFloat(getComputedStyle(document.querySelector('.making')!).fontSize)
 	);
-	expect(fontSize, 'baking view text size').toBeGreaterThanOrEqual(20);
+	expect(fontSize, 'making view text size').toBeGreaterThanOrEqual(20);
+	// The stop sheet fits and its controls are tall enough too.
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await page.getByRole('button', { name: /^Finish - store/ }).click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await check(`${makeUrl}/session (stop sheet)`, false);
 });

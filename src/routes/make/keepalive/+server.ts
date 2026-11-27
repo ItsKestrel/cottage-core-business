@@ -2,7 +2,7 @@ import { touchBakingSession } from '../../../lib/server/auth/session';
 import { getDb } from '../../../lib/server/db';
 import type { RequestHandler } from './$types';
 
-// The baking view's ping. The hook has already validated the session in the baking area and
+// Make pages' ping. The hook has already validated the session in the baking area and
 // redirected locked or signed-out callers (helpers get 403). It records baking activity only,
 // so a long bake never keeps the rest of the app unlocked.
 export const POST: RequestHandler = ({ locals }) => {
