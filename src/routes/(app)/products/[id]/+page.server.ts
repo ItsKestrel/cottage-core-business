@@ -24,8 +24,9 @@ import {
 	thaw,
 	voidProductMovement
 } from '../../../../lib/server/products/stock';
-import { products } from '../../../../lib/server/db/schema';
-import { eq } from 'drizzle-orm';
+import { productMovements, products, writeOffs } from '../../../../lib/server/db/schema';
+import { voidWriteOff } from '../../../../lib/server/selling/leftovers';
+import { eq, inArray } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 
 const MOVE_LABEL = {
@@ -72,6 +73,19 @@ export const load: PageServerLoad = ({ params }) => {
 	const needsCount =
 		db.select({ at: products.needsCountAt }).from(products).where(eq(products.id, p.id)).get()
 			?.at != null;
+	const history = listProductMovements(db, p.id, 20);
+	// A write-off row reads as what happened: "Given away (Sample)", "Tossed (Spoiled)".
+	const offIds = history.flatMap((m) => (m.writeOffId ? [m.writeOffId] : []));
+	const offs = new Map(
+		(offIds.length
+			? db
+					.select({ id: writeOffs.id, kind: writeOffs.kind, reason: writeOffs.reason })
+					.from(writeOffs)
+					.where(inArray(writeOffs.id, offIds))
+					.all()
+			: []
+		).map((w) => [w.id, `${w.kind === 'tossed' ? 'Tossed' : 'Given away'} (${w.reason})`])
+	);
 	return {
 		needsCount,
 		// The count form starts from what the app thinks is there.
@@ -89,11 +103,12 @@ export const load: PageServerLoad = ({ params }) => {
 		},
 		stock: {
 			summary: `Fresh ${st.fresh} · Frozen ${st.frozen} · Average cost ${money(st.avgCostCents)}`,
-			history: listProductMovements(db, p.id, 20).map((m) => ({
+			history: history.map((m) => ({
 				id: m.id,
 				packId: m.packId,
-				voidable: m.type !== 'pack' && m.packId === null,
-				text: `${dateText(m.occurredAt)} - ${MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
+				// Hand entries and write-offs void here; packs, sales and purchases through their record.
+				voidable: m.type !== 'pack' && m.packId === null && !m.fromRecord,
+				text: `${dateText(m.occurredAt)} - ${(m.writeOffId && offs.get(m.writeOffId)) || MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
 					m.unitCostCents !== null ? ` at ${money(m.unitCostCents)} each` : ''
 				}`
 			}))
@@ -199,9 +214,27 @@ export const actions: Actions = {
 			userId
 		});
 	}),
-	voidMove: stockAction('voidMove', (data, productId) =>
-		voidProductMovement(getDb(), text(data, 'id'), text(data, 'reason'), Date.now(), { productId })
-	),
+	voidMove: stockAction('voidMove', (data, productId) => {
+		const db = getDb();
+		const id = text(data, 'id');
+		const row = db
+			.select({ productId: productMovements.productId, writeOffId: productMovements.writeOffId })
+			.from(productMovements)
+			.where(eq(productMovements.id, id))
+			.get();
+		// A write-off (a giveaway or a toss) is voided whole, so a wrong End of day can be repaired.
+		if (row?.writeOffId && row.productId === productId) {
+			try {
+				voidWriteOff(db, row.writeOffId, text(data, 'reason'), Date.now());
+			} catch (e) {
+				if (e instanceof ValidationError && e.fields.writeOff)
+					throw new ValidationError({ movement: e.fields.writeOff });
+				throw e;
+			}
+			return;
+		}
+		voidProductMovement(db, id, text(data, 'reason'), Date.now(), { productId });
+	}),
 	/** A count: stock becomes what was counted, at no cost, and Needs a count clears. */
 	counted: stockAction('counted', (data, productId, userId) =>
 		recordCount(getDb(), {

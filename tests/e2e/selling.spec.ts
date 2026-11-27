@@ -232,6 +232,11 @@ test('samples mode gives away 2 cookies', async ({ page }) => {
 	await expect(toast).toContainText('Gave away 2 Sl cookie');
 	await expect(tile(page, 'Sl cookie')).toContainText(`${left - 2} left`);
 	await expect(page.getByText(`Today: ${before} sale`)).toBeVisible();
+
+	// A mistaken giveaway is undone from its toast, and the stock comes back.
+	await toast.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Giveaway undone' })).toBeVisible();
+	await expect(tile(page, 'Sl cookie')).toContainText(`${left} left`);
 });
 
 test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
@@ -265,6 +270,41 @@ test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
 	await expect(page).toHaveURL(/\/$/);
 	await page.goto(`/products/${ids['Sl scone']}`);
 	await expect(page.getByText('Fresh 6 · Frozen 3')).toBeVisible();
+
+	// A wrong End of day is repaired from the product page: the toss is voided with a reason.
+	const toss = page.locator('.history li').filter({ hasText: 'Tossed (Spoiled): -1 fresh' });
+	await toss.getByText('Void...').click();
+	await toss.getByLabel('Reason').fill('Was fine');
+	await toss.getByRole('button', { name: 'Void entry' }).click();
+	await expect(page.getByText('Fresh 7 · Frozen 3')).toBeVisible();
+	await expect(page.locator('.history li').filter({ hasText: 'Tossed' })).toHaveCount(0);
+});
+
+test('Counted sets the stock to what was counted and clears Needs a count', async ({ page }) => {
+	await signIn(page);
+	await product(page, 'Sl count tart', '5.00', 1);
+	await page.goto('/sell');
+	await tile(page, 'Sl count tart').click();
+	await tile(page, 'Sl count tart').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText('Sold 2 Sl count tart');
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.goto(`/products/${ids['Sl count tart']}`);
+	await expect(page.getByText('Needs a count')).toBeVisible();
+	const count = page.locator('form[action="?/counted"]');
+	await expect(count.getByLabel('Fresh')).toHaveValue('-1');
+	await expect(count.getByLabel('Frozen')).toHaveValue('0');
+	await count.getByLabel('Fresh').fill('2');
+	await count.getByRole('button', { name: 'Counted' }).click();
+	await expect(page.getByText('Fresh 2 · Frozen 0 · Average cost $0.80')).toBeVisible();
+	await expect(page.getByText('Needs a count')).toHaveCount(0);
+	await expect(page.locator('.history li').first()).toContainText('Counted: +3 fresh');
+	await page.getByRole('button', { name: 'Archive' }).click();
+	await expect(page.getByText('Archived')).toBeVisible();
 });
 
 test('hovering Checkout or New sale does not enter Selling mode; a click does', async ({

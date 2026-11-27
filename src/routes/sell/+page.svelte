@@ -192,7 +192,8 @@
 						return l.qty > q ? [{ ...l, qty: l.qty - q }] : [];
 					});
 					giveId = null;
-					show({ text: `Gave away ${what}`, tone: 'info' });
+					const ids = Array.isArray(result.data?.ids) ? (result.data.ids as string[]) : [];
+					show({ text: `Gave away ${what}`, giveIds: ids.length ? ids : undefined, tone: 'info' });
 					await update({ reset: false });
 				} else if (result.type === 'failure') {
 					show({
@@ -278,8 +279,8 @@
 		};
 	};
 
-	// ---- the toast: a sale with Undo for 8 s, or a message ----
-	type Notice = { text: string; saleId?: string; tone: 'info' | 'warning' };
+	// ---- the toast: a sale or a giveaway with Undo for 8 s, or a message ----
+	type Notice = { text: string; saleId?: string; giveIds?: string[]; tone: 'info' | 'warning' };
 	let notice = $state<(Notice & { n: number }) | null>(null);
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 	let noticeSeq = 0;
@@ -292,7 +293,7 @@
 				() => {
 					if (notice?.n === id) notice = null;
 				},
-				n.saleId ? 8000 : 5000
+				n.saleId || n.giveIds ? 8000 : 5000
 			);
 	}
 	$effect(() => () => clearTimeout(noticeTimer));
@@ -303,7 +304,8 @@
 		return async ({ result, update }) => {
 			try {
 				if (result.type === 'success') {
-					show({ text: 'Sale undone', tone: 'info' });
+					const gift = typeof result.data?.undoneGiveaway === 'number';
+					show({ text: gift ? 'Giveaway undone' : 'Sale undone', tone: 'info' });
 					await update({ reset: false });
 				} else if (result.type === 'failure')
 					show({ text: String(result.data?.undoMessage ?? 'Not undone'), tone: 'warning' });
@@ -365,6 +367,11 @@
 					{#if notice.saleId}
 						<form method="post" action="?/undo" use:enhance={submitUndo}>
 							<input type="hidden" name="id" value={notice.saleId} />
+							<button type="submit" disabled={undoing}>Undo</button>
+						</form>
+					{:else if notice.giveIds}
+						<form method="post" action="?/undoGiveaway" use:enhance={submitUndo}>
+							{#each notice.giveIds as id (id)}<input type="hidden" name="id" value={id} />{/each}
 							<button type="submit" disabled={undoing}>Undo</button>
 						</form>
 					{:else if notice.tone === 'warning'}

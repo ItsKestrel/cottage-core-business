@@ -6,6 +6,10 @@ import { createOwner } from '../../src/lib/server/users';
 import { updateSettings } from '../../src/lib/server/settings';
 import { getProduct, createProduct, listProducts } from '../../src/lib/server/products/products';
 import { addStockByHand, stockByProduct } from '../../src/lib/server/products/stock';
+import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
+import { recordSale } from '../../src/lib/server/selling/sales';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import type Database from 'better-sqlite3';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -24,6 +28,7 @@ import {
 import { load as listLoad } from '../../src/routes/(app)/products/+page.server';
 
 type Fn = (e: unknown) => Promise<any>;
+const raw = () => (db as unknown as { $client: Database.Database }).$client;
 
 beforeEach(async () => {
 	db = openDb(':memory:');
@@ -255,6 +260,57 @@ describe('product stock actions', () => {
 		const r = await post(idActions.counted, { fresh: '-1', frozen: 'x' }, { id: p.id });
 		expect(r.status).toBe(400);
 		expect(r.data.fields).toMatchObject({ fresh: expect.any(String), frozen: expect.any(String) });
+	});
+
+	it('a write-off in the history voids through its record, with a reason', async () => {
+		const p = make();
+		await post(idActions.addStock, { qty: '10', cost: '0.50', date: '' }, { id: p.id });
+		recordLeftovers(db, {
+			eventId: null,
+			occurredAt: Date.now(),
+			userId: null,
+			entries: [{ productId: p.id, qty: 3, outcome: 'tossed', reason: 'Spoiled' }]
+		});
+		expect(stock(p.id).fresh).toBe(7);
+		const history = async () =>
+			(
+				(await idLoad({ params: { id: p.id } } as never)) as {
+					stock: { history: { id: string; text: string; voidable: boolean }[] };
+				}
+			).stock.history;
+		const off = (await history())[0];
+		expect(off.text).toMatch(/Tossed \(Spoiled\): -3 fresh at \$0\.50 each$/);
+		expect(off.voidable).toBe(true);
+		const none = await post(idActions.voidMove, { id: off.id, reason: ' ' }, { id: p.id });
+		expect(none.data.fields.reason).toBeTruthy();
+		const r = await post(idActions.voidMove, { id: off.id, reason: 'Wrong day' }, { id: p.id });
+		expect(r).toMatchObject({ stock: 'voidMove', saved: true });
+		expect(stock(p.id).fresh).toBe(10);
+		expect(raw().prepare('select void_reason r from write_offs').get()).toEqual({ r: 'Wrong day' });
+		expect((await history()).map((h) => h.id)).not.toContain(off.id);
+	});
+
+	it('a sale row in the history is not voidable here', async () => {
+		const p = make();
+		await post(idActions.addStock, { qty: '10', cost: '0.50', date: '' }, { id: p.id });
+		const card = listPaymentTypes(db)[0].id;
+		recordSale(db, {
+			id: crypto.randomUUID(),
+			occurredAt: Date.now(),
+			eventId: null,
+			paymentTypeId: card,
+			cashReceivedCents: null,
+			saleDiscount: null,
+			lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }],
+			userId: null
+		} as never);
+		const h = (
+			(await idLoad({ params: { id: p.id } } as never)) as {
+				stock: { history: { text: string; voidable: boolean }[] };
+			}
+		).stock.history;
+		expect(h[0]).toMatchObject({ voidable: false });
+		expect(h[0].text).toMatch(/Sold/);
 	});
 
 	it('a bad qty returns fields.qty', async () => {

@@ -7,6 +7,7 @@ import { ValidationError } from '../../lib/server/errors';
 import { taxFor } from '../../lib/server/events/events';
 import { EVENT_COOKIE, eventChoice, setEventCookie } from '../../lib/server/selling/event-choice';
 import { FLASH_COOKIE } from './flash';
+import { undoGiveaway } from '../../lib/server/selling/leftovers';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
 import {
@@ -183,7 +184,7 @@ export const actions: Actions = {
 				lines: lines as GiveawayInput['lines'],
 				userId: locals.user.id
 			});
-			return { gave: ids.length };
+			return { gave: ids.length, ids };
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { sellMessage: firstMessage(e) });
 			throw e;
@@ -201,6 +202,20 @@ export const actions: Actions = {
 			return fail(400, { sellMessage: 'That event is not on today' });
 		setEventCookie(cookies, url, id, getSettings(db)?.timezone ?? 'UTC', now);
 		return { chosen: id };
+	},
+
+	/** Undo right after a giveaway: its write-offs are voided with the reason `Undone`. */
+	undoGiveaway: async ({ request, locals }) => {
+		if (!locals.session || !locals.user) redirect(303, '/login');
+		const ids = (await request.formData())
+			.getAll('id')
+			.filter((v): v is string => typeof v === 'string');
+		try {
+			return { undoneGiveaway: undoGiveaway(getDb(), ids, Date.now(), UNDO_WINDOW_MS) };
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { undoMessage: firstMessage(e) });
+			throw e;
+		}
 	},
 
 	/** Undo right after a sale: a void with the reason `Undone`. */

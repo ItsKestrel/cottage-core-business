@@ -72,3 +72,26 @@ export function voidWriteOff(db: AppDb, id: string, reason: string, now: number)
 		if (row.productId) recomputeProduct(t, row.productId);
 	});
 }
+
+/**
+ * Undo right after a giveaway: voids each of its write-offs with the reason `Undone`, all or
+ * none. Only giveaways made within `windowMs`; past that they are voided from the product page.
+ */
+export function undoGiveaway(db: AppDb, ids: string[], now: number, windowMs: number): number {
+	if (ids.length === 0) throw new ValidationError({ writeOff: 'Giveaway not found' });
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		for (const id of ids) {
+			const row = t.select().from(writeOffs).where(eq(writeOffs.id, id)).get();
+			if (!row || row.kind !== 'given_away')
+				throw new ValidationError({ writeOff: 'Giveaway not found' });
+			if (row.voidedAt !== null) throw new ValidationError({ writeOff: 'Already undone' });
+			if (now - row.createdAt > windowMs)
+				throw new ValidationError({
+					writeOff: 'Too late to undo here - void it from the product page'
+				});
+		}
+		for (const id of ids) voidWriteOff(t, id, 'Undone', now);
+		return ids.length;
+	});
+}

@@ -20,6 +20,10 @@ export type ProductEntry = {
 export type ProductMovement = ProductEntry & {
 	productId: string;
 	packId: string | null;
+	/** Set on a row a write-off wrote: it is voided through the write-off. */
+	writeOffId: string | null;
+	/** Set on a row a sale line or a resale expense line wrote. */
+	fromRecord: boolean;
 	note: string | null;
 	createdBy: string | null;
 };
@@ -65,6 +69,8 @@ function toMovement(r: Row): ProductMovement {
 		createdAt: r.createdAt,
 		productId: r.productId,
 		packId: r.packId,
+		writeOffId: r.writeOffId,
+		fromRecord: r.saleLineId !== null || r.expenseLineId !== null,
 		note: r.note,
 		createdBy: r.createdBy
 	};

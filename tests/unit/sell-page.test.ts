@@ -57,11 +57,12 @@ const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling:
 const load = (event: object) => pageLoad({ parent: async () => ({}), ...event } as never);
 
 async function post(
-	name: 'sell' | 'undo' | 'giveaway' | 'chooseEvent',
-	fields: Record<string, string>
+	name: 'sell' | 'undo' | 'giveaway' | 'undoGiveaway' | 'chooseEvent',
+	fields: Record<string, string | string[]>
 ) {
 	const fd = new FormData();
-	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+	for (const [k, v] of Object.entries(fields))
+		for (const one of Array.isArray(v) ? v : [v]) fd.append(k, one);
 	const url = new URL(`http://localhost/sell?/${name}`);
 	return (await actions[name]({
 		request: new Request(url, { method: 'POST', body: fd }),
@@ -191,6 +192,56 @@ describe('/sell page', () => {
 		expect(
 			await post('giveaway', { giveaway: JSON.stringify({ id: 'x', eventId: null, lines: [] }) })
 		).toMatchObject({ status: 400 });
+	});
+
+	it('Undo on a giveaway voids its write-offs and puts the stock back', async () => {
+		const brownie = createProduct(db, {
+			name: 'Brownie',
+			priceCents: 300,
+			taxable: true,
+			forSale: true
+		}).id;
+		addStockByHand(db, {
+			productId: brownie,
+			qty: 5,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: Date.now() - 60_000,
+			userId: null
+		});
+		const body = {
+			id: crypto.randomUUID(),
+			eventId: null,
+			lines: [
+				{ productId: cookie, qty: 2 },
+				{ productId: brownie, qty: 1 }
+			]
+		};
+		const r = await post('giveaway', { giveaway: JSON.stringify(body) });
+		expect(r).toMatchObject({ gave: 2, ids: [`${body.id}:1`, `${body.id}:2`] });
+		expect([fresh(cookie), fresh(brownie)]).toEqual([8, 4]);
+		const ids = r.ids as string[];
+		expect(await post('undoGiveaway', { id: ids })).toMatchObject({ undoneGiveaway: 2 });
+		expect([fresh(cookie), fresh(brownie)]).toEqual([10, 5]);
+		expect(
+			raw().prepare("select count(*) n from write_offs where void_reason = 'Undone'").get()
+		).toEqual({ n: 2 });
+		// Twice, or nothing to undo: a 400, nothing changes.
+		expect(await post('undoGiveaway', { id: ids })).toMatchObject({ status: 400 });
+		expect(await post('undoGiveaway', {})).toMatchObject({ status: 400 });
+		expect(await post('undoGiveaway', { id: 'nope' })).toMatchObject({ status: 400 });
+	});
+
+	it('Undo on a giveaway is only for 5 minutes', async () => {
+		const body = { id: crypto.randomUUID(), eventId: null, lines: [{ productId: cookie, qty: 1 }] };
+		const r = await post('giveaway', { giveaway: JSON.stringify(body) });
+		raw()
+			.prepare('update write_offs set created_at = ?')
+			.run(Date.now() - 6 * 60_000);
+		const late = await post('undoGiveaway', { id: r.ids as string[] });
+		expect(late).toMatchObject({ status: 400 });
+		expect(late.data?.undoMessage).toMatch(/Too late/);
+		expect(fresh(cookie)).toBe(9);
 	});
 
 	it('two events today and no cookie asks which event', async () => {
