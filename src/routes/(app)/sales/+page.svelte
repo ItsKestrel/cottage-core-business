@@ -16,8 +16,14 @@
 </nav>
 
 <div class="box">
-	<span class="dim">Day total · {data.count} {data.count === 1 ? 'sale' : 'sales'}</span>
+	<span class="dim">
+		{data.dayTax ? 'Day total (with tax)' : 'Day total'} · {data.count}
+		{data.count === 1 ? 'sale' : 'sales'}
+	</span>
 	<div class="big">{data.dayTotalText}</div>
+	{#if data.dayTax}
+		<span class="dim">Tax {data.dayTax.taxText} · Before tax {data.dayTax.beforeTaxText}</span>
+	{/if}
 </div>
 
 {#if data.rows.length === 0}

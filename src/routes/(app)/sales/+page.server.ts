@@ -52,6 +52,11 @@ export const load: PageServerLoad = ({ url }) => {
 		minute: '2-digit'
 	});
 	const live = day.filter((sale) => sale.voidedAt === null);
+	const totalCents = live.reduce((sum, sale) => sum + sale.totalCents, 0);
+	const taxCents = live.reduce((sum, sale) => sum + sale.taxCents, 0);
+	// The day total is what was taken, tax and all; Home's sales are before tax. With tax on any
+	// of the day's sales, both numbers show, each labelled.
+	const taxed = live.some((sale) => sale.taxMode !== 'off');
 	return {
 		date,
 		dateText: ymdText(date),
@@ -59,7 +64,10 @@ export const load: PageServerLoad = ({ url }) => {
 		prevDate: shiftDay(date, -1),
 		nextDate: date < today ? shiftDay(date, 1) : null,
 		count: live.length,
-		dayTotalText: money(live.reduce((sum, sale) => sum + sale.totalCents, 0)),
+		dayTotalText: money(totalCents),
+		dayTax: taxed
+			? { taxText: money(taxCents), beforeTaxText: money(totalCents - taxCents) }
+			: null,
 		rows: day.map((sale) => ({
 			id: sale.id,
 			time: time.format(new Date(sale.occurredAt)),

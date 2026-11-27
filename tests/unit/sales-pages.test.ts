@@ -71,6 +71,31 @@ describe('sales pages', () => {
 		]);
 		expect(data.dayTotalText).toBe('$9.00');
 		expect(data.count).toBe(2);
+		// Tax off: one plain total, the same basis as Home.
+		expect(data.dayTax).toBeNull();
+	});
+
+	it('with tax on, the day total says so and shows the tax and the before-tax total', async () => {
+		updateSettings(db, { taxMode: 'added', taxRateBps: 1000 });
+		const taxed = createProduct(db, {
+			name: 'Pie',
+			priceCents: 1000,
+			taxable: true,
+			forSale: true
+		});
+		recordSale(db, {
+			id: crypto.randomUUID(),
+			occurredAt: Date.now(),
+			eventId: null,
+			paymentTypeId: card,
+			saleDiscount: null,
+			lines: [{ kind: 'product', productId: taxed.id, qty: 1, discount: null }],
+			userId: null
+		});
+		sell(1);
+		const data = await load();
+		expect(data.dayTotalText).toBe('$14.00');
+		expect(data.dayTax).toEqual({ taxText: '$1.00', beforeTaxText: '$13.00' });
 	});
 
 	it("changes a sale's event", async () => {
