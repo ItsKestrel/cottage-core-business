@@ -118,6 +118,16 @@ describe('sales tax setting', () => {
 		expect(result).toMatchObject({ success: true });
 		expect(getSettings(db)).toMatchObject({ taxMode: 'included', taxRateBps: 725 });
 	});
+	it('saves a blank rate as 0%', async () => {
+		const { result } = await saveSettings({ taxMode: 'added', taxRatePercent: '' });
+		expect(result).toMatchObject({ success: true });
+		expect(getSettings(db)).toMatchObject({ taxMode: 'added', taxRateBps: 0 });
+	});
+	it('refuses an unknown tax mode', async () => {
+		const { result } = await saveSettings({ taxMode: 'bogus' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.taxMode).toBeTruthy();
+	});
 	it('refuses a rate over 25%', async () => {
 		const { result } = await saveSettings({ taxMode: 'added', taxRatePercent: '30' });
 		expect(result.status).toBe(400);

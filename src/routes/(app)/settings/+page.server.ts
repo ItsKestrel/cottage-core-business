@@ -10,6 +10,8 @@ const str = (data: FormData, key: string) => {
 	return typeof v === 'string' ? v : '';
 };
 
+const TAX_MODES = ['off', 'added', 'included'] as const;
+
 export const load: PageServerLoad = () => ({
 	settings: getSettings(getDb()),
 	timeZones: Intl.supportedValuesOf('timeZone')
@@ -40,7 +42,7 @@ export const actions: Actions = {
 				: baking === ''
 					? NaN
 					: Number(baking),
-			taxMode: data.has('taxMode') ? (str(data, 'taxMode') as 'off') : undefined,
+			taxMode: TAX_MODES.find((m) => m === str(data, 'taxMode')),
 			taxRateBps: !data.has('taxRatePercent')
 				? undefined
 				: taxPct === ''
@@ -50,6 +52,8 @@ export const actions: Actions = {
 						: NaN
 		};
 		try {
+			if (data.has('taxMode') && values.taxMode === undefined)
+				throw new ValidationError({ taxMode: 'Tax mode must be off, added or included' });
 			// One transaction, so a failed recompute leaves the old setting in place.
 			getDb().transaction((tx) => {
 				const db = tx as unknown as AppDb;

@@ -166,6 +166,13 @@
 </ul>
 
 <style>
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 44px;
+		margin: 0;
+	}
 	.tax {
 		border: 1px solid var(--border);
 		border-radius: 8px;

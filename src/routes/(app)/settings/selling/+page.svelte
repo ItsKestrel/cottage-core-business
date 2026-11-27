@@ -1,22 +1,58 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
+	import { onMount } from 'svelte';
 	import { discountText } from '../../../../lib/discount-text';
+	import DiscountRow from './DiscountRow.svelte';
+	import PaymentRow from './PaymentRow.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
+
+	// One post at a time: every button is disabled while one is in flight.
+	let posting = $state(false);
+	const run =
+		(reset: boolean, onOk?: () => void): SubmitFunction =>
+		() => {
+			posting = true;
+			return async ({ result, update }) => {
+				try {
+					if (result.type === 'success') onOk?.();
+					await update({ reset });
+				} finally {
+					posting = false;
+				}
+			};
+		};
+	const keep = run(false);
+	const plain = run(true);
+
+	// svelte-ignore state_referenced_locally
+	let payLabel = $state(form?.action === 'addPayment' ? (form.values?.label ?? '') : '');
+	let payCash = $state(false);
+	// svelte-ignore state_referenced_locally
+	let discLabel = $state(form?.action === 'addDiscount' ? (form.values?.label ?? '') : '');
+	// svelte-ignore state_referenced_locally
+	let discAmount = $state(form?.action === 'addDiscount' ? (form.values?.amount ?? '') : '');
+	const addPay = run(true, () => {
+		payLabel = '';
+		payCash = false;
+	});
+	const addDisc = run(true, () => {
+		discLabel = '';
+		discAmount = '';
+	});
+
 	const errorFor = (action: string, id: string | null, field: string) =>
 		form?.action === action && (form?.id ?? null) === id ? form.fields?.[field] : undefined;
-	const keepValues = () => {
-		return ({ update }: { update: (o: { reset: boolean }) => Promise<void> }) =>
-			update({ reset: false });
-	};
+	const failed = (action: string, id: string) =>
+		form?.action === action && form?.id === id ? form.values : undefined;
 	const show = (d: { kind: 'percent' | 'amount'; value: number }) =>
 		discountText(
 			d.kind === 'percent' ? { kind: 'percent', bps: d.value } : { kind: 'amount', cents: d.value }
 		);
-	const typed = (action: string, id: string | null, field: string, saved: string) =>
-		form?.action === action && (form?.id ?? null) === id ? (form.values?.[field] ?? saved) : saved;
 </script>
 
 <svelte:head><title>Payment types and discounts</title></svelte:head>
@@ -26,71 +62,37 @@
 
 <ul class="list">
 	{#each data.payments as p, i (p.id)}
-		<li>
-			<form method="post" action="?/renamePayment" use:enhance={keepValues} class="row">
-				<input type="hidden" name="id" value={p.id} />
-				<label class="grow">
-					<span class="sr">Name of {p.label}</span>
-					<input
-						name="label"
-						required
-						maxlength="40"
-						value={typed('renamePayment', p.id, 'label', p.label)}
-					/>
-				</label>
-				<label class="check">
-					<input type="checkbox" name="isCash" checked={p.isCash} />
-					Cash
-				</label>
-				<button type="submit">Save</button>
-			</form>
-			{#if errorFor('renamePayment', p.id, 'label')}
-				<p role="alert">{errorFor('renamePayment', p.id, 'label')}</p>
-			{/if}
-			<div class="row">
-				<form method="post" action="?/movePayment" use:enhance>
-					<input type="hidden" name="id" value={p.id} />
-					<input type="hidden" name="dir" value="up" />
-					<button type="submit" class="secondary" disabled={i === 0}>Move {p.label} up</button>
-				</form>
-				<form method="post" action="?/movePayment" use:enhance>
-					<input type="hidden" name="id" value={p.id} />
-					<input type="hidden" name="dir" value="down" />
-					<button type="submit" class="secondary" disabled={i === data.payments.length - 1}>
-						Move {p.label} down
-					</button>
-				</form>
-				<form method="post" action="?/archivePayment" use:enhance>
-					<input type="hidden" name="id" value={p.id} />
-					<button type="submit" class="secondary">Archive {p.label}</button>
-				</form>
-			</div>
-			{#if errorFor('archivePayment', p.id, 'paymentType')}
-				<p role="alert">{errorFor('archivePayment', p.id, 'paymentType')}</p>
-			{/if}
-		</li>
+		<PaymentRow
+			payment={p}
+			first={i === 0}
+			last={i === data.payments.length - 1}
+			{posting}
+			{keep}
+			{plain}
+			{hydrated}
+			error={errorFor('renamePayment', p.id, 'label')}
+			archiveError={errorFor('archivePayment', p.id, 'paymentType')}
+			fallback={failed('renamePayment', p.id)}
+		/>
 	{/each}
 </ul>
 
 <h2>Add a payment type</h2>
-<form method="post" action="?/addPayment" use:enhance>
+<form method="post" action="?/addPayment" use:enhance={addPay}>
+	{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
+		></button>{/if}
 	<label>
 		Name
-		<input
-			name="label"
-			required
-			maxlength="40"
-			value={form?.action === 'addPayment' ? (form.values?.label ?? '') : ''}
-		/>
+		<input name="label" required maxlength="40" bind:value={payLabel} />
 	</label>
 	<label class="check">
-		<input type="checkbox" name="isCash" />
+		<input type="checkbox" name="isCash" bind:checked={payCash} />
 		Cash
 	</label>
 	{#if form?.action === 'addPayment' && form.fields?.label}<p role="alert">
 			{form.fields.label}
 		</p>{/if}
-	<button type="submit">Add</button>
+	<button type="submit" disabled={posting}>Add</button>
 </form>
 
 {#if data.archivedPayments.length}
@@ -100,9 +102,9 @@
 			{#each data.archivedPayments as p (p.id)}
 				<li>
 					<span>{p.label}</span>
-					<form method="post" action="?/restorePayment" use:enhance>
+					<form method="post" action="?/restorePayment" use:enhance={plain}>
 						<input type="hidden" name="id" value={p.id} />
-						<button type="submit" class="secondary">Restore {p.label}</button>
+						<button type="submit" class="secondary" disabled={posting}>Restore {p.label}</button>
 					</form>
 					{#if errorFor('restorePayment', p.id, 'label')}
 						<p role="alert">{errorFor('restorePayment', p.id, 'label')}</p>
@@ -118,84 +120,44 @@
 
 <ul class="list">
 	{#each data.discounts as d, i (d.id)}
-		<li>
-			<form method="post" action="?/editDiscount" use:enhance={keepValues} class="row">
-				<input type="hidden" name="id" value={d.id} />
-				<label class="grow">
-					<span class="sr">Name of {d.label}</span>
-					<input
-						name="label"
-						required
-						maxlength="40"
-						value={typed('editDiscount', d.id, 'label', d.label)}
-					/>
-				</label>
-				<label class="amt">
-					<span class="sr">Amount of {d.label}</span>
-					<input
-						name="amount"
-						required
-						inputmode="decimal"
-						value={typed('editDiscount', d.id, 'amount', show(d))}
-					/>
-				</label>
-				<button type="submit">Save</button>
-			</form>
-			{#if errorFor('editDiscount', d.id, 'amount')}
-				<p role="alert">{errorFor('editDiscount', d.id, 'amount')}</p>
-			{/if}
-			{#if errorFor('editDiscount', d.id, 'label')}
-				<p role="alert">{errorFor('editDiscount', d.id, 'label')}</p>
-			{/if}
-			<div class="row">
-				<form method="post" action="?/moveDiscount" use:enhance>
-					<input type="hidden" name="id" value={d.id} />
-					<input type="hidden" name="dir" value="up" />
-					<button type="submit" class="secondary" disabled={i === 0}>Move {d.label} up</button>
-				</form>
-				<form method="post" action="?/moveDiscount" use:enhance>
-					<input type="hidden" name="id" value={d.id} />
-					<input type="hidden" name="dir" value="down" />
-					<button type="submit" class="secondary" disabled={i === data.discounts.length - 1}>
-						Move {d.label} down
-					</button>
-				</form>
-				<form method="post" action="?/archiveDiscount" use:enhance>
-					<input type="hidden" name="id" value={d.id} />
-					<button type="submit" class="secondary">Archive {d.label}</button>
-				</form>
-			</div>
-		</li>
+		<DiscountRow
+			discount={d}
+			amountText={show(d)}
+			first={i === 0}
+			last={i === data.discounts.length - 1}
+			{posting}
+			{keep}
+			{plain}
+			{hydrated}
+			errors={[
+				errorFor('editDiscount', d.id, 'amount'),
+				errorFor('editDiscount', d.id, 'label'),
+				errorFor('archiveDiscount', d.id, 'discount')
+			]}
+			fallback={failed('editDiscount', d.id)}
+		/>
 	{/each}
 </ul>
 
 <h2>Add a saved discount</h2>
-<form method="post" action="?/addDiscount" use:enhance>
+<form method="post" action="?/addDiscount" use:enhance={addDisc}>
+	{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
+		></button>{/if}
 	<label>
 		Name
-		<input
-			name="label"
-			required
-			maxlength="40"
-			value={form?.action === 'addDiscount' ? (form.values?.label ?? '') : ''}
-		/>
+		<input name="label" required maxlength="40" bind:value={discLabel} />
 	</label>
 	{#if form?.action === 'addDiscount' && form.fields?.label}<p role="alert">
 			{form.fields.label}
 		</p>{/if}
 	<label>
 		Amount (10% or $2.00)
-		<input
-			name="amount"
-			required
-			inputmode="decimal"
-			value={form?.action === 'addDiscount' ? (form.values?.amount ?? '') : ''}
-		/>
+		<input name="amount" required inputmode="decimal" bind:value={discAmount} />
 	</label>
 	{#if form?.action === 'addDiscount' && form.fields?.amount}<p role="alert">
 			{form.fields.amount}
 		</p>{/if}
-	<button type="submit">Add</button>
+	<button type="submit" disabled={posting}>Add</button>
 </form>
 
 {#if data.archivedDiscounts.length}
@@ -205,9 +167,9 @@
 			{#each data.archivedDiscounts as d (d.id)}
 				<li>
 					<span>{d.label} · {show(d)}</span>
-					<form method="post" action="?/restoreDiscount" use:enhance>
+					<form method="post" action="?/restoreDiscount" use:enhance={plain}>
 						<input type="hidden" name="id" value={d.id} />
-						<button type="submit" class="secondary">Restore {d.label}</button>
+						<button type="submit" class="secondary" disabled={posting}>Restore {d.label}</button>
 					</form>
 					{#if errorFor('restoreDiscount', d.id, 'label')}
 						<p role="alert">{errorFor('restoreDiscount', d.id, 'label')}</p>
@@ -227,24 +189,14 @@
 		padding: 0.5rem 0;
 		border-bottom: 1px solid var(--border);
 	}
-	.row {
+	.check {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		align-items: flex-end;
-		margin-top: 0.25rem;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 44px;
 	}
-	.row label {
-		margin: 0;
-	}
-	.grow {
-		flex: 1 1 8rem;
-	}
-	.amt {
-		flex: 0 1 7rem;
-	}
-	.row input:not([type='hidden']):not([type='checkbox']) {
-		width: 100%;
+	.guard {
+		display: none;
 	}
 	.dim {
 		color: var(--text-dim);
@@ -254,13 +206,6 @@
 		background: var(--surface-alt);
 		color: var(--text);
 		border: 1px solid var(--border);
-	}
-	.sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
 	}
 	summary {
 		cursor: pointer;

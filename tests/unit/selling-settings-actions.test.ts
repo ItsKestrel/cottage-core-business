@@ -40,6 +40,10 @@ describe('saved discount actions', () => {
 		await run('addDiscount', { label: 'Coupon', amount: '$2.00' });
 		expect(listSavedDiscounts(db)[0]).toMatchObject({ kind: 'amount', value: 200 });
 	});
+	it('adds one typed as a bare 2.5 as $2.50', async () => {
+		await run('addDiscount', { label: 'Bare', amount: '2.5' });
+		expect(listSavedDiscounts(db)[0]).toMatchObject({ kind: 'amount', value: 250 });
+	});
 	it('refuses "ten"', async () => {
 		const r = await run('addDiscount', { label: 'Bad', amount: 'ten' });
 		expect(r.status).toBe(400);

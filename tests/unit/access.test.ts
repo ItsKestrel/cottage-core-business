@@ -50,6 +50,8 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/', 'GET', true, helper, false, redir('/sell')],
 	['/settings', 'GET', true, helper, false, forbidden],
 	['/settings/users', 'POST', true, helper, false, forbidden],
+	['/settings/selling', 'GET', true, helper, false, forbidden],
+	['/settings/selling', 'POST', true, helper, false, forbidden],
 	['/sellx', 'GET', true, helper, false, forbidden],
 	['/make', 'GET', true, helper, false, forbidden],
 	['/package', 'GET', true, helper, false, forbidden],
