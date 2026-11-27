@@ -2,6 +2,7 @@
 	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
+	import { sellMode } from './mode.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -9,7 +10,12 @@
 	/** The selling screen's own data feeds the bar; other /sell pages show just its ends. */
 	const screen = $derived(
 		page.route.id === '/sell'
-			? (page.data as { event?: { name: string } | null; todayCount?: number })
+			? (page.data as {
+					event?: { id: string; name: string } | null;
+					events?: { id: string; name: string }[];
+					needsChoice?: boolean;
+					todayCount?: number;
+				})
 			: null
 	);
 	const count = $derived(screen?.todayCount ?? 0);
@@ -24,6 +30,24 @@
 		if (totalText !== null && count !== shownAtCount) totalText = null;
 	});
 	$effect(() => () => clearTimeout(hideTimer));
+
+	// Which event: asked on the first visit when two or more are on today, and from the event name.
+	let chooserOpen = $state(false);
+	let choosing = $state(false);
+	const showChooser = $derived(!!screen && (chooserOpen || !!screen.needsChoice));
+	const choose: SubmitFunction = () => {
+		choosing = true;
+		return async ({ result, update }) => {
+			try {
+				if (result.type === 'success') {
+					chooserOpen = false;
+					await update({ reset: false });
+				} else await applyAction(result);
+			} finally {
+				choosing = false;
+			}
+		};
+	};
 
 	let pinOpen = $state(false);
 	let pin = $state('');
@@ -65,7 +89,13 @@
 	<header class="bar">
 		<strong class="title">Selling</strong>
 		{#if screen}
-			<span class="pill">{screen.event?.name ?? 'No event'}</span>
+			{#if screen.events?.length}
+				<button type="button" class="pill" onclick={() => (chooserOpen = true)}>
+					{screen.event?.name ?? 'No event'}
+				</button>
+			{:else}
+				<span class="pill">No event</span>
+			{/if}
 		{/if}
 		<span class="grow"></span>
 		{#if screen}
@@ -85,12 +115,50 @@
 				{/if}
 			</span>
 		{/if}
+		{#if screen}
+			<button
+				type="button"
+				class="pill samples"
+				class:on={sellMode.samples}
+				aria-pressed={sellMode.samples}
+				onclick={() => (sellMode.samples = !sellMode.samples)}
+			>
+				Samples
+			</button>
+			<a class="pill eod" href="/sell/leftovers">End of day</a>
+		{/if}
 		<!-- Stage 7 puts the offline pill (and unsynced count) here. -->
 		<form method="post" action="/lock"><button type="submit" class="pill">Lock</button></form>
 		{#if data.role === 'owner'}<a class="pill" href="/sell/exit">Exit</a>{/if}
 	</header>
 	<main class:pad={page.route.id !== '/sell'}>{@render children()}</main>
 </div>
+
+{#if showChooser}
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class="sheet-wrap"
+		onclick={(e) => e.target === e.currentTarget && !screen?.needsChoice && (chooserOpen = false)}
+		onkeydown={(e) => e.key === 'Escape' && !screen?.needsChoice && (chooserOpen = false)}
+	>
+		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="event-h">
+			<h2 id="event-h">Which event?</h2>
+			<form method="post" action="/sell?/chooseEvent" use:enhance={choose} class="choices">
+				{#each screen?.events ?? [] as e (e.id)}
+					<button type="submit" name="eventId" value={e.id} disabled={choosing}>{e.name}</button>
+				{/each}
+				<button type="submit" name="eventId" value="none" class="plain" disabled={choosing}>
+					No event
+				</button>
+			</form>
+			{#if !screen?.needsChoice}
+				<div class="acts">
+					<button type="button" class="plain" onclick={() => (chooserOpen = false)}>Cancel</button>
+				</div>
+			{/if}
+		</div>
+	</div>
+{/if}
 
 {#if pinOpen}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -192,6 +260,15 @@
 	.brk {
 		display: none;
 	}
+	.pill.on {
+		background: var(--warn);
+		color: var(--bg);
+	}
+	.choices {
+		display: grid;
+		gap: 0.5rem;
+		margin: 0;
+	}
 	/* Phones: the ends of the bar stay on one row, today's count goes on the next. */
 	@media (max-width: 639px) {
 		.brk {
@@ -200,8 +277,16 @@
 			flex-basis: 100%;
 			height: 0;
 		}
-		.today {
+		.today,
+		.samples,
+		.eod {
 			order: 10;
+		}
+		.samples,
+		.eod,
+		.today {
+			padding: 0 0.6rem;
+			font-size: 0.85rem;
 		}
 	}
 	main {

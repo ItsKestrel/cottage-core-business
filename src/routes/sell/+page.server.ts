@@ -4,19 +4,22 @@ import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/sessi
 import { getDb } from '../../lib/server/db';
 import { formatMoney } from '../../lib/money';
 import { ValidationError } from '../../lib/server/errors';
-import { eventsOn, taxFor } from '../../lib/server/events/events';
+import { taxFor } from '../../lib/server/events/events';
+import { EVENT_COOKIE, eventChoice, setEventCookie } from '../../lib/server/selling/event-choice';
+import { FLASH_COOKIE } from './flash';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
 import {
 	getSale,
+	recordGiveaway,
 	recordSale,
 	todaySummary,
 	voidSale,
+	type GiveawayInput,
 	type SaleInput
 } from '../../lib/server/selling/sales';
 import { listPaymentTypes, listSavedDiscounts } from '../../lib/server/selling/setup';
 import { getSettings } from '../../lib/server/settings';
-import { todayYmd } from '../../lib/dates';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Undo is offered right after a sale; past this it is a void from the sales pages (Task 10). */
@@ -26,17 +29,15 @@ const UNDO_WINDOW_MS = 5 * 60_000;
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the
  * loader's JSON is checked against /cost|margin/i.
  */
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = ({ cookies }) => {
 	const db = getDb();
 	const now = Date.now();
 	const s = getSettings(db);
 	const stock = stockByProduct(db);
-	const events = eventsOn(db, todayYmd(s?.timezone ?? 'UTC', new Date(now))).map((e) => ({
-		id: e.id,
-		name: e.name
-	}));
-	// One event today is the one; with none or several the sale is untagged for now.
-	const event = events.length === 1 ? events[0] : null;
+	const { events, event, needsChoice } = eventChoice(db, cookies.get(EVENT_COOKIE), now);
+	// A note left by another /sell page (Saved leftovers), shown once as a toast.
+	const flash = cookies.get(FLASH_COOKIE) ?? null;
+	if (flash !== null) cookies.delete(FLASH_COOKIE, { path: '/sell' });
 	return {
 		currency: s?.currency ?? 'USD',
 		products: listProducts(db)
@@ -58,6 +59,8 @@ export const load: PageServerLoad = () => {
 		tax: taxFor(db, event?.id ?? null),
 		events,
 		event,
+		needsChoice,
+		flash,
 		todayCount: todaySummary(db, now).count
 	};
 };
@@ -148,6 +151,53 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return fail(400, { sellMessage: firstMessage(e) });
 			throw e;
 		}
+	},
+
+	/**
+	 * Samples and giveaways: write-offs at cost, no sale and no money. The id comes from the
+	 * client and is kept until this succeeds, like a sale's.
+	 */
+	giveaway: async ({ request, locals }) => {
+		if (!locals.session || !locals.user) redirect(303, '/login');
+		const raw = (await request.formData()).get('giveaway');
+		let body: { id?: unknown; eventId?: unknown; lines?: unknown };
+		try {
+			body = JSON.parse(typeof raw === 'string' ? raw : '');
+			if (!body || typeof body !== 'object') throw new SyntaxError('not an object');
+		} catch {
+			return fail(400, { sellMessage: 'Something went wrong - try again' });
+		}
+		const lines: unknown[] = Array.isArray(body.lines) ? body.lines : [];
+		const shapeOk = lines.every(
+			(l) => !!l && typeof l === 'object' && 'productId' in l && typeof l.productId === 'string'
+		);
+		if (!shapeOk) return fail(400, { sellMessage: 'Something went wrong - try again' });
+		try {
+			const ids = recordGiveaway(getDb(), {
+				id: typeof body.id === 'string' ? body.id : '',
+				occurredAt: Date.now(),
+				eventId: typeof body.eventId === 'string' ? body.eventId : null,
+				lines: lines as GiveawayInput['lines'],
+				userId: locals.user.id
+			});
+			return { gave: ids.length };
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { sellMessage: firstMessage(e) });
+			throw e;
+		}
+	},
+
+	/** Keeps the event choice for the rest of the business day. */
+	chooseEvent: async ({ request, locals, cookies, url }) => {
+		if (!locals.session || !locals.user) redirect(303, '/login');
+		const id = (await request.formData()).get('eventId');
+		const db = getDb();
+		const now = Date.now();
+		const { events } = eventChoice(db, undefined, now);
+		if (typeof id !== 'string' || (id !== 'none' && !events.some((e) => e.id === id)))
+			return fail(400, { sellMessage: 'That event is not on today' });
+		setEventCookie(cookies, url, id, getSettings(db)?.timezone ?? 'UTC', now);
+		return { chosen: id };
 	},
 
 	/** Undo right after a sale: a void with the reason `Undone`. */

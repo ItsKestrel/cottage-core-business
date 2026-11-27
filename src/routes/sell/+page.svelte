@@ -2,7 +2,10 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import { formatMoney } from '../../lib/money';
+	import { discountText, type DiscountValue } from '../../lib/discount-text';
 	import { priceSale, type MathLine } from '../../lib/sale-math';
+	import DiscountSheet from './DiscountSheet.svelte';
+	import { sellMode } from './mode.svelte';
 	import CashSheet from './CashSheet.svelte';
 	import OtherSheet from './OtherSheet.svelte';
 	import SaleCart, { type CartRow, type PayButton } from './SaleCart.svelte';
@@ -19,8 +22,16 @@
 				priceCents: number;
 				taxable: boolean;
 				qty: number;
+				discount: DiscountValue | null;
 		  }
-		| { key: string; kind: 'other'; description: string; amountCents: number; taxable: boolean };
+		| {
+				key: string;
+				kind: 'other';
+				description: string;
+				amountCents: number;
+				taxable: boolean;
+				discount: DiscountValue | null;
+		  };
 
 	const money = (c: number) => formatMoney(Math.round(c), data.currency, 'en-US');
 
@@ -43,21 +54,43 @@
 	const mathLines = $derived(
 		lines.map((l): MathLine =>
 			l.kind === 'product'
-				? { qty: l.qty, listPriceCents: l.priceCents, taxable: l.taxable, discount: null }
-				: { qty: 1, listPriceCents: l.amountCents, taxable: l.taxable, discount: null }
+				? { qty: l.qty, listPriceCents: l.priceCents, taxable: l.taxable, discount: l.discount }
+				: { qty: 1, listPriceCents: l.amountCents, taxable: l.taxable, discount: l.discount }
 		)
 	);
-	const priced = $derived(priceSale(mathLines, null, data.tax));
+	/** Off the whole sale: a saved discount or a typed one. */
+	let saleDiscount = $state<DiscountValue | null>(null);
+	$effect(() => {
+		if (lines.length === 0) saleDiscount = null;
+	});
+	const priced = $derived(priceSale(mathLines, saleDiscount, data.tax));
+	const samples = $derived(sellMode.samples);
+	// Leaving the screen leaves Samples mode, so it is never still on at the next sale.
+	$effect(() => () => (sellMode.samples = false));
 	const itemCount = $derived(lines.reduce((s, l) => s + (l.kind === 'product' ? l.qty : 1), 0));
 	const inCart = $derived(
 		new Map(lines.flatMap((l) => (l.kind === 'product' ? [[l.productId, l.qty] as const] : [])))
 	);
 	const rows = $derived<CartRow[]>(
-		lines.map((l, i) => ({
-			key: l.key,
-			text: l.kind === 'product' ? `${l.qty} × ${l.name}` : `1 × ${l.description}`,
-			amountText: money(priced.lines[i]?.chargedCents ?? 0)
-		}))
+		lines.map((l, i) => {
+			const p = priced.lines[i];
+			// The sale discount has its own row, so a line shows only what its own discount did.
+			const own = (p?.discountCents ?? 0) - (p?.saleShareCents ?? 0);
+			return {
+				key: l.key,
+				text: l.kind === 'product' ? `${l.qty} × ${l.name}` : `1 × ${l.description}`,
+				amountText: money((p?.listTotalCents ?? 0) - own),
+				listText: own > 0 ? money(p?.listTotalCents ?? 0) : undefined
+			};
+		})
+	);
+	const saleDiscountRow = $derived(
+		saleDiscount
+			? {
+					text: discountText(saleDiscount),
+					amountText: `-${money(priced.lines.reduce((s, l) => s + l.saleShareCents, 0))}`
+				}
+			: null
 	);
 	const taxText = $derived(
 		data.tax.mode === 'added'
@@ -81,7 +114,8 @@
 			name: p.name,
 			priceCents: p.priceCents,
 			taxable: p.taxable,
-			qty: 1
+			qty: 1,
+			discount: null
 		});
 	}
 
@@ -91,6 +125,14 @@
 	function removeLine(key: string) {
 		lines = lines.filter((l) => l.key !== key);
 		lineKey = null;
+	}
+
+	// ---- discounts: one sheet for the sale, one for the open line ----
+	let discountFor = $state<'sale' | 'line' | null>(null);
+	function applyDiscount(d: DiscountValue | null) {
+		if (discountFor === 'sale') saleDiscount = d;
+		else if (openLine) openLine.discount = d;
+		discountFor = null;
 	}
 
 	// ---- Other ----
@@ -112,6 +154,61 @@
 		else send(p, null);
 	}
 
+	// ---- Samples: a giveaway is its own post, with its own id ----
+	let giveId: string | null = null;
+	let giveBody: Record<string, unknown> | null = null;
+	let giveForm = $state<HTMLFormElement>();
+
+	function give() {
+		if (posting || lines.length === 0) return;
+		const products = lines.filter((l) => l.kind === 'product');
+		if (products.length < lines.length)
+			show({ text: 'Other amounts are not given away - they were left out', tone: 'warning' });
+		if (products.length === 0) return;
+		giveId ??= newId();
+		sent = new Map(lines.map((l) => [l.key, l.kind === 'product' ? l.qty : 1]));
+		giveBody = {
+			id: giveId,
+			eventId: data.event?.id ?? null,
+			lines: products.map((l) => ({ productId: l.productId, qty: l.qty }))
+		};
+		giveForm?.requestSubmit();
+	}
+
+	const submitGive: SubmitFunction = ({ formData, cancel }) => {
+		if (!giveBody || posting) return cancel();
+		formData.set('giveaway', JSON.stringify(giveBody));
+		posting = true;
+		const what = lines
+			.filter((l) => l.kind === 'product')
+			.map((l) => `${l.qty} ${l.name}`)
+			.join(', ');
+		return async ({ result, update }) => {
+			try {
+				if (result.type === 'success') {
+					lines = lines.flatMap((l) => {
+						const q = sent.get(l.key);
+						if (q === undefined || l.kind !== 'product') return [l];
+						return l.qty > q ? [{ ...l, qty: l.qty - q }] : [];
+					});
+					giveId = null;
+					show({ text: `Gave away ${what}`, tone: 'info' });
+					await update({ reset: false });
+				} else if (result.type === 'failure') {
+					show({
+						text: String(result.data?.sellMessage ?? 'Not saved - try again'),
+						tone: 'warning'
+					});
+				} else if (result.type === 'error') {
+					show({ text: 'Not saved - check the connection and try again', tone: 'warning' });
+				} else await update();
+			} finally {
+				posting = false;
+				giveBody = null;
+			}
+		};
+	};
+
 	function send(p: PayButton, cashReceivedCents: number | null) {
 		saleId ??= newId();
 		sent = new Map(lines.map((l) => [l.key, l.kind === 'product' ? l.qty : 1]));
@@ -120,16 +217,16 @@
 			eventId: data.event?.id ?? null,
 			paymentTypeId: p.id,
 			cashReceivedCents,
-			saleDiscount: null,
+			saleDiscount,
 			lines: lines.map((l) =>
 				l.kind === 'product'
-					? { kind: 'product', productId: l.productId, qty: l.qty, discount: null }
+					? { kind: 'product', productId: l.productId, qty: l.qty, discount: l.discount }
 					: {
 							kind: 'other',
 							description: l.description,
 							amountCents: l.amountCents,
 							taxable: l.taxable,
-							discount: null
+							discount: l.discount
 						}
 			)
 		};
@@ -155,6 +252,7 @@
 						return l.kind === 'product' && l.qty > q ? [{ ...l, qty: l.qty - q }] : [];
 					});
 					saleId = null;
+					saleDiscount = null;
 					cashFor = null;
 					show({
 						text: `Sold ${s.summary} · ${s.totalText} · ${s.paymentLabel}`,
@@ -218,6 +316,11 @@
 		};
 	};
 
+	// A note from another /sell page, such as Saved leftovers.
+	$effect(() => {
+		if (data.flash) show({ text: data.flash, tone: 'info' });
+	});
+
 	let sideHeight = $state(0);
 	let lineSheet = $state<HTMLElement>();
 	$effect(() => {
@@ -228,7 +331,7 @@
 <svelte:head><title>Selling</title></svelte:head>
 
 <div class="screen" style:--side-h="{sideHeight}px">
-	<div class="grid" data-hydrated={hydrated ? 'true' : undefined}>
+	<div class="grid" class:samples data-hydrated={hydrated ? 'true' : undefined}>
 		{#each data.products as p (p.id)}
 			{@const n = inCart.get(p.id) ?? 0}
 			{@const left = p.fresh <= 0 ? 'Sold out' : `${p.fresh} left`}
@@ -246,10 +349,12 @@
 				<span class="left">{left}</span>
 			</button>
 		{/each}
-		<button type="button" class="it other" onclick={() => (otherOpen = true)}>
-			<b>Other</b>
-			<span class="left">type an amount</span>
-		</button>
+		{#if !samples}
+			<button type="button" class="it other" onclick={() => (otherOpen = true)}>
+				<b>Other</b>
+				<span class="left">type an amount</span>
+			</button>
+		{/if}
 	</div>
 
 	<div class="side" bind:clientHeight={sideHeight}>
@@ -275,7 +380,11 @@
 			{taxText}
 			paymentTypes={data.paymentTypes}
 			{posting}
+			{samples}
+			saleDiscount={saleDiscountRow}
 			onpay={pay}
+			ongive={give}
+			ondiscount={() => (discountFor = 'sale')}
 			online={(key) => (lineKey = key)}
 		/>
 	</div>
@@ -284,6 +393,9 @@
 <!-- The sale goes as JSON; the buttons above fill it in and submit this form. -->
 <form bind:this={sellForm} method="post" action="?/sell" use:enhance={submitSale} hidden>
 	<input type="hidden" name="sale" value="" />
+</form>
+<form bind:this={giveForm} method="post" action="?/giveaway" use:enhance={submitGive} hidden>
+	<input type="hidden" name="giveaway" value="" />
 </form>
 
 {#if openLine}
@@ -319,6 +431,11 @@
 			{:else}
 				<p>{money(l.amountCents)}</p>
 			{/if}
+			{#if !samples}
+				<button type="button" class="plain disc" onclick={() => (discountFor = 'line')}>
+					Discount{l.discount ? ` (${discountText(l.discount)})` : ''}
+				</button>
+			{/if}
 			<div class="acts">
 				<button type="button" onclick={() => (lineKey = null)}>Done</button>
 				<button type="button" class="plain" onclick={() => removeLine(l.key)}>Remove</button>
@@ -327,12 +444,24 @@
 	</div>
 {/if}
 
+{#if discountFor === 'sale' || (discountFor === 'line' && openLine)}
+	<DiscountSheet
+		title={discountFor === 'sale'
+			? 'Discount'
+			: `Discount - ${openLine?.kind === 'product' ? openLine.name : openLine?.description}`}
+		current={discountFor === 'sale' ? saleDiscount : (openLine?.discount ?? null)}
+		saved={data.savedDiscounts}
+		onapply={applyDiscount}
+		onclose={() => (discountFor = null)}
+	/>
+{/if}
+
 {#if otherOpen}
 	<OtherSheet
 		taxOn={data.tax.mode !== 'off'}
 		onclose={() => (otherOpen = false)}
 		onadd={(o) => {
-			lines.push({ key: `l${++lineSeq}`, kind: 'other', ...o });
+			lines.push({ key: `l${++lineSeq}`, kind: 'other', discount: null, ...o });
 			otherOpen = false;
 		}}
 	/>
@@ -397,6 +526,10 @@
 	.it.low .left {
 		color: var(--warn);
 		font-weight: 600;
+	}
+	.grid.samples .it {
+		border-color: var(--warn);
+		box-shadow: inset 0 0 0 1px var(--warn);
 	}
 	.it.out {
 		opacity: 0.55;

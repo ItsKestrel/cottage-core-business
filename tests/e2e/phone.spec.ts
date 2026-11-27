@@ -327,4 +327,54 @@ test('phone layout: selling screen fits a phone with the cart as a bottom bar', 
 	expect(small, 'controls under 44px').toEqual([]);
 	await expect(page.getByRole('banner')).toContainText('Selling');
 	await expect(page.getByRole('banner').getByText(/^Today: \d+ sales?$/)).toBeVisible();
+
+	// Samples and End of day sit on the second row of the bar, beside today's count.
+	const banner = page.getByRole('banner');
+	const samplesBtn = banner.getByRole('button', { name: 'Samples' });
+	const endOfDay = banner.getByRole('link', { name: 'End of day' });
+	const today = banner.getByText(/^Today: \d+ sales?$/);
+	const [sb, eb, tb, lock] = await Promise.all([
+		samplesBtn.boundingBox(),
+		endOfDay.boundingBox(),
+		today.boundingBox(),
+		banner.getByRole('button', { name: 'Lock' }).boundingBox()
+	]);
+	expect(sb!.height).toBeGreaterThanOrEqual(44);
+	expect(eb!.height).toBeGreaterThanOrEqual(44);
+	expect(sb!.y, 'Samples is on the second row').toBeGreaterThan(lock!.y + lock!.height - 2);
+	expect(Math.abs(sb!.y - eb!.y), 'End of day shares the row').toBeLessThan(4);
+	expect(Math.abs(sb!.y - tb!.y), "today's count shares the row").toBeLessThan(40);
+	expect(eb!.x + eb!.width, 'End of day stays on screen').toBeLessThanOrEqual(viewport.width);
+	const fitsBar = await page.evaluate(
+		() => document.documentElement.scrollWidth <= window.innerWidth
+	);
+	expect(fitsBar, 'bar scrolls horizontally').toBe(true);
+
+	// Samples mode: the cart is Samples and the payment buttons give way to Give away.
+	await samplesBtn.click();
+	const samples = page.getByRole('region', { name: 'Samples' });
+	await expect(samples.getByRole('button', { name: 'Give away' })).toBeVisible();
+	const tooSmall = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('.sell button, .sell a')]
+			.filter((el) => el.getClientRects().length > 0)
+			.filter((el) => el.getBoundingClientRect().height < 44)
+			.map((el) => el.textContent?.trim())
+	);
+	expect(tooSmall, 'controls under 44px in Samples mode').toEqual([]);
+	await samplesBtn.click();
+
+	// The discount sheet fits too.
+	await cart.getByRole('button', { name: 'Discount', exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: 'Discount' });
+	await expect(sheet.getByRole('button', { name: 'Apply' })).toBeVisible();
+	const sheetSmall = await sheet.evaluate((el) =>
+		[...el.querySelectorAll<HTMLElement>('button, input')]
+			.filter((b) => b.getBoundingClientRect().height < 44)
+			.map((b) => b.textContent?.trim())
+	);
+	expect(sheetSmall, 'discount controls under 44px').toEqual([]);
+	const fitsSheet = await page.evaluate(
+		() => document.documentElement.scrollWidth <= window.innerWidth
+	);
+	expect(fitsSheet, 'discount sheet scrolls horizontally').toBe(true);
 });

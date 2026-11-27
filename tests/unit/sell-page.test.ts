@@ -6,6 +6,8 @@ import { addStockByHand } from '../../src/lib/server/products/stock';
 import { createEvent } from '../../src/lib/server/events/events';
 import { listPaymentTypes, saveSavedDiscount } from '../../src/lib/server/selling/setup';
 import { getSale } from '../../src/lib/server/selling/sales';
+import { priceSale } from '../../src/lib/sale-math';
+import { parseDiscountText } from '../../src/lib/discount-text';
 import { todayYmd } from '../../src/lib/dates';
 
 let db: AppDb;
@@ -24,6 +26,7 @@ const fresh = (id: string) =>
 	(raw().prepare('select fresh_qty f from products where id = ?').get(id) as { f: number }).f;
 
 beforeEach(async () => {
+	sets.length = 0;
 	db = openDb(':memory:');
 	ownerId = (
 		await createOwner(db, {
@@ -48,9 +51,13 @@ beforeEach(async () => {
 	card = listPaymentTypes(db).find((p) => p.label === 'Card')!.id;
 });
 
+const sets: unknown[][] = [];
 const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling: true } });
 
-async function post(name: 'sell' | 'undo', fields: Record<string, string>) {
+async function post(
+	name: 'sell' | 'undo' | 'giveaway' | 'chooseEvent',
+	fields: Record<string, string>
+) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 	const url = new URL(`http://localhost/sell?/${name}`);
@@ -58,7 +65,7 @@ async function post(name: 'sell' | 'undo', fields: Record<string, string>) {
 		request: new Request(url, { method: 'POST', body: fd }),
 		url,
 		locals: locals(),
-		cookies: { get: () => undefined, set: () => {}, delete: () => {} }
+		cookies: { get: () => undefined, set: (...a: unknown[]) => sets.push(a), delete: () => {} }
 	} as never)) as Record<string, unknown> & { status?: number; data?: Record<string, unknown> };
 }
 
@@ -132,5 +139,88 @@ describe('/sell page', () => {
 		const loaded = await load({ locals: locals(), cookies: { get: () => undefined } } as never);
 		expect(loaded).toMatchObject({ todayCount: 0 });
 		expect(await post('undo', { id })).toMatchObject({ status: 400 });
+	});
+
+	it('a saved 10% discount prices like the server', async () => {
+		const d = saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
+		const loaded = (await load({
+			locals: locals(),
+			cookies: { get: () => undefined }
+		} as never)) as {
+			savedDiscounts: { kind: string; value: number; label: string }[];
+		};
+		const chip = loaded.savedDiscounts.find((x) => x.label === d.label)!;
+		const saleDiscount = parseDiscountText(`${chip.value / 100}%`);
+		expect(saleDiscount).toEqual({ kind: 'percent', bps: 1000 });
+		const client = priceSale(
+			[{ qty: 2, listPriceCents: 250, taxable: true, discount: null }],
+			saleDiscount,
+			{ mode: 'off', rateBps: 0 }
+		);
+		const id = crypto.randomUUID();
+		const r = await post('sell', {
+			sale: JSON.stringify({
+				id,
+				eventId: null,
+				paymentTypeId: card,
+				cashReceivedCents: null,
+				saleDiscount,
+				lines: [{ kind: 'product', productId: cookie, qty: 2, discount: null }]
+			})
+		});
+		expect(client.totalCents).toBe(450);
+		expect(r).toMatchObject({ sale: { totalCents: client.totalCents } });
+	});
+
+	it('giveaway records write-offs and no sale', async () => {
+		const id = crypto.randomUUID();
+		const body = { id, eventId: null, lines: [{ productId: cookie, qty: 2 }] };
+		const r = await post('giveaway', { giveaway: JSON.stringify(body) });
+		expect(r).toMatchObject({ gave: 1 });
+		expect(
+			raw().prepare("select count(*) n from write_offs where kind = 'given_away'").get()
+		).toEqual({ n: 1 });
+		expect(raw().prepare('select count(*) n from sales').get()).toEqual({ n: 0 });
+		expect(fresh(cookie)).toBe(8);
+		// A retry of the same giveaway does not take stock twice.
+		await post('giveaway', { giveaway: JSON.stringify(body) });
+		expect(fresh(cookie)).toBe(8);
+		expect(await post('giveaway', { giveaway: 'nope' })).toMatchObject({ status: 400 });
+		expect(
+			await post('giveaway', { giveaway: JSON.stringify({ id: 'x', eventId: null, lines: [] }) })
+		).toMatchObject({ status: 400 });
+	});
+
+	it('two events today and no cookie asks which event', async () => {
+		const date = todayYmd('UTC', new Date());
+		const a = createEvent(db, { name: 'Morning market', date, boothFeeCents: 0 });
+		createEvent(db, { name: 'Evening fair', date, boothFeeCents: 0 });
+		const ask = (await load({ locals: locals(), cookies: { get: () => undefined } } as never)) as {
+			needsChoice: boolean;
+			event: unknown;
+			events: unknown[];
+		};
+		expect(ask).toMatchObject({ needsChoice: true, event: null });
+		expect(ask.events).toHaveLength(2);
+
+		const picked = (await load({
+			locals: locals(),
+			cookies: { get: (n: string) => (n === 'sell-event' ? a.id : undefined) }
+		} as never)) as { needsChoice: boolean; event: { name: string } };
+		expect(picked).toMatchObject({ needsChoice: false, event: { name: 'Morning market' } });
+		const none = (await load({
+			locals: locals(),
+			cookies: { get: (n: string) => (n === 'sell-event' ? 'none' : undefined) }
+		} as never)) as { needsChoice: boolean; event: unknown };
+		expect(none).toMatchObject({ needsChoice: false, event: null });
+
+		const r = await post('chooseEvent', { eventId: a.id });
+		expect(r).toMatchObject({ chosen: a.id });
+		expect(sets[0]).toMatchObject([
+			'sell-event',
+			a.id,
+			{ httpOnly: true, path: '/sell', expires: expect.any(Date) }
+		]);
+		expect(await post('chooseEvent', { eventId: 'bogus' })).toMatchObject({ status: 400 });
 	});
 });

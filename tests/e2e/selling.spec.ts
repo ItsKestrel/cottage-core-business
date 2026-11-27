@@ -51,6 +51,7 @@ test.beforeAll(async ({ browser }) => {
 	await product(page, 'Sl cookie', '2.50', 40);
 	await product(page, 'Sl brownie', '3.00', 12);
 	await product(page, 'Sl lemon bar', '3.00', 0);
+	await product(page, 'Sl scone', '4.00', 10);
 	await page.close();
 });
 
@@ -168,4 +169,100 @@ test("an owner's PIN shows today's total until the next sale", async ({ page }) 
 	await pay(page, 'Card').click();
 	await expect(saleToast(page)).toContainText('Sold 1 Sl cookie');
 	await expect(bar.getByRole('button', { name: "Show today's total" })).toHaveText('$ ••••');
+});
+
+test('Regulars 10% on the sale', async ({ page }) => {
+	await openSelling(page);
+	await tile(page, 'Sl cookie').click();
+	await tile(page, 'Sl cookie').click();
+	await cart(page).getByRole('button', { name: 'Discount', exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: 'Discount' });
+	// A typed value that can't be read shows an error and applies nothing.
+	await sheet.getByLabel('Or type one').fill('lots');
+	await sheet.getByRole('button', { name: 'Apply' }).click();
+	await expect(sheet.getByRole('alert')).toContainText('Enter a discount like 10% or $2.00');
+	await sheet.getByRole('button', { name: 'Regulars 10%' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(cart(page).locator('.tot')).toContainText('$4.50');
+	await expect(cart(page)).toContainText('Discount 10%');
+	await expect(cart(page)).toContainText('-$0.50');
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText('Sold 2 Sl cookie · $4.50 · Card');
+	await expect(cart(page).locator('.tot')).toContainText('$0.00');
+});
+
+test('$0.50 off one line', async ({ page }) => {
+	await openSelling(page);
+	await tile(page, 'Sl cookie').click();
+	await tile(page, 'Sl brownie').click();
+	await cart(page)
+		.getByRole('button', { name: /Sl cookie/ })
+		.click();
+	const line = page.getByRole('dialog', { name: 'Sl cookie' });
+	await line.getByRole('button', { name: 'Discount', exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: 'Discount - Sl cookie' });
+	await sheet.getByLabel('Or type one').fill('$0.50');
+	await sheet.getByRole('button', { name: 'Apply' }).click();
+	await expect(sheet).toHaveCount(0);
+	await line.getByRole('button', { name: 'Done' }).click();
+	const row = cart(page).getByRole('button', { name: /1 × Sl cookie/ });
+	await expect(row.locator('s')).toHaveText('$2.50');
+	await expect(row).toContainText('$2.00');
+	await expect(cart(page).locator('.tot')).toContainText('$5.00');
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText('Sold 1 Sl cookie, 1 Sl brownie · $5.00 · Card');
+});
+
+test('samples mode gives away 2 cookies', async ({ page }) => {
+	await openSelling(page);
+	const before = await todayCount(page);
+	await expect(tile(page, 'Sl cookie')).toContainText(/\d+ left/);
+	const left = Number((await tile(page, 'Sl cookie').textContent())!.match(/(\d+) left/)![1]);
+	await page.getByRole('banner').getByRole('button', { name: 'Samples' }).click();
+	const samples = page.getByRole('region', { name: 'Samples' });
+	await expect(samples.getByRole('heading', { name: 'Samples' })).toBeVisible();
+	await tile(page, 'Sl cookie').click();
+	await tile(page, 'Sl cookie').click();
+	await expect(samples).toContainText('2 × Sl cookie');
+	// No money in Samples mode.
+	await expect(samples).not.toContainText('$');
+	await expect(samples.getByRole('button', { name: 'Card', exact: true })).toHaveCount(0);
+	await samples.getByRole('button', { name: 'Give away' }).click();
+	const toast = page.getByRole('status').filter({ hasText: /^Gave away/ });
+	await expect(toast).toContainText('Gave away 2 Sl cookie');
+	await expect(tile(page, 'Sl cookie')).toContainText(`${left - 2} left`);
+	await expect(page.getByText(`Today: ${before} sale`)).toBeVisible();
+});
+
+test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
+	await openSelling(page);
+	await page.getByRole('link', { name: 'End of day' }).click();
+	await expect(page).toHaveURL(/\/sell\/leftovers$/);
+	const row = page.locator('li').filter({ hasText: 'Sl scone' });
+	await expect(row.getByLabel('Qty')).toHaveValue('10');
+	await expect(row.getByLabel('Outcome')).toHaveValue('stock');
+	await expect(row.getByLabel('Reason')).toHaveCount(0);
+	await row.getByLabel('Qty').fill('3');
+	await row.getByLabel('Outcome').selectOption('frozen');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(/\/sell$/);
+	await expect(page.getByRole('status').filter({ hasText: 'Saved leftovers' })).toBeVisible();
+	await expect(tile(page, 'Sl scone')).toContainText('7 left');
+
+	await page.getByRole('link', { name: 'End of day' }).click();
+	const again = page.locator('li').filter({ hasText: 'Sl scone' });
+	await again.getByLabel('Qty').fill('1');
+	await again.getByLabel('Outcome').selectOption('tossed');
+	await again.getByLabel('Reason').selectOption('Spoiled');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(/\/sell$/);
+	await expect(tile(page, 'Sl scone')).toContainText('6 left');
+
+	// Selling mode keeps the device until the PIN.
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto(`/products/${ids['Sl scone']}`);
+	await expect(page.getByText('Fresh 6 · Frozen 3')).toBeVisible();
 });
