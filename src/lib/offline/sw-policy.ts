@@ -31,6 +31,11 @@ export function dataIsCacheable(json: unknown): boolean {
 	return typeof json === 'object' && json !== null && (json as { type?: unknown }).type === 'data';
 }
 
+/** The installed app's start page: offline, it can go to the selling screen instead. */
+export function offlineStart(url: URL): boolean {
+	return url.pathname === '/';
+}
+
 /** Landing on /login means signed out (by hand, remotely, or an expired session). */
 export function isLoginPage(url: URL): boolean {
 	return url.pathname === '/login';

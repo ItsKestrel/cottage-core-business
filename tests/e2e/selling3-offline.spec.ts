@@ -315,3 +315,39 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 		}
 	}
 });
+
+test('offline: the app opens to the selling screen when its start page is unreachable', async ({
+	page,
+	context
+}) => {
+	try {
+		await signIn(page);
+		await page.goto('/sell');
+		await hydrated(page);
+		await page.evaluate(() => navigator.serviceWorker.ready);
+		if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+		await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+		await page.reload();
+		await hydrated(page);
+		await expect.poll(() => page.evaluate(async () => !!(await caches.match('/sell')))).toBe(true);
+		await synced(page);
+
+		await context.setOffline(true);
+		await page.goto('/');
+		await expect(page).toHaveURL(/\/sell$/);
+		await hydrated(page);
+		await expect(page.locator('.grid')).toBeVisible();
+	} finally {
+		await context.setOffline(false);
+		try {
+			await page.goto('/sell/exit');
+			if (await page.getByLabel('PIN').isVisible()) {
+				await page.getByLabel('PIN').fill('1234');
+				await page.getByRole('button', { name: 'Leave' }).click();
+				await expect(page).not.toHaveURL(/\/sell/);
+			}
+		} catch (e) {
+			console.error('cleanup: leaving Selling mode failed', e);
+		}
+	}
+});

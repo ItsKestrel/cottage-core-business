@@ -3,6 +3,7 @@ import {
 	cachesToDelete,
 	dataIsCacheable,
 	isLoginPage,
+	offlineStart,
 	routeOf,
 	useCachedInstead
 } from '../../src/lib/offline/sw-policy';
@@ -113,5 +114,14 @@ describe('useCachedInstead', () => {
 	it('gives the network about four seconds', () => {
 		expect(SELL_TIMEOUT_MS).toBeGreaterThanOrEqual(3000);
 		expect(SELL_TIMEOUT_MS).toBeLessThanOrEqual(5000);
+	});
+});
+
+describe('offlineStart', () => {
+	it('is true only for the start page, whatever the query', () => {
+		expect(offlineStart(new URL('/', origin))).toBe(true);
+		expect(offlineStart(new URL('/?x=1', origin))).toBe(true);
+		expect(offlineStart(new URL('/sell', origin))).toBe(false);
+		expect(offlineStart(new URL('/products', origin))).toBe(false);
 	});
 });

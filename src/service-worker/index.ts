@@ -10,6 +10,7 @@ import {
 	cachesToDelete,
 	dataIsCacheable,
 	isLoginPage,
+	offlineStart,
 	routeOf,
 	useCachedInstead
 } from '../lib/offline/sw-policy';
@@ -111,6 +112,11 @@ async function navigate(request: Request): Promise<Response> {
 	try {
 		res = await fetch(request);
 	} catch {
+		// The start page can't be reached: go to the selling screen if this device holds one.
+		// A redirect, not /sell's HTML at this address, so the router sees the right route.
+		if (offlineStart(new URL(request.url)) && (await cachedSell(SELL_PAGE))) {
+			return Response.redirect(new URL(SELL_PAGE, self.location.origin).href, 302);
+		}
 		return offlinePage();
 	}
 	if (isLoginPage(new URL(res.url || request.url)) && res.ok) await clearSell();
