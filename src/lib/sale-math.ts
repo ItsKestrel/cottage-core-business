@@ -15,7 +15,7 @@ export type TaxSetup = { mode: 'off' | 'added' | 'included'; rateBps: number };
 
 export type PricedLine = {
 	listTotalCents: number;
-	/** This line's own discount (not its share of the sale discount). */
+	/** Line discount plus its share of the sale discount: listTotal - discount = charged. */
 	discountCents: number;
 	/** This line's share of the sale discount. */
 	saleShareCents: number;
@@ -91,7 +91,7 @@ export function priceSale(
 	return {
 		lines: lines.map((_, i) => ({
 			listTotalCents: listTotals[i],
-			discountCents: lineDiscounts[i],
+			discountCents: lineDiscounts[i] + shares[i],
 			saleShareCents: shares[i],
 			chargedCents: charged[i],
 			taxCents: lineTax[i]
