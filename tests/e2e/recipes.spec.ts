@@ -16,6 +16,14 @@ const ingredient = (page: Page, n: number) =>
 const itemCell = (row: Locator) => row.getByRole('combobox', { name: 'Item', exact: true });
 const containerCell = (row: Locator) =>
 	row.getByRole('combobox', { name: 'Container', exact: true });
+const stageCell = (row: Locator) => row.getByRole('combobox', { name: 'Stage', exact: true });
+const step = (page: Page, n: number) =>
+	page
+		.getByRole('group', { name: `Step ${n}`, exact: true })
+		.getByRole('textbox', { name: `Step ${n}` });
+const stageChip = (page: Page, name: RegExp) =>
+	page.getByRole('group', { name: 'Stages' }).getByRole('button', { name });
+const stageSettings = (page: Page) => page.getByRole('dialog', { name: /^Stage \d+ settings$/ });
 
 /** Types the start of an item's name into a row's Item cell and picks it from the list. */
 async function pickItem(row: Locator, name: string) {
@@ -43,10 +51,6 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 
 	await page.getByLabel('Name', { exact: true }).fill('Chocolate chip cookies');
 	await page.getByLabel('Makes how many (yield)').fill('24');
-	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
-	await expect(page.getByLabel('Product name')).toHaveValue('Chocolate chip cookies');
-	await page.getByLabel('Product name').fill('Chocolate chip cookie');
-	await page.getByLabel('Price').fill('3.00');
 
 	await page.getByRole('button', { name: 'Add container' }).click();
 	await expect(page.getByLabel('Container 1 name')).toBeFocused();
@@ -81,7 +85,7 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 	await chips.getByRole('combobox', { name: 'Unit' }).selectOption('oz');
 	await expect(
 		chips.getByRole('combobox', { name: 'Container', exact: true }).locator('option:checked')
-	).toHaveText('During baking');
+	).toHaveText('No container');
 
 	await page.getByRole('button', { name: 'Add extra' }).click();
 	const gas = page.getByRole('group', { name: 'Extra 1' });
@@ -96,14 +100,10 @@ test('a recipe with containers costs itself live and saves', async ({ page }) =>
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chocolate chip cookies');
 	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
-	await viewButton(page, 'Grouped').click();
-	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: '2: Sugar' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
-	await viewButton(page, 'List').click();
-	await expect(
-		page.getByRole('link', { name: 'Chocolate chip cookie', exact: true })
-	).toBeVisible();
+	const byStage = page.getByRole('region', { name: 'Recipe by stage' });
+	await expect(byStage.getByRole('heading', { level: 2, name: '1 · Make' })).toBeVisible();
+	await expect(byStage.getByRole('heading', { name: 'Dry mix' })).toBeVisible();
+	await expect(byStage.getByRole('heading', { name: 'Sugar' })).toBeVisible();
 	await expect(page.getByText('$5.45')).toBeVisible();
 });
 
@@ -116,45 +116,21 @@ test('the recipe page is the recipe card with a side panel and a view switch', a
 	const panel = sidePanel(page);
 	await expect(panel).toContainText('Batch cost');
 	await expect(panel).toContainText('Per item');
-	await expect(panel).toContainText('Margin');
-	await expect(
-		page.getByText(/Makes 24 · Product: Chocolate chip cookie \(\$3\.00\)/)
-	).toBeVisible();
+	await expect(page.getByText('Makes 24', { exact: true })).toBeVisible();
 
 	const h1 = await page.getByRole('heading', { level: 1 }).boundingBox();
 	const side = await panel.boundingBox();
 	expect(side!.x).toBeGreaterThan(h1!.x + h1!.width);
 
-	const list = viewButton(page, 'List');
-	const grouped = viewButton(page, 'Grouped');
-	await expect(list).toHaveAttribute('aria-pressed', 'true');
-	const rows = page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem');
-	await expect(rows.first()).toContainText('500 g');
-	await expect(rows.first()).toContainText('Flour, all-purpose');
-	await expect(rows.first()).toContainText('1: Dry mix');
-	await expect(rows.nth(2)).toContainText('During baking');
+	const byStage = page.getByRole('region', { name: 'Recipe by stage' });
+	const flour = byStage.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' });
+	await expect(flour).toContainText('500 g');
+	await expect(byStage.getByRole('heading', { level: 3, name: 'Dry mix' })).toBeVisible();
+	// The view switch is gone: the card is always the recipe by stage.
+	await expect(viewButton(page, 'List')).toHaveCount(0);
+	await expect(viewButton(page, 'Grouped')).toHaveCount(0);
 
-	// Row order matches the editor: amount, unit, item, container badge, cost (rightmost).
-	const first = rows.first();
-	const nameBox = await first.locator('.name').boundingBox();
-	const badgeBox = await first.locator('.ctr').boundingBox();
-	const costBox = await first.locator('.cost').boundingBox();
-	expect(badgeBox!.x).toBeGreaterThan(nameBox!.x);
-	expect(costBox!.x).toBeGreaterThan(badgeBox!.x);
-
-	await grouped.click();
-	await expect(grouped).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();
-	await expect(page.getByRole('heading', { name: '1: Dry mix' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'During baking' })).toBeVisible();
-	await page.reload();
-	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
-	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.getByRole('heading', { level: 3, name: /Dry mix/ })).toBeVisible();
-	await viewButton(page, 'List').click();
-	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
-
-	await expect(panel.getByRole('button', { name: 'Bake' })).toBeVisible();
+	await expect(panel.getByRole('link', { name: 'Make', exact: true })).toBeVisible();
 	await expect(panel.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
 
 	await page.setViewportSize({ width: 390, height: 800 });
@@ -169,7 +145,10 @@ test('a whole recipe can be typed with the keyboard only', async ({ page }) => {
 	await page.goto('/recipes/new');
 	await editorReady(page);
 	const first = ingredient(page, 1);
-	await first.getByLabel('Amount').focus();
+	// The stage badge is the row's first cell, as in the mockup; the amount comes next.
+	await stageCell(first).focus();
+	await page.keyboard.press('Tab');
+	await expect(first.getByLabel('Amount')).toBeFocused();
 	await page.keyboard.type('500');
 	await page.keyboard.press('Tab');
 	const unit = first.getByRole('combobox', { name: 'Unit' });
@@ -266,9 +245,9 @@ test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', 
 	await expect(page.getByLabel('Makes how many (yield)')).toBeFocused();
 	await page.keyboard.type('6');
 	await page.keyboard.press('Enter');
-	await expect(page.getByLabel('Makes product')).toBeFocused();
-
 	const first = ingredient(page, 1);
+	await expect(first.getByLabel('Amount')).toBeFocused();
+
 	await first.getByLabel('Amount').fill('100');
 	await pickItem(first, 'Sugar');
 	await containerCell(first).selectOption({ label: 'New container...' });
@@ -287,13 +266,6 @@ test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', 
 	await expect(page.getByRole('button', { name: 'Add ingredient', exact: true })).toBeFocused();
 	await page.getByRole('button', { name: 'Remove container 2' }).click();
 
-	// The same in a Grouped heading.
-	await viewButton(page, 'Grouped').click();
-	await page.getByLabel('Container 1 name').focus();
-	await page.keyboard.press('Enter');
-	await expect(containerCell(ingredient(page, 1))).toBeFocused();
-	await viewButton(page, 'List').click();
-
 	await expect(page).toHaveURL(/\/recipes\/new$/);
 	expect(posts).toEqual([]);
 
@@ -302,8 +274,10 @@ test('Enter outside the rows moves on instead of saving, and Ctrl+Enter saves', 
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter key bars');
 	await expect(
-		page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem').first()
-	).toContainText('1: Dry mix');
+		page
+			.getByRole('region', { name: 'Recipe by stage' })
+			.getByRole('heading', { level: 3, name: 'Dry mix' })
+	).toBeVisible();
 });
 
 test('the editor header is edited in place on the card', async ({ page }) => {
@@ -325,37 +299,20 @@ test('the editor header is edited in place on the card', async ({ page }) => {
 
 	await nameField.fill('In place bars');
 	const yieldField = page.getByLabel('Makes how many (yield)');
-	const product = page.getByLabel('Makes product');
-	// The first keystroke never shrinks a field and moves the rest of the line.
-	const xOf = async (l: Locator) => (await l.boundingBox())!.x;
-	const productX = await xOf(product);
+	// The first keystroke never shrinks the field.
+	const widthOf = async (l: Locator) => (await l.boundingBox())!.width;
+	const yieldWidth = await widthOf(yieldField);
 	await yieldField.pressSequentially('2');
-	expect(Math.abs((await xOf(product)) - productX)).toBeLessThanOrEqual(1);
+	expect(await widthOf(yieldField)).toBeGreaterThanOrEqual(yieldWidth - 1);
 	await yieldField.pressSequentially('4');
 	await expect(yieldField).toHaveValue('24');
-	await product.selectOption({ label: 'New product...' });
-	expect((await product.evaluate(style)).border).toBe('0px');
-	const productName = page.getByLabel('Product name');
-	const price = page.getByLabel('Price');
-	await productName.fill('');
-	const priceX = await xOf(price);
-	await productName.pressSequentially('I');
-	expect(Math.abs((await xOf(price)) - priceX)).toBeLessThanOrEqual(1);
-	await productName.fill('In place bar');
-	await price.fill('0.05');
+	expect((await yieldField.evaluate(style)).border).toBe('0px');
 
-	// The live margin uses the settings' warning threshold (30%).
 	const first = ingredient(page, 1);
 	await first.getByLabel('Amount').fill('500');
 	await pickItem(first, 'Flour, all-purpose');
-	await expect(summary(page)).toContainText('Low margin');
-	// A half-typed price is not money yet: no margin, and the page stays alive.
-	await price.fill('3.x');
-	await expect(summary(page)).toContainText('Margin -');
-	await expect(summary(page)).not.toContainText('Low margin');
-	await price.fill('3.00');
-	await expect(summary(page)).toContainText('Margin');
-	await expect(summary(page)).not.toContainText('Low margin');
+	// Margins are on products now, not on the recipe.
+	await expect(summary(page)).not.toContainText('Margin');
 
 	// A refused save keeps everything typed in the header and shows the error under it.
 	await yieldField.fill('');
@@ -366,15 +323,13 @@ test('the editor header is edited in place on the card', async ({ page }) => {
 	await expect(yieldField).toHaveAttribute('aria-invalid', 'true');
 	await expect(page).toHaveURL(/\/recipes\/new$/);
 	await expect(nameField).toHaveValue('In place bars');
-	await expect(product.locator('option:checked')).toHaveText('New product...');
-	await expect(page.getByLabel('Product name')).toHaveValue('In place bar');
-	await expect(page.getByLabel('Price')).toHaveValue('3.00');
+	await expect(itemCell(first)).toHaveValue('Flour, all-purpose');
 
 	await yieldField.fill('24');
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('In place bars');
-	await expect(page.getByText(/Makes 24 · Product: In place bar \(\$3\.00\)/)).toBeVisible();
+	await expect(page.getByText('Makes 24', { exact: true })).toBeVisible();
 });
 
 test('the grid dropdowns look like text', async ({ page }) => {
@@ -398,9 +353,9 @@ test('the grid dropdowns look like text', async ({ page }) => {
 	// Blank rows say what goes where, in place of a header row.
 	await expect(ingredient(page, 1).getByLabel('Amount')).toHaveAttribute('placeholder', 'qty');
 	await expect(itemCell(ingredient(page, 1))).toHaveAttribute('placeholder', 'ingredient');
-	await page.getByRole('button', { name: 'Add packaging' }).click();
+	await page.getByRole('button', { name: 'Add extra' }).click();
 	await page.mouse.move(0, 0);
-	const per = page.getByRole('group', { name: 'Packaging 1' }).getByRole('combobox', {
+	const per = page.getByRole('group', { name: 'Extra 1' }).getByRole('combobox', {
 		name: 'Per'
 	});
 	expect(await per.evaluate(look)).toEqual({ appearance: 'none', bg: 'rgba(0, 0, 0, 0)' });
@@ -416,8 +371,11 @@ test('the add control looks like a row and Enter on the last row still adds a ro
 	await expect(add).toContainText('+ add ingredient (or press Enter on the last row)');
 	await expect(add).not.toHaveAttribute('data-grid-cell');
 	expect(await add.evaluate((el) => getComputedStyle(el).fontStyle)).toBe('italic');
-	await expect(page.getByRole('button', { name: 'Add packaging' })).toHaveText('+ add packaging');
 	await expect(page.getByRole('button', { name: 'Add extra' })).toHaveText('+ add extra');
+	await expect(page.getByRole('button', { name: 'Add step' })).toHaveText('+ add step');
+	// The packaging section moved to products.
+	await expect(page.getByRole('button', { name: 'Add packaging' })).toHaveCount(0);
+	await expect(page.getByLabel('Makes product')).toHaveCount(0);
 
 	await add.click();
 	await expect(ingredient(page, 2).getByLabel('Amount')).toBeFocused();
@@ -427,13 +385,6 @@ test('the add control looks like a row and Enter on the last row still adds a ro
 	await expect(ingredient(page, 3)).toBeVisible();
 	await expect(ingredient(page, 3).getByLabel('Amount')).toBeFocused();
 	await expect(ingredient(page, 4)).toHaveCount(0);
-
-	await viewButton(page, 'Grouped').click();
-	const oven = ingredientGroup(page, 'During baking');
-	const groupAdd = oven.getByRole('button', { name: 'Add ingredient to During baking' });
-	await expect(groupAdd).toHaveText('+ add ingredient');
-	expect(await groupAdd.evaluate((el) => getComputedStyle(el).fontStyle)).toBe('italic');
-	await viewButton(page, 'List').click();
 });
 
 test('the editor has the side panel beside the card', async ({ page }) => {
@@ -442,9 +393,6 @@ test('the editor has the side panel beside the card', async ({ page }) => {
 	await openRecipe(page, 'Chocolate chip cookies');
 	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await editorReady(page);
-	await expect(page.getByLabel('Makes product').locator('option:checked')).toHaveText(
-		'Chocolate chip cookie ($3.00)'
-	);
 	const name = await page.getByLabel('Name', { exact: true }).boundingBox();
 	const status = await summary(page).boundingBox();
 	expect(status!.x).toBeGreaterThan(name!.x + name!.width);
@@ -460,18 +408,18 @@ test('arrow keys on a closed badge never make a new container', async ({ page })
 	await editorReady(page);
 	const badge = containerCell(ingredient(page, 1));
 	await badge.focus();
-	await expect(badge.locator('option:checked')).toHaveText('During baking');
+	await expect(badge.locator('option:checked')).toHaveText('No container');
 	await page.keyboard.press('ArrowDown');
 	await page.keyboard.press('ArrowDown');
 	await expect(page.getByLabel('Container 1 name')).toHaveCount(0);
-	await expect(badge.locator('option:checked')).toHaveText('During baking');
+	await expect(badge.locator('option:checked')).toHaveText('No container');
 	await expect(badge).toBeFocused();
 	// Picking it on purpose still works.
 	await badge.selectOption({ label: 'New container...' });
 	await expect(page.getByLabel('Container 1 name')).toBeFocused();
 });
 
-test('containers are assigned from the badge and removing one sends its rows to during baking', async ({
+test('containers are assigned from the badge and removing one takes its rows out of it', async ({
 	page
 }) => {
 	await signIn(page, 'Owner', 'correct horse');
@@ -491,8 +439,8 @@ test('containers are assigned from the badge and removing one sends its rows to 
 	await three.selectOption({ label: '2: Sugar' });
 
 	await page.getByRole('button', { name: 'Remove container 1' }).click();
-	await expect(one.locator('option:checked')).toHaveText('During baking');
-	await expect(two.locator('option:checked')).toHaveText('During baking');
+	await expect(one.locator('option:checked')).toHaveText('No container');
+	await expect(two.locator('option:checked')).toHaveText('No container');
 	// The one left renumbers, and its row follows.
 	await expect(page.getByLabel('Container 1 name')).toHaveValue('Sugar');
 	await expect(page.getByLabel('Container 2 name')).toHaveCount(0);
@@ -520,8 +468,7 @@ test('typed text that matches an item picks it, and anything else becomes a new 
 
 const viewButton = (page: Page, name: 'List' | 'Grouped') =>
 	page.getByRole('group', { name: 'Ingredients view' }).getByRole('button', { name, exact: true });
-const ingredientGroup = (page: Page, name: string) =>
-	page.getByRole('group', { name, exact: true });
+const byStageView = (page: Page) => page.getByRole('region', { name: 'Recipe by stage' });
 
 test('switching views keeps everything typed, including unpicked item text', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
@@ -550,26 +497,25 @@ test('switching views keeps everything typed, including unpicked item text', asy
 		const second = ingredient(page, 2);
 		await expect(itemCell(second)).toHaveValue('Vanila');
 		await expect(second.getByText('New item', { exact: true })).toBeVisible();
-		await expect(containerCell(second).locator('option:checked')).toHaveText('During baking');
+		await expect(containerCell(second).locator('option:checked')).toHaveText('No container');
 	};
 
 	await viewButton(page, 'Grouped').click();
 	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
 	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'false');
-	const dry = ingredientGroup(page, 'Container 1: Dry mix');
-	await expect(dry.getByLabel('Container 1 name')).toHaveValue('Dry mix');
-	await expect(dry.getByRole('group', { name: 'Ingredient 1', exact: true })).toBeVisible();
-	await expect(dry.getByRole('group', { name: 'Ingredient 2', exact: true })).toHaveCount(0);
-	const oven = ingredientGroup(page, 'During baking');
-	await expect(oven.getByRole('group', { name: 'Ingredient 2', exact: true })).toBeVisible();
-	// The headings replace the strip, so each name input appears once.
-	await expect(page.getByLabel('Container 1 name')).toHaveCount(1);
-	await expect(page.getByRole('button', { name: 'Add container' })).toBeVisible();
-	await kept();
+	// Grouped is a read-only preview by stage, with the container inside its stage.
+	const byStage = byStageView(page);
+	await expect(byStage.getByRole('heading', { level: 2, name: '1 · Make' })).toBeVisible();
+	await expect(byStage.getByRole('heading', { level: 3, name: 'Dry mix' })).toBeVisible();
+	await expect(byStage.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })).toHaveText(
+		/500\s*g\s*Flour, all-purpose/
+	);
+	await expect(byStage.getByRole('listitem').filter({ hasText: 'Vanila' })).toBeVisible();
+	await expect(ingredient(page, 1)).toHaveCount(0);
 
 	await viewButton(page, 'List').click();
 	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
-	await expect(ingredientGroup(page, 'During baking')).toHaveCount(0);
+	await expect(byStageView(page)).toHaveCount(0);
 	await kept();
 
 	// The last choice is remembered on this device.
@@ -578,7 +524,7 @@ test('switching views keeps everything typed, including unpicked item text', asy
 	await viewButton(page, 'Grouped').click();
 	await page.reload();
 	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
-	await expect(ingredientGroup(page, 'During baking')).toBeVisible();
+	await expect(byStageView(page)).toBeVisible();
 	await viewButton(page, 'List').click();
 	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -620,74 +566,381 @@ test('typing before the page is live stays in List even when Grouped is remember
 	expect(await page.evaluate(() => localStorage.getItem('recipeEditorView'))).toBe('grouped');
 });
 
-test('grouped view adds rows to a group and shows errors under the right row', async ({ page }) => {
+test('a refused save shows the error under its row and keeps every row and step', async ({
+	page
+}) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await openRecipe(page, 'Chocolate chip cookies');
 	const editUrl = `${page.url()}/edit`;
 	await page.getByRole('link', { name: 'Edit', exact: true }).click();
-	await viewButton(page, 'Grouped').click();
+	await editorReady(page);
 
-	const dry = ingredientGroup(page, 'Container 1: Dry mix');
-	await dry.getByRole('button', { name: 'Add ingredient to 1: Dry mix' }).click();
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
 	// Named by list position: after flour, sugar and chips.
-	const added = dry.getByRole('group', { name: 'Ingredient 4', exact: true });
+	const added = ingredient(page, 4);
 	await expect(added.getByLabel('Amount')).toBeFocused();
-	await expect(containerCell(added).locator('option:checked')).toHaveText('1: Dry mix');
 	await pickItem(added, 'Sugar');
 	await added.getByLabel('Amount').fill('0');
+	await step(page, 1).fill('Cream the butter and sugar');
+	await step(page, 1).press('Enter');
+	await expect(step(page, 2)).toBeFocused();
+	await page.keyboard.type('Fold in the chips');
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 
 	const error = added.getByRole('alert');
 	await expect(error).toHaveText('Amount must be greater than 0');
-	await expect(dry.getByRole('alert')).toHaveCount(1);
+	await expect(page.getByRole('alert')).toHaveCount(1);
 	const amountBox = await added.getByLabel('Amount').boundingBox();
 	const errorBox = await error.boundingBox();
 	expect(errorBox!.y).toBeGreaterThan(amountBox!.y);
 	await expect(added.getByLabel('Amount')).toHaveAttribute('aria-invalid', 'true');
 	await expect(page).toHaveURL(editUrl);
 
-	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Chocolate chip cookies');
-	await expect(dry.getByRole('group', { name: 'Ingredient 1', exact: true })).toBeVisible();
 	await expect(ingredient(page, 1).getByLabel('Amount')).toHaveValue('500');
 	await expect(itemCell(ingredient(page, 1))).toHaveValue('Flour, all-purpose');
-	await expect(
-		ingredientGroup(page, 'Container 2: Sugar').getByRole('group', {
-			name: 'Ingredient 2',
-			exact: true
-		})
-	).toBeVisible();
-	await expect(
-		ingredientGroup(page, 'During baking').getByRole('group', {
-			name: 'Ingredient 3',
-			exact: true
-		})
-	).toBeVisible();
+	await expect(containerCell(ingredient(page, 2)).locator('option:checked')).toHaveText('2: Sugar');
 	await expect(itemCell(added)).toHaveValue('Sugar');
 	await expect(added.getByLabel('Amount')).toHaveValue('0');
+	await expect(step(page, 1)).toHaveValue('Cream the butter and sugar');
+	await expect(step(page, 2)).toHaveValue('Fold in the chips');
 
-	await page
-		.getByRole('textbox', { name: /^Method/ })
-		.fill('Cream the butter and sugar\n\n   Fold in the chips  ');
-	const preview = page.getByRole('list', { name: 'Method preview' });
-	await expect(preview.getByRole('listitem')).toHaveText([
-		'Cream the butter and sugar',
-		'Fold in the chips'
-	]);
-
-	// Changing a badge moves the row to its new group, and focus stays on its badge.
-	await containerCell(ingredient(page, 3)).selectOption({ label: '2: Sugar' });
-	const moved = ingredientGroup(page, 'Container 2: Sugar').getByRole('group', {
-		name: 'Ingredient 3',
-		exact: true
-	});
-	await expect(containerCell(moved)).toBeFocused();
-	await expect(containerCell(moved).locator('option:checked')).toHaveText('2: Sugar');
-
+	// The steps are saved once the row is fixed.
 	await added.getByRole('button', { name: 'Remove ingredient 4' }).click();
 	await expect(ingredient(page, 4)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(editUrl.replace(/\/edit$/, ''));
+	await expect(page.getByText('Fold in the chips')).toBeVisible();
+});
+
+async function editRecipe(page: Page, name: string) {
+	await openRecipe(page, name);
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await editorReady(page);
+}
+
+test('adds a stage and tags a row with it', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Staged shortbread');
+	await page.getByLabel('Makes how many (yield)').fill('20');
+	// A new recipe has one stage, Make, which is Finished.
+	await expect(stageChip(page, /^1 Make · finished$/)).toBeVisible();
+
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	const settings = stageSettings(page);
+	await expect(settings.getByLabel('Name', { exact: true })).toBeFocused();
+	await page.keyboard.type('Prep');
+	// Enter in the settings closes them, back on the stage's chip.
+	await page.keyboard.press('Enter');
+	await expect(settings).toHaveCount(0);
+	await expect(page).toHaveURL(/\/recipes\/new$/);
+	// The new stage goes before the finished one.
+	await expect(stageChip(page, /^1 Prep$/)).toBeFocused();
+	await expect(stageChip(page, /^2 Make · finished$/)).toBeVisible();
+
+	const flour = ingredient(page, 1);
+	await flour.getByLabel('Amount').fill('500');
+	await pickItem(flour, 'Flour, all-purpose');
+	await expect(stageCell(flour).locator('option:checked')).toHaveText('2 Make');
+	await stageCell(flour).selectOption({ label: '1 Prep' });
+	await expect(stageCell(flour).locator('option:checked')).toHaveText('1 Prep');
+
+	// Arrow keys on a closed stage badge never make a new stage.
+	await stageCell(flour).focus();
+	for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+	await expect(settings).toHaveCount(0);
+	await expect(stageChip(page, /New stage/)).toHaveCount(0);
+	await stageCell(flour).selectOption({ label: '1 Prep' });
+
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	const sugar = ingredient(page, 2);
+	await sugar.getByLabel('Amount').fill('200');
+	await pickItem(sugar, 'Sugar');
+	await stageCell(sugar).selectOption({ label: '2 Make' });
+
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await editorReady(page);
+	await expect(stageCell(ingredient(page, 1)).locator('option:checked')).toHaveText('1 Prep');
+	await expect(stageCell(ingredient(page, 2)).locator('option:checked')).toHaveText('2 Make');
+});
+
+test('a new row takes the stage above', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await editRecipe(page, 'Staged shortbread');
+
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	const third = ingredient(page, 3);
+	await expect(stageCell(third).locator('option:checked')).toHaveText('2 Make');
+	await stageCell(third).selectOption({ label: '1 Prep' });
+	// Enter on the last row adds a row, in the same stage.
+	await containerCell(third).focus();
+	await page.keyboard.press('Enter');
+	await expect(ingredient(page, 4).getByLabel('Amount')).toBeFocused();
+	await expect(stageCell(ingredient(page, 4)).locator('option:checked')).toHaveText('1 Prep');
+
+	// Steps too: Enter in a step starts the next one, in the same stage.
+	await stageCell(page.getByRole('group', { name: 'Step 1', exact: true })).selectOption({
+		label: '1 Prep'
+	});
+	await step(page, 1).fill('Rub the butter into the flour');
+	await step(page, 1).press('Enter');
+	await expect(step(page, 2)).toBeFocused();
+	await expect(
+		stageCell(page.getByRole('group', { name: 'Step 2', exact: true })).locator('option:checked')
+	).toHaveText('1 Prep');
+	await expect(step(page, 1)).toHaveValue('Rub the butter into the flour');
+});
+
+test('pasting several lines into a step makes one step each', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await step(page, 1).focus();
+	await step(page, 1).evaluate((el, text) => {
+		const data = new DataTransfer();
+		data.setData('text/plain', text);
+		el.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+		);
+	}, '1. Cream the butter\n2) Add the flour\n\n- Chill for an hour\n');
+	await expect(step(page, 1)).toHaveValue('Cream the butter');
+	await expect(step(page, 2)).toHaveValue('Add the flour');
+	await expect(step(page, 3)).toHaveValue('Chill for an hour');
+	await expect(step(page, 4)).toHaveCount(0);
+	await expect(step(page, 3)).toBeFocused();
+});
+
+test('stage settings set unit and output name', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await editRecipe(page, 'Staged shortbread');
+
+	await stageChip(page, /^1 Prep$/).click();
+	const settings = stageSettings(page);
+	await expect(settings).toHaveAccessibleName('Stage 1 settings');
+	const stores = settings.getByRole('switch', { name: 'Stores something' });
+	await expect(stores).not.toBeChecked();
+	await expect(settings.getByLabel('Stored as')).toHaveCount(0);
+	await stores.check();
+	await settings.getByLabel('Counted in').selectOption({ label: 'Weight' });
+	await settings.getByLabel('One batch makes', { exact: true }).fill('900');
+	await expect(settings.getByLabel('One batch makes unit')).toHaveValue('g');
+	const storedAs = settings.getByLabel('Stored as');
+	await expect(storedAs).toHaveAttribute('placeholder', 'Staged shortbread - Prep');
+	await storedAs.fill('Shortbread dough');
+	await settings.getByRole('button', { name: 'Done' }).click();
+	await expect(settings).toHaveCount(0);
+	await expect(stageChip(page, /^1 Prep · stores$/)).toBeFocused();
+
+	// The finished stage always stores.
+	await stageChip(page, /^2 Make · finished$/).click();
+	const finished = settings.getByRole('switch', { name: 'Stores something' });
+	await expect(finished).toBeChecked();
+	await expect(finished).toBeDisabled();
+	await settings.getByLabel('Counted in').selectOption({ label: 'Items' });
+	await settings.getByLabel('Item name').fill('cookie');
+	await page.keyboard.press('Escape');
+	await expect(settings).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await editorReady(page);
+	await stageChip(page, /^1 Prep · stores$/).click();
+	await expect(settings.getByRole('switch', { name: 'Stores something' })).toBeChecked();
+	await expect(settings.getByLabel('Counted in').locator('option:checked')).toHaveText('Weight');
+	await expect(settings.getByLabel('One batch makes', { exact: true })).toHaveValue('900');
+	await expect(settings.getByLabel('Stored as')).toHaveValue('Shortbread dough');
+});
+
+test('grouped view shows stage sections with a Stores line', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await editRecipe(page, 'Staged shortbread');
+	await stageCell(page.getByRole('group', { name: 'Step 1', exact: true })).selectOption({
+		label: '1 Prep'
+	});
+	await step(page, 1).fill('Rub the butter into the flour');
+	await step(page, 1).press('Enter');
+	await stageCell(page.getByRole('group', { name: 'Step 2', exact: true })).selectOption({
+		label: '2 Make'
+	});
+	await page.keyboard.type('Bake 20 minutes');
+
+	await viewButton(page, 'Grouped').click();
+	const byStage = byStageView(page);
+	await expect(byStage.getByRole('heading', { level: 2 })).toHaveText(['1 · Prep', '2 · Make']);
+	await expect(
+		byStage.getByText('Stores → Shortbread dough · in g (1 batch = 900 g)')
+	).toBeVisible();
+	await expect(byStage.getByText('Finished → Staged shortbread · ready to package')).toBeVisible();
+	await expect(
+		byStage.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })
+	).toContainText('500');
+	// Steps number on from stage to stage.
+	await expect(byStage.locator('ol')).toHaveCount(2);
+	await expect(byStage.locator('ol').nth(1)).toHaveAttribute('start', '2');
+	await expect(byStage.locator('ol').nth(1)).toHaveText('Bake 20 minutes');
+	// Read-only: no rows to type in.
+	await expect(byStage.getByRole('textbox')).toHaveCount(0);
+
 	await viewButton(page, 'List').click();
-	await expect(preview).toHaveCount(0);
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+});
+
+test('a made item from another recipe shows as linked with its ingredient count', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Shortbread bites');
+	await page.getByLabel('Makes how many (yield)').fill('10');
+	const dough = ingredient(page, 1);
+	await dough.getByLabel('Amount').fill('450');
+	await pickItem(dough, 'Shortbread dough');
+	await expect(dough.getByRole('combobox', { name: 'Unit' })).toHaveValue('g');
+	await expect(dough.getByText('(1 ingredient inside)')).toBeVisible();
+
+	// It starts the recipe, so its chain is a dashed chip before this recipe's own stage,
+	// whose number counts on from the linked stage.
+	const bar = page.getByRole('group', { name: 'Stages' });
+	await expect(bar.locator('.schip.link')).toHaveText(/Shortbread dough/);
+	await expect(stageChip(page, /^2 Make · finished$/)).toBeVisible();
+	await expect(stageCell(dough).locator('option:checked')).toHaveText('2 Make');
+
+	await viewButton(page, 'Grouped').click();
+	const linked = page.getByRole('group', { name: 'Linked recipe Staged shortbread' });
+	await expect(linked).toContainText('Shortbread dough · 0.5 batches');
+	await expect(linked.getByRole('heading', { level: 2, name: '1 · Prep' })).toBeVisible();
+	// Its amounts are scaled to what this recipe needs: 450 g of a 900 g batch.
+	await expect(
+		linked.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })
+	).toContainText('250');
+	await expect(linked).toContainText('Rub the butter into the flour');
+	await expect(linked.getByText('Stores → Shortbread dough · in g')).toBeVisible();
+	await expect(linked.getByRole('link', { name: 'Edit in its own recipe →' })).toHaveAttribute(
+		'href',
+		/^\/recipes\/[0-9a-f-]{36}$/
+	);
+	await expect(
+		byStageView(page).getByRole('heading', { level: 2, name: '2 · Make' })
+	).toBeVisible();
+
+	await viewButton(page, 'List').click();
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+});
+
+test('recipe card shows stages in order with the linked dough first', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Shortbread bites');
+	await expect(page.locator('.recipe-page')).toHaveAttribute('data-hydrated', 'true');
+	const card = page.locator('.recipe-card');
+
+	// The chain comes first, in a dashed box, then this recipe's own stage.
+	const linked = card.getByRole('group', { name: 'Linked recipe Staged shortbread' });
+	await expect(linked).toContainText('Shortbread dough · 0.5 batches');
+	await expect(linked.getByRole('heading', { level: 2, name: '1 · Prep' })).toBeVisible();
+	await expect(
+		linked.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })
+	).toContainText('250');
+	await expect(linked.getByText('Stores → Shortbread dough · in g')).toBeVisible();
+	await expect(linked.getByRole('link', { name: 'Edit in its own recipe →' })).toHaveAttribute(
+		'href',
+		/^\/recipes\/[0-9a-f-]{36}$/
+	);
+	const own = card.getByRole('heading', { level: 2, name: '2 · Make' });
+	await expect(own).toBeVisible();
+	expect((await linked.boundingBox())!.y).toBeLessThan((await own.boundingBox())!.y);
+	await expect(card.getByText('Finished → Shortbread bites · ready to package')).toBeVisible();
+
+	// The side panel keeps the money; the card has none per row, and no product or margin.
+	const panel = sidePanel(page);
+	await expect(panel).toContainText('Batch cost');
+	await expect(panel).toContainText('Per item');
+	await expect(panel).not.toContainText('Margin');
+	await expect(card.getByRole('button', { name: 'List' })).toHaveCount(0);
+});
+
+test('Make link opens the Make starting screen', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Shortbread bites');
+	await sidePanel(page).getByRole('link', { name: 'Make', exact: true }).click();
+	await expect(page).toHaveURL(/\/make\/[0-9a-f-]{36}$/);
+});
+
+test('a link in a later stage sits inside it and takes no stage number', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Iced bites');
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	await page.keyboard.type('Prep');
+	await page.keyboard.press('Enter');
+
+	const flour = ingredient(page, 1);
+	await stageCell(flour).selectOption({ label: '1 Prep' });
+	await flour.getByLabel('Amount').fill('100');
+	await pickItem(flour, 'Flour, all-purpose');
+	// The stage badge is the row's leftmost cell, as in the mockup.
+	const badgeBox = await stageCell(flour).boundingBox();
+	const amountBox = await flour.getByLabel('Amount').boundingBox();
+	expect(badgeBox!.x).toBeLessThan(amountBox!.x);
+
+	await page.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+	const dough = ingredient(page, 2);
+	// The new row starts in Prep (the row above); it goes in Make before the item is picked.
+	await stageCell(dough).selectOption({ label: '2 Make' });
+	await dough.getByLabel('Amount').fill('450');
+	await pickItem(dough, 'Shortbread dough');
+
+	// Not a chain: no dashed chip, and Make keeps its number.
+	const bar = page.getByRole('group', { name: 'Stages' });
+	await expect(bar.locator('.schip.link')).toHaveCount(0);
+	await expect(stageChip(page, /^2 Make · finished$/)).toBeVisible();
+	await expect(stageCell(dough).locator('option:checked')).toHaveText('2 Make');
+	await expect(dough.getByText(/ingredients? inside/)).toHaveCount(0);
+
+	await viewButton(page, 'Grouped').click();
+	const byStage = byStageView(page);
+	await expect(byStage.getByRole('heading', { level: 2 })).toHaveText(['1 · Prep', '2 · Make']);
+	const linked = byStage.getByRole('group', { name: 'Linked recipe Staged shortbread' });
+	await expect(linked).toContainText('450 g Shortbread dough · from on hand, or make it:');
+	await expect(linked.getByRole('heading', { level: 3, name: 'Prep' })).toBeVisible();
+	await expect(
+		linked.getByRole('listitem').filter({ hasText: 'Flour, all-purpose' })
+	).toContainText('250');
+	// It comes after the Make heading, inside that stage.
+	const makeBox = await byStage.getByRole('heading', { level: 2, name: '2 · Make' }).boundingBox();
+	expect((await linked.boundingBox())!.y).toBeGreaterThan(makeBox!.y);
+	await viewButton(page, 'List').click();
+});
+
+test('cannot remove a stage that still has lines', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await editRecipe(page, 'Staged shortbread');
+	await stageChip(page, /^1 Prep/).click();
+	const settings = stageSettings(page);
+	await settings.getByRole('button', { name: 'Remove stage' }).click();
+	await expect(settings.getByRole('alert')).toHaveText('Move its lines to another stage first');
+	await expect(stageChip(page, /^1 Prep/)).toBeVisible();
+
+	// An empty stage can be moved and removed.
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	await expect(settings).toHaveAccessibleName('Stage 2 settings');
+	await expect(stageChip(page, /^3 Make · finished$/)).toBeVisible();
+	await settings.getByRole('button', { name: 'Move earlier' }).click();
+	await expect(settings).toHaveAccessibleName('Stage 1 settings');
+	await expect(stageChip(page, /^2 Prep/)).toBeVisible();
+	await settings.getByRole('button', { name: 'Remove stage' }).click();
+	await expect(settings).toHaveCount(0);
+	await expect(stageChip(page, /New stage/)).toHaveCount(0);
+	await expect(stageChip(page, /^1 Prep/)).toBeVisible();
+	await expect(stageChip(page, /^2 Make · finished$/)).toBeVisible();
 });
 
 test('the cost summary stays in view while a long recipe scrolls', async ({ page }) => {
@@ -739,9 +992,6 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await expect(toast).toContainText('Recipe saved - check before baking');
 	await expect(toast).toContainText(FLOUR_CUP);
 	await expect(beforeYouBake(page)).toContainText(FLOUR_CUP);
-	await expect(
-		page.getByRole('list', { name: 'Ingredients' }).getByRole('listitem').first().locator('.rc-tag')
-	).toHaveText('Add how much 1 cup weighs');
 	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
 
 	await page.getByRole('button', { name: 'Dismiss' }).click();
@@ -830,6 +1080,82 @@ test('opening a saved recipe URL directly shows the toast once and drops saved',
 	expect(errors).toEqual([]);
 });
 
+test('an ingredient with no cost marks the cost incomplete', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new', { waitUntil: 'networkidle' });
+	// A typed name survives changing Measured by.
+	await page.getByLabel('Name', { exact: true }).fill('Vanilla');
+	await page.getByLabel('Measured by').selectOption('volume');
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Vanilla');
+	await page.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	await page.getByRole('button', { name: 'Add item' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+
+	await openRecipe(page, 'Chocolate chip cookies');
+	const recipeUrl = page.url();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Add ingredient' }).click();
+	const vanilla = ingredient(page, 4);
+	await pickItem(vanilla, 'Vanilla');
+	await vanilla.getByLabel('Amount').fill('1');
+	await vanilla.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	await expect(
+		vanilla.getByRole('combobox', { name: 'Container', exact: true }).locator('option:checked')
+	).toHaveText('No container');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(recipeUrl);
+
+	await expect(page.getByText("Cost incomplete - Vanilla can't be costed yet")).toBeVisible();
+});
+
+test('a recipe photo shows on the recipe page and can be removed', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	await page.getByLabel('Photo (optional)').setInputFiles('tests/e2e/fixtures/receipt.jpg');
+	await page.getByRole('button', { name: 'Save photo' }).click();
+	const img = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
+	await expect(img).toBeVisible();
+	expect(await img.getAttribute('src')).toMatch(/\/recipes\/[0-9a-f-]{36}\/photo$/);
+
+	await page.getByRole('button', { name: 'Remove photo' }).click();
+	await expect(page.getByRole('img', { name: /Photo of/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Save photo' })).toBeVisible();
+});
+
+test('products get stock by hand, freeze and thaw', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	// Recipes no longer make products (they link to them from the product, a later stage).
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill('Chocolate chip cookie');
+	await page.getByLabel('Price').fill('3.00');
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+	await page.goto('/products');
+	await page.getByRole('link', { name: /^Chocolate chip cookie/ }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
+	).toBeVisible();
+
+	const add = page.locator('form[action="?/addStock"]');
+	await add.getByLabel('Quantity').fill('12');
+	await add.getByLabel('Cost each').fill('0.50');
+	await add.getByRole('button', { name: 'Add stock' }).click();
+	await expect(page.getByText('Stock added.')).toBeVisible();
+	await expect(page.getByText(/^Fresh 12 · Frozen 0/)).toBeVisible();
+
+	const frz = page.locator('form[action="?/freeze"]');
+	await frz.getByLabel('Quantity').fill('4');
+	await frz.getByRole('button', { name: 'Freeze' }).click();
+	await expect(page.getByText(/^Fresh 8 · Frozen 4/)).toBeVisible();
+
+	await page.goto('/');
+	const ready = page.getByRole('region', { name: 'Ready to sell' });
+	await expect(ready.getByText('Chocolate chip cookie - 8 fresh · 4 frozen')).toBeVisible();
+
+	await page.goto('/products');
+	await expect(page.getByText('8 fresh · 4 frozen')).toBeVisible();
+});
+
 test('products show margin and flag a low one', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.getByRole('link', { name: 'Products', exact: true }).first().click();
@@ -863,203 +1189,56 @@ test('products show margin and flag a low one', async ({ page }) => {
 	await expect(back).not.toContainText('Low margin');
 });
 
-test('an ingredient with no cost marks the cost incomplete', async ({ page }) => {
+test('a product lists its contents and packaging, and they persist', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
-	await page.goto('/inventory/new', { waitUntil: 'networkidle' });
-	// A typed name survives changing Measured by.
-	await page.getByLabel('Name', { exact: true }).fill('Vanilla');
-	await page.getByLabel('Measured by').selectOption('volume');
-	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Vanilla');
-	await page.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	// A packaging item with a cost.
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name').fill('Kraft box');
+	await page.getByLabel('Kind').selectOption('packaging');
+	await page.getByLabel('Measured by').selectOption('count');
+	await page.getByLabel(/^On hand now/).fill('10');
+	await page.getByLabel(/^Cost per/).fill('0.50');
 	await page.getByRole('button', { name: 'Add item' }).click();
-	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+	await expect(page).not.toHaveURL(/\/inventory\/new/);
 
-	await openRecipe(page, 'Chocolate chip cookies');
-	const recipeUrl = page.url();
-	await page.getByRole('link', { name: 'Edit', exact: true }).click();
-	await page.getByRole('button', { name: 'Add ingredient' }).click();
-	const vanilla = ingredient(page, 4);
-	await pickItem(vanilla, 'Vanilla');
-	await vanilla.getByLabel('Amount').fill('1');
-	await vanilla.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
-	await expect(
-		vanilla.getByRole('combobox', { name: 'Container', exact: true }).locator('option:checked')
-	).toHaveText('During baking');
-	await page.getByRole('button', { name: 'Save recipe' }).click();
-	await expect(page).toHaveURL(recipeUrl);
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill('Shortbread box');
+	await page.getByLabel('Price').fill('9.00');
+	const contents = page.getByRole('region', { name: 'Contents' });
+	const packaging = page.getByRole('region', { name: 'Packaging' });
+	await contents.getByRole('button', { name: 'Add contents line' }).click();
+	await contents.getByRole('combobox', { name: 'Contents item' }).fill('Shortbread d');
+	await contents.getByRole('option', { name: 'Shortbread dough', exact: true }).click();
+	await contents.getByLabel('Contents amount').fill('100');
+	await contents.getByLabel('Contents unit').selectOption({ label: 'g' });
+	await packaging.getByRole('button', { name: 'Add packaging line' }).click();
+	await packaging.getByRole('combobox', { name: 'Packaging item' }).fill('Kraft');
+	await packaging.getByRole('option', { name: 'Kraft box', exact: true }).click();
+	// A second packaging row by Enter on the last row, then removed again.
+	await packaging.getByLabel('Packaging amount').first().press('Enter');
+	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(2);
+	await packaging.getByRole('button', { name: 'Remove line' }).last().click();
+	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(1);
+	// A packaging item typed in that doesn't exist yet is made when the product saves.
+	await packaging.getByRole('button', { name: 'Add packaging line' }).click();
+	await packaging.getByRole('combobox', { name: 'Packaging item' }).last().fill('Cello bag');
+	await packaging.getByRole('combobox', { name: 'Packaging item' }).last().press('Tab');
+	await expect(packaging.getByText('New item')).toBeVisible();
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 
-	const line = page
-		.getByRole('list', { name: 'Ingredients' })
-		.getByRole('listitem')
-		.filter({ hasText: 'Vanilla' });
-	await expect(line).toContainText('No cost yet');
-	await expect(page.getByText('Cost incomplete').first()).toBeVisible();
-
-	await page.goto('/products');
-	await expect(page.getByRole('link', { name: /Chocolate chip cookie/ })).toContainText(
-		'Cost incomplete'
-	);
-});
-
-test('the baking view scales amounts and shows no money', async ({ page }) => {
-	await signIn(page, 'Owner', 'correct horse');
-	await openRecipe(page, 'Chocolate chip cookies');
-	const recipeUrl = page.url();
-	await page.getByLabel('Batches').fill('2');
-	await page.getByRole('button', { name: 'Bake', exact: true }).click();
-	await expect(page).toHaveURL(/\/bake\/[0-9a-f-]{36}\?batches=2$/);
-
-	const dry = page.getByRole('checkbox', { name: '1: Dry mix' });
-	await expect(dry).toBeVisible();
-	await expect(page.getByText('1000 g Flour, all-purpose')).toBeVisible();
-	await expect(page.getByText(/makes 48/)).toBeVisible();
-	expect(await page.locator('body').innerText()).not.toMatch(/\$\d/);
-	// Only the baking view's own idle lock: the app's would ping app activity.
-	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
-
-	await dry.check();
 	await page.reload();
-	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeChecked();
-
-	await page.getByRole('link', { name: 'Back to recipe' }).click();
-	await expect(page).toHaveURL(recipeUrl);
-
-	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=100`);
-	const toast = page.getByRole('status').filter({ hasText: 'Check before baking' });
-	await expect(toast).toContainText('Short on Flour, all-purpose');
-	await expect(beforeYouBake(page)).toContainText('Short on Flour, all-purpose');
-	await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).not.toBeChecked();
-});
-
-test('a recipe photo shows on the recipe page and the baking view, and can be removed', async ({
-	page
-}) => {
-	await signIn(page, 'Owner', 'correct horse');
-	await openRecipe(page, 'Chocolate chip cookies');
-	const recipeUrl = page.url();
-	await page.getByLabel('Photo (optional)').setInputFiles('tests/e2e/fixtures/receipt.jpg');
-	await page.getByRole('button', { name: 'Save photo' }).click();
-	const img = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
-	await expect(img).toBeVisible();
-	expect(await img.getAttribute('src')).toMatch(/\/recipes\/[0-9a-f-]{36}\/photo$/);
-
-	const requested: string[] = [];
-	page.on('request', (r) => requested.push(new URL(r.url()).pathname));
-	await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
-	const baked = page.getByRole('img', { name: /Photo of Chocolate chip cookies/ });
-	await expect(baked).toBeVisible();
-	expect(await baked.getAttribute('src')).toMatch(/^\/bake\/[0-9a-f-]{36}\/photo$/);
-	expect(await baked.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
-	// The baking view must stay in the baking area: an app-area request would lock a baker mid-bake.
-	const bakeId = recipeUrl.split('/').pop();
-	expect(requested).toContain(`/bake/${bakeId}/photo`);
-	expect(requested.filter((p) => p.startsWith('/recipes') || p.startsWith('/products'))).toEqual(
-		[]
+	await expect(page.getByText(/^Cost per pack: \$/)).toBeVisible();
+	await expect(contents.getByLabel('Contents amount')).toHaveValue('100');
+	await expect(contents.getByLabel('Contents unit')).toHaveValue('g');
+	await expect(contents.getByRole('combobox', { name: 'Contents item' })).toHaveValue(
+		'Shortbread dough'
 	);
-	page.removeAllListeners('request');
-
-	await page.goto(recipeUrl);
-	await page.getByRole('button', { name: 'Remove photo' }).click();
-	await expect(page.getByRole('img', { name: /Photo of/ })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Save photo' })).toBeVisible();
-});
-
-test('the baking view outlasts the main auto-lock, and leaving it asks for the PIN', async ({
-	page,
-	browser
-}) => {
-	// The server's clock can't be faked, so this waits out a real 1-minute main auto-lock.
-	test.setTimeout(150_000);
-	await signIn(page, 'Owner', 'correct horse');
-	await page.goto('/settings');
-	await page.getByLabel('Auto-lock after (minutes)').fill('1');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
-
-	try {
-		await openRecipe(page, 'Chocolate chip cookies');
-		const recipeUrl = page.url();
-		await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-		await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
-
-		const appData: string[] = [];
-		page.on('request', (r) => {
-			const u = new URL(r.url());
-			if (u.pathname.endsWith('__data.json') && !u.pathname.startsWith('/bake/'))
-				appData.push(u.pathname);
-		});
-
-		await page.waitForTimeout(65_000);
-
-		// Hovering or touching a link must not preload an app page: that would lock the session.
-		const back = page.getByRole('link', { name: 'Back to recipe' });
-		const ping = page.waitForResponse((r) => r.url().endsWith('/bake/keepalive'));
-		await back.hover();
-		await back.dispatchEvent('touchstart');
-		expect((await ping).status()).toBe(204);
-		await page.waitForTimeout(500);
-		expect(appData).toEqual([]);
-		await page.reload();
-		await expect(page).toHaveURL(/\/bake\//);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-
-		// Leaving checks the main auto-lock.
-		await page.getByRole('link', { name: 'Back to recipe' }).click();
-		await expect(page).toHaveURL(/\/unlock$/);
-		await page.getByLabel('PIN').fill('1234');
-		await page.getByRole('button', { name: 'Unlock' }).click();
-		await expect(page).not.toHaveURL(/\/unlock$/);
-
-		// A lock on a baking page returns to it after the PIN.
-		await page.clock.install();
-		await page.goto(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=2`);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-		await page.clock.fastForward('01:01:00');
-		await expect(page).toHaveURL(/\/unlock\?returnTo=/);
-		await page.getByLabel('PIN').fill('1234');
-		await page.getByRole('button', { name: 'Unlock' }).click();
-		await expect(page).toHaveURL(/\/bake\/[0-9a-f-]+\?batches=2$/);
-		await expect(page.getByRole('checkbox', { name: '1: Dry mix' })).toBeVisible();
-	} finally {
-		// The page may be locked, so put the default back from a fresh sign-in.
-		const fresh = await browser.newPage();
-		try {
-			await signIn(fresh, 'Owner', 'correct horse');
-			await fresh.goto('/settings');
-			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
-			await fresh.getByRole('button', { name: 'Save' }).click();
-			await expect(fresh.getByText('Saved.')).toBeVisible();
-		} finally {
-			await fresh.close();
-		}
-	}
-});
-
-test('products get stock by hand, freeze and thaw', async ({ page }) => {
-	await signIn(page, 'Owner', 'correct horse');
-	await page.goto('/products');
-	await page.getByRole('link', { name: /^Chocolate chip cookie/ }).click();
-	await expect(
-		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
-	).toBeVisible();
-
-	const add = page.locator('form[action="?/addStock"]');
-	await add.getByLabel('Quantity').fill('12');
-	await add.getByLabel('Cost each').fill('0.50');
-	await add.getByRole('button', { name: 'Add stock' }).click();
-	await expect(page.getByText('Stock added.')).toBeVisible();
-	await expect(page.getByText(/^Fresh 12 · Frozen 0/)).toBeVisible();
-
-	const frz = page.locator('form[action="?/freeze"]');
-	await frz.getByLabel('Quantity').fill('4');
-	await frz.getByRole('button', { name: 'Freeze' }).click();
-	await expect(page.getByText(/^Fresh 8 · Frozen 4/)).toBeVisible();
-
-	await page.goto('/');
-	const ready = page.getByRole('region', { name: 'Ready to sell' });
-	await expect(ready.getByText('Chocolate chip cookie - 8 fresh · 4 frozen')).toBeVisible();
-
-	await page.goto('/products');
-	await expect(page.getByText('8 fresh · 4 frozen')).toBeVisible();
+	await expect(packaging.getByLabel('Packaging amount')).toHaveCount(2);
+	await expect(packaging.getByRole('combobox', { name: 'Packaging item' }).first()).toHaveValue(
+		'Kraft box'
+	);
+	await expect(packaging.getByRole('combobox', { name: 'Packaging item' }).last()).toHaveValue(
+		'Cello bag'
+	);
 });

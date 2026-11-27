@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { bakeReturnOf, unlockUrl } from '../return-to';
+	import { makeReturnOf, unlockUrl } from '../return-to';
 
-	// minutes <= 0 arms no lock timer (the baking view set to never lock) but still pings, so the
-	// server keeps seeing activity. pingUrl is the area's keepalive: '/bake/keepalive' in the
-	// baking view, so baking activity never counts as app activity.
+	// minutes <= 0 arms no lock timer (Make pages set to never lock) but still pings, so the
+	// server keeps seeing activity. pingUrl is the area's keepalive: '/make/keepalive' on Make
+	// pages, so baking activity never counts as app activity.
 	let { minutes, pingUrl = '/keepalive' }: { minutes: number; pingUrl?: string } = $props();
 
 	let form: HTMLFormElement;
 	let returnTo: HTMLInputElement;
 
-	// A lock on a baking page comes back to it after unlocking (the server re-checks the value).
+	// A lock on a Make page comes back to it after unlocking (the server re-checks the value).
 	function lock() {
-		returnTo.value = bakeReturnOf(location.pathname, location.search) ?? '';
+		returnTo.value = makeReturnOf(location.pathname, location.search) ?? '';
 		form.submit();
 	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +38,7 @@
 				// Only a redirect (locked or signed out) means the session is gone. Server errors,
 				// e.g. during a restart, are ignored and retried on the next activity.
 				if (res.type === 'opaqueredirect')
-					window.location.assign(unlockUrl(bakeReturnOf(location.pathname, location.search)));
+					window.location.assign(unlockUrl(makeReturnOf(location.pathname, location.search)));
 			})
 			.catch(() => {});
 	}

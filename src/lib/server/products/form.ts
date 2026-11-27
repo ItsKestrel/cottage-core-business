@@ -1,6 +1,8 @@
 import { ValidationError } from '../errors';
 import { parseMoney } from '../../money';
-import type { ProductInput } from './products';
+import { createProduct, updateProduct, type ProductInput } from './products';
+import { checkProductLines, saveProductLines, type ProductLineDraft } from './contents';
+import type { AppDb } from '../db';
 
 export type ProductFormValues = {
 	name: string;
@@ -9,6 +11,8 @@ export type ProductFormValues = {
 	forSale: boolean;
 	sortOrder: string;
 	color: string;
+	/** Null when the form sent no usable lines field: existing lines are then left alone. */
+	lines: ProductLineDraft[] | null;
 };
 
 const text = (data: FormData, key: string) => {
@@ -23,8 +27,32 @@ export function readProductForm(data: FormData): ProductFormValues {
 		taxable: data.get('taxable') === 'on',
 		forSale: data.get('forSale') === 'on',
 		sortOrder: text(data, 'sortOrder'),
-		color: text(data, 'color')
+		color: text(data, 'color'),
+		lines: readLines(text(data, 'lines'))
 	};
+}
+
+/** The editor's hidden JSON field as line drafts; absent or malformed reads as null. */
+function readLines(json: string): ProductLineDraft[] | null {
+	if (json === '') return null;
+	let v: unknown;
+	try {
+		v = JSON.parse(json);
+	} catch {
+		return null;
+	}
+	if (!Array.isArray(v)) return null;
+	const str = (x: unknown) => (typeof x === 'string' ? x : '');
+	return v
+		.filter((l): l is Record<string, unknown> => typeof l === 'object' && l !== null)
+		.map((l) => ({
+			key: str(l.key) || crypto.randomUUID(),
+			kind: l.kind === 'packaging' ? 'packaging' : 'content',
+			itemId: str(l.itemId),
+			amount: str(l.amount),
+			unit: str(l.unit),
+			newName: str(l.newName)
+		}));
 }
 
 /** Turns typed values into a ProductInput, or throws a ValidationError keyed by field. */
@@ -54,4 +82,25 @@ export function toProductInput(v: ProductFormValues): ProductInput {
 		sortOrder,
 		color: v.color === '' ? null : v.color
 	};
+}
+
+/**
+ * Creates (no id) or updates a product with its lines in one transaction. Field errors from the
+ * product and from the lines come back together. Absent lines leave an existing product's alone.
+ */
+export function saveProductForm(db: AppDb, v: ProductFormValues, id: string | null): string {
+	const lineErrors = v.lines ? checkProductLines(db, id ?? '', v.lines).errors : {};
+	try {
+		const input = toProductInput(v);
+		return db.transaction((tx) => {
+			const t = tx as unknown as AppDb;
+			const productId = id ?? createProduct(t, input).id;
+			if (id) updateProduct(t, id, input);
+			if (v.lines) saveProductLines(t, productId, v.lines);
+			return productId;
+		});
+	} catch (e) {
+		if (e instanceof ValidationError) throw new ValidationError({ ...e.fields, ...lineErrors });
+		throw e;
+	}
 }

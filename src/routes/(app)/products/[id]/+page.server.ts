@@ -7,13 +7,12 @@ import {
 	getProduct,
 	PRODUCT_COLORS,
 	restoreProduct,
-	setProductPhoto,
-	updateProduct
+	setProductPhoto
 } from '../../../../lib/server/products/products';
-import { readProductForm, toProductInput } from '../../../../lib/server/products/form';
-import { recipeForProduct } from '../../../../lib/server/recipes/recipes';
+import { readProductForm, saveProductForm } from '../../../../lib/server/products/form';
+import { lineChoices, productCost, productLines } from '../../../../lib/server/products/contents';
 import { getSettings } from '../../../../lib/server/settings';
-import { isLowMargin, marginOf } from '../../../../lib/recipe-cost';
+import { marginOf } from '../../../../lib/recipe-cost';
 import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
 import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import {
@@ -28,7 +27,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 const MOVE_LABEL = {
 	opening: 'Added by hand',
-	batch: 'Batch',
+	pack: 'Packed',
 	freeze: 'Frozen',
 	thaw: 'Thawed'
 } as const;
@@ -54,10 +53,14 @@ export const load: PageServerLoad = ({ params }) => {
 		new Intl.DateTimeFormat('en-US', { timeZone: timezone, month: 'short', day: 'numeric' }).format(
 			new Date(ms)
 		);
-	const recipe = recipeForProduct(db, p.id);
-	const cost = recipe?.cost ?? null;
-	const known = cost !== null && !cost.missingCost;
-	const margin = known ? marginOf(p.priceCents, cost.perItemCents) : null;
+	// Cost per pack comes from the contents and packaging; a product with no contents
+	// (resale, hand-stocked) falls back to the average cost of what has been stocked.
+	const pc = productCost(db, p.id);
+	const packCost = pc ? pc.centsPerPack : st.avgCostCents;
+	// The low-margin flag is checked here rather than with isLowMargin, which stays quiet on an
+	// incomplete cost; a pack whose cost is partly known still flags when it is already too low.
+	const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
+	const lines = productLines(db, p.id);
 	return {
 		product: {
 			id: p.id,
@@ -74,27 +77,32 @@ export const load: PageServerLoad = ({ params }) => {
 			summary: `Fresh ${st.fresh} · Frozen ${st.frozen} · Average cost ${money(st.avgCostCents)}`,
 			history: listProductMovements(db, p.id, 20).map((m) => ({
 				id: m.id,
-				batchId: m.batchId,
-				voidable: m.type !== 'batch' && m.batchId === null,
+				packId: m.packId,
+				voidable: m.type !== 'pack' && m.packId === null,
 				text: `${dateText(m.occurredAt)} - ${MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
 					m.unitCostCents !== null ? ` at ${money(m.unitCostCents)} each` : ''
 				}`
 			}))
 		},
 		colors: PRODUCT_COLORS,
-		recipe: recipe
-			? {
-					id: recipe.id,
-					name: recipe.name,
-					archived: recipe.archived,
-					costText: money(recipe.cost.perItemCents),
-					costIncomplete: recipe.cost.missingCost
-				}
-			: null,
+		...lineChoices(db),
+		lines: lines.map((l) => ({
+			key: l.id,
+			kind: l.kind,
+			itemId: l.itemId,
+			amount: l.amountText,
+			unit: l.unit
+		})),
+		hasContents: pc !== null,
+		costIncomplete: pc?.incomplete ?? false,
+		costText: packCost > 0 ? money(packCost) : null,
 		marginText: margin ? money(margin.marginCents) : null,
 		marginPercentText:
 			margin && margin.marginPercent !== null ? `${Math.round(margin.marginPercent)}%` : null,
-		lowMargin: cost ? isLowMargin(p.priceCents, cost, s?.marginWarningPercent ?? 30) : false
+		lowMargin:
+			margin !== null &&
+			margin.marginPercent !== null &&
+			margin.marginPercent < (s?.marginWarningPercent ?? 30)
 	};
 };
 
@@ -205,7 +213,7 @@ export const actions: Actions = {
 		if (!getProduct(db, params.id)) error(404, 'Product not found');
 		const values = readProductForm(await request.formData());
 		try {
-			updateProduct(db, params.id, toProductInput(values));
+			saveProductForm(db, values, params.id);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;

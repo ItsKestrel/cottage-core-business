@@ -1,6 +1,8 @@
 import { UNITS, fromBase, formatQty, toBase, type UnitId } from '../../units';
 import { formatUnitPrice } from '../../money';
-import { qtyEpsilon, type Item, type ItemKind } from './items';
+import { lotAmountText } from '../../lot-amount';
+import type { AppDb } from '../db';
+import { getItem, qtyEpsilon, type Item, type ItemKind } from './items';
 
 export type ItemView = {
 	id: string;
@@ -19,6 +21,13 @@ export type ItemView = {
 
 const LOCALE = 'en-US';
 
+/** A made item counted in batches or in a named count ("cookie") reads in that noun. */
+function madeLabel(item: Item): string | null {
+	if (item.kind !== 'made') return null;
+	if (item.dimension === 'batch') return 'batch';
+	return item.dimension === 'count' ? item.countLabel : null;
+}
+
 export function itemView(item: Item, currency: string): ItemView {
 	const unit = item.displayUnit;
 	const label = UNITS[unit].label;
@@ -30,11 +39,29 @@ export function itemView(item: Item, currency: string): ItemView {
 		category: item.category,
 		displayUnit: unit,
 		unitLabel: label,
-		onHandText: qty(item.onHandBase),
+		onHandText: madeLabel(item)
+			? lotAmountText(item.onHandBase, madeLabel(item)!)
+			: qty(item.onHandBase),
 		minimumText: item.minimumBase === null ? null : qty(item.minimumBase),
 		costText: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
 		isLow: item.isLow,
 		isNegative: item.onHandBase < -qtyEpsilon(item.minimumBase),
 		archived: item.archived
 	};
+}
+
+/**
+ * "Flour is below zero: -5000 g" for each of these items now below zero (made items aside:
+ * their lots can't go below zero). A warning after a save, never a refusal.
+ */
+export function belowZeroWarnings(db: AppDb, itemIds: Iterable<string>): string[] {
+	const out: string[] = [];
+	for (const id of itemIds) {
+		const item = getItem(db, id);
+		if (!item || item.kind === 'made' || !(item.onHandBase < -qtyEpsilon(item.minimumBase)))
+			continue;
+		const qty = formatQty(fromBase(item.onHandBase, item.displayUnit, item));
+		out.push(`${item.name} is below zero: ${qty} ${UNITS[item.displayUnit].label}`);
+	}
+	return out;
 }

@@ -1,17 +1,16 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { batches } from '../../src/lib/server/db/schema';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { packs } from '../../src/lib/server/db/schema';
 import { createProduct } from '../../src/lib/server/products/products';
 import { ValidationError } from '../../src/lib/server/errors';
 import {
 	addStockByHand,
 	freeze,
 	listProductMovements,
-	recordBatchStock,
+	recordPackStock,
 	replayProduct,
 	thaw,
 	voidProductMovement,
-	voidProductMovementsForBatch,
+	voidProductMovementsForPack,
 	type ProductEntry
 } from '../../src/lib/server/products/stock';
 
@@ -30,7 +29,7 @@ const columns = () =>
 
 const entry = (n: number, over: Partial<ProductEntry>): ProductEntry => ({
 	id: 'e' + n,
-	type: 'batch',
+	type: 'pack',
 	freshDelta: 0,
 	frozenDelta: 0,
 	unitCostCents: null,
@@ -39,29 +38,17 @@ const entry = (n: number, over: Partial<ProductEntry>): ProductEntry => ({
 	...over
 });
 
-/** A real batches row for batch_id to point at. */
-function batchRow(id: string): string {
-	const recipeId = saveRecipe(db, {
-		name: 'Recipe ' + id,
-		yieldCount: '10',
-		productId: '',
-		method: '',
-		notes: '',
-		containers: [],
-		lines: [{ key: 'x', kind: 'extra', description: 'Gas', cost: '0.10', per: 'batch' }]
-	});
-	db.insert(batches)
+/** A real packs row for pack_id to point at. */
+function packRow(id: string): string {
+	db.insert(packs)
 		.values({
 			id,
-			recipeId,
-			recipeName: 'Recipe ' + id,
 			productId: pid,
-			batches: 1,
-			expectedYield: 10,
-			madeCount: 10,
-			frozenCount: 0,
+			productName: 'Cookie',
+			packs: 10,
+			location: 'fresh',
 			costCents: 0,
-			perItemCents: 0,
+			perPackCents: 0,
 			costIncomplete: false,
 			occurredAt: 1,
 			createdAt: 1,
@@ -83,14 +70,14 @@ const byHand = (over: Record<string, unknown> = {}) =>
 	});
 
 describe('product stock', () => {
-	it('batch rows add stock and set the average from the last N', () => {
-		const batches = [20, 30, 40, 50].map((c, i) => entry(i, { freshDelta: 10, unitCostCents: c }));
-		expect(replayProduct(batches, 3)).toEqual({ fresh: 40, frozen: 0, avgCostCents: 40 });
-		const ids = [20, 30, 40, 50].map((_, i) => batchRow('b' + i));
+	it('pack rows add stock and set the average from the last N', () => {
+		const rows = [20, 30, 40, 50].map((c, i) => entry(i, { freshDelta: 10, unitCostCents: c }));
+		expect(replayProduct(rows, 3)).toEqual({ fresh: 40, frozen: 0, avgCostCents: 40 });
+		const ids = [20, 30, 40, 50].map((_, i) => packRow('b' + i));
 		[20, 30, 40, 50].forEach((c, i) =>
-			recordBatchStock(db, {
+			recordPackStock(db, {
 				productId: pid,
-				batchId: ids[i],
+				packId: ids[i],
 				fresh: 10,
 				frozen: 0,
 				unitCostCents: c,
@@ -99,17 +86,17 @@ describe('product stock', () => {
 			})
 		);
 		expect(columns()).toEqual({ f: 40, z: 0, a: 40 });
-		voidProductMovementsForBatch(db, 'b3', 'oops', 5000);
+		voidProductMovementsForPack(db, 'b3', 'oops', 5000);
 		expect(columns()).toEqual({ f: 30, z: 0, a: 30 });
 		expect(listProductMovements(db, pid)).toHaveLength(3);
 	});
 
-	it('a batch row refuses a negative cost and fractional counts', () => {
-		const b = batchRow('b0');
+	it('a pack row refuses a negative cost and fractional counts', () => {
+		const b = packRow('b0');
 		const row = (over: Record<string, unknown>) => () =>
-			recordBatchStock(db, {
+			recordPackStock(db, {
 				productId: pid,
-				batchId: b,
+				packId: b,
 				fresh: 1,
 				frozen: 0,
 				unitCostCents: 10,
@@ -181,10 +168,10 @@ describe('product stock', () => {
 		);
 	});
 
-	it('a batch row is voided through its batch', () => {
-		recordBatchStock(db, {
+	it('a pack row is voided through its pack', () => {
+		recordPackStock(db, {
 			productId: pid,
-			batchId: batchRow('b0'),
+			packId: packRow('b0'),
 			fresh: 10,
 			frozen: 0,
 			unitCostCents: 20,
@@ -198,7 +185,7 @@ describe('product stock', () => {
 		} catch (e) {
 			field = (e as ValidationError).fields.movement;
 		}
-		expect(field).toBe('This came from a batch - void the batch instead');
+		expect(field).toBe('This came from a pack - void the pack instead');
 		expect(columns()).toEqual({ f: 10, z: 0, a: 20 });
 	});
 

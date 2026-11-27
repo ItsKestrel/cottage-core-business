@@ -1,6 +1,6 @@
 import { asc, eq, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { products, recipes } from '../db/schema';
+import { products } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
 
@@ -14,7 +14,6 @@ export type Product = {
 	color: string | null;
 	photo: string | null;
 	archived: boolean;
-	recipeId: string | null;
 };
 
 export type ProductInput = {
@@ -42,7 +41,7 @@ export const ARCHIVED_PRODUCT_NAME = 'An archived product has this name - restor
 
 type Row = typeof products.$inferSelect;
 
-function toProduct(r: Row, recipeId: string | null): Product {
+function toProduct(r: Row): Product {
 	return {
 		id: r.id,
 		name: r.name,
@@ -52,16 +51,8 @@ function toProduct(r: Row, recipeId: string | null): Product {
 		sortOrder: r.sortOrder,
 		color: r.color,
 		photo: r.photo,
-		archived: r.archivedAt !== null,
-		recipeId
+		archived: r.archivedAt !== null
 	};
-}
-
-function recipeIdFor(db: AppDb, productId: string): string | null {
-	return (
-		db.select({ id: recipes.id }).from(recipes).where(eq(recipes.productId, productId)).get()?.id ??
-		null
-	);
 }
 
 function prepare(db: AppDb, input: ProductInput, existingId: string | null) {
@@ -123,7 +114,7 @@ export function updateProduct(db: AppDb, id: string, input: ProductInput): Produ
 
 export function getProduct(db: AppDb, id: string): Product | null {
 	const row = db.select().from(products).where(eq(products.id, id)).get();
-	return row ? toProduct(row, recipeIdFor(db, id)) : null;
+	return row ? toProduct(row) : null;
 }
 
 export function setProductPhoto(db: AppDb, id: string, photo: string | null): void {
@@ -141,7 +132,7 @@ export function listProducts(db: AppDb, opts: { includeArchived?: boolean } = {}
 		(a, b) =>
 			a.sortOrder - b.sortOrder || a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en')
 	);
-	return rows.map((r) => toProduct(r, recipeIdFor(db, r.id)));
+	return rows.map(toProduct);
 }
 
 export function archiveProduct(db: AppDb, id: string): void {

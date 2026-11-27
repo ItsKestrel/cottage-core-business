@@ -7,7 +7,8 @@
 		{ kind: null, label: 'All' },
 		{ kind: 'ingredient', label: 'Ingredients' },
 		{ kind: 'packaging', label: 'Packaging' },
-		{ kind: 'supply', label: 'Supplies' }
+		{ kind: 'supply', label: 'Supplies' },
+		{ kind: 'made', label: 'Made in-house' }
 	];
 	const tabHref = (kind: string | null) => {
 		const p = new URLSearchParams();

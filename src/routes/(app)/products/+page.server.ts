@@ -1,11 +1,11 @@
 import { getDb } from '../../../lib/server/db';
 import { listProducts } from '../../../lib/server/products/products';
-import { recipeForProduct } from '../../../lib/server/recipes/recipes';
 import { getSettings } from '../../../lib/server/settings';
-import { isLowMargin, marginOf } from '../../../lib/recipe-cost';
+import { marginOf } from '../../../lib/recipe-cost';
 import { PRODUCT_COLORS } from '../../../lib/server/products/products';
 import { formatMoney } from '../../../lib/money';
 import { stockByProduct } from '../../../lib/server/products/stock';
+import { productCost } from '../../../lib/server/products/contents';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {
@@ -19,19 +19,21 @@ export const load: PageServerLoad = ({ url }) => {
 	const products = listProducts(db, { includeArchived: archived })
 		.filter((p) => p.archived === archived)
 		.map((p) => {
-			const recipe = recipeForProduct(db, p.id);
-			const cost = recipe?.cost ?? null;
-			const known = cost !== null && !cost.missingCost;
-			const percent = known ? marginOf(p.priceCents, cost.perItemCents).marginPercent : null;
+			// Cost per pack comes from the contents and packaging; with no contents, from the
+			// average over what has been stocked.
+			const pc = productCost(db, p.id);
+			const avg = pc ? pc.centsPerPack : (stock.get(p.id)?.avgCostCents ?? 0);
+			const known = avg > 0;
+			const percent = known ? marginOf(p.priceCents, avg).marginPercent : null;
 			return {
 				id: p.id,
 				name: p.name,
 				colorHex: PRODUCT_COLORS.find((c) => c.hex === p.color)?.hex ?? p.color,
 				priceText: money(p.priceCents),
-				costText: cost ? `Cost ${money(cost.perItemCents)}` : 'No recipe',
+				costText: known ? `Cost ${money(avg)}` : 'No cost yet',
 				marginText: percent === null ? 'Margin -' : `Margin ${Math.round(percent)}%`,
-				lowMargin: cost ? isLowMargin(p.priceCents, cost, threshold) : false,
-				costIncomplete: cost?.missingCost ?? false,
+				lowMargin: percent !== null && percent < threshold,
+				costIncomplete: pc?.incomplete ?? false,
 				stockText: `${stock.get(p.id)?.fresh ?? 0} fresh · ${stock.get(p.id)?.frozen ?? 0} frozen`,
 				notForSale: !p.forSale
 			};

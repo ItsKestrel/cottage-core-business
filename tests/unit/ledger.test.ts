@@ -4,6 +4,7 @@ import { updateSettings } from '../../src/lib/server/settings';
 import { createItem, getItem, updateItem } from '../../src/lib/server/inventory/items';
 import {
 	avgCostAt,
+	COST_BASIS_TYPES,
 	listMovements,
 	overrideAverageCost,
 	recomputeAll,
@@ -26,8 +27,9 @@ function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEn
 		unitCostCents: null,
 		countedBase: null,
 		expenseLineId: null,
-		prepKitLineId: null,
-		batchLineId: null,
+		makeLineId: null,
+		packLineId: null,
+		lotId: null,
 		occurredAt: seq,
 		createdAt: seq,
 		...over
@@ -574,12 +576,27 @@ describe('cost basis excludes derived rows', () => {
 		expect(s.avgCostCentsPerBase).toBe(0.2);
 	});
 
-	it('prep and batch deductions do not move the average', () => {
-		const prep = entry({ type: 'prep', qtyBase: -200, unitCostCents: 0.9 });
-		const batch = entry({ type: 'batch', qtyBase: -100, unitCostCents: 0.9 });
-		const s = replayLedger([open(1000, 0.2), prep, batch], 3);
+	it('make, lot use and pack deductions do not move the average', () => {
+		const rows = (['make', 'lot_use', 'pack'] as const).map((type) =>
+			entry({ type, qtyBase: -100, unitCostCents: 0.9 })
+		);
+		const s = replayLedger([open(1000, 0.2), ...rows], 3);
 		expect(s.onHandBase).toBe(700);
 		expect(s.avgCostCentsPerBase).toBe(0.2);
+	});
+
+	it('lot_in rows feed the average of a made item', () => {
+		const s = replayLedger(
+			[
+				entry({ type: 'lot_in', qtyBase: 10, unitCostCents: 2 }),
+				entry({ type: 'lot_in', qtyBase: 10, unitCostCents: 4 }),
+				entry({ type: 'lot_use', qtyBase: -5, unitCostCents: 9 })
+			],
+			3
+		);
+		expect(s.onHandBase).toBe(15);
+		expect(s.avgCostCentsPerBase).toBe(3);
+		expect(COST_BASIS_TYPES).toContain('lot_in');
 	});
 
 	it('avgCostAt sees only rows up to that date', () => {
@@ -607,9 +624,11 @@ describe('cost basis excludes derived rows', () => {
 			unitCostCents: 0.5,
 			occurredAt: T,
 			createdBy: null,
-			prepKitLineId: 'pl1'
+			makeLineId: 'ml1',
+			lotId: 'lot1'
 		});
-		expect(m.prepKitLineId).toBe('pl1');
+		expect(m.makeLineId).toBe('ml1');
+		expect(m.lotId).toBe('lot1');
 		expect(getItem(db, flourId)!.onHandBase).toBe(50);
 		expect(() =>
 			recordDerivedMovement(db, {
@@ -623,49 +642,46 @@ describe('cost basis excludes derived rows', () => {
 		).toThrow();
 	});
 
-	it('recordDerivedMovement refuses a prep that adds or a kit return that removes', () => {
-		const row = (type: 'prep' | 'kit_return', qtyBase: number) => () =>
-			recordDerivedMovement(db, {
-				itemId: flourId,
-				type,
-				qtyBase,
-				unitCostCents: 0.5,
-				occurredAt: T,
-				createdBy: null
-			});
-		expect(row('prep', 10)).toThrow();
-		expect(row('prep', 0)).toThrow();
-		expect(row('kit_return', -10)).toThrow();
-		expect(row('kit_return', 0)).toThrow();
-		expect(row('prep', -10)).not.toThrow();
-		expect(row('kit_return', 10)).not.toThrow();
+	it('recordDerivedMovement enforces the sign each type needs', () => {
+		const row =
+			(
+				type: 'make' | 'lot_in' | 'lot_use' | 'lot_adjust' | 'lot_out' | 'kit_return' | 'pack',
+				qtyBase: number
+			) =>
+			() =>
+				recordDerivedMovement(db, {
+					itemId: flourId,
+					type,
+					qtyBase,
+					unitCostCents: 0.5,
+					occurredAt: T,
+					createdBy: null
+				});
+		for (const t of ['make', 'lot_use', 'lot_out', 'pack'] as const) {
+			expect(row(t, 10)).toThrow();
+			expect(row(t, 0)).toThrow();
+			expect(row(t, -10)).not.toThrow();
+		}
+		for (const t of ['lot_in', 'kit_return'] as const) {
+			expect(row(t, -10)).toThrow();
+			expect(row(t, 0)).toThrow();
+			expect(row(t, 10)).not.toThrow();
+		}
+		expect(row('lot_adjust', 0)).toThrow();
+		expect(row('lot_adjust', 3)).not.toThrow();
+		expect(row('lot_adjust', -3)).not.toThrow();
 	});
 
-	it('recordDerivedMovement refuses a batch row that adds or is zero', () => {
-		const row = (qtyBase: number) => () =>
-			recordDerivedMovement(db, {
-				itemId: flourId,
-				type: 'batch',
-				qtyBase,
-				unitCostCents: 0.5,
-				occurredAt: T,
-				createdBy: null
-			});
-		expect(row(10)).toThrow('A batch movement must take stock out');
-		expect(row(0)).toThrow('A batch movement must take stock out');
-		expect(row(-10)).not.toThrow();
-		expect(getItem(db, flourId)!.onHandBase).toBe(-10);
-	});
-
-	it('voidMovement refuses rows that came from a prep kit or a batch', () => {
+	it('voidMovement refuses rows that came from a make session, a pack or a lot', () => {
 		const derived = (over: {
-			type: 'prep' | 'batch';
-			prepKitLineId?: string;
-			batchLineId?: string;
+			type: 'make' | 'pack' | 'lot_in';
+			qtyBase: number;
+			makeLineId?: string;
+			packLineId?: string;
+			lotId?: string;
 		}) =>
 			recordDerivedMovement(db, {
 				itemId: flourId,
-				qtyBase: -10,
 				unitCostCents: 0.5,
 				occurredAt: T,
 				createdBy: null,
@@ -679,11 +695,13 @@ describe('cost basis excludes derived rows', () => {
 			}
 			return expect.unreachable();
 		};
-		const kitRow = derived({ type: 'prep', prepKitLineId: 'pl1' });
-		const batchRow = derived({ type: 'batch', batchLineId: 'bl1' });
-		expect(fieldOf(kitRow.id)).toBe('This came from a prep kit - void the kit instead');
-		expect(fieldOf(batchRow.id)).toBe('This came from a batch - void the batch instead');
-		expect(getItem(db, flourId)!.onHandBase).toBe(-20);
-		expect(listMovements(db, flourId)).toHaveLength(2);
+		const makeRow = derived({ type: 'make', qtyBase: -10, makeLineId: 'ml1' });
+		const packRow = derived({ type: 'pack', qtyBase: -10, packLineId: 'pl1' });
+		const lotRow = derived({ type: 'lot_in', qtyBase: 5, lotId: 'lot1' });
+		expect(fieldOf(makeRow.id)).toBe('This came from a make session - void the session instead');
+		expect(fieldOf(packRow.id)).toBe('This came from a pack - void the pack instead');
+		expect(fieldOf(lotRow.id)).toBe('This came from a lot - void the session or lot instead');
+		expect(getItem(db, flourId)!.onHandBase).toBe(-15);
+		expect(listMovements(db, flourId)).toHaveLength(3);
 	});
 });

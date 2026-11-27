@@ -14,7 +14,8 @@ const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
 const KIND_LABELS: Record<ItemKind, string> = {
 	ingredient: 'Ingredients',
 	packaging: 'Packaging',
-	supply: 'Supplies'
+	supply: 'Supplies',
+	made: 'Made in-house'
 };
 const DEFAULT_REASON = 'Stock count';
 
@@ -73,6 +74,10 @@ export const actions: Actions = {
 		for (const item of listItems(db)) {
 			const raw = str(data, `count:${item.id}`);
 			if (raw === '') continue;
+			if (item.kind === 'made') {
+				fields[`count:${item.id}`] = 'Made items are counted by lot';
+				continue;
+			}
 			const n = num(raw);
 			if (n === null || !Number.isFinite(n) || n < 0) {
 				fields[`count:${item.id}`] = 'Enter a number';

@@ -4,11 +4,6 @@
 	type Props = {
 		batch: string;
 		perItem: string;
-		/**
-		 * null when the recipe makes no product. `text` is the money margin, shown when there is no
-		 * percent (a zero price); '-' when there is no margin at all.
-		 */
-		margin: { text: string; percent: string | null; low: boolean } | null;
 		/** The whole line, such as "Cost incomplete - Flour can't be costed yet". */
 		costIncomplete: string | null;
 		warnings: { message: string; href?: string }[];
@@ -18,15 +13,7 @@
 		children?: Snippet;
 	};
 
-	let {
-		batch,
-		perItem,
-		margin,
-		costIncomplete,
-		warnings,
-		live = false,
-		children
-	}: Props = $props();
+	let { batch, perItem, costIncomplete, warnings, live = false, children }: Props = $props();
 </script>
 
 {#snippet warningBoxes()}
@@ -47,12 +34,6 @@
 		>
 			<div class="fig">Batch cost<b>{batch}</b></div>
 			<div class="fig">Per item<b>{perItem}</b></div>
-			{#if margin}
-				<div class="margin" title={margin.percent ? `${margin.text} per item` : undefined}>
-					Margin {margin.percent ?? margin.text}
-					{#if margin.low}<span class="low">Low margin</span>{/if}
-				</div>
-			{/if}
 			{#if costIncomplete}<div class="w">{costIncomplete}</div>{/if}
 			{#if live}{@render warningBoxes()}{/if}
 		</div>
@@ -75,23 +56,13 @@
 		font-size: 0.875rem;
 		color: var(--text);
 	}
-	.fig + .fig,
-	.margin {
+	.fig + .fig {
 		margin-top: 0.5rem;
 	}
 	.fig b {
 		display: block;
 		font-size: 1.25rem;
 		font-variant-numeric: tabular-nums;
-	}
-	.low {
-		margin-left: 0.25rem;
-		padding: 1px 6px;
-		border-radius: 3px;
-		font-size: 0.75rem;
-		font-weight: 700;
-		color: var(--warn);
-		background: var(--warn-soft);
 	}
 	.w {
 		margin-top: 6px;

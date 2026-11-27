@@ -1,4 +1,5 @@
 import { openDb } from '../../src/lib/server/db';
+import { packages } from '../../src/lib/server/db/schema';
 import {
 	addPackage,
 	archiveItem,
@@ -88,4 +89,18 @@ it('lists codes per package in attach order', () => {
 	expect(m.get(sack.id)).toBeUndefined();
 	expect(barcodesFor(db, []).size).toBe(0);
 	expect(barcodeMap(db)).toHaveLength(2);
+});
+
+it('refuses a barcode on a made item', () => {
+	const m = createItem(db, {
+		name: 'Cookies',
+		kind: 'made',
+		dimension: 'batch',
+		displayUnit: 'batch'
+	});
+	// Made items have no packages, so force a stray one in.
+	db.insert(packages)
+		.values({ id: 'stray', itemId: m.id, label: 'x', sizeBase: 1, createdAt: 1 })
+		.run();
+	expect(() => attachBarcode(db, 'stray', '036000291452')).toThrow('Made items have no packages');
 });

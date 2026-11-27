@@ -1,4 +1,4 @@
-export type Dimension = 'mass' | 'volume' | 'count';
+export type Dimension = 'mass' | 'volume' | 'count' | 'batch';
 
 export type UnitId =
 	| 'g'
@@ -15,7 +15,8 @@ export type UnitId =
 	| 'qt'
 	| 'gal'
 	| 'each'
-	| 'dozen';
+	| 'dozen'
+	| 'batch';
 
 export const UNITS: Record<UnitId, { dimension: Dimension; toBase: number; label: string }> = {
 	g: { dimension: 'mass', toBase: 1, label: 'g' },
@@ -32,13 +33,16 @@ export const UNITS: Record<UnitId, { dimension: Dimension; toBase: number; label
 	qt: { dimension: 'volume', toBase: 946.352946, label: 'qt' },
 	gal: { dimension: 'volume', toBase: 3785.411784, label: 'gal' },
 	each: { dimension: 'count', toBase: 1, label: 'each' },
-	dozen: { dimension: 'count', toBase: 12, label: 'dozen' }
+	dozen: { dimension: 'count', toBase: 12, label: 'dozen' },
+	batch: { dimension: 'batch', toBase: 1, label: 'batch' }
 };
 
 export type ItemUnits = {
 	dimension: Dimension;
 	gramsPerMl: number | null;
 	gramsPerEach: number | null;
+	/** Made items: the base units in one batch. A batch-dimension item has 1. */
+	basePerBatch: number | null;
 };
 
 export class UnitConversionError extends Error {
@@ -58,7 +62,11 @@ function gramsPerBase(dimension: Dimension, item: ItemUnits): number | null {
 	return dimension === 'volume' ? item.gramsPerMl : item.gramsPerEach;
 }
 
+const hasBatch = (item: ItemUnits) => item.basePerBatch !== null && item.basePerBatch > 0;
+
 function canConvert(unit: UnitId, item: ItemUnits): boolean {
+	if (unit === 'batch') return item.dimension === 'batch' || hasBatch(item);
+	if (item.dimension === 'batch') return false;
 	const d = UNITS[unit].dimension;
 	return (
 		d === item.dimension ||
@@ -71,6 +79,14 @@ export function unitsFor(item: ItemUnits): UnitId[] {
 }
 
 function convertFactor(unit: UnitId, item: ItemUnits): number {
+	if (unit === 'batch') {
+		if (item.dimension === 'batch') return 1;
+		if (!hasBatch(item))
+			throw new UnitConversionError('Add how much one batch makes to use batch units', unit);
+		return item.basePerBatch!;
+	}
+	if (item.dimension === 'batch')
+		throw new UnitConversionError('This item is counted in batches', unit);
 	const unitDim = UNITS[unit].dimension;
 	if (unitDim === item.dimension) return 1;
 	const from = gramsPerBase(unitDim, item);
@@ -115,7 +131,8 @@ const ALIASES: Record<UnitId, string[]> = {
 	qt: ['qt', 'quart', 'quarts'],
 	gal: ['gal', 'gallon', 'gallons'],
 	each: ['each', 'ea', 'count', 'ct', 'unit', 'units', 'pc', 'pcs'],
-	dozen: ['dozen', 'doz']
+	dozen: ['dozen', 'doz'],
+	batch: ['batch', 'batches']
 };
 
 const ALIAS_MAP = new Map<string, UnitId>(

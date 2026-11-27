@@ -24,7 +24,7 @@ import {
 	createItem,
 	getItem,
 	nameKey,
-	type ItemKind
+	type BoughtKind
 } from '../inventory/items';
 import { recordPurchase, voidPurchases } from '../inventory/ledger';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
@@ -35,7 +35,7 @@ import { copyReceipt, sniffReceipt, writeReceipt } from './receipts';
 export type StockLineInput = {
 	kind: 'stock';
 	itemId?: string;
-	newItem?: { name: string; itemKind: ItemKind };
+	newItem?: { name: string; itemKind: BoughtKind };
 	packageId?: string;
 	newPackage?: { size: number; unit: UnitId };
 	count: number;
@@ -112,7 +112,7 @@ export type ExpenseRow = {
 	voided: boolean;
 };
 
-const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
+const KINDS: BoughtKind[] = ['ingredient', 'packaging', 'supply'];
 const ITEM_EXISTS = 'An item with this name already exists';
 /** Two package sizes in base units this close are the same size. */
 const SAME_SIZE = 1e-9;
@@ -130,7 +130,7 @@ type PlannedLine = {
 	lineCents: number;
 	stock?: {
 		itemId: string | null;
-		newItem: { name: string; kind: ItemKind; unit: UnitId } | null;
+		newItem: { name: string; kind: BoughtKind; unit: UnitId } | null;
 		packageId: string | null;
 		newPackage: { size: number; unit: UnitId } | null;
 		sizeBase: number;
@@ -159,7 +159,7 @@ function planStockLine(
 	newNames: Set<string>,
 	seenCodes: Set<string>
 ): PlannedLine | null {
-	let kind: ItemKind | null = null;
+	let kind: BoughtKind | null = null;
 	let units: Parameters<typeof toBase>[2] | null = null;
 	let newItem: NonNullable<PlannedLine['stock']>['newItem'] = null;
 	if (line.itemId) {
@@ -167,8 +167,11 @@ function planStockLine(
 		if (!item) errors[key('item')] = 'Choose an item';
 		else if (item.archived) errors[key('item')] = 'This item is archived';
 		else {
-			kind = item.kind;
-			units = item;
+			if (item.kind === 'made') errors[key('item')] = 'Choose an item';
+			else {
+				kind = item.kind;
+				units = item;
+			}
 		}
 	} else if (line.newItem) {
 		const name = clean(line.newItem.name) ?? '';
@@ -214,7 +217,12 @@ function planStockLine(
 			newPackage = { size, unit };
 			if (line.newItem && kind) {
 				newItem = { name: clean(line.newItem.name)!, kind, unit };
-				units = { dimension: UNITS[unit].dimension, gramsPerMl: null, gramsPerEach: null };
+				units = {
+					dimension: UNITS[unit].dimension,
+					gramsPerMl: null,
+					gramsPerEach: null,
+					basePerBatch: null
+				};
 			}
 			if (units) {
 				try {
@@ -430,7 +438,7 @@ export function recordExpense(
 
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		// Items whose later kits and batches need re-costing, and the earliest date involved.
+		// Items whose later make sessions and packs need re-costing, and the earliest date involved.
 		const costed = new Set<string>();
 		let costedFrom = occurredAt;
 		// Void the original first, so its purchase rows are gone before the new ones go in.
@@ -599,7 +607,7 @@ export function voidExpense(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const voided = voidIn(t, id, reason, now);
-		if (!voided) return { cascade: { kits: 0, batches: 0 } };
+		if (!voided) return { cascade: { sessions: 0, packs: 0 } };
 		return { cascade: cascadeCosts(t, voided.itemIds, voided.occurredAt) };
 	});
 }

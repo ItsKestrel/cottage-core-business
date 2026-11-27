@@ -5,6 +5,7 @@ import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import type { RecipeDraft } from '../../src/lib/recipe-draft';
+import { ingDraft, recipeDraft } from './recipe-fixtures';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -55,25 +56,8 @@ beforeEach(async () => {
 	});
 });
 
-const draft = (over: Partial<RecipeDraft> = {}): RecipeDraft => ({
-	name: 'Cookies',
-	yieldCount: '12',
-	productId: '',
-	method: '',
-	notes: '',
-	containers: [],
-	lines: [
-		{
-			key: 'a',
-			kind: 'ingredient',
-			itemId: flour,
-			amount: '500',
-			unit: 'g',
-			container: null
-		}
-	],
-	...over
-});
+const draft = (over: Partial<RecipeDraft> = {}): RecipeDraft =>
+	recipeDraft({ lines: [ingDraft(flour, { key: 'a' })], ...over });
 
 function post(fn: unknown, values: Record<string, string>, params: Record<string, string> = {}) {
 	const fd = new FormData();
@@ -201,7 +185,7 @@ describe('recipe page and list', () => {
 		]);
 	});
 
-	it('the recipe page loads ingredients in saved order with their containers', async () => {
+	it('the recipe page loads its stages with their containers', async () => {
 		const sugar = createItem(db, {
 			name: 'Sugar',
 			kind: 'ingredient',
@@ -211,17 +195,10 @@ describe('recipe page and list', () => {
 		const id = saveRecipe(
 			db,
 			draft({
-				containers: [{ key: 'c1', name: 'Dry mix' }],
+				containers: [{ key: 'c1', name: 'Dry mix', stage: 's1' }],
 				lines: [
-					{
-						key: 'a',
-						kind: 'ingredient',
-						itemId: sugar,
-						amount: '200',
-						unit: 'g',
-						container: null
-					},
-					{ key: 'b', kind: 'ingredient', itemId: flour, amount: '500', unit: 'g', container: 'c1' }
+					ingDraft(sugar, { key: 'a', amount: '200' }),
+					ingDraft(flour, { key: 'b', container: 'c1' })
 				]
 			})
 		);
@@ -229,30 +206,15 @@ describe('recipe page and list', () => {
 			params: { id },
 			url: new URL('http://localhost/recipes/' + id)
 		});
-		expect(page.ingredients).toEqual([
-			{
-				name: 'Sugar',
-				amountText: expect.stringContaining('200'),
-				costText: 'No cost yet',
-				archived: false,
-				warnings: ['Short: have 0 g'],
-				containerNumber: null,
-				containerName: null
-			},
-			{
-				name: 'Flour',
-				amountText: expect.stringContaining('500'),
-				costText: '$1.10',
-				archived: false,
-				warnings: [],
-				containerNumber: 1,
-				containerName: 'Dry mix'
-			}
+		const [stage] = page.stages;
+		expect(stage.lines.map((l: { itemName: string }) => l.itemName)).toEqual(['Sugar']);
+		expect(stage.lines[0].amountText).toContain('200');
+		expect(stage.containers).toHaveLength(1);
+		expect(stage.containers[0].name).toBe('Dry mix');
+		expect(stage.containers[0].lines.map((l: { itemName: string }) => l.itemName)).toEqual([
+			'Flour'
 		]);
 		expect(page.costIncompleteText).toBe("Cost incomplete - Sugar can't be costed yet");
-		// The grouped shape is still there.
-		expect(page.containers[0].lines.map((l: { name: string }) => l.name)).toEqual(['Flour']);
-		expect(page.duringBaking.map((l: { name: string }) => l.name)).toEqual(['Sugar']);
 	});
 
 	it('list rows carry the cost per item and cost incomplete', async () => {

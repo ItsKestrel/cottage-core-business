@@ -52,12 +52,13 @@ export function attachBarcode(db: AppDb, packageId: string, raw: string): string
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const pkg = t
-			.select({ id: packages.id })
+			.select({ id: packages.id, kind: items.kind })
 			.from(packages)
 			.innerJoin(items, eq(items.id, packages.itemId))
 			.where(and(eq(packages.id, packageId), isNull(packages.archivedAt), isNull(items.archivedAt)))
 			.get();
 		if (!pkg) throw new ValidationError({ barcode: 'Package not found' });
+		if (pkg.kind === 'made') throw new ValidationError({ barcode: 'Made items have no packages' });
 		const owner = barcodeOwnerMessage(t, code, packageId);
 		if (owner) throw new ValidationError({ barcode: owner });
 		const existing = t.select().from(packageBarcodes).where(eq(packageBarcodes.code, code)).get();

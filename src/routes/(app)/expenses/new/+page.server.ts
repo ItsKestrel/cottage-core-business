@@ -21,7 +21,8 @@ import {
 	listItems,
 	listPackages,
 	nameKey,
-	type ItemKind
+	type BoughtKind,
+	type Item
 } from '../../../../lib/server/inventory/items';
 import { getSettings } from '../../../../lib/server/settings';
 import { businessDate, ymdText } from '../../../../lib/dates';
@@ -105,7 +106,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();
 	const s = getSettings(db);
 	const today = todayIn(s?.timezone ?? 'UTC');
-	const items = listItems(db);
+	const items = listItems(db).filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made');
 	const from = url.searchParams.get('from');
 	const source = from ? getExpense(db, from) : null;
 	return {
@@ -206,7 +207,7 @@ function toLine(
 			? {
 					name: d.newItem.name,
 					// The service rejects anything that is not a kind.
-					itemKind: d.newItem.kind as ItemKind
+					itemKind: d.newItem.kind as BoughtKind
 				}
 			: undefined,
 		packageId: d.packageId || undefined,
@@ -285,8 +286,8 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
 			throw e;
 		}
-		const { kits, batches } = saved.cascade;
-		const recosted = kits + batches > 0 ? `&kits=${kits}&batches=${batches}` : '';
+		const { sessions, packs } = saved.cascade;
+		const recosted = sessions + packs > 0 ? `&sessions=${sessions}&packs=${packs}` : '';
 		redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
 	}
 };

@@ -1,6 +1,6 @@
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, packages, stockMovements } from '../db/schema';
+import { items, packages, recipeStages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
 import { nameKey } from '../../name-key';
@@ -14,7 +14,10 @@ import {
 	type UnitId
 } from '../../units';
 
-export type ItemKind = 'ingredient' | 'packaging' | 'supply';
+export type ItemKind = 'ingredient' | 'packaging' | 'supply' | 'made';
+
+/** Kinds that are bought, as opposed to made in-house. */
+export type BoughtKind = Exclude<ItemKind, 'made'>;
 
 export type Item = {
 	id: string;
@@ -25,6 +28,12 @@ export type Item = {
 	displayUnit: UnitId;
 	gramsPerMl: number | null;
 	gramsPerEach: number | null;
+	/** Made items: base units in one batch. */
+	basePerBatch: number | null;
+	/** Noun for count made items ("cookie"), shown instead of "each". */
+	countLabel: string | null;
+	/** The recipe stage that stores this made item, or null. */
+	producingStageId: string | null;
 	minimumBase: number | null;
 	onHandBase: number;
 	avgCostCentsPerBase: number;
@@ -42,6 +51,8 @@ export type ItemInput = {
 	displayUnit: UnitId;
 	gramsPerMl?: number | null;
 	gramsPerEach?: number | null;
+	basePerBatch?: number | null;
+	countLabel?: string | null;
 	minimum?: number | null;
 	costWindow?: number | null;
 };
@@ -54,8 +65,10 @@ export type Package = {
 	archived: boolean;
 };
 
-const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
-const DIMENSIONS: Dimension[] = ['mass', 'volume', 'count'];
+const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
+const DIMENSIONS: Dimension[] = ['mass', 'volume', 'count', 'batch'];
+
+export const MADE_NO_PACKAGES = 'Made items have no packages';
 
 export const ARCHIVED_NAME = 'An archived item has this name - restore it from Archived';
 
@@ -73,7 +86,17 @@ export function isBelowMinimum(onHandBase: number, minimumBase: number | null): 
 	return minimumBase !== null && onHandBase < minimumBase - qtyEpsilon(minimumBase);
 }
 
-function toItem(r: Row): Item {
+/** The stage storing each made item, by item id. */
+function producingStages(db: AppDb, itemId?: string): Map<string, string> {
+	const rows = db
+		.select({ id: recipeStages.id, itemId: recipeStages.outputItemId })
+		.from(recipeStages)
+		.where(itemId ? eq(recipeStages.outputItemId, itemId) : isNotNull(recipeStages.outputItemId))
+		.all();
+	return new Map(rows.map((r) => [r.itemId!, r.id]));
+}
+
+function toItem(r: Row, producing: Map<string, string>): Item {
 	return {
 		id: r.id,
 		name: r.name,
@@ -83,6 +106,9 @@ function toItem(r: Row): Item {
 		displayUnit: r.displayUnit as UnitId,
 		gramsPerMl: r.gramsPerMl,
 		gramsPerEach: r.gramsPerEach,
+		basePerBatch: r.basePerBatch,
+		countLabel: r.countLabel,
+		producingStageId: producing.get(r.id) ?? null,
 		minimumBase: r.minimumBase,
 		onHandBase: r.onHandBase,
 		avgCostCentsPerBase: r.avgCostCentsPerBase,
@@ -112,13 +138,17 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 				dupe.archivedAt !== null ? ARCHIVED_NAME : 'An item with this name already exists';
 	}
 
-	if (!KINDS.includes(input.kind)) errors.kind = 'Choose ingredient, packaging or supply';
+	if (!KINDS.includes(input.kind)) errors.kind = 'Choose ingredient, packaging, supply or made';
 	if (!DIMENSIONS.includes(input.dimension)) errors.dimension = 'Choose how this item is measured';
 
 	const gramsPerMl = input.gramsPerMl ?? null;
 	const gramsPerEach = input.gramsPerEach ?? null;
 	if (!positiveOrNull(gramsPerMl)) errors.gramsPerMl = 'Must be greater than 0';
 	if (!positiveOrNull(gramsPerEach)) errors.gramsPerEach = 'Must be greater than 0';
+
+	const basePerBatch = input.dimension === 'batch' ? 1 : (input.basePerBatch ?? null);
+	if (!positiveOrNull(basePerBatch)) errors.basePerBatch = 'Must be greater than 0';
+	const countLabel = input.countLabel?.trim() || null;
 
 	const minimum = input.minimum ?? null;
 	if (
@@ -140,8 +170,8 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 		errors.costWindow = 'Cost window must be a whole number from 1 to 10';
 
 	let minimumBase: number | null = null;
-	if (!errors.dimension && !errors.gramsPerMl && !errors.gramsPerEach) {
-		const units = { dimension: input.dimension, gramsPerMl, gramsPerEach };
+	if (!errors.dimension && !errors.gramsPerMl && !errors.gramsPerEach && !errors.basePerBatch) {
+		const units = { dimension: input.dimension, gramsPerMl, gramsPerEach, basePerBatch };
 		if (!Object.hasOwn(UNITS, input.displayUnit)) {
 			errors.displayUnit = 'Choose a unit';
 		} else if (!unitsFor(units).includes(input.displayUnit)) {
@@ -168,6 +198,8 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 		displayUnit: input.displayUnit,
 		gramsPerMl,
 		gramsPerEach,
+		basePerBatch,
+		countLabel,
 		minimumBase,
 		costWindow
 	};
@@ -175,7 +207,7 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 
 export function getItem(db: AppDb, id: string): Item | null {
 	const row = db.select().from(items).where(eq(items.id, id)).get();
-	return row ? toItem(row) : null;
+	return row ? toItem(row, producingStages(db, id)) : null;
 }
 
 /** The item (archived or not) whose name matches, ignoring case and spacing. */
@@ -185,7 +217,7 @@ export function findItemByName(db: AppDb, name: string): Item | null {
 		.from(items)
 		.where(eq(items.nameKey, nameKey(name)))
 		.get();
-	return row ? toItem(row) : null;
+	return row ? toItem(row, producingStages(db, row.id)) : null;
 }
 
 export function createItem(db: AppDb, input: ItemInput): Item {
@@ -235,12 +267,13 @@ export function listItems(
 	if (opts.kind) conds.push(eq(items.kind, opts.kind));
 	if (opts.archivedOnly) conds.push(isNotNull(items.archivedAt));
 	else if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
+	const producing = producingStages(db);
 	let list = db
 		.select()
 		.from(items)
 		.where(conds.length ? and(...conds) : undefined)
 		.all()
-		.map(toItem);
+		.map((r) => toItem(r, producing));
 	const q = opts.search?.trim().toLowerCase();
 	if (q) {
 		list = list.filter(
@@ -283,6 +316,7 @@ export function addPackage(
 ): Package {
 	const item = db.select().from(items).where(eq(items.id, itemId)).get();
 	if (!item) throw new ValidationError({ item: 'Item not found' });
+	if (item.kind === 'made') throw new ValidationError({ item: MADE_NO_PACKAGES });
 	const errors: Record<string, string> = {};
 	if (!(typeof input.size === 'number' && Number.isFinite(input.size) && input.size > 0))
 		errors.size = 'Size must be greater than 0';

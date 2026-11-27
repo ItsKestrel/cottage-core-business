@@ -9,7 +9,7 @@
 		(form && 'action' in form && form.action === action && 'fields' in form
 			? (form.fields as Record<string, string>)
 			: {}) as Record<string, string>;
-	// After a save or void that re-costed later kits and batches.
+	// After a save or void that re-costed later make sessions and packs.
 	const recosted = $derived(
 		form && 'recosted' in form ? (form.recosted as string | null) : data.recosted
 	);

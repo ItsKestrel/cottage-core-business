@@ -47,16 +47,10 @@
 
 <section aria-labelledby="cost-h">
 	<h2 id="cost-h">Cost and margin</h2>
-	{#if data.recipe}
+	{#if data.costText}
 		<p>
-			Recipe: <a class="textlink" href="/recipes/{data.recipe.id}">
-				{data.recipe.name}
-			</a>{#if data.recipe.archived}
-				<span class="dim"> (archived)</span>{/if}
-		</p>
-		<p>
-			Cost per item: {data.recipe.costText}
-			{#if data.recipe.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
+			Cost per pack: {data.costText}{#if data.costIncomplete}
+				<span class="badge">Cost incomplete</span>{/if}
 		</p>
 		{#if data.marginText !== null}
 			<p>
@@ -66,7 +60,7 @@
 			</p>
 		{/if}
 	{:else}
-		<p>No recipe - stock and cost for bought-in items come in a later update</p>
+		<p>No cost yet - add contents, or it comes from what you stock</p>
 	{/if}
 </section>
 
@@ -141,9 +135,7 @@
 			{#each data.stock.history as h (h.id)}
 				<li>
 					{h.text}
-					{#if h.batchId}
-						<a class="textlink" href="/batches/{h.batchId}">View batch</a>
-					{:else if h.voidable}
+					{#if h.voidable}
 						<details>
 							<summary>Void...</summary>
 							<form method="post" action="?/voidMove" use:enhance={track('voidMove')}>
@@ -170,9 +162,12 @@
 		taxable: v ? v.taxable : data.product.taxable,
 		forSale: v ? v.forSale : data.product.forSale,
 		sortOrder: v?.sortOrder ?? data.product.sortOrder,
-		color: v?.color ?? data.product.color
+		color: v?.color ?? data.product.color,
+		lines: v?.lines ?? data.lines
 	}}
 	colors={data.colors}
+	contentChoices={data.contentChoices}
+	packagingChoices={data.packagingChoices}
 	fields={form && 'fields' in form && !('stock' in form) ? form.fields : undefined}
 	action="?/save"
 	submitLabel="Save"
@@ -230,9 +225,6 @@
 	}
 	.actions {
 		margin-top: 1.5rem;
-	}
-	.dim {
-		color: var(--text-dim);
 	}
 	.badge {
 		margin-left: 0.25rem;

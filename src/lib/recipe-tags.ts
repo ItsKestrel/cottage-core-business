@@ -1,6 +1,8 @@
+import type { RecipeWarning } from './recipe-cost';
+
 /** A warning's short form for the tag after a recipe row's name, as in the recipe card mockup. */
 export function shortWarningTag(
-	w: { kind: 'conversion' | 'short'; message: string },
+	w: { kind: RecipeWarning['kind']; message: string },
 	itemName: string
 ): string {
 	const prefix = `${itemName}: `;

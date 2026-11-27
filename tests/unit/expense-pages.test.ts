@@ -6,6 +6,10 @@ import { createOwner } from '../../src/lib/server/users';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { getExpense, recordExpense } from '../../src/lib/server/expenses/expenses';
 import { businessDate } from '../../src/lib/dates';
+import { addPackage, createItem } from '../../src/lib/server/inventory/items';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -145,6 +149,53 @@ describe('expense detail', () => {
 		expect(getExpense(db, id)!.voided).toBe(false);
 		await act('void', id, { reason: 'typo' });
 		expect((await detail(id)).voidReason).toBe('typo');
+	});
+
+	it('shows the cascade message when voiding re-costs a later make session', async () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		const pkg = addPackage(db, flour, { size: 1000, unit: 'g' }).id;
+		const id = recordExpense(
+			db,
+			{
+				spentOn: '2026-03-02',
+				amountCents: 1000,
+				categoryId: null,
+				payee: 'Costco',
+				lines: [{ kind: 'stock', itemId: flour, packageId: pkg, count: 1, priceEachCents: 1000 }],
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		).id;
+		const recipe = saveRecipe(
+			db,
+			recipeDraft({
+				stages: [stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })],
+				lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
+			})
+		);
+		saveSession(db, {
+			recipeId: recipe,
+			stopStageId: getRecipe(db, recipe)!.stages[0].id,
+			from: { kind: 'scratch', batches: 1 },
+			count: 12,
+			location: 'pantry',
+			links: {},
+			occurredAt: Date.UTC(2026, 2, 5, 12),
+			userId: null
+		} as SaveInput);
+		const r = await act('void', id, { reason: 'wrong store' });
+		expect(r).toMatchObject({
+			ok: true,
+			recosted: 'This changed costs for 1 make session and 0 packs'
+		});
+		expect((await detail(id, '?sessions=2&packs=1')).recosted).toBe(
+			'This changed costs for 2 make sessions and 1 pack'
+		);
 	});
 
 	it('has only the plain void action; correcting happens on the Add expense page', () => {

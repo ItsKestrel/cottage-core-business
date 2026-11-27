@@ -3,7 +3,7 @@ import type { AppDb } from '../db';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
 
-export type ProductMovementType = 'opening' | 'batch' | 'freeze' | 'thaw';
+export type ProductMovementType = 'opening' | 'pack' | 'freeze' | 'thaw';
 
 export type ProductEntry = {
 	id: string;
@@ -17,7 +17,7 @@ export type ProductEntry = {
 
 export type ProductMovement = ProductEntry & {
 	productId: string;
-	batchId: string | null;
+	packId: string | null;
 	note: string | null;
 	createdBy: string | null;
 };
@@ -39,7 +39,7 @@ export function replayProduct(entries: ProductEntry[], window: number): ProductS
 		fresh += e.freshDelta;
 		frozen += e.frozenDelta;
 		if (
-			(e.type === 'opening' || e.type === 'batch') &&
+			(e.type === 'opening' || e.type === 'pack') &&
 			e.freshDelta + e.frozenDelta > 0 &&
 			e.unitCostCents !== null
 		)
@@ -62,7 +62,7 @@ function toMovement(r: Row): ProductMovement {
 		occurredAt: r.occurredAt,
 		createdAt: r.createdAt,
 		productId: r.productId,
-		batchId: r.batchId,
+		packId: r.packId,
 		note: r.note,
 		createdBy: r.createdBy
 	};
@@ -101,7 +101,7 @@ function insertRow(
 		freshDelta: number;
 		frozenDelta: number;
 		unitCostCents: number | null;
-		batchId?: string | null;
+		packId?: string | null;
 		occurredAt: number;
 		userId: string | null;
 		note?: string | null;
@@ -117,12 +117,12 @@ function insertRow(
 		.get()?.v;
 	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
 	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
-	const { userId, note, batchId, ...rest } = row;
+	const { userId, note, packId, ...rest } = row;
 	db.insert(productMovements)
 		.values({
 			id: crypto.randomUUID(),
 			...rest,
-			batchId: batchId ?? null,
+			packId: packId ?? null,
 			createdBy: userId,
 			note: note?.trim() || null,
 			createdAt
@@ -183,12 +183,12 @@ function move(db: AppDb, input: MoveInput, sign: 1 | -1): void {
 export const freeze = (db: AppDb, input: MoveInput): void => move(db, input, 1);
 export const thaw = (db: AppDb, input: MoveInput): void => move(db, input, -1);
 
-/** The row a saved batch writes. Runs inside the caller's transaction. */
-export function recordBatchStock(
+/** The row a saved pack writes. Runs inside the caller's transaction. */
+export function recordPackStock(
 	db: AppDb,
 	input: {
 		productId: string;
-		batchId: string;
+		packId: string;
 		fresh: number;
 		frozen: number;
 		unitCostCents: number | null;
@@ -202,25 +202,25 @@ export function recordBatchStock(
 		throw new ValidationError({ unitCost: 'Cost must be 0 or more' });
 	insertRow(db, {
 		productId: input.productId,
-		type: 'batch',
+		type: 'pack',
 		freshDelta: input.fresh,
 		frozenDelta: input.frozen,
 		unitCostCents: input.unitCostCents,
-		batchId: input.batchId,
+		packId: input.packId,
 		occurredAt: input.occurredAt,
 		userId: input.userId
 	});
 }
 
-export function voidProductMovementsForBatch(
+export function voidProductMovementsForPack(
 	db: AppDb,
-	batchId: string,
+	packId: string,
 	reason: string,
 	now: number
 ): void {
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		const live = and(eq(productMovements.batchId, batchId), isNull(productMovements.voidedAt));
+		const live = and(eq(productMovements.packId, packId), isNull(productMovements.voidedAt));
 		const rows = t
 			.select({ p: productMovements.productId })
 			.from(productMovements)
@@ -232,7 +232,7 @@ export function voidProductMovementsForBatch(
 	});
 }
 
-/** Voids a hand-recorded row (opening, freeze or thaw) with a reason; batch rows go with their batch. */
+/** Voids a hand-recorded row (opening, freeze or thaw) with a reason; pack rows go with their pack. */
 export function voidProductMovement(
 	db: AppDb,
 	id: string,
@@ -246,9 +246,9 @@ export function voidProductMovement(
 		const row = t.select().from(productMovements).where(eq(productMovements.id, id)).get();
 		if (!row || (opts.productId !== undefined && row.productId !== opts.productId))
 			throw new ValidationError({ movement: 'Entry not found' });
-		if (row.type === 'batch' || row.batchId !== null)
+		if (row.type === 'pack' || row.packId !== null)
 			throw new ValidationError({
-				movement: 'This came from a batch - void the batch instead'
+				movement: 'This came from a pack - void the pack instead'
 			});
 		if (row.voidedAt !== null) return;
 		t.update(productMovements)

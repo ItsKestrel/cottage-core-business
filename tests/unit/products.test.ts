@@ -46,8 +46,7 @@ describe('products', () => {
 			sortOrder: 0,
 			color: '#7a4a21',
 			photo: null,
-			archived: false,
-			recipeId: null
+			archived: false
 		});
 		const u = updateProduct(
 			db,

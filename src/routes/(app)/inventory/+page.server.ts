@@ -4,7 +4,7 @@ import { itemView } from '../../../lib/server/inventory/present';
 import { getSettings } from '../../../lib/server/settings';
 import type { PageServerLoad } from './$types';
 
-const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
+const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 
 export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();

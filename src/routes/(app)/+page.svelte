@@ -9,7 +9,8 @@
 <div class="actions">
 	<a class="btn" href="/sell">New sale</a>
 	<a class="btn alt" href="/expenses/new">Add expense</a>
-	<a class="btn alt" href="/batches/new">Record batch</a>
+	<a class="btn alt" href="/make">Make</a>
+	<a class="btn alt" href="/package">Package</a>
 	<a class="btn alt" href="/orders-new">New order</a>
 </div>
 
@@ -45,16 +46,47 @@
 		<h2>Orders due</h2>
 		<p class="dim">No orders due</p>
 	</section>
-	<section class="box">
-		<h2>Running low</h2>
+	<section class="box" aria-labelledby="progress-h">
+		<h2 id="progress-h">In progress</h2>
+		{#if data.inProgress.length > 0}
+			<ul class="low">
+				{#each data.inProgress as l (l.id)}
+					<li><a class="textlink" href={l.href}>{l.text}</a></li>
+				{/each}
+			</ul>
+			{#if data.inProgressMore > 0}
+				<a class="more" href="/make">+{data.inProgressMore} more</a>
+			{/if}
+		{:else}
+			<p class="dim">Nothing in progress</p>
+		{/if}
+	</section>
+	<section class="box" aria-labelledby="package-h">
+		<h2 id="package-h">Ready to package</h2>
+		{#if data.readyToPackage.length > 0}
+			<ul class="low">
+				{#each data.readyToPackage as r (r.itemId)}
+					<li><a class="textlink" href="/package">{r.text}</a></li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="dim">Nothing to package</p>
+		{/if}
+	</section>
+	<section class="box" aria-labelledby="low-h">
+		<h2 id="low-h">Running low</h2>
 		{#if data.runningLowCount > 0}
 			<ul class="low">
 				{#each data.runningLow as l (l.id)}
 					<li>
-						<a class="textlink" href="/inventory/{l.id}">{l.name}</a>: {l.onHandText} (min {l.minimumText})
+						<a class="textlink" href={l.href}>{l.name}</a>: {l.onHandText} (min {l.minimumText})
+						{#if l.action === 'make'}<span class="tag">Make</span>{/if}
 					</li>
 				{/each}
 			</ul>
+			{#if data.runningLowMore > 0}
+				<a class="more" href="/inventory">+{data.runningLowMore} more</a>
+			{/if}
 			<a class="more" href="/inventory/shopping">View shopping list</a>
 		{:else}
 			<p class="dim">Nothing running low</p>
@@ -70,21 +102,6 @@
 			</ul>
 		{:else}
 			<p class="dim">Nothing in stock yet</p>
-		{/if}
-	</section>
-	<section class="box" aria-labelledby="prepped-h">
-		<h2 id="prepped-h">Prepped and waiting</h2>
-		{#if data.prepKits.length > 0}
-			<ul class="low">
-				{#each data.prepKits as k (k.id)}
-					<li>
-						<a class="textlink" href="/batches/new?recipe={k.recipeId}&kit={k.id}">{k.text}</a>
-					</li>
-				{/each}
-			</ul>
-			<a class="more" href="/prep">View prep</a>
-		{:else}
-			<p class="dim">No prep kits waiting</p>
 		{/if}
 	</section>
 	<section class="box">
@@ -149,6 +166,9 @@
 		align-items: center;
 		min-height: 44px;
 	}
+	.more + .more {
+		margin-left: 1rem;
+	}
 	.links {
 		display: flex;
 		flex-wrap: wrap;
@@ -156,6 +176,14 @@
 	}
 	.start {
 		margin-bottom: 0.75rem;
+	}
+	.tag {
+		font-size: 0.75rem;
+		padding: 0.1rem 0.5rem;
+		border-radius: 999px;
+		color: var(--accent-2);
+		background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+		white-space: nowrap;
 	}
 	.dim,
 	p {

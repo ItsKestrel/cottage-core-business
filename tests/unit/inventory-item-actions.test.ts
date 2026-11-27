@@ -1,17 +1,22 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { sql } from 'drizzle-orm';
-import { stockMovements } from '../../src/lib/server/db/schema';
-import { addPackage, createItem, getItem } from '../../src/lib/server/inventory/items';
+import {
+	makeSessionLines,
+	makeSessions,
+	packLines,
+	packs,
+	stockMovements
+} from '../../src/lib/server/db/schema';
+import { addPackage, createItem, getItem, listItems } from '../../src/lib/server/inventory/items';
 import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { markPrepped } from '../../src/lib/server/kitchen/prep';
-import { recordBatch } from '../../src/lib/server/kitchen/batches';
-import type { RecipeDraft } from '../../src/lib/recipe-draft';
+import { createLot, getLot } from '../../src/lib/server/kitchen/lots';
+import { insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
+import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 
 let db: AppDb;
@@ -81,6 +86,44 @@ const saveValues = (over: Record<string, string> = {}) => ({
 	...over
 });
 
+describe('made items', () => {
+	it('editing a made item keeps basePerBatch and countLabel', async () => {
+		const made = createItem(db, {
+			name: 'Cookies',
+			kind: 'made',
+			dimension: 'count',
+			displayUnit: 'each',
+			basePerBatch: 48,
+			countLabel: 'cookie'
+		});
+		const r = await act(
+			'save',
+			saveValues({ name: 'Cookies', kind: 'made', dimension: 'count', displayUnit: 'each' }),
+			made.id
+		);
+		expect(r?.status).toBeUndefined();
+		expect(getItem(db, made.id)).toMatchObject({ basePerBatch: 48, countLabel: 'cookie' });
+	});
+});
+
+describe('made items have no opening or set cost', () => {
+	it('refuses opening stock and a set cost on a made item', async () => {
+		const made = createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const open = await act('opening', { qty: '2', unit: 'batch', cost: '5' }, made);
+		expect(open.status).toBe(400);
+		expect(open.data.fields.qty).toBe('Made items are counted by lot');
+		const cost = await act('setCost', { cost: '5' }, made);
+		expect(cost.status).toBe(400);
+		expect(cost.data.fields.cost).toBe('A made item costs what went into its lots');
+		expect(getItem(db, made)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
+	});
+});
+
 describe('item detail', () => {
 	it('404s for an unknown id', async () => {
 		await expect(page('', 'nope')).rejects.toMatchObject({ status: 404 });
@@ -90,7 +133,7 @@ describe('item detail', () => {
 		expect((await page()).item.isNegative).toBe(false);
 		recordDerivedMovement(db, {
 			itemId,
-			type: 'prep',
+			type: 'make',
 			qtyBase: -5,
 			unitCostCents: null,
 			occurredAt: Date.now(),
@@ -271,47 +314,83 @@ describe('purchases from an expense', () => {
 	});
 });
 
-describe('rows from prep kits and batches', () => {
-	it('link to their kit or batch instead of offering a void', async () => {
+describe('rows from make sessions and packs', () => {
+	it('link to their session or pack instead of offering a void', async () => {
 		await opening();
-		const recipeId = saveRecipe(db, {
-			name: 'Fudge',
-			yieldCount: '10',
-			productId: '',
-			method: '',
-			notes: '',
-			containers: [{ key: 'c1', name: 'Dry' }],
-			lines: [
-				{ key: 'a', kind: 'ingredient', itemId, amount: '1', unit: 'lb', container: 'c1' },
-				{ key: 'b', kind: 'ingredient', itemId, amount: '1', unit: 'lb', container: null }
-			]
-		} as unknown as RecipeDraft);
-		const [kitId] = markPrepped(db, {
-			recipeId,
-			batches: 1,
-			combined: false,
+		const sessionId = crypto.randomUUID();
+		const packId = crypto.randomUUID();
+		const makeLineId = crypto.randomUUID();
+		const packLineId = crypto.randomUUID();
+		// The rows read here only need ids; skip the recipe and product they would point at.
+		db.run(sql`pragma foreign_keys = OFF`);
+		db.insert(makeSessions)
+			.values({
+				id: sessionId,
+				recipeId: 'r',
+				recipeName: 'Fudge',
+				batches: 1,
+				costCents: 0,
+				costIncomplete: false,
+				occurredAt: 1,
+				createdAt: 1
+			})
+			.run();
+		db.insert(makeSessionLines)
+			.values({ id: makeLineId, sessionId, position: 0, kind: 'ingredient' })
+			.run();
+		db.insert(packs)
+			.values({
+				id: packId,
+				productId: 'p',
+				productName: 'Fudge',
+				packs: 1,
+				location: 'fresh',
+				costCents: 0,
+				costIncomplete: false,
+				occurredAt: 1,
+				createdAt: 1
+			})
+			.run();
+		db.insert(packLines)
+			.values({
+				id: packLineId,
+				packId,
+				position: 0,
+				kind: 'content',
+				itemName: 'x',
+				qty: 1,
+				unit: 'g'
+			})
+			.run();
+		db.run(sql`pragma foreign_keys = ON`);
+		recordDerivedMovement(db, {
+			itemId,
+			type: 'make',
+			qtyBase: -10,
+			unitCostCents: null,
 			occurredAt: Date.now(),
-			userId: null
+			createdBy: null,
+			makeLineId
 		});
-		const batchId = recordBatch(db, {
-			recipeId,
-			batches: 1,
-			kitIds: [kitId],
-			madeCount: 10,
-			frozenCount: 0,
+		recordDerivedMovement(db, {
+			itemId,
+			type: 'pack',
+			qtyBase: -5,
+			unitCostCents: null,
 			occurredAt: Date.now(),
-			userId: null
+			createdBy: null,
+			packLineId
 		});
 		const data = await page();
-		const kitRow = data.movements.find((m: any) => m.type === 'Prep kit');
-		const batchRow = data.movements.find((m: any) => m.type === 'Batch');
-		expect(kitRow).toMatchObject({ kitId, batchId: null });
-		expect(batchRow).toMatchObject({ kitId: null, batchId });
-		const r = await act('void', { id: kitRow.id, reason: 'oops' });
+		const makeRow = data.movements.find((m: any) => m.type === 'Used in a make session');
+		const packRow = data.movements.find((m: any) => m.type === 'Packed');
+		expect(makeRow).toMatchObject({ sessionId, packId: null });
+		expect(packRow).toMatchObject({ sessionId: null, packId });
+		const r = await act('void', { id: makeRow.id, reason: 'oops' });
 		expect(r.status).toBe(400);
-		expect(r.data.fields.movement).toBe('This came from a prep kit - void the kit instead');
-		const b = await act('void', { id: batchRow.id, reason: 'oops' });
-		expect(b.data.fields.movement).toBe('This came from a batch - void the batch instead');
+		expect(r.data.fields.movement).toBe('This came from a make session - void the session instead');
+		const b = await act('void', { id: packRow.id, reason: 'oops' });
+		expect(b.data.fields.movement).toBe('This came from a pack - void the pack instead');
 	});
 });
 
@@ -397,5 +476,101 @@ describe('package barcodes', () => {
 		expect(r.status).toBe(400);
 		expect(r.data.fields.id).toBe('Not found');
 		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(pkg);
+	});
+});
+
+describe('made item page', () => {
+	function madeItem(): { itemId: string; recipeId: string; sessionId: string } {
+		const recipeId = saveRecipe(
+			db,
+			recipeDraft({ name: 'Cookies', stages: [stageDraft({ countLabel: 'cookie' })] })
+		);
+		const item = listItems(db).find((i) => i.kind === 'made')!;
+		return { itemId: item.id, recipeId, sessionId: insertSession(db, recipeId) };
+	}
+	const lotOf = (m: { itemId: string; sessionId: string }, kit = false) =>
+		createLot(db, {
+			itemId: m.itemId,
+			sessionId: m.sessionId,
+			madeBase: 12,
+			basePerBatch: 12,
+			unitLabel: 'cookie',
+			unitCostCents: 30,
+			location: 'fridge',
+			kit,
+			occurredAt: Date.now(),
+			userId: null
+		});
+
+	it('lists lots and hides purchases', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const d = await page('', m.itemId);
+		expect(d.made).toMatchObject({ recipeId: m.recipeId, recipeName: 'Cookies' });
+		expect(d.made.lots).toHaveLength(1);
+		expect(d.made.lots[0]).toMatchObject({
+			id: lotId,
+			amountText: '12 cookies',
+			location: 'fridge'
+		});
+		expect(d.item.onHandText).toBe('12 cookies');
+		expect((await page('', itemId)).made).toBeNull();
+	});
+
+	it('toss action writes off a lot', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const bad = await act('toss', { lotId, reason: '' }, m.itemId);
+		expect(bad.status).toBe(400);
+		expect(bad.data.fields.reason).toBe('Give a reason');
+		await act('toss', { lotId, reason: 'Dropped' }, m.itemId);
+		expect(getLot(db, lotId)?.status).toBe('written_off');
+		const d = await page('', m.itemId);
+		expect(d.made.lots).toHaveLength(0);
+		expect(d.made.closed).toHaveLength(1);
+		await act('undoClose', { lotId, reason: 'Oops' }, m.itemId);
+		expect(getLot(db, lotId)?.status).toBe('open');
+	});
+
+	it('return action is refused for a non-kit lot', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const r = await act('returnLot', { lotId }, m.itemId);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.lot).toBe('Only a prep kit can be returned');
+	});
+
+	it('refuses a lot of another item', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const r = await act('toss', { lotId, reason: 'x' }, itemId);
+		expect(r.status).toBe(400);
+		expect(getLot(db, lotId)?.status).toBe('open');
+	});
+
+	it('move and count change a lot', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		await act('moveLot', { lotId, to: 'freezer' }, m.itemId);
+		expect(getLot(db, lotId)?.location).toBe('freezer');
+		await act('countLot', { lotId, qty: '10' }, m.itemId);
+		expect(getLot(db, lotId)?.remainingBase).toBe(10);
+	});
+
+	it('save keeps the kind and dimension of a made item', async () => {
+		const m = madeItem();
+		await act(
+			'save',
+			saveValues({ name: 'Cookies', kind: 'supply', dimension: 'mass', displayUnit: 'g' }),
+			m.itemId
+		);
+		expect(getItem(db, m.itemId)).toMatchObject({ kind: 'made', dimension: 'count' });
+	});
+
+	it('movement rows from a lot carry the lot id', async () => {
+		const m = madeItem();
+		const lotId = lotOf(m);
+		const d = await page('', m.itemId);
+		expect(d.movements.some((x: { lotId: string | null }) => x.lotId === lotId)).toBe(true);
 	});
 });

@@ -322,13 +322,15 @@ describe('baking area', () => {
 	});
 
 	it('isBakingPath', () => {
-		expect(isBakingPath('/bake')).toBe(true);
-		expect(isBakingPath('/bake/abc')).toBe(true);
-		expect(isBakingPath('/bake/keepalive')).toBe(true);
-		expect(isBakingPath('/bake/abc/__data.json')).toBe(true);
-		expect(isBakingPath('/baker')).toBe(false);
-		expect(isBakingPath('/bakery/x')).toBe(false);
-		expect(isBakingPath('/recipes/bake')).toBe(false);
+		expect(isBakingPath('/make')).toBe(true);
+		expect(isBakingPath('/make/abc')).toBe(true);
+		expect(isBakingPath('/make/keepalive')).toBe(true);
+		expect(isBakingPath('/make/abc/session')).toBe(true);
+		expect(isBakingPath('/make/abc/__data.json')).toBe(true);
+		expect(isBakingPath('/maker')).toBe(false);
+		expect(isBakingPath('/makes/x')).toBe(false);
+		expect(isBakingPath('/recipes/make')).toBe(false);
+		expect(isBakingPath('/bake/abc')).toBe(false);
 		expect(isBakingPath('/')).toBe(false);
 	});
 });

@@ -13,7 +13,8 @@ export const load: PageServerLoad = ({ url }) => {
 		.map((r) => ({
 			id: r.id,
 			name: r.name,
-			productName: r.product?.name ?? null,
+			// Products link to recipes again in a later task.
+			productName: null as string | null,
 			perItemText: formatMoney(Math.round(r.cost.perItemCents), currency, 'en-US'),
 			costIncomplete: r.cost.missingCost
 		}));

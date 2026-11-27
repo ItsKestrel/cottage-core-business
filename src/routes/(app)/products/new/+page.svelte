@@ -18,9 +18,12 @@
 		taxable: v ? v.taxable : true,
 		forSale: v ? v.forSale : true,
 		sortOrder: v?.sortOrder ?? '0',
-		color: v?.color ?? ''
+		color: v?.color ?? '',
+		lines: v?.lines ?? []
 	}}
 	colors={data.colors}
+	contentChoices={data.contentChoices}
+	packagingChoices={data.packagingChoices}
 	fields={form?.fields}
 	submitLabel="Save product"
 	cancelHref="/products"

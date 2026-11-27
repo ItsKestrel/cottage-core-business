@@ -10,7 +10,7 @@ import {
 } from './lib/server/auth/session';
 import { getDb } from './lib/server/db';
 import { THEME_COOKIE, parseTheme } from './lib/theme';
-import { bakeReturnOf, unlockUrl } from './lib/return-to';
+import { makeReturnOf, unlockUrl } from './lib/return-to';
 import { getSettings, hasOwner } from './lib/server/settings';
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -19,7 +19,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const now = Date.now();
 	const token = event.cookies.get(SESSION_COOKIE);
 	const s = token ? getSettings(db) : null;
-	// The baking view has its own idle clock; every other path checks the main one.
+	// Make pages (the baking area) have their own idle clock; every other path checks the main one.
 	let found = token
 		? validateSessionToken(db, token, {
 				now,
@@ -51,10 +51,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// action_json_redirect for enhanced form posts. A 303 is not cacheable, so no-store
 	// is not needed here (setHeaders only applies to resolved responses).
 	if (access.kind === 'redirect') {
-		// A locked GET of a baking page comes back to it after unlocking.
+		// A locked GET of a Make page comes back to it after unlocking.
 		const back =
 			access.to === '/unlock' && event.request.method === 'GET'
-				? bakeReturnOf(event.url.pathname, event.url.search)
+				? makeReturnOf(event.url.pathname, event.url.search)
 				: null;
 		redirect(303, back ? unlockUrl(back) : access.to);
 	}

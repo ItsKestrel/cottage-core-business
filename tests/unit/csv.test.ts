@@ -62,6 +62,12 @@ describe('previewImport', () => {
 		expect(lines[0]).toMatchObject({ row: 3, costCents: 12.5 });
 	});
 
+	it('rejects kind made on import', () => {
+		const { lines } = previewImport(db, 'name,package size,unit,cost,kind\nCookies,1,each,1,made');
+		expect(lines[0].status).toBe('error');
+		expect(lines[0].errors).toContain('Kind must be ingredient, packaging or supply');
+	});
+
 	it('matches existing items and checks dimension', () => {
 		const flour = createItem(db, {
 			name: 'Flour, All-Purpose',

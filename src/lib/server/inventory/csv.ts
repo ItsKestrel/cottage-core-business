@@ -137,7 +137,8 @@ const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
 const DIMENSION_WORD: Record<Dimension, string> = {
 	mass: 'weight',
 	volume: 'volume',
-	count: 'count'
+	count: 'count',
+	batch: 'batch'
 };
 
 export function previewImport(
@@ -220,6 +221,7 @@ export function previewImport(
 		const archivedItemId = name && !found ? (archived.get(nameKey(name)) ?? null) : null;
 		if (archivedItemId)
 			errors.push('An archived item has this name - restore it from Inventory > Archived');
+		if (found?.kind === 'made') errors.push('Kind must be ingredient, packaging or supply');
 		if (found && unit && UNITS[unit].dimension !== found.dimension)
 			errors.push(`Existing item is measured by ${DIMENSION_WORD[found.dimension]}`);
 
@@ -228,7 +230,8 @@ export function previewImport(
 			const units = {
 				dimension: found?.dimension ?? UNITS[unit].dimension,
 				gramsPerMl: found?.gramsPerMl ?? null,
-				gramsPerEach: found?.gramsPerEach ?? null
+				gramsPerEach: found?.gramsPerEach ?? null,
+				basePerBatch: found?.basePerBatch ?? null
 			};
 			const sizeBase = toBase(size, unit, units);
 			const finite = (n: number | null) => n === null || Number.isFinite(toBase(n, unit, units));
@@ -312,6 +315,8 @@ export function applyImport(
 						displayUnit: item.displayUnit,
 						gramsPerMl: item.gramsPerMl,
 						gramsPerEach: item.gramsPerEach,
+						basePerBatch: item.basePerBatch,
+						countLabel: item.countLabel,
 						costWindow: item.costWindow,
 						category: l.category ?? item.category,
 						minimum:

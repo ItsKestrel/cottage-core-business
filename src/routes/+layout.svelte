@@ -13,7 +13,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<!-- The baking view runs its own IdleLock: this one would ping app activity and lock on the
+<!-- Make pages run their own IdleLock: this one would ping app activity and lock on the
      main time. -->
 {#if data.signedIn && !isBakingPath(page.url.pathname)}<IdleLock
 		minutes={data.autoLockMinutes}

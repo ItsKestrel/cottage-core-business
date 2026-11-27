@@ -122,7 +122,7 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await check(new URL(page.url()).pathname);
 });
 
-test('phone layout: recipe, product and baking pages fit and controls are tall enough', async ({
+test('phone layout: recipe, product and Make pages fit and controls are tall enough', async ({
 	page
 }) => {
 	await page.goto('/login');
@@ -178,34 +178,39 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 
 	// Grouped view fits too, then back to List.
 	const views = page.getByRole('group', { name: 'Ingredients view' });
+	const byStage = page.getByRole('region', { name: 'Recipe by stage' });
 	await views.getByRole('button', { name: 'Grouped', exact: true }).click();
-	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toBeVisible();
+	await expect(byStage).toBeVisible();
 	await check(`${recipeUrl}/edit (grouped)`, false);
 	await views.getByRole('button', { name: 'List', exact: true }).click();
-	await expect(page.getByRole('group', { name: 'During baking', exact: true })).toHaveCount(0);
+	await expect(byStage).toHaveCount(0);
 
-	// The new page, in both views, with a packaging and an extra row and their add rows.
+	// The new page, in both views, with an extra row, a step and their add rows.
 	await check('/recipes/new');
 	await editorReady(page);
 	await expect(page.getByRole('button', { name: 'Add ingredient', exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Add packaging' }).click();
 	await page.getByRole('button', { name: 'Add extra' }).click();
-	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
+	await page.getByRole('button', { name: 'Add step' }).click();
 	await check('/recipes/new (rows)', false);
+	// The stage settings, open from a stage chip, fit and are tall enough to tap.
+	await page.getByRole('button', { name: '+ add stage' }).click();
+	const settings = page.getByRole('dialog', { name: /^Stage \d+ settings$/ });
+	await settings.getByRole('switch', { name: 'Stores something' }).check();
+	await settings.getByLabel('Counted in').selectOption({ label: 'Weight' });
+	await check('/recipes/new (stage settings)', false);
+	await settings.getByRole('button', { name: 'Done' }).click();
 	await views.getByRole('button', { name: 'Grouped', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'Add ingredient to During baking' })).toBeVisible();
+	await expect(byStage).toBeVisible();
 	await check('/recipes/new (grouped)', false);
 	await views.getByRole('button', { name: 'List', exact: true }).click();
 
-	// A long product name on the meta line still fits.
-	const long = 'Extra large double chocolate chunk cookie';
+	// A long recipe name still fits.
 	await page.goto('/recipes/new');
 	await editorReady(page);
-	await page.getByLabel('Name', { exact: true }).fill('Long product bars');
+	await page
+		.getByLabel('Name', { exact: true })
+		.fill('Long named extra large double chocolate bars');
 	await page.getByLabel('Makes how many (yield)').fill('12');
-	await page.getByLabel('Makes product').selectOption({ label: 'New product...' });
-	await page.getByLabel('Product name').fill(long);
-	await page.getByLabel('Price').fill('2.00');
 	const line = page.getByRole('group', { name: 'Ingredient 1', exact: true });
 	await line.getByLabel('Amount').fill('100');
 	await line.getByRole('combobox', { name: 'Item', exact: true }).fill('Sugar');
@@ -213,104 +218,61 @@ test('phone layout: recipe, product and baking pages fit and controls are tall e
 	await page.getByRole('button', { name: 'Save recipe' }).click();
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await check(`${new URL(page.url()).pathname}/edit`);
-	await expect(page.getByLabel('Makes product').locator('option:checked')).toHaveText(
-		`${long} ($2.00)`
-	);
 
 	await check('/products');
-	await check(`${recipeUrl.replace('/recipes/', '/bake/')}?batches=1`);
+	// Make pages: the picker, a starting screen, and a making session.
+	const makeUrl = recipeUrl.replace('/recipes/', '/make/');
+	await check('/make');
+	await check(makeUrl);
+	await check(`${makeUrl}/session?from=scratch&batches=1`);
 	const fontSize = await page.evaluate(() =>
-		parseFloat(getComputedStyle(document.querySelector('main.bake')!).fontSize)
+		parseFloat(getComputedStyle(document.querySelector('.making')!).fontSize)
 	);
-	expect(fontSize, 'baking view text size').toBeGreaterThanOrEqual(20);
+	expect(fontSize, 'making view text size').toBeGreaterThanOrEqual(20);
+	// The stop sheet fits and its controls are tall enough too.
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await page.getByRole('button', { name: /^Finish - store/ }).click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await check(`${makeUrl}/session (stop sheet)`, false);
 });
 
-test('phone layout: prep pages fit and controls are tall enough', async ({ page }) => {
+test('phone layout: Home quick actions wrap, and More lists the kitchen', async ({ page }) => {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('Owner');
 	await page.getByLabel('Password').fill('correct horse');
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/$/);
 
-	const check = async (url: string) => {
-		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-		const fits = await page.evaluate(
-			() => document.documentElement.scrollWidth <= window.innerWidth
-		);
-		expect(fits, `${url} scrolls horizontally`).toBe(true);
-		const small = await page.evaluate(() =>
-			[
-				...document.querySelectorAll<HTMLElement>(
-					'main button, main input:not([type="hidden"]):not([type="checkbox"]), main select, main a.btn, main a.textlink'
-				)
-			]
-				.filter((el) => el.getClientRects().length > 0)
-				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
-				.filter(({ h }) => h < 44)
-				.map(
-					({ el, h }) => `${el.tagName} ${el.getAttribute('name') ?? el.textContent?.trim()}: ${h}`
-				)
-		);
-		expect(small, `${url} controls under 44px`).toEqual([]);
-	};
+	const main = page.getByRole('main');
+	const actions = ['New sale', 'Add expense', 'Make', 'Package', 'New order'];
+	const boxes = [];
+	for (const name of actions) {
+		const box = await main.getByRole('link', { name, exact: true }).boundingBox();
+		expect(box, `${name} is visible`).not.toBeNull();
+		expect(box!.height, `${name} tap target`).toBeGreaterThanOrEqual(44);
+		boxes.push(box!);
+	}
+	// Five don't fit on one phone row, so they wrap onto more than one.
+	expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBeGreaterThan(1);
+	for (const name of ['In progress', 'Ready to package', 'Running low', 'Ready to sell'])
+		await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+	expect(fits, 'Home scrolls horizontally').toBe(true);
+	const small = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('main a')]
+			.filter((el) => el.getClientRects().length > 0)
+			.filter((el) => el.getBoundingClientRect().height < 44)
+			.map((el) => el.textContent?.trim())
+	);
+	expect(small, 'Home links under 44px').toEqual([]);
 
-	await page.goto('/prep');
-	await check('/prep');
-	await page.goto('/prep/new');
-	await expect(page.locator('#prepform')).toHaveAttribute('data-hydrated', 'true');
-	await page.getByLabel('Recipe').selectOption({ label: 'Chocolate chip cookies' });
-	await expect(page.getByRole('heading', { name: 'Batch 1' })).toBeVisible();
-	await check('/prep/new');
-	const rows = await page
-		.locator('.sheet .check')
-		.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-	expect(Math.min(...rows), 'sheet row height').toBeGreaterThanOrEqual(44);
-	await page.goto('/prep');
-	await page.locator('ul.kits li a').first().click();
-	await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
-	await check('a kit page');
-});
-
-test('phone layout: batch pages fit and controls are tall enough', async ({ page }) => {
-	await page.goto('/login');
-	await page.getByLabel('Username').fill('Owner');
-	await page.getByLabel('Password').fill('correct horse');
-	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page).toHaveURL(/\/$/);
-
-	const check = async (url: string) => {
-		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-		const fits = await page.evaluate(
-			() => document.documentElement.scrollWidth <= window.innerWidth
-		);
-		expect(fits, `${url} scrolls horizontally`).toBe(true);
-		const small = await page.evaluate(() =>
-			[
-				...document.querySelectorAll<HTMLElement>(
-					'main button, main input:not([type="hidden"]):not([type="checkbox"]), main select, main a.btn, main a.textlink, main .check'
-				)
-			]
-				.filter((el) => el.getClientRects().length > 0)
-				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
-				.filter(({ h }) => h < 44)
-				.map(
-					({ el, h }) => `${el.tagName} ${el.getAttribute('name') ?? el.textContent?.trim()}: ${h}`
-				)
-		);
-		expect(small, `${url} controls under 44px`).toEqual([]);
-	};
-
-	await page.goto('/batches?voided=1');
-	await check('/batches');
-	await page.goto('/batches/new');
-	await expect(page.locator('#batchform')).toHaveAttribute('data-hydrated', 'true');
-	await page.getByLabel('Recipe').selectOption({ label: 'Chocolate chip cookies' });
-	await check('/batches/new step 1');
-	await page.getByRole('button', { name: 'Next' }).click();
-	await expect(page.getByLabel('How many came out?')).toBeVisible();
-	await check('/batches/new step 2');
-	await page.goto('/batches?voided=1');
-	await page.locator('ul.batches li a').first().click();
-	await expect(page).toHaveURL(/\/batches\/[0-9a-f-]{36}$/);
-	await check('a batch page');
+	await page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'More' }).click();
+	const kitchen = page.getByRole('heading', { name: 'Kitchen' }).locator('+ ul');
+	expect(await kitchen.getByRole('link').allTextContents()).toEqual([
+		'Recipes',
+		'Products',
+		'Make',
+		'Package',
+		'Inventory'
+	]);
 });

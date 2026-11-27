@@ -11,9 +11,8 @@
 <RecipeEditor
 	items={data.items}
 	allUnits={data.allUnits}
-	products={data.products}
+	links={data.links}
 	currency={data.currency}
-	marginWarningPercent={data.marginWarningPercent}
 	heading="Edit recipe"
 	start={parseDraft(form?.recipeJson) ?? data.draft}
 	fields={form?.fields}

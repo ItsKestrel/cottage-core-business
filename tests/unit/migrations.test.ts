@@ -263,23 +263,24 @@ it('keeps Stage 4 rows through the Stage 5a migration', () => {
 	}
 });
 
+/** A migrations folder holding only the first `count` migrations. */
+function foldersThrough(dir: string, name: string, count: number): string {
+	const folder = join(dir, name);
+	mkdirSync(join(folder, 'meta'), { recursive: true });
+	const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
+	const entries = journal.entries.slice(0, count);
+	writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
+	for (const e of entries)
+		copyFileSync(join(MIGRATIONS, `${e.tag}.sql`), join(folder, `${e.tag}.sql`));
+	return folder;
+}
+
 it('keeps Stage 5a rows through the Stage 5b migration', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
 	try {
-		const old = join(dir, 'old');
-		mkdirSync(join(old, 'meta'), { recursive: true });
-		const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'));
-		const before = journal.entries.slice(0, 7);
-		expect(before[6].tag).toMatch(/^0006_/);
-		writeFileSync(
-			join(old, 'meta', '_journal.json'),
-			JSON.stringify({ ...journal, entries: before })
-		);
-		for (const e of before)
-			copyFileSync(join(MIGRATIONS, `${e.tag}.sql`), join(old, `${e.tag}.sql`));
 		const file = join(dir, 'app.db');
 		const sqlite = new Database(file);
-		migrate(drizzle(sqlite), { migrationsFolder: old });
+		migrate(drizzle(sqlite), { migrationsFolder: foldersThrough(dir, 'a', 7) });
 		sqlite
 			.prepare(
 				`insert into items (id, name, name_key, kind, dimension, display_unit, on_hand_base, avg_cost_cents_per_base, created_at)
@@ -304,18 +305,15 @@ it('keeps Stage 5a rows through the Stage 5b migration', () => {
 				 values ('m1', 'i1', 'opening', 5, 1, 1)`
 			)
 			.run();
-		sqlite.close();
-
-		const db = openDb(file);
-		const raw = (db as unknown as { $client: Database.Database }).$client;
+		migrate(drizzle(sqlite), { migrationsFolder: foldersThrough(dir, 'b', 9) });
 		try {
 			expect(
-				raw.prepare('select fresh_qty, frozen_qty, avg_cost_cents from products').get()
+				sqlite.prepare('select fresh_qty, frozen_qty, avg_cost_cents from products').get()
 			).toEqual({ fresh_qty: 0, frozen_qty: 0, avg_cost_cents: 0 });
 			expect(
-				raw.prepare('select prep_kit_line_id, batch_line_id from stock_movements').get()
+				sqlite.prepare('select prep_kit_line_id, batch_line_id from stock_movements').get()
 			).toEqual({ prep_kit_line_id: null, batch_line_id: null });
-			expect(raw.prepare('select name from recipes').get()).toEqual({ name: 'Cookies' });
+			expect(sqlite.prepare('select name from recipes').get()).toEqual({ name: 'Cookies' });
 			for (const t of [
 				'prep_kits',
 				'prep_kit_lines',
@@ -324,7 +322,105 @@ it('keeps Stage 5a rows through the Stage 5b migration', () => {
 				'product_movements',
 				'write_offs'
 			])
+				expect(sqlite.prepare(`select count(*) as n from ${t}`).get()).toEqual({ n: 0 });
+		} finally {
+			sqlite.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+it('clears kitchen rows and keeps items through the Stage 5c migration', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		sqlite.pragma('foreign_keys = ON');
+		migrate(drizzle(sqlite), { migrationsFolder: foldersThrough(dir, 'old', 10) });
+		const run = (sql: string, ...args: unknown[]) => sqlite.prepare(sql).run(...args);
+		run(
+			`insert into items (id, name, name_key, kind, dimension, display_unit, on_hand_base, avg_cost_cents_per_base, created_at)
+			 values ('i1', 'Flour', 'flour', 'ingredient', 'mass', 'g', 7, 1, 1),
+			        ('i2', 'Sugar', 'sugar', 'ingredient', 'mass', 'g', 9, 1, 1)`
+		);
+		run(
+			`insert into stock_movements (id, item_id, type, qty_base, unit_cost_cents, occurred_at, created_at)
+			 values ('m1', 'i1', 'purchase', 10, 1, 1, 1),
+			        ('m2', 'i1', 'prep', -3, 1, 2, 2),
+			        ('m3', 'i1', 'batch', -2, 1, 3, 3),
+			        ('m4', 'i2', 'opening', 20, 1, 1, 1),
+			        ('m5', 'i2', 'adjustment', -5, null, 2, 2),
+			        ('m6', 'i2', 'kit_return', 4, 1, 3, 3)`
+		);
+		run(`update stock_movements set counted_base = 15 where id = 'm5'`);
+		run(
+			`insert into products (id, name, name_key, price_cents, fresh_qty, frozen_qty, avg_cost_cents, created_at)
+			 values ('p1', 'Cookie', 'cookie', 300, 6, 2, 40, 1)`
+		);
+		run(
+			`insert into recipes (id, name, name_key, yield_count, product_id, created_at, updated_at)
+			 values ('r1', 'Cookies', 'cookies', 12, 'p1', 1, 1)`
+		);
+		run(
+			`insert into recipe_lines (id, recipe_id, position, kind, item_id, qty, unit)
+			 values ('l1', 'r1', 0, 'ingredient', 'i1', 100, 'g')`
+		);
+		run(
+			`insert into prep_kits (id, recipe_id, recipe_name, batches, combined, cost_cents, cost_incomplete, occurred_at, created_at)
+			 values ('k1', 'r1', 'Cookies', 1, 0, 5, 0, 2, 2)`
+		);
+		run(
+			`insert into batches (id, recipe_id, recipe_name, product_id, batches, expected_yield, made_count, frozen_count, cost_cents, cost_incomplete, occurred_at, created_at)
+			 values ('b1', 'r1', 'Cookies', 'p1', 1, 12, 12, 0, 5, 0, 3, 3)`
+		);
+		run(
+			`insert into product_movements (id, product_id, type, fresh_delta, frozen_delta, batch_id, occurred_at, created_at)
+			 values ('pm1', 'p1', 'batch', 12, 0, 'b1', 3, 3)`
+		);
+		sqlite.close();
+
+		const db = openDb(file);
+		const raw = (db as unknown as { $client: Database.Database }).$client;
+		try {
+			expect(raw.prepare('select name from items order by id').all()).toEqual([
+				{ name: 'Flour' },
+				{ name: 'Sugar' }
+			]);
+			expect(raw.prepare('select id, type from stock_movements order by id').all()).toEqual([
+				{ id: 'm1', type: 'purchase' },
+				{ id: 'm4', type: 'opening' },
+				{ id: 'm5', type: 'adjustment' }
+			]);
+			// On hand is re-derived from the surviving rows (a count is absolute).
+			expect(raw.prepare('select id, on_hand_base from items order by id').all()).toEqual([
+				{ id: 'i1', on_hand_base: 10 },
+				{ id: 'i2', on_hand_base: 15 }
+			]);
+			expect(
+				raw.prepare('select fresh_qty, frozen_qty, avg_cost_cents from products').get()
+			).toEqual({ fresh_qty: 0, frozen_qty: 0, avg_cost_cents: 0 });
+			expect(raw.prepare('select name from products').get()).toEqual({ name: 'Cookie' });
+			for (const t of [
+				'recipes',
+				'recipe_lines',
+				'recipe_containers',
+				'product_movements',
+				'write_offs',
+				'recipe_stages',
+				'lots',
+				'make_sessions',
+				'packs'
+			])
 				expect(raw.prepare(`select count(*) as n from ${t}`).get()).toEqual({ n: 0 });
+			const tables = (
+				raw.prepare("select name from sqlite_master where type = 'table'").all() as {
+					name: string;
+				}[]
+			).map((t) => t.name);
+			for (const gone of ['prep_kits', 'prep_kit_lines', 'batches', 'batch_lines'])
+				expect(tables).not.toContain(gone);
+			expect(raw.prepare('pragma foreign_key_check').all()).toEqual([]);
 		} finally {
 			raw.close();
 		}

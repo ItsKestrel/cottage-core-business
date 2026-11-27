@@ -27,7 +27,7 @@ let ownerId: string;
 let flourId: string;
 let sugarId: string;
 const lb = (n: number) =>
-	toBase(n, 'lb', { dimension: 'mass', gramsPerMl: null, gramsPerEach: null });
+	toBase(n, 'lb', { dimension: 'mass', gramsPerMl: null, gramsPerEach: null, basePerBatch: null });
 
 beforeEach(async () => {
 	db = openDb(':memory:');
@@ -96,6 +96,20 @@ describe('stock count action', () => {
 		const r = await save({ [`count:${flourId}`]: '8', date: '2026-02-31' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.occurredAt).toBeTruthy();
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+	});
+
+	it('refuses a made item: it is counted by lot', async () => {
+		const made = createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const r = await save({ [`count:${made}`]: '3', [`count:${flourId}`]: '8' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields[`count:${made}`]).toBe('Made items are counted by lot');
+		expect(getItem(db, made)!.onHandBase).toBe(0);
 		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
