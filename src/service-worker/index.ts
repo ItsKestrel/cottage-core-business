@@ -88,7 +88,12 @@ async function sell(
 ): Promise<Response> {
 	const cached = await cachedSell(key);
 	const network = fetch(request).then(async (res) => {
-		await store(res, key, isData);
+		// A full or failing cache must never turn a good answer into the offline page.
+		try {
+			await store(res, key, isData);
+		} catch {
+			// Not cached this time: the next good answer tries again.
+		}
 		return res;
 	});
 	// A slow answer still refreshes the cache after the cached copy has been served.
