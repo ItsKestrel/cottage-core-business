@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { writeOffs } from '../db/schema';
+import { clientSubmissions, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { flagIfShort, freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
 import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt } from './sales';
@@ -9,6 +9,8 @@ import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt } from './sales';
 export type LeftoverOutcome = 'stock' | 'frozen' | 'given_away' | 'tossed';
 
 export type LeftoversInput = {
+	/** Made on the device; saving the same id twice applies once. */
+	id: string;
 	eventId: string | null;
 	occurredAt: number;
 	userId: string | null;
@@ -26,6 +28,11 @@ export function recordLeftovers(
 ): { frozen: number; givenAway: number; tossed: number } {
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
+		const id = typeof input.id === 'string' ? input.id.trim() : '';
+		if (!id) throw new ValidationError({ leftovers: 'This save has no id - reload and try again' });
+		const seen = t.select().from(clientSubmissions).where(eq(clientSubmissions.id, id)).get();
+		if (seen)
+			return JSON.parse(seen.result) as { frozen: number; givenAway: number; tossed: number };
 		if (!(typeof input.occurredAt === 'number' && Number.isFinite(input.occurredAt)))
 			throw new ValidationError({ occurredAt: 'Enter a valid date' });
 		checkEvent(t, input.eventId);
@@ -56,6 +63,9 @@ export function recordLeftovers(
 			if (e.outcome === 'tossed') out.tossed += e.qty;
 			else out.givenAway += e.qty;
 		}
+		t.insert(clientSubmissions)
+			.values({ id, kind: 'leftovers', result: JSON.stringify(out), createdAt: Date.now() })
+			.run();
 		return out;
 	});
 }

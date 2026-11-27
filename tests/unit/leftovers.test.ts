@@ -43,8 +43,32 @@ beforeEach(() => {
 });
 
 describe('recordLeftovers', () => {
+	it('the same leftovers id saved twice freezes once', () => {
+		const input = {
+			id: 'save-1',
+			eventId: null,
+			occurredAt: NOW,
+			userId: null,
+			entries: [{ productId: a, qty: 2, outcome: 'frozen' as const }]
+		};
+		const first = recordLeftovers(db, input);
+		const again = recordLeftovers(db, input);
+		expect(again).toEqual(first);
+		expect(first).toEqual({ frozen: 2, givenAway: 0, tossed: 0 });
+		expect(stock(a)).toEqual({ f: 8, z: 2 });
+	});
+
+	it('a blank leftovers id is refused', () => {
+		for (const id of ['', '   ']) {
+			expect(() =>
+				recordLeftovers(db, { id, eventId: null, occurredAt: NOW, userId: null, entries: [] })
+			).toThrow(expect.objectContaining({ fields: { leftovers: expect.any(String) } }));
+		}
+	});
+
 	it('freezes, gives away and tosses in one save', () => {
 		const r = recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: ev,
 			occurredAt: NOW,
 			userId: null,
@@ -65,6 +89,7 @@ describe('recordLeftovers', () => {
 			(raw().prepare('select needs_count_at n from products where id = ?').get(a) as { n: unknown })
 				.n;
 		recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW,
 			userId: null,
@@ -72,6 +97,7 @@ describe('recordLeftovers', () => {
 		});
 		expect(flag()).toBeNull();
 		recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW + 1,
 			userId: null,
@@ -83,6 +109,7 @@ describe('recordLeftovers', () => {
 
 	it('stock writes nothing', () => {
 		const r = recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW,
 			userId: null,
@@ -96,6 +123,7 @@ describe('recordLeftovers', () => {
 	it('tossed needs a reason', () => {
 		const run = (reason?: string) => () =>
 			recordLeftovers(db, {
+				id: crypto.randomUUID(),
 				eventId: null,
 				occurredAt: NOW,
 				userId: null,
@@ -112,6 +140,7 @@ describe('recordLeftovers', () => {
 	it('rejects a bad quantity', () => {
 		expect(() =>
 			recordLeftovers(db, {
+				id: crypto.randomUUID(),
 				eventId: null,
 				occurredAt: NOW,
 				userId: null,
@@ -122,6 +151,7 @@ describe('recordLeftovers', () => {
 
 	it('a write-off keeps cost and regular price at the time', () => {
 		recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: ev,
 			occurredAt: NOW,
 			userId: null,
@@ -152,6 +182,7 @@ describe('recordLeftovers', () => {
 
 	it('voiding a write-off puts the stock back', () => {
 		recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW,
 			userId: null,

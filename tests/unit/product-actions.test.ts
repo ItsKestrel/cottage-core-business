@@ -266,6 +266,7 @@ describe('product stock actions', () => {
 		const p = make();
 		await post(idActions.addStock, { qty: '10', cost: '0.50', date: '' }, { id: p.id });
 		recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: Date.now(),
 			userId: null,

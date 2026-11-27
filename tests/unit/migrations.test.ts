@@ -60,6 +60,15 @@ it('upgrades a Stage 1 database in place', () => {
 	}
 });
 
+it('has the client_submissions idempotency table', () => {
+	const db = openDb(':memory:');
+	const raw = (db as unknown as { $client: Database.Database }).$client;
+	const cols = (
+		raw.prepare('pragma table_info(client_submissions)').all() as { name: string }[]
+	).map((c) => c.name);
+	expect(cols).toEqual(['id', 'kind', 'result', 'created_at']);
+});
+
 it('seeds the ten default expense categories on a fresh database', () => {
 	const db = openDb(':memory:');
 	const raw = (db as unknown as { $client: Database.Database }).$client;

@@ -57,6 +57,7 @@ export const actions: Actions = {
 		const { event } = eventChoice(db, cookies.get(EVENT_COOKIE), now);
 		try {
 			recordLeftovers(db, {
+				id: String(form.get('saveId') ?? ''),
 				eventId: event?.id ?? null,
 				occurredAt: now,
 				userId: locals.user.id,

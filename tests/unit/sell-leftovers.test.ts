@@ -50,8 +50,10 @@ beforeEach(async () => {
 const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling: true } });
 const cookies = { get: () => undefined, set: vi.fn(), delete: () => {} };
 
+let saveId = 0;
 async function save(fields: Record<string, string>) {
 	const fd = new FormData();
+	if (!('saveId' in fields)) fd.set('saveId', `save-${++saveId}`);
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 	const url = new URL('http://localhost/sell/leftovers?/save');
 	return actions.save({
@@ -63,6 +65,20 @@ async function save(fields: Record<string, string>) {
 }
 
 describe('/sell/leftovers', () => {
+	it('a repeated saveId posts once', async () => {
+		const fields = { saveId: 'dup-1', [`outcome-${cookie}`]: 'frozen', [`qty-${cookie}`]: '3' };
+		await save(fields).catch(() => {});
+		await save(fields).catch(() => {});
+		expect(stockOf(cookie)).toEqual({ f: 7, z: 3 });
+	});
+
+	it('a missing saveId is refused with a message', async () => {
+		expect(await save({ saveId: '', [`outcome-${cookie}`]: 'frozen' })).toMatchObject({
+			status: 400
+		});
+		expect(stockOf(cookie)).toEqual({ f: 10, z: 0 });
+	});
+
 	it('lists products with fresh stock and carries no costs', async () => {
 		const data = await load({ cookies } as never);
 		expect(data).toMatchObject({ rows: [{ id: cookie, name: 'Cookie', fresh: 10 }], event: null });

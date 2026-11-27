@@ -2,6 +2,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import { formatMoney } from '../../lib/money';
+	import { newId } from '../../lib/new-id';
 	import { discountText, type DiscountValue } from '../../lib/discount-text';
 	import { priceSale, type MathLine } from '../../lib/sale-math';
 	import DiscountSheet from './DiscountSheet.svelte';
@@ -34,16 +35,6 @@
 		  };
 
 	const money = (c: number) => formatMoney(Math.round(c), data.currency, 'en-US');
-
-	/** crypto.randomUUID needs a secure context; a phone on the LAN over http may not have one. */
-	function newId(): string {
-		if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-		const b = crypto.getRandomValues(new Uint8Array(16));
-		b[6] = (b[6] & 0x0f) | 0x40;
-		b[8] = (b[8] & 0x3f) | 0x80;
-		const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-		return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-	}
 
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));

@@ -610,3 +610,12 @@ export const saleLines = sqliteTable(
 	},
 	(t) => [index('sale_lines_sale').on(t.saleId)]
 );
+
+/** Idempotency ledger for multi-row saves made from a device: the same id never applies twice. */
+export const clientSubmissions = sqliteTable('client_submissions', {
+	id: text('id').primaryKey(),
+	kind: text('kind', { enum: ['leftovers'] }).notNull(),
+	/** The JSON result returned to the device, replayed on a repeat. */
+	result: text('result').notNull(),
+	createdAt: integer('created_at').notNull()
+});

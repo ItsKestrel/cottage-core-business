@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { onMount } from 'svelte';
+	import { newId } from '../../../lib/new-id';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -27,12 +28,16 @@
 
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
+	// Kept until a save succeeds, so a retry after a lost connection sends the same id.
+	let saveId = $state(newId());
 	let posting = $state(false);
 	const submit: SubmitFunction = () => {
 		posting = true;
-		return async ({ update }) => {
+		return async ({ update, result }) => {
 			try {
 				await update({ reset: false });
+				// A failed save sends back a message; only a success (a redirect) gets a new id.
+				if (result.type !== 'failure' && result.type !== 'error') saveId = newId();
 			} finally {
 				posting = false;
 			}
@@ -52,6 +57,7 @@
 	<!-- Enter must not save before the page is ready. -->
 	{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
 		></button>{/if}
+	<input type="hidden" name="saveId" value={saveId} />
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
 	{#if data.rows.length === 0}
 		<p>Nothing is left in fresh stock.</p>

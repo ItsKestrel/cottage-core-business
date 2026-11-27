@@ -448,6 +448,7 @@ describe('cascadeCosts: sales', () => {
 		});
 	const toss = (productId: string, qty: number, at: number) =>
 		recordLeftovers(db, {
+			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: at,
 			userId: null,
