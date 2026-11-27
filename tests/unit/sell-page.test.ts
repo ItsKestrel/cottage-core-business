@@ -96,7 +96,9 @@ describe('/sell page', () => {
 		const json = JSON.stringify(data);
 		expect(json).not.toMatch(/cost|margin/i);
 		expect(data).toMatchObject({
-			products: [{ id: cookie, name: 'Cookie', priceCents: 250, fresh: 10, taxable: true }],
+			products: [
+				{ id: cookie, name: 'Cookie', priceCents: 250, fresh: 10, frozen: 0, taxable: true }
+			],
 			events: [{ name: 'Fair' }],
 			event: { name: 'Fair' },
 			todayCount: 0,

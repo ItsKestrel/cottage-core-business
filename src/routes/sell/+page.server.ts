@@ -51,6 +51,8 @@ export const load: PageServerLoad = async ({ cookies, parent }) => {
 				name: p.name,
 				priceCents: p.priceCents,
 				fresh: stock.get(p.id)?.fresh ?? 0,
+				// A count, shown beside Sold out: frozen is kept separately (spec 7.7).
+				frozen: stock.get(p.id)?.frozen ?? 0,
 				taxable: p.taxable
 			})),
 		paymentTypes: listPaymentTypes(db).map((p) => ({ id: p.id, label: p.label, isCash: p.isCash })),

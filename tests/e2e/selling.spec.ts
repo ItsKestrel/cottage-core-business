@@ -298,11 +298,24 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 	const count = page.locator('form[action="?/counted"]');
 	await expect(count.getByLabel('Fresh')).toHaveValue('-1');
 	await expect(count.getByLabel('Frozen')).toHaveValue('0');
-	await count.getByLabel('Fresh').fill('2');
+	await count.getByLabel('Fresh').fill('0');
+	await count.getByLabel('Frozen').fill('2');
 	await count.getByRole('button', { name: 'Counted' }).click();
-	await expect(page.getByText('Fresh 2 · Frozen 0 · Average cost $0.80')).toBeVisible();
+	await expect(page.getByText('Fresh 0 · Frozen 2 · Average cost $0.80')).toBeVisible();
 	await expect(page.getByText('Needs a count')).toHaveCount(0);
-	await expect(page.locator('.history li').first()).toContainText('Counted: +3 fresh');
+	await expect(page.locator('.history li').first()).toContainText('Counted: +1 fresh, +2 frozen');
+
+	// Sold out on the selling screen still shows what is frozen.
+	await page.goto('/sell');
+	await expect(tile(page, 'Sl count tart')).toContainText('Sold out · 2 frozen');
+	await expect(tile(page, 'Sl count tart')).toHaveAccessibleName(
+		'Sl count tart, $5.00, Sold out · 2 frozen'
+	);
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto(`/products/${ids['Sl count tart']}`);
 	await page.getByRole('button', { name: 'Archive' }).click();
 	await expect(page.getByText('Archived')).toBeVisible();
 });

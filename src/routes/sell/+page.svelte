@@ -336,7 +336,12 @@
 	<div class="grid" class:samples data-hydrated={hydrated ? 'true' : undefined}>
 		{#each data.products as p (p.id)}
 			{@const n = inCart.get(p.id) ?? 0}
-			{@const left = p.fresh <= 0 ? 'Sold out' : `${p.fresh} left`}
+			{@const left =
+				p.fresh > 0
+					? `${p.fresh} left`
+					: p.frozen > 0
+						? `Sold out · ${p.frozen} frozen`
+						: 'Sold out'}
 			<button
 				type="button"
 				class="it"
