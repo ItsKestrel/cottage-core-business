@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
-	import { amountNumber, lotAmountText, unitPlural } from '../../../../lib/lot-amount';
+	import { amountNumber, lotAmountText, typedBase, unitPlural } from '../../../../lib/lot-amount';
 	import { packWord } from '../../../../lib/pack-words';
 	import { formatQty } from '../../../../lib/units';
 	import type { PageProps } from './$types';
@@ -44,8 +44,11 @@
 	const takeBase = $derived(
 		Object.fromEntries(
 			data.takes.map((t) => {
-				const n = parseAmount(amounts[t.itemId] ?? '');
-				return [t.itemId, n === null || n < 0 ? null : round9(n * t.shown.factor)];
+				// The scaled amount, or all on hand, typed back as shown is exactly that.
+				const scaled =
+					t.perPackBase !== null && packs !== null ? [round9(t.perPackBase * packs)] : [];
+				const n = typedBase(amounts[t.itemId] ?? '', t.shown, [...scaled, t.beforeBase]);
+				return [t.itemId, n === null || n < 0 ? null : n];
 			})
 		) as Record<string, number | null>
 	);

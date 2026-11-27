@@ -6,8 +6,10 @@ import { recipeOutline, type OutlineLink, type OutlineStage } from '../recipes/o
 import { unitsOf } from '../recipes/links';
 import { DEFAULT_AMOUNT_UNIT } from '../recipes/recipes';
 import { qtyBaseOf } from '../../recipe-cost';
+import { snapBase } from '../../lot-amount';
 import { UNITS, type Dimension, type UnitId } from '../../units';
 import type { LotLocation } from './lots';
+import { shownUnit } from './make-view';
 
 // Shared by planning and saving a Make session: where a session starts, the order its stages
 // run in, and the setup a stored lot takes. No money here.
@@ -119,15 +121,21 @@ export function resolveStart(
 		seen.add(row.id);
 		if (!(isNum(l.qtyBase) && l.qtyBase > 0))
 			throw new ValidationError({ lots: 'Enter how much you are using' });
-		if (l.qtyBase > row.remainingBase + EPSILON)
+		// All of the lot as it's shown (1675 g reads "1.68" kg) is all of it.
+		const qtyBase = useAllShown(db, row, l.qtyBase);
+		if (qtyBase > row.remainingBase + EPSILON)
 			throw new ValidationError({ lots: 'That is more than the lot holds' });
-		return { row, qtyBase: Math.min(l.qtyBase, row.remainingBase) };
+		return { row, qtyBase: Math.min(qtyBase, row.remainingBase) };
 	});
 	const units = picked.reduce((s, p) => s + p.qtyBase / p.row.basePerBatch, 0);
 	const perBatch = node.path.length ? node.path.at(-1)!.batches : 1;
 	if (!(perBatch > 0)) throw new ValidationError({ from: 'Choose a stage to start from' });
 	return { batches: units / perBatch, start: { stageId: from.stageId, lots: picked } };
 }
+
+/** An amount of a lot that reads the same as what the lot holds, as shown, is all of it. */
+export const useAllShown = (db: AppDb, row: LotRow, qtyBase: number): number =>
+	snapBase(qtyBase, shownUnit(db, row.itemId, row.unitLabel), row.remainingBase);
 
 export type StoreSetup = {
 	itemId: string;

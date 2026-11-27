@@ -1,3 +1,4 @@
+import { parseAmount } from './amount';
 import { formatQty, parseUnit } from './units';
 
 // How an amount of a made item reads, shared by the server and Make pages. No money here.
@@ -54,3 +55,22 @@ export type Shown = { label: string; factor: number };
 /** An amount in base units, written in the unit it's shown in: "1.5 kg", "1/2 batch". */
 export const shownText = (base: number, shown: Shown) =>
 	lotAmountText(base / shown.factor, shown.label);
+
+/** The number a base amount reads as in its shown unit: "1.68" for 1675 g shown in kg. */
+const shownNumber = (base: number, shown: Shown) => amountNumber(base / shown.factor, shown.label);
+
+/**
+ * An amount typed in its shown unit, in base units; null when it isn't a number. Text typed back
+ * as one of `exact` reads (rounded) is exactly that amount: "1.68" kg for a 1675 g lot is all
+ * 1675 g, not 1680 (more than it holds), the same rule as a stock count typed back as shown.
+ */
+export function typedBase(text: string, shown: Shown, exact: number[] = []): number | null {
+	const t = text.trim().replace(/\s+/g, ' ');
+	for (const base of exact) if (t === shownNumber(base, shown)) return base;
+	const n = parseAmount(t);
+	return n === null ? null : Math.round(n * shown.factor * 1e9) / 1e9;
+}
+
+/** A base amount that reads the same as `exact` once shown (rounded) is exactly `exact`. */
+export const snapBase = (base: number, shown: Shown, exact: number): number =>
+	shownNumber(base, shown) === shownNumber(exact, shown) ? exact : base;

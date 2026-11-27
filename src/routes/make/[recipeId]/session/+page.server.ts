@@ -24,7 +24,7 @@ import {
 import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
-import { amountNumber, lotAmountText, shownText } from '../../../../lib/lot-amount';
+import { amountNumber, lotAmountText, shownText, typedBase } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
 
 const EPSILON = 1e-9;
@@ -149,6 +149,17 @@ export const load: PageServerLoad = ({ params, url }) => {
 
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 
+/** What the plan expects at a stop, when it can say; a start it can't plan saves to a refusal. */
+function expectedAt(db: AppDb, start: SessionStart, stopStageId: string): number[] {
+	try {
+		const e = planSession(db, start).stops.find((s) => s.stageId === stopStageId)?.expectedBase;
+		return e === null || e === undefined ? [] : [e];
+	} catch (e) {
+		if (e instanceof ValidationError) return [];
+		throw e;
+	}
+}
+
 /** The posted link choices: `{ [lineKey]: { kind: 'use', lots } | { kind: 'make', batches } }`. */
 function linksOf(raw: FormDataEntryValue | null): Record<string, LinkChoice> | null {
 	try {
@@ -167,16 +178,22 @@ export const actions: Actions = {
 		requireRecipe(db, params.recipeId);
 		const fd = await request.formData();
 		const stopStageId = String(fd.get('stop') ?? '');
-		const n = parseAmount(String(fd.get('count') ?? ''));
-		if (n === null) return fail(400, { message: 'Enter how many you made' });
+		const countText = String(fd.get('count') ?? '');
+		if (parseAmount(countText) === null) return fail(400, { message: 'Enter how many you made' });
 		const location = String(fd.get('location') ?? '') as LotLocation;
 		if (!LOCATIONS.includes(location))
 			return fail(400, { message: 'Choose pantry, fridge or freezer' });
 		const links = linksOf(fd.get('links'));
 		if (!links) return fail(400, { message: 'Choose how to get each linked item' });
-		// The count is typed in the unit it's shown in (kg for a dough set up in kg).
+		// The count is typed in the unit it's shown in (kg for a dough set up in kg); the expected
+		// amount typed back as shown (rounded) is exactly what's expected.
 		const setup = storeSetup(db, stopStageId);
-		const factor = setup ? shownUnit(db, setup.itemId, setup.unitLabel).factor : 1;
+		const shown = setup ? shownUnit(db, setup.itemId, setup.unitLabel) : { label: '', factor: 1 };
+		const count = typedBase(
+			countText,
+			shown,
+			expectedAt(db, startOf(params.recipeId, url), stopStageId)
+		)!;
 
 		let result;
 		try {
@@ -185,7 +202,7 @@ export const actions: Actions = {
 			result = saveSession(db, {
 				...startOf(params.recipeId, url),
 				stopStageId,
-				count: n * factor,
+				count,
 				location,
 				separateKits: fd.get('separateKits') === '1',
 				links,

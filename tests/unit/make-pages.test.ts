@@ -396,6 +396,81 @@ describe('Make pages', () => {
 		expect(db.select().from(lots).all()).toHaveLength(1);
 	});
 
+	it('an amount typed back as shown takes the exact amount, not the rounded one', async () => {
+		// 1675 g of dough reads "1.68" kg; 7 bars a batch of 1.5 kg.
+		const id = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Shortbread',
+				yieldCount: '7',
+				stages: [
+					stageDraft({
+						key: 'dough',
+						name: 'Dough',
+						unit: 'mass',
+						amountPerBatch: '1.5',
+						amountUnit: 'kg'
+					}),
+					stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'bar' })
+				],
+				lines: [ingDraft(flour, { amount: '100', stage: 'dough' })]
+			})
+		);
+		const dough = stageId(id, 'Dough');
+		const lotId = saveSession(db, {
+			recipeId: id,
+			from: { kind: 'scratch', batches: 1 },
+			stopStageId: dough,
+			count: 1675,
+			location: 'fridge',
+			links: {},
+			occurredAt: Date.UTC(2026, 10, 22, 12),
+			userId: null
+		}).lotIds[0];
+		const post = async (name: string, fields: Record<string, string>, query = '') => {
+			const fd = new FormData();
+			for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+			const path = name === 'save' ? `/make/${id}/session` : `/make/${id}`;
+			const url = new URL(`http://localhost${path}${query}`);
+			const actions = (name === 'save' ? sessionActions : startActions) as Record<string, Fn>;
+			try {
+				return await actions[name]({
+					params: { recipeId: id },
+					url,
+					request: new Request(url, { method: 'POST', body: fd }),
+					locals: { user: { id: ownerId } },
+					cookies: cookieJar()
+				});
+			} catch (e) {
+				if (!isRedirect(e)) throw e;
+				return null;
+			}
+		};
+		// Counting it back as shown is no change.
+		await post('count', { lot: lotId, amount: '1.68' });
+		expect(getLot(db, lotId)!.remainingBase).toBe(1675);
+
+		// Using "1.68" kg of it is all of it, and the stop's count typed back as shown is exact.
+		const query = `?from=${dough}&lot=${lotId}:1680`;
+		const plan = session(id, query);
+		const bake = plan.stops.find((s: { stageId: string }) => s.stageId === stageId(id, 'Bake'));
+		expect(bake.expectedBase).toBeCloseTo((1675 / 1500) * 7, 9);
+		expect(
+			await post(
+				'save',
+				{ stop: bake.stageId, count: '7.82', location: 'pantry', links: '{}' },
+				query
+			)
+		).toBeNull();
+		expect(getLot(db, lotId)).toMatchObject({ remainingBase: 0, status: 'closed' });
+		const bars = db
+			.select()
+			.from(lots)
+			.all()
+			.find((l) => l.unitLabel === 'bar')!;
+		expect(bars.madeBase).toBe(bake.expectedBase);
+	});
+
 	it('lot actions move, count and toss from the starting screen', async () => {
 		const id = cookies();
 		const lotId = bulkLot(id);

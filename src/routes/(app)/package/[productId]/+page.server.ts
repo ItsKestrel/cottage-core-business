@@ -10,6 +10,7 @@ import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import { shownUnit, timeZoneOf } from '../../../../lib/server/kitchen/make-view';
 import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
+import { typedBase } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
 
 function requireProduct(db: AppDb, id: string) {
@@ -64,14 +65,18 @@ export const actions: Actions = {
 		const packs = parseAmount(String(fd.get('packs') ?? '')) ?? NaN;
 
 		// Each amount is typed in its shown unit (kg for a dough shown in kg); packing takes base.
+		// The scaled amount, or all on hand, typed back as shown (rounded) is exactly that.
 		const takes: Record<string, number> = {};
 		for (const t of contentsOf(db, product.id)) {
 			const field = `take.${t.itemId}`;
 			const text = String(fd.get(field) ?? '').trim();
 			if (text === '') continue;
-			const n = parseAmount(text);
-			if (n === null) return fail(400, { message: `Enter how much ${t.itemName} to take`, field });
-			takes[t.itemId] = round9(n * t.shown.factor);
+			const scaled =
+				t.perPackBase !== null && Number.isInteger(packs) ? [round9(t.perPackBase * packs)] : [];
+			const base = typedBase(text, t.shown, [...scaled, t.beforeBase]);
+			if (base === null)
+				return fail(400, { message: `Enter how much ${t.itemName} to take`, field });
+			takes[t.itemId] = base;
 		}
 
 		let result;

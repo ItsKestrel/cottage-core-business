@@ -12,8 +12,7 @@ import {
 	timeZoneOf
 } from '../../../lib/server/kitchen/make-view';
 import { recipeOutline } from '../../../lib/server/recipes/outline';
-import { parseAmount } from '../../../lib/amount';
-import { shownText } from '../../../lib/lot-amount';
+import { shownText, typedBase } from '../../../lib/lot-amount';
 import type { AppDb } from '../../../lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -119,11 +118,15 @@ export const actions: Actions = {
 		lotAction(request, (lotId, fd, db) => {
 			const lot = getLot(db, lotId);
 			if (!lot) throw new ValidationError({ lot: 'Lot not found' });
-			const n = parseAmount(String(fd.get('amount') ?? ''));
-			if (n === null) throw new ValidationError({ qty: 'Enter how much is left' });
-			const { factor } = shownUnit(db, lot.itemId, lot.unitLabel);
+			// What the lot holds typed back as shown (rounded) is no change.
+			const remainingBase = typedBase(
+				String(fd.get('amount') ?? ''),
+				shownUnit(db, lot.itemId, lot.unitLabel),
+				[lot.remainingBase]
+			);
+			if (remainingBase === null) throw new ValidationError({ qty: 'Enter how much is left' });
 			countLot(db, lotId, {
-				remainingBase: n * factor,
+				remainingBase,
 				occurredAt: Date.now(),
 				userId: locals.user?.id ?? null
 			});

@@ -1,4 +1,6 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { recipes } from '../../src/lib/server/db/schema';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { createItem } from '../../src/lib/server/inventory/items';
@@ -255,6 +257,37 @@ describe('Package pages', () => {
 			data: { message: 'Enter how much Chocolate chip to take' }
 		});
 		expect(listPacks(db)).toHaveLength(1);
+	});
+
+	it('a take typed back as shown is the exact amount', async () => {
+		const shortbread = db.select().from(recipes).where(eq(recipes.name, 'Shortbread')).get()!;
+		saveSession(db, {
+			recipeId: shortbread.id,
+			stopStageId: getRecipe(db, shortbread.id)!.stages[0].id,
+			from: { kind: 'scratch', batches: 1 },
+			count: 1675,
+			location: 'fridge',
+			links: {},
+			occurredAt: T0,
+			userId: null
+		} as SaveInput);
+		const tub = createProduct(db, {
+			name: 'Dough tub',
+			priceCents: 900,
+			taxable: false,
+			forSale: true
+		}).id;
+		// 416.7 g a tub reads "0.42" kg: typed back, no mismatch.
+		saveProductLines(db, tub, [line('content', dough, '416.7', 'g')]);
+		const jar = cookieJar();
+		await pack(tub, { packs: '1', location: 'fresh', [`take.${dough}`]: '0.42' }, jar);
+		const [p] = listPacks(db);
+		expect(p.lines[0].qtyBase).toBeCloseTo(416.7, 9);
+		expect((listLoad as unknown as Fn)({ cookies: jar }).packed.warnings).toEqual([]);
+		// What's left (1258.3 g, "1.26" kg) typed back is all of it, not more than is on hand.
+		const all = await pack(tub, { packs: '3', location: 'fresh', [`take.${dough}`]: '1.26' });
+		expect(all.location).toBe('/package');
+		expect(listPacks(db)[0].lines[0].qtyBase).toBeCloseTo(1258.3, 9);
 	});
 
 	it('pack action backdates a pack to noon of the day chosen', async () => {

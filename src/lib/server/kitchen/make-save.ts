@@ -24,6 +24,7 @@ import {
 	round9,
 	staleWarning,
 	storeSetup,
+	useAllShown,
 	type ResolvedStart,
 	type SessionStart,
 	type StartLot
@@ -237,7 +238,7 @@ function addLink(
 				throw new ValidationError({ [field]: `Pick lots of ${link.itemName}` });
 			if (!(isNum(l.qtyBase) && l.qtyBase > 0))
 				throw new ValidationError({ [field]: 'Enter how much you are using' });
-			addLotUse(ctx, acc, row, l.qtyBase, stage);
+			addLotUse(ctx, acc, row, useAllShown(ctx.t, row, l.qtyBase), stage);
 		}
 		return;
 	}

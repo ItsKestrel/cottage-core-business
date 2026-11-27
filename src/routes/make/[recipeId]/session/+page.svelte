@@ -4,7 +4,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
-	import { amountNumber, shownText, unitPlural } from '../../../../lib/lot-amount';
+	import { amountNumber, shownText, typedBase, unitPlural } from '../../../../lib/lot-amount';
 	import { toast } from '../../../../lib/toast.svelte';
 	import { formatQty } from '../../../../lib/units';
 	import type { PageProps } from './$types';
@@ -61,14 +61,22 @@
 
 	// A linked item: use lots on hand (how much of each), or make it now (how many batches).
 	type ChoiceState = { kind: 'use' | 'make'; amounts: Record<string, string>; batches: string };
-	function defaultChoice(c: Choice): ChoiceState {
+	/** What each lot gives by default, oldest first, until the amount needed is covered. */
+	function defaultTakes(c: Choice): { takes: Record<string, number>; left: number } {
 		let left = c.neededBase;
-		const amounts: Record<string, string> = {};
+		const takes: Record<string, number> = {};
 		for (const lot of c.lots) {
 			const take = Math.max(0, Math.min(left, lot.remainingBase));
-			amounts[lot.id] = take > EPSILON ? lotNumber(take, lot) : '';
+			takes[lot.id] = take;
 			left -= take;
 		}
+		return { takes, left };
+	}
+	function defaultChoice(c: Choice): ChoiceState {
+		const { takes, left } = defaultTakes(c);
+		const amounts: Record<string, string> = {};
+		for (const lot of c.lots)
+			amounts[lot.id] = takes[lot.id] > EPSILON ? lotNumber(takes[lot.id], lot) : '';
 		const link = linksByKey.get(c.lineKey);
 		const batches = Math.max(1, Math.ceil((link?.batches ?? 1) - EPSILON));
 		return {
@@ -143,12 +151,13 @@
 				continue;
 			}
 			const lots = [];
+			const { takes } = defaultTakes(c);
 			for (const lot of c.lots) {
 				const text = (st.amounts[lot.id] ?? '').trim();
 				if (text === '') continue;
-				const n = parseAmount(text);
-				if (n === null) return { bad: c.itemName };
-				const qtyBase = Math.round(n * lot.shown.factor * 1e9) / 1e9;
+				// The default or all of the lot typed back as shown (rounded) is exactly that.
+				const qtyBase = typedBase(text, lot.shown, [takes[lot.id], lot.remainingBase]);
+				if (qtyBase === null) return { bad: c.itemName };
 				if (qtyBase > EPSILON) lots.push({ lotId: lot.id, qtyBase });
 			}
 			links[c.lineKey] = { kind: 'use', lots };

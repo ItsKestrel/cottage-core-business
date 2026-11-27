@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import { parseAmount } from '../../../lib/amount';
-	import { amountNumber, shownText, unitPlural } from '../../../lib/lot-amount';
+	import { amountNumber, shownText, typedBase, unitPlural } from '../../../lib/lot-amount';
 	import { toast } from '../../../lib/toast.svelte';
 	import type { PageProps } from './$types';
 
@@ -81,9 +81,9 @@
 		);
 
 	function useAmount(stageId: string, lot: Lot) {
-		const n = parseAmount(amount);
-		if (n === null || !(n > 0)) return (amountError = 'Enter how much you are using');
-		const qtyBase = Math.round(n * lot.shown.factor * 1e9) / 1e9;
+		// All of the lot typed back as shown (1675 g reads "1.68" kg) is exactly all of it.
+		const qtyBase = typedBase(amount, lot.shown, [lot.remainingBase]);
+		if (qtyBase === null || !(qtyBase > 0)) return (amountError = 'Enter how much you are using');
 		if (qtyBase > lot.remainingBase + EPSILON)
 			return (amountError = `That is more than the lot holds (${shownText(lot.remainingBase, lot.shown)})`);
 		const pick = { lot, qtyBase: Math.min(qtyBase, lot.remainingBase) };
