@@ -9,7 +9,11 @@
 	let { data, form }: PageProps = $props();
 
 	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
+	let offline = $state<'ready' | 'unavailable' | null>(null);
+	onMount(() => {
+		hydrated = true;
+		offline = isSecureContext && 'serviceWorker' in navigator ? 'ready' : 'unavailable';
+	});
 
 	// One post at a time: every button is disabled while one is in flight.
 	let posting = $state(false);
@@ -59,6 +63,15 @@
 
 <p><a class="textlink" href="/settings">Back to Settings</a></p>
 <h1>Payment types</h1>
+
+{#if offline}
+	<p class="dim" data-testid="offline-status">
+		Offline selling:
+		{offline === 'ready'
+			? 'Ready on this device'
+			: 'Not available at this address - it needs HTTPS (see the README).'}
+	</p>
+{/if}
 
 <ul class="list">
 	{#each data.payments as p, i (p.id)}

@@ -49,7 +49,38 @@ Only do this on a trusted home network. Do not use it on the internet.
 
 ## HTTPS with Tailscale
 
-Coming in stage 7.
+Phones only keep selling without signal, and only scan barcodes, over an `https://` address. Tailscale gives the app one for free, and only your own devices can reach it.
+
+1. In the Tailscale admin console (login.tailscale.com), open the DNS page and turn on MagicDNS and HTTPS.
+2. Under Settings, then Keys, make an auth key.
+3. Add these lines to your `.env` file (see `.env.example`), using your own key and your own tailnet name, which is shown on the DNS page:
+
+   ```
+   TS_AUTHKEY=tskey-auth-xxxxxxxxxxxx
+   TS_HOSTNAME=cottage
+   ORIGIN=https://cottage.your-tailnet.ts.net
+   ```
+
+4. Start the app with:
+
+   ```
+   docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
+   ```
+
+   This needs Docker Compose 2.24 or newer.
+
+5. On a phone that has the Tailscale app and is signed in to the same account, open `https://cottage.your-tailnet.ts.net`.
+6. Install it. On iPhone: Share, then Add to Home Screen. On Android: tap the Install app prompt.
+
+**Already run Tailscale on the server?** Skip the extra container. Run `tailscale serve --bg 3000` on the server, set `ORIGIN` in `.env` to the same `https://` name it prints, and start the app the usual way with `docker compose up -d`.
+
+**Helpers' phones** need the Tailscale app too, signed in to your account or with the tailnet shared to them.
+
+### Offline selling
+
+Open Selling mode once while you are online. After that the phone keeps selling without signal, and sends the sales when it is back online. If a phone is lost before its sales were sent, those sales are lost with it. On iPhone, the installed app and Safari keep separate copies, so sell from the one you installed.
+
+Settings, then Selling, shows whether a device is ready.
 
 ## Barcode scanning
 
