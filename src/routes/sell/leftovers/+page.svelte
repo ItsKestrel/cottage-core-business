@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { newId } from '../../../lib/new-id';
+	import { freshAfterPending, waitingSalesText } from '../../../lib/offline/estimate';
+	import { onSynced, seller } from '../../../lib/offline/seller.svelte';
 	import { currentEvent, loadPick } from '../event.svelte';
 	import { sellFlash } from '../flash.svelte';
 	import type { PageProps } from './$types';
@@ -17,13 +19,19 @@
 	];
 	const REASONS = ['Spoiled', 'Damaged', 'Expired', 'Other'];
 
+	// The server's counts less what this device's sales still waiting to sync take.
+	const rows = $derived(freshAfterPending(data.rows, seller.entries));
+	const waiting = $derived(waitingSalesText(seller.entries));
+
 	// Per product: how many (all by default), what happens to them, and why when tossed.
 	let qty = $state<Record<string, string>>({});
 	let outcome = $state<Record<string, string>>({});
 	let reason = $state<Record<string, string>>({});
+	/** Rows whose Qty was typed in. Until then it follows the count as the queue loads and syncs. */
+	const typed = new Set<string>();
 	$effect.pre(() => {
-		for (const r of data.rows) {
-			qty[r.id] ??= String(r.fresh);
+		for (const r of rows) {
+			if (!typed.has(r.id)) qty[r.id] = String(r.fresh);
 			outcome[r.id] ??= 'stock';
 			reason[r.id] ??= 'Spoiled';
 		}
@@ -33,6 +41,8 @@
 	onMount(() => {
 		hydrated = true;
 		loadPick();
+		// Sales that just synced are in the server's counts once it reloads.
+		return onSynced(() => void invalidateAll());
 	});
 	// Which event these leftovers belong to: this device's pick, sent with the form.
 	const event = $derived(
@@ -77,11 +87,12 @@
 	<input type="hidden" name="saveId" value={saveId} />
 	<input type="hidden" name="eventId" value={event?.id ?? ''} />
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
-	{#if data.rows.length === 0}
+	{#if waiting}<p class="warning">{waiting}</p>{/if}
+	{#if rows.length === 0}
 		<p>Nothing is left in fresh stock.</p>
 	{/if}
 	<ul class="rows">
-		{#each data.rows as r (r.id)}
+		{#each rows as r (r.id)}
 			<li>
 				<div class="head">
 					<b>{r.name}</b>
@@ -93,6 +104,7 @@
 						<input
 							name="qty-{r.id}"
 							bind:value={qty[r.id]}
+							oninput={() => typed.add(r.id)}
 							type="number"
 							inputmode="numeric"
 							min="0"

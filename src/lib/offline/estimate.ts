@@ -34,3 +34,21 @@ export function pendingSalesOn(entries: QueueEntry[], timeZone: string, ymd: str
 	}
 	return Math.max(0, n);
 }
+
+/** End of day's rows less what the device's pending sales and giveaways take. Never below 0. */
+export function freshAfterPending<R extends { id: string; fresh: number }>(
+	rows: R[],
+	entries: QueueEntry[]
+): R[] {
+	const taken = pendingTaken(entries);
+	return rows.map((r) => ({ ...r, fresh: Math.max(0, r.fresh - (taken.get(r.id) ?? 0)) }));
+}
+
+/** "2 sales still waiting to sync", over pending sales a pending undo hasn't cancelled. */
+export function waitingSalesText(entries: QueueEntry[]): string | null {
+	const pending = entries.filter((e) => e.state === 'pending').map((e) => e.op);
+	const undone = new Set(pending.flatMap((op) => (op.kind === 'undo' ? [op.saleId] : [])));
+	const n = pending.filter((op) => op.kind === 'sale' && !undone.has(op.id)).length;
+	if (n === 0) return null;
+	return `${n} ${n === 1 ? 'sale' : 'sales'} still waiting to sync`;
+}
