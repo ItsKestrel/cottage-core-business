@@ -140,4 +140,15 @@ describe('seller', () => {
 		expect(f.posted).toEqual([]);
 		expect(await store.all()).toEqual([]);
 	});
+
+	it('discardEntry removes only a rejected entry', async () => {
+		vi.stubGlobal('window', {});
+		vi.stubGlobal('indexedDB', {});
+		const { m, store } = await load();
+		await store.put(pendingEntry('p'));
+		await store.put({ ...pendingEntry('r', 2), state: 'rejected', message: 'why' });
+		await m.discardEntry('p');
+		await m.discardEntry('r');
+		expect((await store.all()).map((e) => e.id)).toEqual(['p']);
+	});
 });

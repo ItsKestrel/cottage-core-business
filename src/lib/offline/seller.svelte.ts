@@ -129,7 +129,10 @@ export async function retryEntry(id: string): Promise<void> {
 	void runSync();
 }
 
+/** Only a rejected entry: the selling screen counts a pending entry that vanishes as synced. */
 export async function discardEntry(id: string): Promise<void> {
+	const entry = (await getStore().all()).find((e) => e.id === id);
+	if (entry?.state !== 'rejected') return;
 	await getStore().delete(id);
 	await refresh();
 }
