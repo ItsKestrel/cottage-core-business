@@ -40,8 +40,8 @@ export type SaleRow = typeof sales.$inferSelect;
 export type SaleLineRow = typeof saleLines.$inferSelect;
 export type SaleDetail = SaleRow & { lines: SaleLineRow[] };
 
-const QTY_ERROR = 'Quantity must be a whole number of 1 or more';
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+export const QTY_ERROR = 'Quantity must be a whole number of 1 or more';
+export const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 function checkDiscount(d: Discount | null | undefined): void {
 	if (!d) return;
@@ -55,7 +55,7 @@ function checkDiscount(d: Discount | null | undefined): void {
 const discountCols = (d: Discount | null) =>
 	d ? { kind: d.kind, value: d.kind === 'percent' ? d.bps : d.cents } : { kind: null, value: null };
 
-function checkEvent(db: AppDb, eventId: string | null): void {
+export function checkEvent(db: AppDb, eventId: string | null): void {
 	if (eventId === null) return;
 	if (!db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
 		throw new ValidationError({ event: 'Event not found' });
@@ -229,6 +229,57 @@ function flagIfShort(db: AppDb, productId: string, at: number): void {
 		db.update(products).set({ needsCountAt: at }).where(eq(products.id, productId)).run();
 }
 
+export type ProductWriteOffInput = {
+	id: string;
+	kind: 'tossed' | 'given_away';
+	productId: string;
+	qty: number;
+	eventId: string | null;
+	reason: string;
+	occurredAt: number;
+	userId: string | null;
+	/** Leftovers take from fresh only; by default fresh first, then frozen. */
+	freshOnly?: boolean;
+};
+
+/** A product write-off at cost (regular price kept as retail value) and its stock row. Runs inside the caller's transaction. */
+export function insertProductWriteOff(db: AppDb, input: ProductWriteOffInput): void {
+	const p = db
+		.select({ price: products.priceCents })
+		.from(products)
+		.where(eq(products.id, input.productId))
+		.get();
+	if (!p) throw new ValidationError({ product: 'Product not found' });
+	const avg = productAvgAt(db, input.productId, input.occurredAt);
+	db.insert(writeOffs)
+		.values({
+			id: input.id,
+			kind: input.kind,
+			subject: 'product',
+			productId: input.productId,
+			qty: input.qty,
+			costCents: input.qty * avg,
+			retailCents: input.qty * p.price,
+			eventId: input.eventId,
+			reason: input.reason,
+			occurredAt: input.occurredAt,
+			createdAt: Date.now(),
+			createdBy: input.userId
+		})
+		.run();
+	recordWriteOffStock(db, {
+		productId: input.productId,
+		writeOffId: input.id,
+		...(input.freshOnly
+			? { freshDelta: -input.qty, frozenDelta: 0 }
+			: takeStock(db, input.productId, input.qty)),
+		unitCostCents: avg > 0 ? avg : null,
+		occurredAt: input.occurredAt,
+		userId: input.userId
+	});
+	flagIfShort(db, input.productId, input.occurredAt);
+}
+
 export type GiveawayInput = {
 	/** Client-generated; write-offs are stored as `<id>:<n>`, n from 1. */
 	id: string;
@@ -261,39 +312,17 @@ export function recordGiveaway(db: AppDb, input: GiveawayInput): string[] {
 		checkEvent(t, input.eventId);
 
 		return input.lines.map((l, i) => {
-			const p = t
-				.select({ price: products.priceCents })
-				.from(products)
-				.where(eq(products.id, l.productId))
-				.get();
-			if (!p) throw new ValidationError({ product: 'Product not found' });
-			const avg = productAvgAt(t, l.productId, input.occurredAt);
 			const id = idFor(i + 1);
-			t.insert(writeOffs)
-				.values({
-					id,
-					kind: 'given_away',
-					subject: 'product',
-					productId: l.productId,
-					qty: l.qty,
-					costCents: l.qty * avg,
-					retailCents: l.qty * p.price,
-					eventId: input.eventId,
-					reason: 'Sample',
-					occurredAt: input.occurredAt,
-					createdAt: Date.now(),
-					createdBy: input.userId
-				})
-				.run();
-			recordWriteOffStock(t, {
+			insertProductWriteOff(t, {
+				id,
+				kind: 'given_away',
 				productId: l.productId,
-				writeOffId: id,
-				...takeStock(t, l.productId, l.qty),
-				unitCostCents: avg > 0 ? avg : null,
+				qty: l.qty,
+				eventId: input.eventId,
+				reason: 'Sample',
 				occurredAt: input.occurredAt,
 				userId: input.userId
 			});
-			flagIfShort(t, l.productId, input.occurredAt);
 			return id;
 		});
 	});
