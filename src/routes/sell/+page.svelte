@@ -6,6 +6,8 @@
 	import { discountText, type DiscountValue } from '../../lib/discount-text';
 	import { priceSale, type MathLine } from '../../lib/sale-math';
 	import DiscountSheet from './DiscountSheet.svelte';
+	import { currentEvent, loadPick } from './event.svelte';
+	import { sellFlash } from './flash.svelte';
 	import { sellMode } from './mode.svelte';
 	import CashSheet from './CashSheet.svelte';
 	import OtherSheet from './OtherSheet.svelte';
@@ -37,7 +39,14 @@
 	const money = (c: number) => formatMoney(Math.round(c), data.currency, 'en-US');
 
 	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
+	onMount(() => {
+		hydrated = true;
+		loadPick();
+	});
+	// The event and tax come from this device's pick; cached data from another day has none.
+	const ev = $derived(currentEvent(data));
+	const event = $derived(ev.event);
+	const tax = $derived(event?.tax ?? data.defaultTax);
 
 	let lines = $state<Line[]>([]);
 	let lineSeq = 0;
@@ -54,7 +63,7 @@
 	$effect(() => {
 		if (lines.length === 0) saleDiscount = null;
 	});
-	const priced = $derived(priceSale(mathLines, saleDiscount, data.tax));
+	const priced = $derived(priceSale(mathLines, saleDiscount, tax));
 	const samples = $derived(sellMode.samples);
 	// Leaving the screen leaves Samples mode, so it is never still on at the next sale.
 	$effect(() => () => (sellMode.samples = false));
@@ -84,9 +93,9 @@
 			: null
 	);
 	const taxText = $derived(
-		data.tax.mode === 'added'
+		tax.mode === 'added'
 			? `Tax ${money(priced.taxCents)}`
-			: data.tax.mode === 'included'
+			: tax.mode === 'included'
 				? `Includes ${money(priced.taxCents)} tax`
 				: null
 	);
@@ -160,7 +169,7 @@
 		sent = new Map(lines.map((l) => [l.key, l.kind === 'product' ? l.qty : 1]));
 		giveBody = {
 			id: giveId,
-			eventId: data.event?.id ?? null,
+			eventId: event?.id ?? null,
 			lines: products.map((l) => ({ productId: l.productId, qty: l.qty }))
 		};
 		giveForm?.requestSubmit();
@@ -206,7 +215,7 @@
 		sent = new Map(lines.map((l) => [l.key, l.kind === 'product' ? l.qty : 1]));
 		body = {
 			id: saleId,
-			eventId: data.event?.id ?? null,
+			eventId: event?.id ?? null,
 			paymentTypeId: p.id,
 			cashReceivedCents,
 			saleDiscount,
@@ -311,7 +320,11 @@
 
 	// A note from another /sell page, such as Saved leftovers.
 	$effect(() => {
-		if (data.flash) show({ text: data.flash, tone: 'info' });
+		const text = sellFlash.text;
+		if (text) {
+			sellFlash.text = null;
+			show({ text, tone: 'info' });
+		}
 	});
 
 	let sideHeight = $state(0);
@@ -461,7 +474,7 @@
 
 {#if otherOpen}
 	<OtherSheet
-		taxOn={data.tax.mode !== 'off'}
+		taxOn={tax.mode !== 'off'}
 		onclose={() => (otherOpen = false)}
 		onadd={(o) => {
 			lines.push({ key: `l${++lineSeq}`, kind: 'other', discount: null, ...o });

@@ -4,9 +4,7 @@ import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/sessi
 import { getDb } from '../../lib/server/db';
 import { formatMoney } from '../../lib/money';
 import { ValidationError } from '../../lib/server/errors';
-import { taxFor } from '../../lib/server/events/events';
-import { EVENT_COOKIE, eventChoice, setEventCookie } from '../../lib/server/selling/event-choice';
-import { FLASH_COOKIE } from './flash';
+import { taxFor, todayEvents } from '../../lib/server/events/events';
 import { undoGiveaway } from '../../lib/server/selling/leftovers';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
@@ -28,18 +26,15 @@ import type { Actions, PageServerLoad } from './$types';
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the
  * loader's JSON is checked against /cost|margin/i.
  */
-export const load: PageServerLoad = async ({ cookies, parent }) => {
-	// After the layout: when it sends a data request on to /sell/enter (a preload, say), the
-	// flash below must not be used up by a response nobody sees.
+export const load: PageServerLoad = async ({ parent, depends }) => {
 	await parent();
+	// The device refreshes this after a sync, so prices and stock follow the server.
+	depends('app:sell');
 	const db = getDb();
 	const now = Date.now();
 	const s = getSettings(db);
 	const stock = stockByProduct(db);
-	const { events, event, needsChoice } = eventChoice(db, cookies.get(EVENT_COOKIE), now);
-	// A note left by another /sell page (Saved leftovers), shown once as a toast.
-	const flash = cookies.get(FLASH_COOKIE) ?? null;
-	if (flash !== null) cookies.delete(FLASH_COOKIE, { path: '/sell' });
+	const { events, today, timezone } = todayEvents(db, now);
 	return {
 		currency: s?.currency ?? 'USD',
 		products: listProducts(db)
@@ -60,11 +55,10 @@ export const load: PageServerLoad = async ({ cookies, parent }) => {
 			kind: d.kind,
 			value: d.value
 		})),
-		tax: taxFor(db, event?.id ?? null),
+		defaultTax: taxFor(db, null),
 		events,
-		event,
-		needsChoice,
-		flash,
+		today,
+		timezone,
 		todayCount: todaySummary(db, now).count
 	};
 };
@@ -189,19 +183,6 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return fail(400, { sellMessage: firstMessage(e) });
 			throw e;
 		}
-	},
-
-	/** Keeps the event choice for the rest of the business day. */
-	chooseEvent: async ({ request, locals, cookies, url }) => {
-		if (!locals.session || !locals.user) redirect(303, '/login');
-		const id = (await request.formData()).get('eventId');
-		const db = getDb();
-		const now = Date.now();
-		const { events } = eventChoice(db, undefined, now);
-		if (typeof id !== 'string' || (id !== 'none' && !events.some((e) => e.id === id)))
-			return fail(400, { sellMessage: 'That event is not on today' });
-		setEventCookie(cookies, url, id, getSettings(db)?.timezone ?? 'UTC', now);
-		return { chosen: id };
 	},
 
 	/** Undo right after a giveaway: its write-offs are voided with the reason `Undone`. */

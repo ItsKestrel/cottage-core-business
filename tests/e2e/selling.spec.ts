@@ -362,3 +362,57 @@ test('hovering Checkout or New sale does not enter Selling mode; a click does', 
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/products$/);
 });
+
+test('with two events today the chooser asks, and the sale is tagged with the one picked', async ({
+	page
+}) => {
+	const urls: string[] = [];
+	try {
+		await signIn(page);
+		for (const name of ['Sl Morning market', 'Sl Evening fair']) {
+			await page.goto('/events/new');
+			await expect(page.getByLabel('Date')).not.toHaveValue('');
+			await page.getByLabel('Name').fill(name);
+			await page.getByRole('button', { name: 'Save event' }).click();
+			await expect(page).toHaveURL(/\/events$/);
+			const link = page.getByRole('link', { name: new RegExp(name) });
+			urls.push(new URL((await link.getAttribute('href'))!, page.url()).pathname);
+		}
+		await page.goto('/sell');
+		await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+		const sheet = page.getByRole('dialog', { name: 'Which event?' });
+		await expect(sheet).toBeVisible();
+		await sheet.getByRole('button', { name: 'Sl Evening fair' }).click();
+		await expect(sheet).toBeHidden();
+		await expect(page.getByRole('banner')).toContainText('Sl Evening fair');
+		// The pick is kept on the device: a reload does not ask again.
+		await page.reload();
+		await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+		await expect(page.getByRole('banner')).toContainText('Sl Evening fair');
+		await expect(sheet).toBeHidden();
+
+		await tile(page, 'Sl scone').click();
+		await pay(page, 'Card').click();
+		await expect(saleToast(page)).toContainText('Sold 1 Sl scone');
+		// Leave Selling mode (its pages are all that opens inside it), then read the sale back.
+		await page.goto('/sell/exit');
+		await page.getByLabel('PIN').fill('1234');
+		await page.getByRole('button', { name: 'Leave' }).click();
+		await expect(page).not.toHaveURL(/\/sell/);
+		await page.goto('/sales');
+		await expect(
+			page.locator('a.card').filter({ hasText: 'Sl Evening fair' }).first()
+		).toContainText('Sl scone');
+	} finally {
+		// Archive both, even if the test failed, so later specs are not tagged with them.
+		for (const url of urls) {
+			try {
+				await page.goto(url);
+				await page.getByRole('button', { name: 'Archive event' }).click();
+				await expect(page).toHaveURL(/\/events$/);
+			} catch (e) {
+				console.error('cleanup: archiving an event failed', e);
+			}
+		}
+	}
+});

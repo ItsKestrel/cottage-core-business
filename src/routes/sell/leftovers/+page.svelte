@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { newId } from '../../../lib/new-id';
+	import { currentEvent, loadPick } from '../event.svelte';
+	import { sellFlash } from '../flash.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -27,7 +30,18 @@
 	});
 
 	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
+	onMount(() => {
+		hydrated = true;
+		loadPick();
+	});
+	// Which event these leftovers belong to: this device's pick, sent with the form.
+	const event = $derived(
+		currentEvent({
+			events: data.events.map((e) => ({ ...e, tax: { mode: 'off' as const, rateBps: 0 } })),
+			today: data.today,
+			timezone: data.timezone
+		}).event
+	);
 	// Kept until a save succeeds, so a retry after a lost connection sends the same id.
 	let saveId = $state(newId());
 	let posting = $state(false);
@@ -36,8 +50,12 @@
 		return async ({ update, result }) => {
 			try {
 				await update({ reset: false });
-				// A failed save sends back a message; only a success (a redirect) gets a new id.
-				if (result.type !== 'failure' && result.type !== 'error') saveId = newId();
+				// A failed save sends back a message; only a success gets a new id.
+				if (result.type === 'success') {
+					saveId = newId();
+					sellFlash.text = 'Saved leftovers';
+					await goto('/sell');
+				}
 			} finally {
 				posting = false;
 			}
@@ -49,8 +67,7 @@
 
 <h1>End of day</h1>
 <p class="dim">
-	What happens to what is left{data.event ? ` from ${data.event.name}` : ''}? Back to stock changes
-	nothing.
+	What happens to what is left{event ? ` from ${event.name}` : ''}? Back to stock changes nothing.
 </p>
 
 <form method="post" action="?/save" use:enhance={submit}>
@@ -58,6 +75,7 @@
 	{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
 		></button>{/if}
 	<input type="hidden" name="saveId" value={saveId} />
+	<input type="hidden" name="eventId" value={event?.id ?? ''} />
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
 	{#if data.rows.length === 0}
 		<p>Nothing is left in fresh stock.</p>

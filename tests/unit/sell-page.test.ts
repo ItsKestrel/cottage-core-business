@@ -26,7 +26,6 @@ const fresh = (id: string) =>
 	(raw().prepare('select fresh_qty f from products where id = ?').get(id) as { f: number }).f;
 
 beforeEach(async () => {
-	sets.length = 0;
 	db = openDb(':memory:');
 	ownerId = (
 		await createOwner(db, {
@@ -51,13 +50,13 @@ beforeEach(async () => {
 	card = listPaymentTypes(db).find((p) => p.label === 'Card')!.id;
 });
 
-const sets: unknown[][] = [];
 const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling: true } });
 /** The page load waits on its layout; here the layout has nothing to say. */
-const load = (event: object) => pageLoad({ parent: async () => ({}), ...event } as never);
+const load = (event: object) =>
+	pageLoad({ parent: async () => ({}), depends: () => {}, ...event } as never);
 
 async function post(
-	name: 'sell' | 'undo' | 'giveaway' | 'undoGiveaway' | 'chooseEvent',
+	name: 'sell' | 'undo' | 'giveaway' | 'undoGiveaway',
 	fields: Record<string, string | string[]>
 ) {
 	const fd = new FormData();
@@ -68,7 +67,7 @@ async function post(
 		request: new Request(url, { method: 'POST', body: fd }),
 		url,
 		locals: locals(),
-		cookies: { get: () => undefined, set: (...a: unknown[]) => sets.push(a), delete: () => {} }
+		cookies: { get: () => undefined, set: () => {}, delete: () => {} }
 	} as never)) as Record<string, unknown> & { status?: number; data?: Record<string, unknown> };
 }
 
@@ -99,11 +98,15 @@ describe('/sell page', () => {
 			products: [
 				{ id: cookie, name: 'Cookie', priceCents: 250, fresh: 10, frozen: 0, taxable: true }
 			],
-			events: [{ name: 'Fair' }],
-			event: { name: 'Fair' },
+			events: [{ name: 'Fair', tax: { mode: 'off' } }],
+			today: todayYmd('UTC', new Date()),
+			timezone: 'UTC',
 			todayCount: 0,
-			tax: { mode: 'off' }
+			defaultTax: { mode: 'off' }
 		});
+		expect(data).not.toHaveProperty('event');
+		expect(data).not.toHaveProperty('needsChoice');
+		expect(data).not.toHaveProperty('flash');
 		expect((data as { paymentTypes: unknown[] }).paymentTypes.length).toBeGreaterThan(0);
 		expect((data as { savedDiscounts: unknown[] }).savedDiscounts).toHaveLength(1);
 	});
@@ -246,36 +249,11 @@ describe('/sell page', () => {
 		expect(fresh(cookie)).toBe(9);
 	});
 
-	it('two events today and no cookie asks which event', async () => {
+	it("lists each of today's events with its own tax", async () => {
 		const date = todayYmd('UTC', new Date());
-		const a = createEvent(db, { name: 'Morning market', date, boothFeeCents: 0 });
+		createEvent(db, { name: 'Morning market', date, boothFeeCents: 0 });
 		createEvent(db, { name: 'Evening fair', date, boothFeeCents: 0 });
-		const ask = (await load({ locals: locals(), cookies: { get: () => undefined } } as never)) as {
-			needsChoice: boolean;
-			event: unknown;
-			events: unknown[];
-		};
-		expect(ask).toMatchObject({ needsChoice: true, event: null });
-		expect(ask.events).toHaveLength(2);
-
-		const picked = (await load({
-			locals: locals(),
-			cookies: { get: (n: string) => (n === 'sell-event' ? a.id : undefined) }
-		} as never)) as { needsChoice: boolean; event: { name: string } };
-		expect(picked).toMatchObject({ needsChoice: false, event: { name: 'Morning market' } });
-		const none = (await load({
-			locals: locals(),
-			cookies: { get: (n: string) => (n === 'sell-event' ? 'none' : undefined) }
-		} as never)) as { needsChoice: boolean; event: unknown };
-		expect(none).toMatchObject({ needsChoice: false, event: null });
-
-		const r = await post('chooseEvent', { eventId: a.id });
-		expect(r).toMatchObject({ chosen: a.id });
-		expect(sets[0]).toMatchObject([
-			'sell-event',
-			a.id,
-			{ httpOnly: true, path: '/sell', expires: expect.any(Date) }
-		]);
-		expect(await post('chooseEvent', { eventId: 'bogus' })).toMatchObject({ status: 400 });
+		const data = (await load({ locals: locals() } as never)) as { events: { name: string }[] };
+		expect(data.events.map((e) => e.name).sort()).toEqual(['Evening fair', 'Morning market']);
 	});
 });

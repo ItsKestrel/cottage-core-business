@@ -114,3 +114,14 @@ export function taxFor(db: AppDb, eventId: string | null): TaxSetup {
 	const rate = eventId ? getEvent(db, eventId)?.taxRateBps : null;
 	return { mode, rateBps: rate ?? s?.taxRateBps ?? 0 };
 }
+
+/** Today's events with the tax each one sells at, for the device to choose from. */
+export function todayEvents(db: AppDb, now: number) {
+	const tz = getSettings(db)?.timezone ?? 'UTC';
+	const today = todayYmd(tz, new Date(now));
+	return {
+		today,
+		timezone: tz,
+		events: eventsOn(db, today).map((e) => ({ id: e.id, name: e.name, tax: taxFor(db, e.id) }))
+	};
+}

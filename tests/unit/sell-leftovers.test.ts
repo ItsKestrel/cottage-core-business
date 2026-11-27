@@ -3,6 +3,8 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner, getUser } from '../../src/lib/server/users';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand } from '../../src/lib/server/products/stock';
+import { createEvent } from '../../src/lib/server/events/events';
+import { todayYmd } from '../../src/lib/dates';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -81,31 +83,51 @@ describe('/sell/leftovers', () => {
 
 	it('lists products with fresh stock and carries no costs', async () => {
 		const data = await load({ cookies } as never);
-		expect(data).toMatchObject({ rows: [{ id: cookie, name: 'Cookie', fresh: 10 }], event: null });
+		expect(data).toMatchObject({
+			rows: [{ id: cookie, name: 'Cookie', fresh: 10 }],
+			events: [],
+			today: todayYmd('UTC', new Date())
+		});
 		expect(JSON.stringify(data)).not.toMatch(/cost|margin/i);
 		expect(JSON.stringify(data)).not.toContain(empty);
 	});
 
-	it('freezes and tosses, then returns to /sell with a flash', async () => {
-		let thrown: { status: number; location: string } | undefined;
-		try {
-			await save({
-				[`outcome-${cookie}`]: 'tossed',
-				[`qty-${cookie}`]: '1',
-				[`reason-${cookie}`]: 'Spoiled'
-			});
-		} catch (e) {
-			thrown = e as typeof thrown;
-		}
-		expect(thrown).toMatchObject({ status: 303, location: '/sell' });
+	it('a saved End of day returns saved: true and sets no cookie', async () => {
+		const r = await save({
+			[`outcome-${cookie}`]: 'tossed',
+			[`qty-${cookie}`]: '1',
+			[`reason-${cookie}`]: 'Spoiled'
+		});
+		expect(r).toEqual({ saved: true });
 		expect(stockOf(cookie)).toEqual({ f: 9, z: 0 });
-		expect(cookies.set).toHaveBeenCalledWith('sell-flash', 'Saved leftovers', expect.anything());
-		try {
-			await save({ [`outcome-${cookie}`]: 'frozen', [`qty-${cookie}`]: '3' });
-		} catch {
-			/* redirect */
-		}
+		expect(cookies.set).not.toHaveBeenCalled();
+		await save({ [`outcome-${cookie}`]: 'frozen', [`qty-${cookie}`]: '3' });
 		expect(stockOf(cookie)).toEqual({ f: 6, z: 3 });
+	});
+
+	it('an eventId not on today is refused', async () => {
+		const r = await save({
+			eventId: 'bogus',
+			[`outcome-${cookie}`]: 'frozen',
+			[`qty-${cookie}`]: '1'
+		});
+		expect(r).toMatchObject({ status: 400, data: { message: 'That event is not on today' } });
+		expect(stockOf(cookie)).toEqual({ f: 10, z: 0 });
+	});
+
+	it("one of today's events is accepted and tags the leftovers", async () => {
+		const ev = createEvent(db, {
+			name: 'Fair',
+			date: todayYmd('UTC', new Date()),
+			boothFeeCents: 0
+		});
+		const r = await save({
+			eventId: ev.id,
+			[`outcome-${cookie}`]: 'frozen',
+			[`qty-${cookie}`]: '1'
+		});
+		expect(r).toEqual({ saved: true });
+		expect(stockOf(cookie)).toEqual({ f: 9, z: 1 });
 	});
 
 	it('back to stock writes nothing, and a bad qty is refused with a message', async () => {

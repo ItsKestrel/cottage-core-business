@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import type { TodayEvent } from '../../lib/event-pick';
+	import { choose, currentEvent, loadPick } from './event.svelte';
 	import { sellMode } from './mode.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -11,14 +13,17 @@
 	const screen = $derived(
 		page.route.id === '/sell'
 			? (page.data as {
-					event?: { id: string; name: string } | null;
-					events?: { id: string; name: string }[];
-					needsChoice?: boolean;
+					events: TodayEvent[];
+					today: string;
+					timezone: string;
 					todayCount?: number;
 				})
 			: null
 	);
-	const count = $derived(screen?.todayCount ?? 0);
+	onMount(loadPick);
+	// The event comes from this device's pick, so it works with no signal.
+	const ev = $derived(screen ? currentEvent(screen) : null);
+	const count = $derived(ev?.stale ? 0 : (screen?.todayCount ?? 0));
 
 	// Today's total, after an owner's PIN: shown for 60 s, or until the count changes (a sale
 	// or an Undo), and never kept anywhere.
@@ -33,21 +38,12 @@
 
 	// Which event: asked on the first visit when two or more are on today, and from the event name.
 	let chooserOpen = $state(false);
-	let choosing = $state(false);
-	const showChooser = $derived(!!screen && (chooserOpen || !!screen.needsChoice));
-	const choose: SubmitFunction = () => {
-		choosing = true;
-		return async ({ result, update }) => {
-			try {
-				if (result.type === 'success') {
-					chooserOpen = false;
-					await update({ reset: false });
-				} else await applyAction(result);
-			} finally {
-				choosing = false;
-			}
-		};
-	};
+	const showChooser = $derived(!!screen && (chooserOpen || !!ev?.needsChoice));
+	function pick(id: string) {
+		if (!screen) return;
+		choose(id, screen.today);
+		chooserOpen = false;
+	}
 
 	let pinOpen = $state(false);
 	let pin = $state('');
@@ -85,14 +81,14 @@
 	};
 </script>
 
-<!-- No link preloading in Selling mode: a preload of /sell would use up its one-time flash. -->
+<!-- No link preloading in Selling mode: a hover must never reach the server's enter step. -->
 <div class="sell" class:fit={page.route.id === '/sell'} data-sveltekit-preload-data="off">
 	<header class="bar">
 		<strong class="title">Selling</strong>
 		{#if screen}
-			{#if screen.events?.length}
+			{#if ev?.events.length}
 				<button type="button" class="pill" onclick={() => (chooserOpen = true)}>
-					{screen.event?.name ?? 'No event'}
+					{ev.event?.name ?? 'No event'}
 				</button>
 			{:else}
 				<span class="pill">No event</span>
@@ -139,20 +135,18 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
 		class="sheet-wrap"
-		onclick={(e) => e.target === e.currentTarget && !screen?.needsChoice && (chooserOpen = false)}
-		onkeydown={(e) => e.key === 'Escape' && !screen?.needsChoice && (chooserOpen = false)}
+		onclick={(e) => e.target === e.currentTarget && !ev?.needsChoice && (chooserOpen = false)}
+		onkeydown={(e) => e.key === 'Escape' && !ev?.needsChoice && (chooserOpen = false)}
 	>
 		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="event-h">
 			<h2 id="event-h">Which event?</h2>
-			<form method="post" action="/sell?/chooseEvent" use:enhance={choose} class="choices">
-				{#each screen?.events ?? [] as e (e.id)}
-					<button type="submit" name="eventId" value={e.id} disabled={choosing}>{e.name}</button>
+			<div class="choices">
+				{#each ev?.events ?? [] as e (e.id)}
+					<button type="button" onclick={() => pick(e.id)}>{e.name}</button>
 				{/each}
-				<button type="submit" name="eventId" value="none" class="plain" disabled={choosing}>
-					No event
-				</button>
-			</form>
-			{#if !screen?.needsChoice}
+				<button type="button" class="plain" onclick={() => pick('none')}>No event</button>
+			</div>
+			{#if !ev?.needsChoice}
 				<div class="acts">
 					<button type="button" class="plain" onclick={() => (chooserOpen = false)}>Cancel</button>
 				</div>

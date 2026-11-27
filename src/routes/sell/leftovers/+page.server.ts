@@ -1,27 +1,28 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { setFlashCookie } from '../../../lib/server/auth/cookies';
 import { getDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
 import { listProducts } from '../../../lib/server/products/products';
 import { stockByProduct } from '../../../lib/server/products/stock';
-import { eventChoice, EVENT_COOKIE } from '../../../lib/server/selling/event-choice';
+import { todayEvents } from '../../../lib/server/events/events';
 import {
 	recordLeftovers,
 	type LeftoverOutcome,
 	type LeftoversInput
 } from '../../../lib/server/selling/leftovers';
-import { FLASH_COOKIE } from '../flash';
 import type { Actions, PageServerLoad } from './$types';
 
 const OUTCOMES: LeftoverOutcome[] = ['stock', 'frozen', 'given_away', 'tossed'];
 
 /** End of day: the products with fresh stock left. No costs here, like the selling screen. */
-export const load: PageServerLoad = ({ cookies }) => {
+export const load: PageServerLoad = () => {
 	const db = getDb();
 	const stock = stockByProduct(db);
-	const { event } = eventChoice(db, cookies.get(EVENT_COOKIE), Date.now());
+	// The page picks the event on the device, from these.
+	const { events, today, timezone } = todayEvents(db, Date.now());
 	return {
-		event,
+		events: events.map((e) => ({ id: e.id, name: e.name })),
+		today,
+		timezone,
 		rows: listProducts(db)
 			.map((p) => ({ id: p.id, name: p.name, fresh: stock.get(p.id)?.fresh ?? 0 }))
 			.filter((p) => p.fresh > 0)
@@ -30,7 +31,7 @@ export const load: PageServerLoad = ({ cookies }) => {
 
 export const actions: Actions = {
 	/** Fields are `outcome-<productId>`, `qty-<productId>` and `reason-<productId>`. */
-	save: async ({ request, locals, cookies, url }) => {
+	save: async ({ request, locals }) => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
 		const form = await request.formData();
 		const db = getDb();
@@ -54,11 +55,14 @@ export const actions: Actions = {
 				reason: typeof reason === 'string' ? reason : undefined
 			});
 		}
-		const { event } = eventChoice(db, cookies.get(EVENT_COOKIE), now);
+		// The device posts its pick: one of today's events, or blank for none.
+		const eventId = String(form.get('eventId') ?? '');
+		if (eventId !== '' && !todayEvents(db, now).events.some((e) => e.id === eventId))
+			return fail(400, { message: 'That event is not on today' });
 		try {
 			recordLeftovers(db, {
 				id: String(form.get('saveId') ?? ''),
-				eventId: event?.id ?? null,
+				eventId: eventId || null,
 				occurredAt: now,
 				userId: locals.user.id,
 				entries
@@ -68,7 +72,6 @@ export const actions: Actions = {
 				return fail(400, { message: Object.values(e.fields)[0] ?? 'Check the leftovers' });
 			throw e;
 		}
-		setFlashCookie(cookies, url, FLASH_COOKIE, 'Saved leftovers', '/sell');
-		redirect(303, '/sell');
+		return { saved: true };
 	}
 };
