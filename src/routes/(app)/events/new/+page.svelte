@@ -10,7 +10,7 @@
 <p><a class="textlink" href="/events">Back to Events</a></p>
 <h1>New event</h1>
 <EventForm
-	action="?/default"
+	action="?"
 	values={{
 		name: '',
 		date: data.today,

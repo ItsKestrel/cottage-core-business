@@ -97,7 +97,10 @@
 		{#if data.readyToSell.length > 0}
 			<ul class="low">
 				{#each data.readyToSell as r (r.id)}
-					<li><a class="textlink" href="/products/{r.id}">{r.text}</a></li>
+					<li>
+						<a class="textlink" href="/products/{r.id}">{r.text}</a>
+						{#if r.needsCount}<span class="tag warn">Needs a count</span>{/if}
+					</li>
 				{/each}
 			</ul>
 		{:else}
@@ -184,6 +187,10 @@
 		color: var(--accent-2);
 		background: color-mix(in srgb, var(--accent-2) 14%, transparent);
 		white-space: nowrap;
+	}
+	.tag.warn {
+		color: var(--warn);
+		background: var(--warn-soft);
 	}
 	.dim,
 	p {

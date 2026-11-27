@@ -1,5 +1,6 @@
 import { getDb, type AppDb } from '../../lib/server/db';
-import { recipes } from '../../lib/server/db/schema';
+import { isNotNull } from 'drizzle-orm';
+import { products, recipes } from '../../lib/server/db/schema';
 import { producingStage } from '../../lib/server/recipes/links';
 import { getSettings } from '../../lib/server/settings';
 import { businessDate, monthLabel } from '../../lib/dates';
@@ -81,11 +82,20 @@ export const load: PageServerLoad = () => {
 	].slice(0, LIST_MAX);
 	const netCents = salesCents - expensesCents;
 	const stock = stockByProduct(db);
+	const flagged = new Set(
+		db
+			.select({ id: products.id })
+			.from(products)
+			.where(isNotNull(products.needsCountAt))
+			.all()
+			.map((r) => r.id)
+	);
 	const readyToSell = listProducts(db)
 		.map((p) => ({ p, s: stock.get(p.id) }))
 		.filter(({ s }) => s && (s.fresh !== 0 || s.frozen !== 0))
 		.map(({ p, s }) => ({
 			id: p.id,
+			needsCount: flagged.has(p.id),
 			text: `${p.name} - ${s!.fresh} fresh${s!.frozen !== 0 ? ` · ${s!.frozen} frozen` : ''}`
 		}));
 	return {

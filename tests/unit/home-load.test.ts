@@ -147,8 +147,36 @@ it('lists products with stock under ready to sell', async () => {
 		userId: null
 	});
 	expect((await run()).readyToSell).toEqual([
-		{ id: a.id, text: 'Brownie - 3 fresh' },
-		{ id: b.id, text: 'Cookie - 4 fresh · 4 frozen' }
+		{ id: a.id, text: 'Brownie - 3 fresh', needsCount: false },
+		{ id: b.id, text: 'Cookie - 4 fresh · 4 frozen', needsCount: false }
+	]);
+});
+
+it('ready to sell marks a product that needs a count', async () => {
+	const a = createProduct(db, { name: 'Brownie', priceCents: 100, taxable: true, forSale: true });
+	const b = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+	for (const p of [a, b])
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 1,
+			unitCostCents: 5,
+			frozen: false,
+			occurredAt: 1,
+			userId: null
+		});
+	// Selling the last two brownies leaves stock below zero, which flags the product.
+	recordSale(db, {
+		id: crypto.randomUUID(),
+		occurredAt: 5,
+		eventId: null,
+		paymentTypeId: listPaymentTypes(db)[0].id,
+		saleDiscount: null,
+		lines: [{ kind: 'product', productId: a.id, qty: 2, discount: null }],
+		userId: null
+	});
+	expect((await run()).readyToSell).toEqual([
+		{ id: a.id, text: 'Brownie - -1 fresh', needsCount: true },
+		{ id: b.id, text: 'Cookie - 1 fresh', needsCount: false }
 	]);
 });
 
