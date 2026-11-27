@@ -762,6 +762,40 @@ describe('saveSession', () => {
 		// Nothing was written by the refused saves.
 		expect(db.select().from(makeSessions).all()).toHaveLength(1);
 	});
+
+	it('keeps a backdated session just after a same-day lot it used, and refuses an earlier day', () => {
+		const id = chocolateChip();
+		const later = T0 + 3 * 3_600_000;
+		const bulk = save({ recipeId: id, stopStageId: stageId(id, 'Bulk dough'), occurredAt: later });
+		const from = {
+			kind: 'lots' as const,
+			stageId: stageId(id, 'Bulk dough'),
+			lots: [{ lotId: bulk.lotIds[0], qtyBase: 1 }]
+		};
+		// Backdated to the same day (noon), before the dough was stored that afternoon.
+		const balls = save({ recipeId: id, stopStageId: stageId(id, 'Dough balls'), from, count: 48 });
+		expect(getSession(db, balls.sessionId)!.occurredAt).toBe(later + 1);
+		expect(lotRows(balls.lotIds)[0].occurredAt).toBe(later + 1);
+		const moves = db
+			.select()
+			.from(stockMovements)
+			.innerJoin(makeSessionLines, eq(makeSessionLines.id, stockMovements.makeLineId))
+			.where(eq(makeSessionLines.sessionId, balls.sessionId))
+			.all();
+		expect(moves.every((m) => m.stock_movements.occurredAt === later + 1)).toBe(true);
+		// The day before the lot was made is refused.
+		const dough = save({ recipeId: id, stopStageId: stageId(id, 'Bulk dough'), occurredAt: later });
+		expect(
+			message(() =>
+				save({
+					recipeId: id,
+					stopStageId: stageId(id, 'Dough balls'),
+					from: { ...from, lots: [{ lotId: dough.lotIds[0], qtyBase: 1 }] },
+					occurredAt: T0 - DAY
+				})
+			)
+		).toBe("Can't be before the day it was made");
+	});
 });
 
 describe('voidSession', () => {

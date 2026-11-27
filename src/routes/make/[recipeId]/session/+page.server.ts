@@ -20,7 +20,9 @@ import {
 	shownUnit,
 	timeZoneOf
 } from '../../../../lib/server/kitchen/make-view';
+import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import { parseAmount } from '../../../../lib/amount';
+import { todayYmd } from '../../../../lib/dates';
 import { amountNumber, lotAmountText, shownText } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -114,6 +116,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 	return {
 		recipe: { id: recipe.id, name: recipe.name, photo: recipe.photo !== null },
 		batches: plan.batches,
+		/** The latest day the stop sheet can be dated, in the business time zone. */
+		today: todayYmd(timeZone),
 		metaText,
 		used,
 		stages: plan.blocks.map(makeStage),
@@ -173,6 +177,8 @@ export const actions: Actions = {
 
 		let result;
 		try {
+			// A backdated day is stored at noon; blank or today is now.
+			const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), timeZoneOf(db));
 			result = saveSession(db, {
 				...startOf(params.recipeId, url),
 				stopStageId,
@@ -180,7 +186,7 @@ export const actions: Actions = {
 				location,
 				separateKits: fd.get('separateKits') === '1',
 				links,
-				occurredAt: Date.now(),
+				occurredAt,
 				userId: locals.user?.id ?? null
 			});
 		} catch (e) {

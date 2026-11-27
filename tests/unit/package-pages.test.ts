@@ -257,6 +257,33 @@ describe('Package pages', () => {
 		expect(listPacks(db)).toHaveLength(1);
 	});
 
+	it('pack action backdates a pack to noon of the day chosen', async () => {
+		expect((packLoad as unknown as Fn)({ params: { productId: dozen } }).today).toMatch(
+			/^\d{4}-\d{2}-\d{2}$/
+		);
+		const { location } = await pack(dozen, {
+			packs: '1',
+			location: 'fresh',
+			[`take.${cookie}`]: '6',
+			date: '2026-11-23'
+		});
+		expect(location).toBe('/package');
+		const [p] = listPacks(db);
+		expect(p.occurredAt).toBe(Date.UTC(2026, 10, 23, 12));
+		// The day before the cookies were made is refused.
+		const early = await pack(dozen, {
+			packs: '1',
+			location: 'fresh',
+			[`take.${cookie}`]: '6',
+			date: '2026-11-21'
+		});
+		expect(early.result).toMatchObject({
+			status: 400,
+			data: { message: "Can't be before the day it was made" }
+		});
+		expect(listPacks(db)).toHaveLength(1);
+	});
+
 	it('Make history lists packs with sessions, and the pack page voids one', async () => {
 		await pack(dozen, { packs: '1', location: 'fresh', [`take.${cookie}`]: '6' });
 		const [p] = listPacks(db);

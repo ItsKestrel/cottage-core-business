@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { onMount } from 'svelte';
+	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
 	import { amountNumber, lotAmountText, unitPlural } from '../../../../lib/lot-amount';
 	import { packWord } from '../../../../lib/pack-words';
@@ -89,6 +90,7 @@
 	const packagingNames = $derived(data.packaging.map((p) => p.itemName).join(', '));
 
 	let location = $state('fresh');
+	let day = $state('');
 	let busy = $state(false);
 	const errorField = $derived(form && 'field' in form ? form.field : null);
 </script>
@@ -199,6 +201,8 @@
 					</label>
 				</span>
 			</div>
+
+			<DayField today={data.today} bind:value={day} />
 
 			{#if form?.message}<p class="err" role="alert">{form.message}</p>{/if}
 			<button type="submit" class="btn" disabled={busy}>

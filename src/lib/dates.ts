@@ -54,3 +54,9 @@ export function ymdText(ymd: string, locale = 'en-US'): string {
 		year: 'numeric'
 	}).format(new Date(`${ymd}T12:00:00Z`));
 }
+
+/** Today's calendar date (YYYY-MM-DD) in the business time zone, as a date input takes it. */
+export function todayYmd(timeZone: string, now = new Date()): string {
+	const d = businessDate(now, timeZone);
+	return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+}

@@ -10,6 +10,7 @@ import {
 	type OutlineStage
 } from '../recipes/outline';
 import { formatQty } from '../../units';
+import { notBeforeDay } from './dates';
 import { createLot, useLot, type LotLocation } from './lots';
 import {
 	EPSILON,
@@ -47,6 +48,7 @@ export type SaveInput = SessionStart & {
 export type SaveResult = { sessionId: string; lotIds: string[]; warnings: string[] };
 
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
+const DATE_MESSAGE = "Can't be before the day it was made";
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 type Ctx = {
@@ -418,10 +420,26 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 		if (!canStopAt(stop, startIdx >= 0 ? order[startIdx] : null))
 			throw new ValidationError({ stop: 'Choose a stage after where you started' });
 
+		// A session dated the same day as a lot it uses is kept just after that lot, so what it
+		// stores and uses reads after what it came from; an earlier day is refused.
+		const links = input.links ?? {};
+		const usedLots = [
+			...(start?.lots.map((l) => l.row) ?? []),
+			...Object.values(links).flatMap((c) =>
+				c?.kind === 'use' && Array.isArray(c.lots)
+					? c.lots.flatMap((l) => t.select().from(lots).where(eq(lots.id, l?.lotId)).all())
+					: []
+			)
+		];
+		const occurredAt = usedLots.reduce(
+			(at, row) => notBeforeDay(t, row.occurredAt, at, DATE_MESSAGE),
+			input.occurredAt
+		);
+
 		const ctx: Ctx = {
 			t,
-			links: input.links ?? {},
-			occurredAt: input.occurredAt,
+			links,
+			occurredAt,
 			userId: input.userId,
 			warnings: [],
 			touched: new Set()

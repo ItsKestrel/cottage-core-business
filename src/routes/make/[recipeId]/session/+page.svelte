@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
+	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
 	import { amountNumber, shownText, unitPlural } from '../../../../lib/lot-amount';
 	import { formatQty } from '../../../../lib/units';
@@ -99,6 +100,7 @@
 	let count = $state('');
 	let location = $state('fridge');
 	let separate = $state('0');
+	let day = $state('');
 	let busy = $state(false);
 	let localError = $state<string | null>(null);
 	let sheetEl: HTMLElement | undefined = $state();
@@ -383,6 +385,7 @@
 						{/each}
 					</span>
 				</div>
+				<DayField today={data.today} bind:value={day} />
 				{#if s.kit}
 					<div class="field">
 						<span id="sets-h">Sets</span>

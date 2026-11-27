@@ -242,6 +242,33 @@ describe('recordPack', () => {
 			)
 		).toBe("Can't be before the day it was made");
 	});
+
+	it('keeps a same-day pack, its packaging and its stock just after the latest lot used', () => {
+		bake(6, T0);
+		bake(6, T0 + 3_600_000);
+		const { packId } = recordPack(db, {
+			productId: dozen,
+			packs: 2,
+			location: 'fresh',
+			// Backdated to the same day: noon, before the second lot was made.
+			occurredAt: T0,
+			userId: null
+		});
+		const at = T0 + 3_600_000 + 1;
+		expect(getPack(db, packId)!.occurredAt).toBe(at);
+		const rows = db
+			.select()
+			.from(stockMovements)
+			.where(and(eq(stockMovements.type, 'pack'), isNull(stockMovements.voidedAt)))
+			.all();
+		expect(rows.map((r) => r.occurredAt)).toEqual([at]);
+		const moves = db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.packId, packId))
+			.all();
+		expect(moves.map((m) => m.occurredAt)).toEqual([at]);
+	});
 });
 
 describe('voidPack', () => {

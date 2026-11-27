@@ -312,6 +312,41 @@ describe('Make pages', () => {
 		expect(refused).toMatchObject({ status: 400, data: { message: 'Enter how many you made' } });
 	});
 
+	it('save action backdates a session to noon of the day chosen', async () => {
+		const id = cookies();
+		const query = '?from=scratch&batches=1';
+		expect(session(id, query).today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		const post = async (date: string) => {
+			const fd = new FormData();
+			fd.set('stop', stageId(id, 'Bulk dough'));
+			fd.set('count', '1');
+			fd.set('location', 'fridge');
+			fd.set('links', '{}');
+			fd.set('date', date);
+			const url = new URL(`http://localhost/make/${id}/session${query}`);
+			try {
+				return await (sessionActions.save as unknown as Fn)({
+					params: { recipeId: id },
+					url,
+					request: new Request(url, { method: 'POST', body: fd }),
+					locals: { user: { id: ownerId } },
+					cookies: cookieJar()
+				});
+			} catch (e) {
+				if (!isRedirect(e)) throw e;
+				return null;
+			}
+		};
+		expect(await post('2026-11-23')).toBeNull();
+		const [lot] = db.select().from(lots).all();
+		expect(lot.occurredAt).toBe(Date.UTC(2026, 10, 23, 12));
+		expect(await post('2999-01-01')).toMatchObject({
+			status: 400,
+			data: { message: "Date can't be in the future" }
+		});
+		expect(db.select().from(lots).all()).toHaveLength(1);
+	});
+
 	it('lot actions move, count and toss from the starting screen', async () => {
 		const id = cookies();
 		const lotId = bulkLot(id);

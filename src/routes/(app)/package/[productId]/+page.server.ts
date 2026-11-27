@@ -4,10 +4,12 @@ import { getDb, type AppDb } from '../../../../lib/server/db';
 import { products } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import { setFlashCookie } from '../../../../lib/server/auth/cookies';
-import { shownUnit } from '../../../../lib/server/kitchen/make-view';
 import { packOptions, packPreview, recordPack } from '../../../../lib/server/products/packing';
 import { PACK_FLASH_COOKIE } from '../../../../lib/server/products/pack-view';
+import { parseOccurredAt } from '../../../../lib/server/inventory/form';
+import { shownUnit, timeZoneOf } from '../../../../lib/server/kitchen/make-view';
 import { parseAmount } from '../../../../lib/amount';
+import { todayYmd } from '../../../../lib/dates';
 import type { Actions, PageServerLoad } from './$types';
 
 function requireProduct(db: AppDb, id: string) {
@@ -40,6 +42,8 @@ export const load: PageServerLoad = ({ params }) => {
 	const preview = packPreview(db, product.id, 1);
 	return {
 		product: { id: product.id, name: product.name },
+		/** The latest day a pack can be dated, in the business time zone. */
+		today: todayYmd(timeZoneOf(db)),
 		upTo: packOptions(db).products.find((p) => p.productId === product.id)?.upTo ?? 0,
 		takes: contentsOf(db, product.id),
 		packaging: preview.packaging.map((p) => ({
@@ -72,12 +76,14 @@ export const actions: Actions = {
 
 		let result;
 		try {
+			// A backdated day is stored at noon; blank or today is now.
+			const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), timeZoneOf(db));
 			result = recordPack(db, {
 				productId: product.id,
 				packs,
 				takes,
 				location: String(fd.get('location') ?? '') as 'fresh' | 'frozen',
-				occurredAt: Date.now(),
+				occurredAt,
 				userId: locals.user?.id ?? null
 			});
 		} catch (e) {

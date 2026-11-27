@@ -12,6 +12,7 @@ import {
 } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
+import { notBeforeDay } from '../kitchen/dates';
 import { openLots, recomputeLot, useLot, type LotView } from '../kitchen/lots';
 import { unitsOf } from '../recipes/links';
 import { lotAmountText } from '../../lot-amount';
@@ -80,6 +81,7 @@ export type PackDetail = {
 const EPSILON = 1e-9;
 const MAX_PACKS = 1000;
 const PACKS_ERROR = 'Packs must be a whole number of 1 or more';
+const DATE_MESSAGE = "Can't be before the day it was made";
 const round9 = (n: number) => Math.round(n * 1e9) / 1e9;
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -300,6 +302,20 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 			`${formatQty(total)} items for ${input.packs} packs - expected ${formatQty(expected)}`
 		);
 
+	// Packed the same day as a lot it uses, the pack (its packaging and its stock too) is kept
+	// just after the latest such lot; a day before one was made is refused.
+	let occurredAt = input.occurredAt;
+	for (const p of plan) {
+		let left = p.take;
+		for (const lot of have.get(p.item.id)!.lots) {
+			if (left <= EPSILON) break;
+			const qty = round9(Math.min(left, lot.remainingBase));
+			if (qty <= EPSILON) continue;
+			occurredAt = notBeforeDay(db, lot.occurredAt, occurredAt, DATE_MESSAGE);
+			left = round9(left - qty);
+		}
+	}
+
 	const packId = crypto.randomUUID();
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
@@ -313,7 +329,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 				costCents: 0,
 				perPackCents: null,
 				costIncomplete: false,
-				occurredAt: input.occurredAt,
+				occurredAt: occurredAt,
 				createdAt: Date.now(),
 				createdBy: input.userId
 			})
@@ -353,7 +369,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 				useLot(t, {
 					lotId: lot.id,
 					qtyBase: qty,
-					occurredAt: input.occurredAt,
+					occurredAt: occurredAt,
 					userId: input.userId,
 					packLineId: lineId
 				});
@@ -364,7 +380,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 
 		for (const pk of packaging) {
 			const qtyBase = pk.perPackBase === null ? null : round9(pk.perPackBase * input.packs);
-			const unitCost = avgCostAt(t, pk.item.id, input.occurredAt);
+			const unitCost = avgCostAt(t, pk.item.id, occurredAt);
 			const lineCost = qtyBase === null ? null : qtyBase * unitCost;
 			// An unconvertible line isn't deducted (warn, don't block); it marks the cost incomplete.
 			if (lineCost === null || !(unitCost > 0)) incomplete = true;
@@ -392,7 +408,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 					type: 'pack',
 					qtyBase: -qtyBase,
 					unitCostCents: unitCost,
-					occurredAt: input.occurredAt,
+					occurredAt: occurredAt,
 					createdBy: input.userId,
 					packLineId: lineId
 				});
@@ -410,7 +426,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 			fresh: input.location === 'fresh' ? input.packs : 0,
 			frozen: input.location === 'frozen' ? input.packs : 0,
 			unitCostCents: perPack,
-			occurredAt: input.occurredAt,
+			occurredAt: occurredAt,
 			userId: input.userId
 		});
 		for (const id of touched) recomputeItem(t, id);

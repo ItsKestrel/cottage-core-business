@@ -381,6 +381,38 @@ test('the save button is disabled while posting', async ({ page }) => {
 	await page.unroute(saving);
 });
 
+test('the stop sheet can backdate a session to an earlier day', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/make/${recipeIds.cookies}/session?from=scratch&batches=1`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await page.getByRole('button', { name: 'Stop here - store Mk cookies - Bulk dough' }).click();
+	const stop = sheet(page);
+	await stop.getByRole('button', { name: 'Today' }).click();
+	const day = stop.getByLabel('Day');
+	await expect(day).toBeFocused();
+	const today = (await day.getAttribute('max'))!;
+	await expect(day).toHaveValue(today);
+	// Two days back, read the way the starting screen writes it ("Mon Nov 23").
+	const back = new Date(`${today}T12:00:00Z`);
+	back.setUTCDate(back.getUTCDate() - 2);
+	await day.fill(back.toISOString().slice(0, 10));
+	const dayText = new Intl.DateTimeFormat('en-US', {
+		timeZone: 'UTC',
+		weekday: 'short',
+		month: 'short',
+		day: 'numeric'
+	})
+		.format(back)
+		.replace(',', '');
+	await stop.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page)).toHaveText('Stored 1 batch Mk cookies - Bulk dough');
+	await expect(
+		section(page, 'Bulk dough').getByRole('button', {
+			name: new RegExp(`^1 batch, Made ${dayText}, (Pantry|Fridge|Freezer)$`)
+		})
+	).toBeVisible();
+});
+
 test('a recipe photo shows on the Make page from the baking area', async ({ page }) => {
 	await signIn(page);
 	await page.goto(`/recipes/${recipeIds.cookies}`);
