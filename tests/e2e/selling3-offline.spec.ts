@@ -56,6 +56,7 @@ test.beforeAll(async ({ browser }) => {
 	await signIn(page);
 	await product(page, 'So cookie', '2.50', 20);
 	await product(page, 'So brownie', '3.00', 10);
+	await product(page, 'So scone', '4.00', 6);
 	await page.close();
 });
 
@@ -174,4 +175,70 @@ test('offline: sell, reload, undo, the offline page, then sync exactly once', as
 	await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible();
 	await context.setOffline(false);
 	await signIn(page);
+});
+
+test('End of day: sales still waiting come off the counts, and a lost save keeps the form and saves once', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/sell');
+	await hydrated(page);
+	await synced(page);
+	const banner = page.getByRole('banner');
+
+	// The server can't take sales for now: two scones wait on the device.
+	await page.route('**/sell/sync', (route) => route.fulfill({ status: 503, body: 'Down' }));
+	await tile(page, 'So scone').click();
+	await tile(page, 'So scone').click();
+	await pay(page, 'Card').click();
+	await expect(saleToast(page)).toContainText(/^Sold 2 So scone/);
+	await expect(pill(page, 'Online · 1 waiting')).toBeVisible();
+
+	// End of day counts what the device has sold: 6 on the server, 2 of them waiting here.
+	await banner.getByRole('link', { name: 'End of day' }).click();
+	await expect(page).toHaveURL(/\/sell\/leftovers$/);
+	await expect(page.getByText('1 sale still waiting to sync')).toBeVisible();
+	const row = page.locator('li').filter({ hasText: 'So scone' });
+	await expect(row).toContainText('4 fresh');
+	await expect(row.getByLabel('Qty')).toHaveValue('4');
+	await row.getByLabel('Qty').fill('3');
+	await row.getByLabel('Outcome').selectOption('frozen');
+
+	// The first save reaches the server, but its answer is lost on the way back.
+	let saves = 0;
+	await page.route(
+		(url) => url.pathname === '/sell/leftovers' && url.search.includes('save'),
+		async (route) => {
+			if (route.request().method() !== 'POST' || saves++ > 0) return route.continue();
+			await route.fetch();
+			await route.abort('connectionreset');
+		}
+	);
+	const saveId = await page.locator('input[name="saveId"]').inputValue();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('alert')).toHaveText(
+		'Not saved - check the connection and try again'
+	);
+	await expect(page).toHaveURL(/\/sell\/leftovers$/);
+	await expect(row.getByLabel('Qty')).toHaveValue('3');
+	await expect(row.getByLabel('Outcome')).toHaveValue('frozen');
+	await expect(page.locator('input[name="saveId"]')).toHaveValue(saveId);
+
+	// The retry sends the same id: the server applies it once.
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(/\/sell$/);
+	await expect(page.getByRole('status').filter({ hasText: 'Saved leftovers' })).toBeVisible();
+	expect(saves).toBe(2);
+
+	// Back to normal: the sale drains, then leave Selling mode and check the stock.
+	await page.unroute('**/sell/sync');
+	await page.reload();
+	await hydrated(page);
+	await synced(page);
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto(`/products/${ids['So scone']}`);
+	await expect(page.getByText('Fresh 1 · Frozen 3')).toBeVisible();
 });

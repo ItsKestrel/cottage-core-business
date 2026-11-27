@@ -55,10 +55,18 @@
 	// Kept until a save succeeds, so a retry after a lost connection sends the same id.
 	let saveId = $state(newId());
 	let posting = $state(false);
+	/** A save that never got an answer (no signal): the form and its id stay for a retry. */
+	let notSaved = $state(false);
 	const submit: SubmitFunction = () => {
 		posting = true;
+		notSaved = false;
 		return async ({ update, result }) => {
 			try {
+				// A dropped connection must not open the error page and lose what was entered.
+				if (result.type === 'error') {
+					notSaved = true;
+					return;
+				}
 				await update({ reset: false });
 				// A failed save sends back a message; only a success gets a new id.
 				if (result.type === 'success') {
@@ -86,7 +94,8 @@
 		></button>{/if}
 	<input type="hidden" name="saveId" value={saveId} />
 	<input type="hidden" name="eventId" value={event?.id ?? ''} />
-	{#if form?.message}<p role="alert">{form.message}</p>{/if}
+	{#if notSaved}<p role="alert">Not saved - check the connection and try again</p>
+	{:else if form?.message}<p role="alert">{form.message}</p>{/if}
 	{#if waiting}<p class="warning">{waiting}</p>{/if}
 	{#if rows.length === 0}
 		<p>Nothing is left in fresh stock.</p>
