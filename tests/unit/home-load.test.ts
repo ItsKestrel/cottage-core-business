@@ -10,6 +10,8 @@ import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
 import { saveProductLines } from '../../src/lib/server/products/contents';
+import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
@@ -340,5 +342,40 @@ describe('kitchen cards', () => {
 			'D'
 		]);
 		expect(data.runningLowMore).toBe(2);
+	});
+});
+
+it("this month's sales exclude tax and voided sales", async () => {
+	const p = createProduct(db, { name: 'Cookie', priceCents: 1000, taxable: true, forSale: true });
+	const card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	const sell = (occurredAt: number) =>
+		recordSale(db, {
+			id: crypto.randomUUID(),
+			occurredAt,
+			eventId: null,
+			paymentTypeId: card,
+			saleDiscount: null,
+			lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }],
+			userId: null
+		});
+	// No tax set up: set a store rate so the sale carries some.
+	updateSettings(db, {
+		businessName: 'Quinn Bakes',
+		currency: 'USD',
+		timezone: 'UTC',
+		taxMode: 'added',
+		taxRateBps: 1000
+	});
+	const live = sell(Date.now());
+	expect(live.taxCents).toBe(100);
+	expect(live.totalCents).toBe(1100);
+	const voided = sell(Date.now());
+	voidSale(db, voided.id, 'Mistake', Date.now());
+	const t = new Date();
+	sell(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 15, 12));
+	expect(await run()).toMatchObject({
+		salesCents: 1000,
+		salesText: '$10.00',
+		netCents: 1000
 	});
 });

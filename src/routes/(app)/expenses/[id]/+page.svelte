@@ -55,6 +55,10 @@
 				<a class="textlink" href="/inventory/{l.itemId}">{l.itemName}</a>
 				{#if l.packageLabel}<span>{l.packageLabel}</span>{/if}
 				{#if l.qtyText}<span>{l.qtyText}</span>{/if}
+			{:else if l.kind === 'resale' && l.productId}
+				<a class="textlink" href="/products/{l.productId}">{l.productName}</a>
+				<span class="dim">For resale</span>
+				{#if l.qtyText}<span>{l.qtyText}</span>{/if}
 			{:else}
 				<span>{l.description ?? l.categoryName}</span>
 				<span class="dim">{l.categoryName}</span>

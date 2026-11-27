@@ -22,7 +22,7 @@ import { listPaymentTypes, listSavedDiscounts } from '../../lib/server/selling/s
 import { getSettings } from '../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
 
-/** Undo is offered right after a sale; past this it is a void from the sales pages (Task 10). */
+/** Undo is offered right after a sale; past this it is a void from Sales. */
 const UNDO_WINDOW_MS = 5 * 60_000;
 
 /**
@@ -209,7 +209,7 @@ export const actions: Actions = {
 		const sale = typeof id === 'string' ? getSale(db, id) : null;
 		if (!sale) return fail(400, { undoMessage: 'Sale not found' });
 		if (now - sale.createdAt > UNDO_WINDOW_MS)
-			return fail(400, { undoMessage: 'Too late to undo - it is over 5 minutes old' });
+			return fail(400, { undoMessage: 'Too late to undo here - void it from Sales' });
 		try {
 			voidSale(db, sale.id, 'Undone', now);
 		} catch (e) {

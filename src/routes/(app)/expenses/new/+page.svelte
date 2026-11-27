@@ -227,6 +227,7 @@
 				{amount}
 				{payeeId}
 				items={data.items}
+				products={data.products}
 				packages={data.packages}
 				categories={data.categories}
 				prices={data.prices}

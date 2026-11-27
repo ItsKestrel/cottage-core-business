@@ -22,7 +22,15 @@ export type OtherDraft = {
 	amount: string;
 };
 
-export type LineDraft = StockDraft | OtherDraft;
+/** A product bought to resell; its count and price each are typed text. */
+export type ResaleDraft = {
+	kind: 'resale';
+	productId: string;
+	count: string;
+	price: string;
+};
+
+export type LineDraft = StockDraft | OtherDraft | ResaleDraft;
 
 /** Same rules as the server's nameKey, so a typed payee matches a remembered one. */
 export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();

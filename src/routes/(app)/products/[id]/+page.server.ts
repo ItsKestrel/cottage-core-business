@@ -66,7 +66,7 @@ export const load: PageServerLoad = ({ params }) => {
 	// incomplete cost; a pack whose cost is partly known still flags when it is already too low.
 	const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
 	const lines = productLines(db, p.id);
-	// Set when a sale or write-off took stock below zero. Nothing clears it yet (backlog).
+	// Set when a sale or write-off took stock below zero; the Counted button clears it.
 	const needsCount =
 		db.select({ at: products.needsCountAt }).from(products).where(eq(products.id, p.id)).get()
 			?.at != null;
@@ -198,6 +198,12 @@ export const actions: Actions = {
 	voidMove: stockAction('voidMove', (data, productId) =>
 		voidProductMovement(getDb(), text(data, 'id'), text(data, 'reason'), Date.now(), { productId })
 	),
+	counted: ({ params }) => {
+		const db = getDb();
+		if (!getProduct(db, params.id)) error(404, 'Product not found');
+		db.update(products).set({ needsCountAt: null }).where(eq(products.id, params.id)).run();
+		return { stock: 'counted', saved: true };
+	},
 	photo: async ({ request, params }) => {
 		const db = getDb();
 		if (!getProduct(db, params.id)) error(404, 'Product not found');

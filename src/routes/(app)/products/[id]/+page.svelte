@@ -70,6 +70,12 @@
 		{data.stock.summary}{#if data.needsCount}
 			<span class="badge">Needs a count</span>{/if}
 	</p>
+	{#if data.needsCount}
+		<form method="post" action="?/counted" use:enhance={track('counted')}>
+			<p class="dim">Stock went below zero. Count what you have, fix it by adding stock, then:</p>
+			<button type="submit" disabled={pending === 'counted'}>Counted</button>
+		</form>
+	{/if}
 
 	<div class="pair">
 		<form method="post" action="?/freeze" use:enhance={track('freeze', () => (freezeQty = ''))}>

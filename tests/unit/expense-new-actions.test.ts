@@ -10,6 +10,8 @@ import { addPackage, createItem } from '../../src/lib/server/inventory/items';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
 import { barcodesFor, findByBarcode } from '../../src/lib/server/inventory/barcodes';
+import { createProduct } from '../../src/lib/server/products/products';
+import { stockByProduct } from '../../src/lib/server/products/stock';
 import { businessDate } from '../../src/lib/dates';
 
 let db: AppDb;
@@ -444,5 +446,23 @@ describe('add expense load', () => {
 		});
 		expect(barcodesFor(db, [flour.pkg]).get(flour.pkg)).toHaveLength(10);
 		expect(findByBarcode(db, codes[10])).toBeNull();
+	});
+
+	it('saves a resale line', async () => {
+		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const location = await saved({
+			amount: '20.00',
+			payee: 'Wholesaler',
+			linesJson: JSON.stringify([{ kind: 'resale', productId: mug.id, count: '10', price: '2.00' }])
+		});
+		const e = getExpense(db, idFrom(location))!;
+		expect(e.lines[0]).toMatchObject({ kind: 'resale', count: 10, lineCents: 2000 });
+		expect(stockByProduct(db).get(mug.id)).toMatchObject({ fresh: 10, avgCostCents: 200 });
+	});
+
+	it('offers only products with no content lines to resale', async () => {
+		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const data = await page();
+		expect(data.products).toEqual([{ id: mug.id, name: 'Mug' }]);
 	});
 });

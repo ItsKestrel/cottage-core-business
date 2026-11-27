@@ -5,6 +5,7 @@ import { getSettings } from '../../lib/server/settings';
 import { businessDate, monthLabel } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { expenseTotals } from '../../lib/server/expenses/expenses';
+import { monthSalesCents } from '../../lib/server/selling/sales';
 import { listItems } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
 import { lowStock } from '../../lib/server/inventory/shopping';
@@ -61,9 +62,9 @@ export const load: PageServerLoad = () => {
 	const s = getSettings(db);
 	const timezone = s?.timezone ?? 'UTC';
 	const currency = s?.currency ?? 'USD';
-	const salesCents = 0;
 	const today = businessDate(new Date(), timezone);
 	const month = `${today.year}-${String(today.month).padStart(2, '0')}`;
+	const salesCents = monthSalesCents(db, month);
 	const expensesCents = expenseTotals(db, {
 		from: `${month}-01`,
 		to: `${month}-${String(today.day).padStart(2, '0')}`

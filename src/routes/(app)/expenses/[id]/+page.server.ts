@@ -47,11 +47,13 @@ export const load: PageServerLoad = ({ params, url }) => {
 			kind: l.kind,
 			itemId: l.itemId,
 			itemName: l.itemName,
+			productId: l.productId,
+			productName: l.productName,
 			packageLabel: l.packageLabel,
 			description: l.description,
 			categoryName: l.categoryName,
 			qtyText:
-				l.kind === 'stock' && l.count !== null && l.priceEachCents !== null
+				(l.kind === 'stock' || l.kind === 'resale') && l.count !== null && l.priceEachCents !== null
 					? `${l.count} x ${money(l.priceEachCents)} each`
 					: null,
 			amountText: money(l.lineCents)

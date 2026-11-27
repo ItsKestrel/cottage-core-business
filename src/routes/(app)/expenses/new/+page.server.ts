@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { isNotNull } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { expenses } from '../../../../lib/server/db/schema';
+import { expenses, productLines } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import { listExpenseCategories } from '../../../../lib/server/expenses/categories';
 import {
@@ -11,6 +11,7 @@ import {
 	type ExpenseDetail,
 	type ExpenseInput,
 	type OtherLineInput,
+	type ResaleLineInput,
 	type StockLineInput
 } from '../../../../lib/server/expenses/expenses';
 import { listPayees } from '../../../../lib/server/expenses/payees';
@@ -24,6 +25,7 @@ import {
 	type BoughtKind,
 	type Item
 } from '../../../../lib/server/inventory/items';
+import { listProducts } from '../../../../lib/server/products/products';
 import { getSettings } from '../../../../lib/server/settings';
 import { businessDate, ymdText } from '../../../../lib/dates';
 import { moneyInput, parseMoney } from '../../../../lib/money';
@@ -84,20 +86,27 @@ function prefillFrom(e: ExpenseDetail): Prefill {
 		lines: simple
 			? []
 			: e.lines.map((l): LineDraft =>
-					l.kind === 'stock'
+					l.kind === 'resale'
 						? {
-								kind: 'stock',
-								itemId: l.itemId ?? undefined,
-								packageId: l.packageId ?? undefined,
+								kind: 'resale',
+								productId: l.productId ?? '',
 								count: String(l.count ?? 1),
 								price: moneyInput(l.priceEachCents ?? 0)
 							}
-						: {
-								kind: 'other',
-								description: l.description ?? '',
-								categoryId: l.categoryId,
-								amount: moneyInput(l.lineCents)
-							}
+						: l.kind === 'stock'
+							? {
+									kind: 'stock',
+									itemId: l.itemId ?? undefined,
+									packageId: l.packageId ?? undefined,
+									count: String(l.count ?? 1),
+									price: moneyInput(l.priceEachCents ?? 0)
+								}
+							: {
+									kind: 'other',
+									description: l.description ?? '',
+									categoryId: l.categoryId,
+									amount: moneyInput(l.lineCents)
+								}
 				)
 	};
 }
@@ -107,6 +116,13 @@ export const load: PageServerLoad = ({ url }) => {
 	const s = getSettings(db);
 	const today = todayIn(s?.timezone ?? 'UTC');
 	const items = listItems(db).filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made');
+	const withContents = new Set(
+		db
+			.selectDistinct({ id: productLines.productId })
+			.from(productLines)
+			.all()
+			.map((r) => r.id)
+	);
 	const from = url.searchParams.get('from');
 	const source = from ? getExpense(db, from) : null;
 	return {
@@ -128,6 +144,10 @@ export const load: PageServerLoad = ({ url }) => {
 		packages: items.flatMap((i) =>
 			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
 		),
+		// Products you only buy and resell: the ones with no content lines.
+		products: listProducts(db)
+			.filter((p) => !withContents.has(p.id))
+			.map((p) => ({ id: p.id, name: p.name })),
 		prices: lastPrices(db),
 		barcodes: barcodeMap(db),
 		lookupEnabled: s?.barcodeLookup ?? false,
@@ -147,6 +167,7 @@ const optStr = (v: unknown) => v === undefined || isStr(v);
 
 function isDraft(v: unknown): v is LineDraft {
 	if (!isObj(v)) return false;
+	if (v.kind === 'resale') return isStr(v.productId) && isStr(v.count) && isStr(v.price);
 	if (v.kind === 'other') return isStr(v.description) && isStr(v.categoryId) && isStr(v.amount);
 	if (v.kind !== 'stock') return false;
 	const { newItem, newPackage } = v;
@@ -191,13 +212,21 @@ function toLine(
 	d: LineDraft,
 	i: number,
 	fields: Record<string, string>
-): StockLineInput | OtherLineInput {
+): StockLineInput | OtherLineInput | ResaleLineInput {
 	if (d.kind === 'other') {
 		return {
 			kind: 'other',
 			description: d.description,
 			categoryId: d.categoryId,
 			amountCents: money(d.amount, `lines.${i}.amount`, fields, { blank: NaN })
+		};
+	}
+	if (d.kind === 'resale') {
+		return {
+			kind: 'resale',
+			productId: d.productId,
+			count: number(d.count),
+			priceEachCents: money(d.price, `lines.${i}.price`, fields, { blank: NaN })
 		};
 	}
 	return {

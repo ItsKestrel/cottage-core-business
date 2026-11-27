@@ -31,7 +31,16 @@
 		amount: string;
 	};
 
-	export type Line = StockLine | OtherLine;
+	export type ResaleLine = {
+		key: number;
+		kind: 'resale';
+		/** '' (none yet) or a product id. */
+		productId: string;
+		count: string;
+		price: string;
+	};
+
+	export type Line = StockLine | OtherLine | ResaleLine;
 
 	export const defaultUnit = (kind: ItemKind) => (kind === 'ingredient' ? 'lb' : 'each');
 
@@ -53,7 +62,7 @@
 	}
 
 	export function fromDraft(d: LineDraft, key: number): Line {
-		if (d.kind === 'other') return { key, ...d };
+		if (d.kind === 'other' || d.kind === 'resale') return { key, ...d };
 		const kind = d.newItem?.kind ?? 'ingredient';
 		return {
 			key,
@@ -73,6 +82,8 @@
 
 	/** A stock line nothing was entered on yet. It is left out of the save. */
 	export function isBlankLine(l: Line): boolean {
+		if (l.kind === 'resale')
+			return l.productId === '' && l.price.trim() === '' && l.count.trim() === '1';
 		return (
 			l.kind === 'stock' &&
 			l.itemId === '' &&
@@ -157,6 +168,10 @@
 			const { description, categoryId, amount } = l;
 			return { kind: 'other', description, categoryId, amount };
 		}
+		if (l.kind === 'resale') {
+			const { productId, count, price } = l;
+			return { kind: 'resale', productId, count, price };
+		}
 		return {
 			kind: 'stock',
 			...(l.itemId === NEW
@@ -191,6 +206,8 @@
 		amount: string;
 		/** The remembered payee matching what was typed, for price pre-fill. */
 		payeeId: string | null;
+		/** Products with no content lines, bought to resell. */
+		products?: { id: string; name: string }[];
 		items: { id: string; name: string; kind: ItemKind; units: { id: string; label: string }[] }[];
 		packages: { id: string; itemId: string; label: string }[];
 		categories: { id: string; name: string }[];
@@ -210,6 +227,7 @@
 		adjustment = $bindable(),
 		amount,
 		payeeId,
+		products = [],
 		items,
 		packages,
 		categories,
@@ -256,15 +274,17 @@
 		document.getElementById(`line-${key}-${field}`)?.focus();
 	}
 
-	function add(kind: 'stock' | 'other') {
+	function add(kind: 'stock' | 'other' | 'resale') {
 		const key = Math.max(-1, ...lines.map((l) => l.key)) + 1;
 		lineErrors = {};
 		lines.push(
 			kind === 'stock'
 				? newStockLine(key)
-				: { key, kind: 'other', description: '', categoryId: '', amount: '' }
+				: kind === 'resale'
+					? { key, kind: 'resale', productId: '', count: '1', price: '' }
+					: { key, kind: 'other', description: '', categoryId: '', amount: '' }
 		);
-		focus(key, kind === 'stock' ? 'item' : 'description');
+		focus(key, kind === 'stock' ? 'item' : kind === 'resale' ? 'product' : 'description');
 	}
 
 	/** Last price for this package at the current payee, else at any payee; only into an untyped price. */
@@ -449,7 +469,10 @@
 
 	{#each lines as l, i (l.key)}
 		<fieldset class="line">
-			<legend>{l.kind === 'stock' ? 'Stock item' : 'Other'} {i + 1}</legend>
+			<legend>
+				{l.kind === 'stock' ? 'Stock item' : l.kind === 'resale' ? 'Product to resell' : 'Other'}
+				{i + 1}
+			</legend>
 			{#if l.kind === 'stock'}
 				{#if l.barcodes.length && l.itemId === ''}
 					<p class="hint">
@@ -562,6 +585,37 @@
 						{#if err(l.key, 'price')}<span role="alert">{err(l.key, 'price')}</span>{/if}
 					</label>
 				</div>
+			{:else if l.kind === 'resale'}
+				<label>
+					Product
+					<select id="line-{l.key}-product" bind:value={l.productId}>
+						<option value="" disabled>Choose a product</option>
+						{#each products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+					</select>
+				</label>
+				{#if err(l.key, 'product')}<p role="alert">{err(l.key, 'product')}</p>{/if}
+				<div class="pair">
+					<label>
+						How many
+						<input
+							id="line-{l.key}-count"
+							inputmode="numeric"
+							autocomplete="off"
+							bind:value={l.count}
+						/>
+						{#if err(l.key, 'count')}<span role="alert">{err(l.key, 'count')}</span>{/if}
+					</label>
+					<label>
+						Price each
+						<input
+							id="line-{l.key}-price"
+							inputmode="decimal"
+							autocomplete="off"
+							bind:value={l.price}
+						/>
+						{#if err(l.key, 'price')}<span role="alert">{err(l.key, 'price')}</span>{/if}
+					</label>
+				</div>
 			{:else}
 				<label>
 					Description
@@ -591,6 +645,9 @@
 	<div class="adds">
 		<button type="button" class="alt" onclick={() => add('stock')}>Add stock item</button>
 		<button type="button" class="alt" onclick={() => add('other')}>Add other</button>
+		{#if products.length}
+			<button type="button" class="alt" onclick={() => add('resale')}>Add product to resell</button>
+		{/if}
 	</div>
 
 	<label>

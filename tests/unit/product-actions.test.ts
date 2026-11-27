@@ -1,5 +1,7 @@
 import { isRedirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { products } from '../../src/lib/server/db/schema';
 import { createOwner } from '../../src/lib/server/users';
 import { updateSettings } from '../../src/lib/server/settings';
 import { getProduct, createProduct, listProducts } from '../../src/lib/server/products/products';
@@ -210,6 +212,14 @@ describe('product stock actions', () => {
 		expect(stock(p.id)).toMatchObject({ fresh: 8, frozen: 6 });
 		await post(idActions.thaw, { qty: '1' }, { id: p.id });
 		expect(stock(p.id)).toMatchObject({ fresh: 9, frozen: 5 });
+	});
+
+	it('Counted clears the needs-a-count flag', async () => {
+		const p = make();
+		db.update(products).set({ needsCountAt: 5 }).where(eq(products.id, p.id)).run();
+		expect(await idLoad({ params: { id: p.id } } as never)).toMatchObject({ needsCount: true });
+		await post(idActions.counted, {}, { id: p.id });
+		expect(await idLoad({ params: { id: p.id } } as never)).toMatchObject({ needsCount: false });
 	});
 
 	it('a bad qty returns fields.qty', async () => {

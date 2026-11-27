@@ -56,6 +56,8 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/make', 'GET', true, helper, false, forbidden],
 	['/package', 'GET', true, helper, false, forbidden],
 	['/sessions', 'GET', true, helper, false, forbidden],
+	['/sales', 'GET', true, helper, false, forbidden],
+	['/sales/abc', 'POST', true, helper, false, forbidden],
 	// keepalive
 	['/keepalive', 'POST', true, owner, false, allow],
 	['/keepalive', 'POST', true, helper, false, allow],

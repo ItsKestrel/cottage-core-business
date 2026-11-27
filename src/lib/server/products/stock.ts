@@ -121,6 +121,7 @@ function insertRow(
 		packId?: string | null;
 		saleLineId?: string | null;
 		writeOffId?: string | null;
+		expenseLineId?: string | null;
 		occurredAt: number;
 		userId: string | null;
 		note?: string | null;
@@ -136,7 +137,7 @@ function insertRow(
 		.get()?.v;
 	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
 	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
-	const { userId, note, packId, saleLineId, writeOffId, ...rest } = row;
+	const { userId, note, packId, saleLineId, writeOffId, expenseLineId, ...rest } = row;
 	db.insert(productMovements)
 		.values({
 			id: crypto.randomUUID(),
@@ -144,6 +145,7 @@ function insertRow(
 			packId: packId ?? null,
 			saleLineId: saleLineId ?? null,
 			writeOffId: writeOffId ?? null,
+			expenseLineId: expenseLineId ?? null,
 			createdBy: userId,
 			note: note?.trim() || null,
 			createdAt
@@ -270,6 +272,30 @@ export function recordSaleStock(db: AppDb, input: TakeInput & { saleLineId: stri
 /** The row a product write-off writes. Runs inside the caller's transaction. */
 export function recordWriteOffStock(db: AppDb, input: TakeInput & { writeOffId: string }): void {
 	insertRow(db, { ...input, type: 'write_off' });
+}
+
+/** The fresh stock a resale expense line buys, at its allocated cost each. Runs inside the caller's transaction. */
+export function recordPurchaseStock(
+	db: AppDb,
+	input: {
+		productId: string;
+		expenseLineId: string;
+		count: number;
+		unitCostCents: number;
+		occurredAt: number;
+		userId: string | null;
+	}
+): void {
+	insertRow(db, {
+		productId: input.productId,
+		type: 'purchase',
+		freshDelta: input.count,
+		frozenDelta: 0,
+		unitCostCents: input.unitCostCents,
+		expenseLineId: input.expenseLineId,
+		occurredAt: input.occurredAt,
+		userId: input.userId
+	});
 }
 
 const LINK = {

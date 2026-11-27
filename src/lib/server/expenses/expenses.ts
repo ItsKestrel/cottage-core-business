@@ -7,6 +7,7 @@ import {
 	items,
 	packages,
 	payees,
+	products,
 	stockMovements
 } from '../db/schema';
 import { BAD_BARCODE, normalizeBarcode } from '../../barcodes';
@@ -27,6 +28,7 @@ import {
 	type BoughtKind
 } from '../inventory/items';
 import { recordPurchase, voidPurchases } from '../inventory/ledger';
+import { recordPurchaseStock, voidProductMovementsFor } from '../products/stock';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 import { categoryForKind } from './categories';
 import { findOrCreatePayee, type Payee } from './payees';
@@ -51,6 +53,14 @@ export type OtherLineInput = {
 	amountCents: number;
 };
 
+/** A product bought to resell: it adds fresh stock at the line's cost, split over the count. */
+export type ResaleLineInput = {
+	kind: 'resale';
+	productId: string;
+	count: number;
+	priceEachCents: number;
+};
+
 export type ExpenseInput = {
 	/** YYYY-MM-DD; '' means today. */
 	spentOn: string;
@@ -61,7 +71,7 @@ export type ExpenseInput = {
 	paymentMethod?: string;
 	note?: string;
 	adjustmentCents?: number;
-	lines: (StockLineInput | OtherLineInput)[];
+	lines: (StockLineInput | OtherLineInput | ResaleLineInput)[];
 	receipt?: Uint8Array | null;
 	userId: string | null;
 	/** Correcting an earlier expense: it is voided with this reason in the same save. */
@@ -78,6 +88,8 @@ export type ExpenseLineDetail = {
 	itemName: string | null;
 	packageId: string | null;
 	packageLabel: string | null;
+	productId: string | null;
+	productName: string | null;
 	count: number | null;
 	priceEachCents: number | null;
 	lineCents: number;
@@ -124,10 +136,11 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 /** A line after validation, ready to write. */
 type PlannedLine = {
-	kind: 'stock' | 'other';
+	kind: 'stock' | 'other' | 'resale';
 	categoryId: string;
 	description: string | null;
 	lineCents: number;
+	resale?: { productId: string; count: number; priceEachCents: number };
 	stock?: {
 		itemId: string | null;
 		newItem: { name: string; kind: BoughtKind; unit: UnitId } | null;
@@ -296,6 +309,37 @@ function planStockLine(
 	};
 }
 
+/** Resale lines are filed under the built-in Other category. */
+const RESALE_CATEGORY = 'cat-other';
+const COUNT_ERROR = 'Count must be a whole number of 1 or more';
+
+function planResaleLine(
+	db: AppDb,
+	line: ResaleLineInput,
+	key: (field: string) => string,
+	errors: Record<string, string>
+): PlannedLine | null {
+	const product = line.productId
+		? db
+				.select({ archivedAt: products.archivedAt })
+				.from(products)
+				.where(eq(products.id, line.productId))
+				.get()
+		: undefined;
+	if (!product || product.archivedAt !== null) errors[key('product')] = 'Choose a product';
+	if (!(isInt(line.count) && line.count >= 1)) errors[key('count')] = COUNT_ERROR;
+	if (!(isInt(line.priceEachCents) && line.priceEachCents >= 0))
+		errors[key('price')] = 'Price must be 0 or more';
+	if (errors[key('product')] || errors[key('count')] || errors[key('price')]) return null;
+	return {
+		kind: 'resale',
+		categoryId: RESALE_CATEGORY,
+		description: null,
+		lineCents: line.count * line.priceEachCents,
+		resale: { productId: line.productId, count: line.count, priceEachCents: line.priceEachCents }
+	};
+}
+
 function planOtherLine(
 	db: AppDb,
 	line: OtherLineInput,
@@ -379,6 +423,7 @@ export function recordExpense(
 			if (line?.kind === 'stock')
 				planned.push(planStockLine(db, line, key, errors, newNames, seenCodes));
 			else if (line?.kind === 'other') planned.push(planOtherLine(db, line, key, errors));
+			else if (line?.kind === 'resale') planned.push(planResaleLine(db, line, key, errors));
 			else {
 				errors.lines = 'Each line must be an item or other';
 				planned.push(null);
@@ -506,6 +551,8 @@ export function recordExpense(
 			const lineId = crypto.randomUUID();
 			const allocatedCents = totals.lineTotals[i];
 			const qtyBase = line.stock ? line.stock.count * line.stock.sizeBase : null;
+			const countValue = line.stock?.count ?? line.resale?.count ?? null;
+			const priceEach = line.stock?.priceEachCents ?? line.resale?.priceEachCents ?? null;
 			t.insert(expenseLines)
 				.values({
 					id: lineId,
@@ -515,14 +562,25 @@ export function recordExpense(
 					categoryId: line.categoryId,
 					description: line.description,
 					itemId,
+					productId: line.resale?.productId ?? null,
 					packageId,
-					count: line.stock?.count ?? null,
+					count: countValue,
 					qtyBase,
-					priceEachCents: line.stock?.priceEachCents ?? null,
+					priceEachCents: priceEach,
 					lineCents: line.lineCents,
 					allocatedCents
 				})
 				.run();
+			if (line.resale) {
+				recordPurchaseStock(t, {
+					productId: line.resale.productId,
+					expenseLineId: lineId,
+					count: line.resale.count,
+					unitCostCents: allocatedCents / line.resale.count,
+					occurredAt,
+					userId: input.userId
+				});
+			}
 			if (line.stock && itemId && qtyBase !== null) {
 				recordPurchase(
 					t,
@@ -593,6 +651,14 @@ function voidIn(
 		now,
 		{ cascade: false }
 	);
+	// Resale lines bought product stock: take it back out and recompute those products.
+	voidProductMovementsFor(
+		t,
+		'expenseLine',
+		lines.map((l) => l.id),
+		reason.trim(),
+		now
+	);
 	const itemIds = [...new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
 	return { itemIds, occurredAt: row.occurredAt };
 }
@@ -632,6 +698,8 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 			itemName: items.name,
 			packageId: expenseLines.packageId,
 			packageLabel: packages.label,
+			productId: expenseLines.productId,
+			productName: products.name,
 			count: expenseLines.count,
 			priceEachCents: expenseLines.priceEachCents,
 			lineCents: expenseLines.lineCents,
@@ -641,6 +709,7 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 		.innerJoin(expenseCategories, eq(expenseCategories.id, expenseLines.categoryId))
 		.leftJoin(items, eq(items.id, expenseLines.itemId))
 		.leftJoin(packages, eq(packages.id, expenseLines.packageId))
+		.leftJoin(products, eq(products.id, expenseLines.productId))
 		.where(eq(expenseLines.expenseId, id))
 		.orderBy(asc(expenseLines.position))
 		.all();

@@ -41,6 +41,10 @@ import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/bar
 import { listMovements, recordCount, voidMovement } from '../../src/lib/server/inventory/ledger';
 import { BAD_BARCODE } from '../../src/lib/barcodes';
 import { localNoonUtc } from '../../src/lib/dates';
+import { createProduct } from '../../src/lib/server/products/products';
+import { addStockByHand } from '../../src/lib/server/products/stock';
+import { productMovements, products } from '../../src/lib/server/db/schema';
+import { eq } from 'drizzle-orm';
 
 const LB = 453.59237;
 const NOW = Date.UTC(2026, 10, 20, 15);
@@ -708,5 +712,78 @@ describe('barcodes on lines', () => {
 			})
 		);
 		expect(fields['lines.0.item']).toBe('Choose an item');
+	});
+});
+
+describe('resale lines', () => {
+	const resale = (productId: string, count: number, priceEachCents: number) => ({
+		kind: 'resale' as const,
+		productId,
+		count,
+		priceEachCents
+	});
+	const prod = (id: string) => db.select().from(products).where(eq(products.id, id)).get()!;
+
+	it('a resale line adds fresh stock at its allocated cost', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		// 10 mugs at $2.00 plus $2.00 tax spread onto the line: $22.00 for 10 = 220 cents each.
+		const { id } = record({
+			amountCents: 2200,
+			adjustmentCents: 200,
+			lines: [resale(mugs.id, 10, 200)]
+		});
+		const line = getExpense(db, id)!.lines[0];
+		expect(line).toMatchObject({ kind: 'resale', count: 10, allocatedCents: 2200 });
+		const rows = db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.productId, mugs.id))
+			.all();
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			type: 'purchase',
+			freshDelta: 10,
+			frozenDelta: 0,
+			unitCostCents: 220,
+			expenseLineId: line.id
+		});
+		expect(prod(mugs.id)).toMatchObject({ freshQty: 10, avgCostCents: 220 });
+	});
+
+	it('voiding the expense removes it', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		addStockByHand(db, {
+			productId: mugs.id,
+			qty: 2,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: NOW - 1000,
+			userId: null
+		});
+		const { id } = record({ amountCents: 2000, lines: [resale(mugs.id, 10, 200)] });
+		expect(prod(mugs.id).freshQty).toBe(12);
+		voidExpense(db, id, 'Wrong', NOW);
+		expect(prod(mugs.id)).toMatchObject({ freshQty: 2, avgCostCents: 100 });
+	});
+
+	it('a correction re-records the stock', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const first = record({ amountCents: 2000, lines: [resale(mugs.id, 10, 200)] });
+		record({
+			amountCents: 1500,
+			lines: [resale(mugs.id, 5, 300)],
+			replaces: { id: first.id, reason: 'Miscounted' }
+		});
+		expect(prod(mugs.id)).toMatchObject({ freshQty: 5, avgCostCents: 300 });
+	});
+
+	it('refuses an unknown product or a bad count', () => {
+		const mugs = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		expect(fieldsOf(() => record({ amountCents: 500, lines: [resale('nope', 1, 500)] }))).toEqual({
+			'lines.0.product': 'Choose a product'
+		});
+		expect(
+			fieldsOf(() => record({ amountCents: 500, lines: [resale(mugs.id, 1.5, 500)] }))
+		).toEqual({ 'lines.0.count': 'Count must be a whole number of 1 or more' });
 	});
 });
