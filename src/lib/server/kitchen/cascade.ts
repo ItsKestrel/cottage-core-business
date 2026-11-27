@@ -7,11 +7,13 @@ import {
 	packLines,
 	packs,
 	productMovements,
+	saleLines,
+	sales,
 	stockMovements,
 	writeOffs
 } from '../db/schema';
 import { avgCostAt, recomputeItem } from '../inventory/ledger';
-import { recomputeProduct } from '../products/stock';
+import { productAvgAt, recomputeProduct } from '../products/stock';
 import type { CascadeResult } from '../../cascade-message';
 
 export type { CascadeResult } from '../../cascade-message';
@@ -49,13 +51,24 @@ const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out'] as const;
  * product's average. A lot's new cost also re-costs any later ingredient or packaging line of
  * its made item. It ends when nothing moves by more than 1e-6.
  *
- * Returns how many sessions and packs changed: total moved by more than 1e-6 cents, or cost
+ * `productChanges` names products whose own purchase rows (resale expense lines) were added or
+ * voided, with the date of the earliest such row. After the products are recomputed, each product
+ * whose pack or purchase rows changed re-costs its live sale lines and product write-offs dated on
+ * or after its earliest changed row, at the product's average on the sale's date; touched sales
+ * re-total. Prices charged and tax are never touched.
+ *
+ * Returns how many sessions, packs and sales changed: total moved by more than 1e-6 cents, or cost
  * incomplete flipped. Rows are ordered by their stored timestamp, and re-derivation uses each
  * item's current cost window, as in Stage 5b.
  */
-export function cascadeCosts(db: AppDb, itemIds: string[], from: number): CascadeResult {
+export function cascadeCosts(
+	db: AppDb,
+	itemIds: string[],
+	from: number,
+	productChanges: { productId: string; at: number }[] = []
+): CascadeResult {
 	const ids = [...new Set(itemIds)];
-	if (ids.length === 0) return { sessions: 0, packs: 0 };
+	if (ids.length === 0 && productChanges.length === 0) return { sessions: 0, packs: 0, sales: 0 };
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const avg = new Map<string, number>();
@@ -276,6 +289,14 @@ export function cascadeCosts(db: AppDb, itemIds: string[], from: number): Cascad
 
 		// 5. Pack totals, cost per pack, and the product's average.
 		const productIds = new Set<string>();
+		/** Each changed product with the earliest date of a changed pack or purchase row. */
+		const productSince = new Map<string, number>();
+		const queueProduct = (productId: string, at: number) =>
+			productSince.set(productId, Math.min(productSince.get(productId) ?? at, at));
+		for (const c of productChanges) {
+			queueProduct(c.productId, c.at);
+			productIds.add(c.productId);
+		}
 		for (const packId of pendingPacks) {
 			const p = t.select().from(packs).where(eq(packs.id, packId)).get()!;
 			const lines = t.select().from(packLines).where(eq(packLines.packId, packId)).all();
@@ -301,12 +322,74 @@ export function cascadeCosts(db: AppDb, itemIds: string[], from: number): Cascad
 				)
 				.run();
 			productIds.add(p.productId);
+			queueProduct(p.productId, p.occurredAt);
 		}
 		for (const productId of productIds) recomputeProduct(t, productId);
 
-		// Stage 6: sale line costs (cost of goods on later sale lines) are re-derived here.
-		// Prices charged and tax are never recomputed.
+		// 6. Sale lines and product write-offs at the product's average on their own date.
+		const touchedSales = new Set<string>();
+		for (const [productId, since] of productSince) {
+			const lineRows = t
+				.select({ line: saleLines, at: sales.occurredAt })
+				.from(saleLines)
+				.innerJoin(sales, eq(sales.id, saleLines.saleId))
+				.where(
+					and(
+						eq(saleLines.productId, productId),
+						eq(saleLines.kind, 'product'),
+						isNull(sales.voidedAt),
+						gte(sales.occurredAt, since)
+					)
+				)
+				.all();
+			for (const { line, at } of lineRows) {
+				const avgNow = productAvgAt(t, productId, at);
+				const unit = avgNow > 0 ? avgNow : null;
+				const cost = unit === null ? 0 : line.qty * unit;
+				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
+				touchedSales.add(line.saleId);
+				t.update(saleLines)
+					.set({ unitCostCents: unit, costCents: cost })
+					.where(eq(saleLines.id, line.id))
+					.run();
+				t.update(productMovements)
+					.set({ unitCostCents: unit })
+					.where(and(eq(productMovements.saleLineId, line.id), isNull(productMovements.voidedAt)))
+					.run();
+			}
+			const offs = t
+				.select()
+				.from(writeOffs)
+				.where(
+					and(
+						eq(writeOffs.subject, 'product'),
+						eq(writeOffs.productId, productId),
+						isNull(writeOffs.voidedAt),
+						gte(writeOffs.occurredAt, since)
+					)
+				)
+				.all();
+			for (const w of offs) {
+				const avgNow = productAvgAt(t, productId, w.occurredAt);
+				const cost = w.qty * avgNow;
+				if (!moved(w.costCents, cost)) continue;
+				t.update(writeOffs).set({ costCents: cost }).where(eq(writeOffs.id, w.id)).run();
+				t.update(productMovements)
+					.set({ unitCostCents: avgNow > 0 ? avgNow : null })
+					.where(and(eq(productMovements.writeOffId, w.id), isNull(productMovements.voidedAt)))
+					.run();
+			}
+		}
+		let changedSales = 0;
+		for (const saleId of touchedSales) {
+			const s = t.select().from(sales).where(eq(sales.id, saleId)).get()!;
+			const lines = t.select().from(saleLines).where(eq(saleLines.saleId, saleId)).all();
+			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0);
+			const costIncomplete = lines.some((l) => l.kind === 'product' && l.unitCostCents === null);
+			if (moved(s.costCents, costCents)) changedSales++;
+			t.update(sales).set({ costCents, costIncomplete }).where(eq(sales.id, saleId)).run();
+		}
 
-		return { sessions: changedSessions.size, packs: changedPacks.size };
+		return { sessions: changedSessions.size, packs: changedPacks.size, sales: changedSales };
 	});
 }

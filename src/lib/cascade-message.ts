@@ -1,10 +1,18 @@
-/** How many make sessions and packs a purchase correction re-costed. */
-export type CascadeResult = { sessions: number; packs: number };
+/** How many make sessions, packs and sales a purchase correction re-costed. */
+export type CascadeResult = { sessions: number; packs: number; sales: number };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** "This changed costs for 1 make session and 2 packs", or null when nothing changed. */
+/** "This changed costs for 1 make session and 2 packs", listing only what changed; null when nothing did. */
 export function cascadeMessage(r: CascadeResult | null | undefined): string | null {
-	if (!r || r.sessions + r.packs <= 0) return null;
-	return `This changed costs for ${plural(r.sessions, 'make session', 'make sessions')} and ${plural(r.packs, 'pack', 'packs')}`;
+	if (!r) return null;
+	const parts = [
+		r.sessions > 0 ? plural(r.sessions, 'make session', 'make sessions') : null,
+		r.packs > 0 ? plural(r.packs, 'pack', 'packs') : null,
+		r.sales > 0 ? plural(r.sales, 'sale', 'sales') : null
+	].filter((p): p is string => p !== null);
+	if (parts.length === 0) return null;
+	const text =
+		parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+	return `This changed costs for ${text}`;
 }

@@ -486,11 +486,13 @@ export function recordExpense(
 		// Items whose later make sessions and packs need re-costing, and the earliest date involved.
 		const costed = new Set<string>();
 		let costedFrom = occurredAt;
+		const resold: { productId: string; at: number }[] = [];
 		// Void the original first, so its purchase rows are gone before the new ones go in.
 		if (input.replaces) {
 			const voided = voidIn(t, input.replaces.id, replaceReason, now);
 			if (!voided) throw new ValidationError({ replaces: 'This expense was already voided' });
 			for (const itemId of voided.itemIds) costed.add(itemId);
+			for (const productId of voided.productIds) resold.push({ productId, at: voided.occurredAt });
 			if (voided.itemIds.length) costedFrom = Math.min(costedFrom, voided.occurredAt);
 		}
 		const payee = findOrCreatePayee(t, payeeName);
@@ -572,6 +574,7 @@ export function recordExpense(
 				})
 				.run();
 			if (line.resale) {
+				resold.push({ productId: line.resale.productId, at: occurredAt });
 				recordPurchaseStock(t, {
 					productId: line.resale.productId,
 					expenseLineId: lineId,
@@ -598,7 +601,7 @@ export function recordExpense(
 			}
 		});
 		// Once for the whole save, so a correction counts only what really changed.
-		const cascade = cascadeCosts(t, [...costed], costedFrom);
+		const cascade = cascadeCosts(t, [...costed], costedFrom, resold);
 
 		// Last, so a failed write rolls back everything above.
 		let stored: { file: string; mime: string } | null = null;
@@ -620,14 +623,14 @@ export function recordExpense(
 
 /**
  * Voids the expense and its purchase rows inside the caller's transaction, without re-costing;
- * returns the items it bought and its date, or null if it was already voided.
+ * returns the items and resale products it bought and its date, or null if it was already voided.
  */
 function voidIn(
 	t: AppDb,
 	id: string,
 	reason: string,
 	now: number
-): { itemIds: string[]; occurredAt: number } | null {
+): { itemIds: string[]; productIds: string[]; occurredAt: number } | null {
 	const row = t
 		.select({ voidedAt: expenses.voidedAt, occurredAt: expenses.occurredAt })
 		.from(expenses)
@@ -640,7 +643,7 @@ function voidIn(
 		.where(eq(expenses.id, id))
 		.run();
 	const lines = t
-		.select({ id: expenseLines.id, itemId: expenseLines.itemId })
+		.select({ id: expenseLines.id, itemId: expenseLines.itemId, productId: expenseLines.productId })
 		.from(expenseLines)
 		.where(eq(expenseLines.expenseId, id))
 		.all();
@@ -660,7 +663,8 @@ function voidIn(
 		now
 	);
 	const itemIds = [...new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
-	return { itemIds, occurredAt: row.occurredAt };
+	const productIds = [...new Set(lines.flatMap((l) => (l.productId ? [l.productId] : [])))];
+	return { itemIds, productIds, occurredAt: row.occurredAt };
 }
 
 export function voidExpense(
@@ -673,8 +677,15 @@ export function voidExpense(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const voided = voidIn(t, id, reason, now);
-		if (!voided) return { cascade: { sessions: 0, packs: 0 } };
-		return { cascade: cascadeCosts(t, voided.itemIds, voided.occurredAt) };
+		if (!voided) return { cascade: { sessions: 0, packs: 0, sales: 0 } };
+		return {
+			cascade: cascadeCosts(
+				t,
+				voided.itemIds,
+				voided.occurredAt,
+				voided.productIds.map((productId) => ({ productId, at: voided.occurredAt }))
+			)
+		};
 	});
 }
 

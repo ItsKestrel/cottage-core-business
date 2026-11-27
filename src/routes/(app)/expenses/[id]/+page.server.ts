@@ -27,7 +27,11 @@ export const load: PageServerLoad = ({ params, url }) => {
 	return {
 		id: e.id,
 		saved: url.searchParams.get('saved') === '1',
-		recosted: cascadeMessage({ sessions: count(url, 'sessions'), packs: count(url, 'packs') }),
+		recosted: cascadeMessage({
+			sessions: count(url, 'sessions'),
+			packs: count(url, 'packs'),
+			sales: count(url, 'sales')
+		}),
 		date: ymdText(e.spentOn),
 		payeeName: e.payee.name,
 		paymentMethod: e.paymentMethod,

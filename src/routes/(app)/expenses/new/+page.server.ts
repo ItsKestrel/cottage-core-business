@@ -315,8 +315,9 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
 			throw e;
 		}
-		const { sessions, packs } = saved.cascade;
-		const recosted = sessions + packs > 0 ? `&sessions=${sessions}&packs=${packs}` : '';
+		const { sessions, packs, sales } = saved.cascade;
+		const recosted =
+			sessions + packs + sales > 0 ? `&sessions=${sessions}&packs=${packs}&sales=${sales}` : '';
 		redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
 	}
 };

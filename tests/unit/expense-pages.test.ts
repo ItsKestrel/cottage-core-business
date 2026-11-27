@@ -191,7 +191,7 @@ describe('expense detail', () => {
 		const r = await act('void', id, { reason: 'wrong store' });
 		expect(r).toMatchObject({
 			ok: true,
-			recosted: 'This changed costs for 1 make session and 0 packs'
+			recosted: 'This changed costs for 1 make session'
 		});
 		expect((await detail(id, '?sessions=2&packs=1')).recosted).toBe(
 			'This changed costs for 2 make sessions and 1 pack'

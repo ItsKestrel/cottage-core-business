@@ -19,6 +19,14 @@ import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
 import { createProduct } from '../../src/lib/server/products/products';
 import { saveProductLines } from '../../src/lib/server/products/contents';
 import { recordPack } from '../../src/lib/server/products/packing';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { updateSettings } from '../../src/lib/server/settings';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { recordSale } from '../../src/lib/server/selling/sales';
+import { recordExpense } from '../../src/lib/server/expenses/expenses';
+import { saleLines, sales } from '../../src/lib/server/db/schema';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
@@ -185,7 +193,7 @@ describe('cascadeCosts', () => {
 		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
 
 		// Flour's average becomes (1 + 4) / 2 = 2.5 cents a gram.
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0 });
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0 });
 
 		const s = session(r.sessionId);
 		expect(s.costCents).toBeCloseTo(1500, 9);
@@ -227,7 +235,7 @@ describe('cascadeCosts', () => {
 		expect(before.costCents).toBeCloseTo((6 * 1120) / 24 + 50, 9);
 		const avgBefore = productAvg(productId);
 
-		expect(backdate(flour, 4)).toEqual({ sessions: 2, packs: 1 });
+		expect(backdate(flour, 4)).toEqual({ sessions: 2, packs: 1, sales: 0 });
 
 		// Flour 2.5: dough 1250 + 400 = 1650; Cutouts 1650 + 50 + 200 = 1900.
 		expect(session(child.id).costCents).toBeCloseTo(1650, 9);
@@ -251,7 +259,7 @@ describe('cascadeCosts', () => {
 		const recipe = cookies();
 		const early = save(recipe, stage(recipe, 'Bake').id, 12, T0 - 3 * DAY);
 		const late = save(recipe, stage(recipe, 'Bake').id, 12, T0);
-		expect(backdate(flour, 4, T0 - 2 * DAY)).toEqual({ sessions: 1, packs: 0 });
+		expect(backdate(flour, 4, T0 - 2 * DAY)).toEqual({ sessions: 1, packs: 0, sales: 0 });
 		expect(session(early.sessionId).costCents).toBeCloseTo(600, 9);
 		expect(lot(early.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
 		expect(session(late.sessionId).costCents).toBeCloseTo(1500, 9);
@@ -264,7 +272,7 @@ describe('cascadeCosts', () => {
 		expect(pack(packId).costCents).toBeCloseTo(300 + 50, 9);
 
 		// The box's average becomes (50 + 150) / 2 = 100.
-		expect(backdate(box, 150)).toEqual({ sessions: 0, packs: 1 });
+		expect(backdate(box, 150)).toEqual({ sessions: 0, packs: 1, sales: 0 });
 		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
 		expect(pack(packId).costCents).toBeCloseTo(400, 9);
 		expect(pack(packId).perPackCents).toBeCloseTo(400, 9);
@@ -288,7 +296,7 @@ describe('cascadeCosts', () => {
 		});
 		const wo = () => db.select().from(writeOffs).where(eq(writeOffs.lotId, r.lotIds[0])).get()!;
 		expect(wo().costCents).toBeCloseTo(600, 9);
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0 });
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0 });
 		expect(wo().costCents).toBeCloseTo(12 * 125, 9);
 		const out = db
 			.select()
@@ -319,13 +327,97 @@ describe('cascadeCosts', () => {
 				.where(and(eq(stockMovements.itemId, flour), eq(stockMovements.type, 'kit_return')))
 				.get()!;
 		expect(ret().unitCostCents).toBeCloseTo(1, 9);
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0 });
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0 });
 		expect(ret().unitCostCents).toBeCloseTo(2.5, 9);
 	});
 
 	it('changes nothing when no later record used the item', () => {
 		const recipe = cookies();
 		save(recipe, stage(recipe, 'Bake').id, 12);
-		expect(backdate(sugar, 9)).toEqual({ sessions: 0, packs: 0 });
+		expect(backdate(sugar, 9)).toEqual({ sessions: 0, packs: 0, sales: 0 });
+	});
+});
+
+describe('cascadeCosts: sales', () => {
+	const sell = (productId: string, qty: number, at: number) => {
+		const id = crypto.randomUUID();
+		recordSale(db, {
+			id,
+			occurredAt: at,
+			eventId: null,
+			paymentTypeId: listPaymentTypes(db).find((p) => p.label === 'Card')!.id,
+			saleDiscount: { kind: 'amount', cents: 50 },
+			lines: [{ kind: 'product', productId, qty, discount: null }],
+			userId: null
+		});
+		return id;
+	};
+	const saleRow = (id: string) => db.select().from(sales).where(eq(sales.id, id)).get()!;
+	const lineOf = (id: string) => db.select().from(saleLines).where(eq(saleLines.saleId, id)).get()!;
+
+	beforeEach(() => updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' }));
+
+	it('a backdated purchase re-costs a later sale line through its pack', () => {
+		const recipe = cookies();
+		save(recipe, stage(recipe, 'Bake').id, 12);
+		const { productId, packId } = packed(stage(recipe, 'Bake').outputItem!.id, 2);
+		const early = sell(productId, 1, T0 - 1000);
+		const late = sell(productId, 2, T0 + 1000);
+		expect(lineOf(late).unitCostCents).toBeCloseTo(350, 9);
+
+		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 1, sales: 1 });
+		const perPack = pack(packId).perPackCents!;
+		expect(perPack).toBeGreaterThan(350);
+		expect(lineOf(late)).toMatchObject({ qty: 2 });
+		expect(lineOf(late).unitCostCents).toBeCloseTo(perPack, 9);
+		expect(lineOf(late).costCents).toBeCloseTo(2 * perPack, 9);
+		expect(saleRow(late).costCents).toBeCloseTo(2 * perPack, 9);
+		// A sale before the pack existed is history.
+		expect(saleRow(early).costCents).toBeCloseTo(0, 9);
+	});
+
+	it('a corrected resale expense re-costs later sales of that product', () => {
+		const mug = createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: false,
+			forSale: true
+		}).id;
+		const resale = (price: number) => ({
+			spentOn: '2026-11-20',
+			amountCents: 10 * price,
+			categoryId: null,
+			payee: 'Wholesaler',
+			lines: [{ kind: 'resale' as const, productId: mug, count: 10, priceEachCents: price }],
+			userId: null
+		});
+		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
+		const first = recordExpense(db, resale(200), opts);
+		const id = sell(mug, 2, T0 + 1000);
+		expect(saleRow(id).costCents).toBeCloseTo(400, 9);
+
+		const fixed = recordExpense(
+			db,
+			{ ...resale(300), replaces: { id: first.id, reason: 'wrong price' } },
+			{ ...opts, now: T0 + 5 }
+		);
+		expect(fixed.cascade).toEqual({ sessions: 0, packs: 0, sales: 1 });
+		expect(lineOf(id).unitCostCents).toBeCloseTo(300, 9);
+		expect(saleRow(id).costCents).toBeCloseTo(600, 9);
+	});
+
+	it('prices and tax on the sale never change', () => {
+		const recipe = cookies();
+		save(recipe, stage(recipe, 'Bake').id, 12);
+		const { productId } = packed(stage(recipe, 'Bake').outputItem!.id, 2);
+		const id = sell(productId, 2, T0 + 1000);
+		const before = { sale: saleRow(id), line: lineOf(id) };
+		backdate(flour, 4);
+		const { costCents: _sc, costIncomplete: _si, ...saleRest } = saleRow(id);
+		const { costCents: _bc, costIncomplete: _bi, ...saleBefore } = before.sale;
+		expect(saleRest).toEqual(saleBefore);
+		const { costCents: _lc, unitCostCents: _lu, ...lineRest } = lineOf(id);
+		const { costCents: _x, unitCostCents: _y, ...lineBefore } = before.line;
+		expect(lineRest).toEqual(lineBefore);
 	});
 });
