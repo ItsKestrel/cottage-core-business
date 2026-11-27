@@ -77,8 +77,7 @@
 		{/if}
 		{#if insecure}
 			<p class="note">
-				This address can't keep selling offline - it needs HTTPS. See HTTPS with Tailscale in the
-				README.
+				This address can't keep selling offline - it needs HTTPS. See HTTPS in the README.
 			</p>
 		{/if}
 

@@ -47,13 +47,59 @@ ALLOW_INSECURE_HTTP=true
 
 Only do this on a trusted home network. Do not use it on the internet.
 
-## HTTPS with Tailscale
+## HTTPS
 
-Phones only keep selling without signal, and only scan barcodes, over an `https://` address. Tailscale gives the app one for free, and only your own devices can reach it.
+Phones only keep selling without signal, and only scan barcodes, over an `https://` address. The app can set one up for you with your own web address.
+
+### Recommended: your own address
+
+1. Get a web address that points at your home. A free one from [DuckDNS](https://www.duckdns.org) works well (for example `yourbakery.duckdns.org`), or use a domain you bought. Point it at your home's public IP address. DuckDNS has a small updater that keeps it right if your IP changes.
+2. In your router's settings, forward ports 80 and 443 to the server.
+3. Add these lines to your `.env` file (see `.env.example`):
+
+   ```
+   DOMAIN=yourbakery.duckdns.org
+   ACME_EMAIL=you@example.com
+   ```
+
+   Do not also set `ORIGIN`; it is filled in for you.
+
+4. Start the app with:
+
+   ```
+   docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
+   ```
+
+   This needs Docker Compose 2.24 or newer.
+
+5. Open `https://yourbakery.duckdns.org` (your own address). The padlock is set up and renewed for you. The first visit can take a few seconds.
+6. Install it. On iPhone: Share, then Add to Home Screen. On Android: tap the Install app prompt.
+
+The same address works at home and at a market.
+
+### Keeping it safe on the internet
+
+- The login page can be reached from anywhere. Use a long owner password, and give helpers their own accounts with PINs.
+- Logins and PINs are rate-limited, so guessing is slow.
+- Only ports 80 and 443 are open. The app's own port stays private.
+- Keep the app and Caddy up to date: run `docker compose -f docker-compose.yml -f docker-compose.caddy.yml pull`, then the start command above again.
+- If a phone is lost, sign it out in Settings, then Devices.
+
+### Can't forward ports?
+
+A Cloudflare Tunnel can reach your server without opening any ports, but Cloudflare can see the traffic that passes through it. It is not set up for you here.
+
+### At home only, no HTTPS
+
+Use the plain `http://` address from the section above. This works for selling and the app itself, but offline selling and the camera will not work.
+
+### Optional: Tailscale
+
+Tailscale is another way to get an `https://` address, where only your own devices can reach the app. Helpers' phones need the Tailscale app too.
 
 1. In the Tailscale admin console (login.tailscale.com), open the DNS page and turn on MagicDNS and HTTPS.
 2. Under Settings, then Keys, make an auth key.
-3. Add these lines to your `.env` file (see `.env.example`), using your own key and your own tailnet name, which is shown on the DNS page:
+3. Add these lines to your `.env` file, using your own key and tailnet name (shown on the DNS page):
 
    ```
    TS_AUTHKEY=tskey-auth-xxxxxxxxxxxx
@@ -67,14 +113,9 @@ Phones only keep selling without signal, and only scan barcodes, over an `https:
    docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
    ```
 
-   This needs Docker Compose 2.24 or newer.
+5. On a phone with the Tailscale app, signed in to the same account, open `https://cottage.your-tailnet.ts.net`.
 
-5. On a phone that has the Tailscale app and is signed in to the same account, open `https://cottage.your-tailnet.ts.net`.
-6. Install it. On iPhone: Share, then Add to Home Screen. On Android: tap the Install app prompt.
-
-**Already run Tailscale on the server?** Skip the extra container. Run `tailscale serve --bg 3000` on the server, set `ORIGIN` in `.env` to the same `https://` name it prints, and start the app the usual way with `docker compose up -d`.
-
-**Helpers' phones** need the Tailscale app too, signed in to your account or with the tailnet shared to them.
+**Already run Tailscale on the server?** Run `tailscale serve --bg 3000`, set `ORIGIN` in `.env` to the `https://` name it prints, and start the app the usual way with `docker compose up -d`.
 
 ### Offline selling
 

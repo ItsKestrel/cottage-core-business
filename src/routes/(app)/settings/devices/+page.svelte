@@ -9,7 +9,7 @@
 
 <h1>Devices</h1>
 <p><a href="/settings">Back to settings</a></p>
-<p class="dim">Lost a phone? Sign it out here, then remove it from Tailscale too.</p>
+<p class="dim">Lost a phone? Sign it out here. If you use Tailscale, remove it there too.</p>
 
 <ul class="devices">
 	{#each data.sessions as s (s.id)}
