@@ -18,6 +18,11 @@ const getStore = () => (store ??= idbStore());
 let rerun = false;
 let persistAsked = false;
 const inFlight = new Set<string>();
+/**
+ * Ids Undo is taking off the queue, filled before its first await: a sync never sends them,
+ * even from a read it made before the drop. Op ids are unique, so they stay for the page's life.
+ */
+const dropped = new Set<string>();
 let stopFn: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
@@ -35,7 +40,7 @@ async function runSync(): Promise<void> {
 	try {
 		do {
 			rerun = false;
-			const out = await syncOnce(getStore(), defaultPost, inFlight);
+			const out = await syncOnce(getStore(), defaultPost, inFlight, dropped);
 			// With nothing posted there is no evidence about the connection: leave it alone.
 			if (out.kind === 'server-error') seller.connection = 'online';
 			else if (out.kind !== 'ok') seller.connection = out.kind;
@@ -100,10 +105,18 @@ export async function enqueue(op: SyncOp): Promise<void> {
 }
 
 export async function dropPending(id: string): Promise<boolean> {
-	const entry = (await getStore().all()).find((e) => e.id === id);
-	// An entry on the wire may already be applied: the caller must queue a real undo.
-	if (!entry || entry.state !== 'pending' || inFlight.has(id)) return false;
-	await getStore().delete(id);
+	const already = dropped.has(id);
+	dropped.add(id);
+	let ok = false;
+	try {
+		const entry = (await getStore().all()).find((e) => e.id === id);
+		// An entry on the wire may already be applied: the caller must queue a real undo.
+		if (!entry || entry.state !== 'pending' || inFlight.has(id)) return false;
+		await getStore().delete(id);
+		ok = true;
+	} finally {
+		if (!ok && !already) dropped.delete(id);
+	}
 	await refresh();
 	return true;
 }

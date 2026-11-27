@@ -135,4 +135,45 @@ describe('syncOnce', () => {
 		expect(await store.all()).toEqual([]);
 		expect(inFlight.size).toBe(0);
 	});
+
+	it('an entry deleted while an earlier batch is in flight is never posted', async () => {
+		const store = await seeded(...Array.from({ length: 120 }, (_, i) => `e${i}`));
+		const posted: string[] = [];
+		await syncOnce(store, async (ops) => {
+			// Undo of e110 (batch 3) while batch 1 is on the wire.
+			if (posted.length === 0) await store.delete('e110');
+			posted.push(...ops.map((o) => o.id));
+			return withStatus('ok')(ops);
+		});
+		expect(posted).toHaveLength(119);
+		expect(posted).not.toContain('e110');
+		expect(await store.all()).toEqual([]);
+	});
+
+	it('an id being dropped is skipped even when the store still holds it', async () => {
+		const store = await seeded('a', 'b');
+		const posted: string[] = [];
+		await syncOnce(
+			store,
+			async (ops) => {
+				posted.push(...ops.map((o) => o.id));
+				return withStatus('ok')(ops);
+			},
+			new Set(),
+			new Set(['a'])
+		);
+		expect(posted).toEqual(['b']);
+		expect((await store.all()).map((e) => e.id)).toEqual(['a']);
+	});
+
+	it('an entry added during a sync is sent in a later batch, and a retry is not resent', async () => {
+		const store = await seeded('a');
+		const posted: string[][] = [];
+		await syncOnce(store, async (ops) => {
+			posted.push(ops.map((o) => o.id));
+			if (posted.length === 1) await store.put(entry('b', 5));
+			return withStatus('retry')(ops);
+		});
+		expect(posted).toEqual([['a'], ['b']]);
+	});
 });

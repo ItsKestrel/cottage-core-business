@@ -19,19 +19,31 @@ export function defaultPost(ops: SyncOp[]): Promise<Response> {
 
 /**
  * Posts every pending entry in batches and applies the per-op results.
- * `inFlight` (optional) holds the ids of the batch currently on the wire, so a caller
- * can refuse to drop them.
+ * The store is read again before each batch, so an entry dropped (Undo) while an earlier batch
+ * was on the wire is never sent. `inFlight` (optional) holds the ids of the batch currently on
+ * the wire, so a caller can refuse to drop them. `skip` holds ids a caller is dropping: they are
+ * never sent, even when a read made before the drop still lists them.
  */
 export async function syncOnce(
 	store: QueueStore,
 	post: (ops: SyncOp[]) => Promise<Response> = defaultPost,
-	inFlight: Set<string> = new Set()
+	inFlight: Set<string> = new Set(),
+	skip: ReadonlySet<string> = new Set()
 ): Promise<SyncOutcome> {
-	const pending = (await store.all()).filter((e) => e.state === 'pending');
 	const counts: SyncCounts = { synced: 0, rejected: 0, posted: 0 };
-	for (let i = 0; i < pending.length; i += BATCH) {
-		const batch = pending.slice(i, i + BATCH);
-		for (const e of batch) inFlight.add(e.id);
+	// Sent once per run: a retry waits for the next run.
+	const sent = new Set<string>();
+	for (;;) {
+		const all = await store.all();
+		// No await between this filter and marking the batch in flight.
+		const batch = all
+			.filter((e) => e.state === 'pending' && !sent.has(e.id) && !skip.has(e.id))
+			.slice(0, BATCH);
+		if (batch.length === 0) return { kind: 'ok', ...counts };
+		for (const e of batch) {
+			sent.add(e.id);
+			inFlight.add(e.id);
+		}
 		try {
 			const failure = await sendBatch(store, batch, post, counts);
 			if (failure) return { kind: failure, ...counts };
@@ -39,7 +51,6 @@ export async function syncOnce(
 			for (const e of batch) inFlight.delete(e.id);
 		}
 	}
-	return { kind: 'ok', ...counts };
 }
 
 async function sendBatch(
