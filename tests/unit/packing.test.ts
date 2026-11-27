@@ -382,11 +382,34 @@ describe('packOptions and packPreview', () => {
 				qtyBase: 12,
 				beforeBase: 12,
 				afterBase: 0,
-				amountText: '12 cookies'
+				amountText: '12 cookies',
+				unitLabel: 'cookie',
+				known: true
 			}
 		]);
-		expect(p.packaging).toEqual([{ itemName: 'Kraft box', amountText: '2 each' }]);
+		expect(p.packaging).toEqual([
+			{ itemName: 'Kraft box', amountText: '2 each', qty: 2, unitLabel: 'each' }
+		]);
 		expect(p.totalItems).toBe(12);
 		expect(p.expectedItems).toBe(12);
+	});
+
+	it('packPreview flags a content line it cannot convert, and recordPack needs its amount', () => {
+		bake(12);
+		saveProductLines(db, dozen, [line('content', cookie, '100', 'g')]);
+		const p = packPreview(db, dozen, 2);
+		expect(p.takes[0]).toMatchObject({ qtyBase: 0, known: false, amountText: '0 cookies' });
+		expect(p.expectedItems).toBe(0);
+		const pack = (takes?: Record<string, number>) =>
+			recordPack(db, {
+				productId: dozen,
+				packs: 2,
+				takes,
+				location: 'fresh',
+				occurredAt: T0 + DAY,
+				userId: null
+			});
+		expect(message(() => pack())).toBe('Enter how much Chocolate chip to take');
+		expect(pack({ [cookie]: 12 }).warnings).toEqual([]);
 	});
 });

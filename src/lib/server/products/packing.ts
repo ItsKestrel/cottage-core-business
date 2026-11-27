@@ -36,8 +36,13 @@ export type PackPreview = {
 		beforeBase: number;
 		afterBase: number;
 		amountText: string;
+		/** The unit the item's lots count in: batch, a count label, g or ml. */
+		unitLabel: string;
+		/** False when the line's unit can't be converted to the item's: qtyBase is then 0 and
+		 *  recordPack needs the amount typed in. */
+		known: boolean;
 	}[];
-	packaging: { itemName: string; amountText: string }[];
+	packaging: { itemName: string; amountText: string; qty: number; unitLabel: string }[];
 	totalItems: number;
 	expectedItems: number;
 };
@@ -225,16 +230,23 @@ export function packPreview(db: AppDb, productId: string, packs: number): PackPr
 			qtyBase,
 			beforeBase,
 			afterBase: round9(beforeBase - qtyBase),
-			amountText: lotAmountText(qtyBase, labelOf(c.item))
+			amountText: lotAmountText(qtyBase, labelOf(c.item)),
+			unitLabel: labelOf(c.item),
+			known: c.perPackBase !== null
 		};
 	});
 	const total = round9(takes.reduce((s, t) => s + t.qtyBase, 0));
 	return {
 		takes,
-		packaging: packaging.map((p) => ({
-			itemName: p.item.name,
-			amountText: `${formatQty(p.qty * packs)} ${UNITS[p.unit]?.label ?? p.unit}`
-		})),
+		packaging: packaging.map((p) => {
+			const unitLabel = UNITS[p.unit]?.label ?? p.unit;
+			return {
+				itemName: p.item.name,
+				amountText: `${formatQty(p.qty * packs)} ${unitLabel}`,
+				qty: round9(p.qty * packs),
+				unitLabel
+			};
+		}),
 		totalItems: total,
 		expectedItems: total
 	};

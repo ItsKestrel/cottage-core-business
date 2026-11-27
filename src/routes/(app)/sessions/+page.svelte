@@ -10,7 +10,7 @@
 <h1>Make history</h1>
 
 {#if data.entries.length === 0}
-	<p>Nothing made yet.</p>
+	<p>Nothing made or packed yet.</p>
 {:else}
 	<ul class="history">
 		{#each data.entries as e (e.id)}
@@ -19,22 +19,32 @@
 	</ul>
 {/if}
 
-<!-- Packs (Task 12) join as another row type; the row snippet branches on `type`. -->
+<!-- Sessions and packs share the list; the row snippet branches on `type`. -->
 {#snippet row(e: (typeof data.entries)[number])}
 	<li class:voided={e.voided}>
-		<a class="name" href={e.href}>{e.recipeName}</a>
-		<span class="dim">{e.date}</span>
-		{#if e.voided}<span class="badge">Voided</span>{/if}
-		<div>
-			Stage: {e.stageText} - Stored: {e.storedText} - Cost: {e.costText}
-			{#if e.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
-		</div>
-		{#if e.children.length}
-			<ul class="children">
-				{#each e.children as c (c.id)}
-					{@render row(c)}
-				{/each}
-			</ul>
+		{#if e.type === 'pack'}
+			<a class="name" href={e.href}>{e.productName}</a>
+			<span class="dim">{e.date}</span>
+			{#if e.voided}<span class="badge">Voided</span>{/if}
+			<div>
+				{e.packedText} - Cost: {e.costText}
+				{#if e.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
+			</div>
+		{:else}
+			<a class="name" href={e.href}>{e.recipeName}</a>
+			<span class="dim">{e.date}</span>
+			{#if e.voided}<span class="badge">Voided</span>{/if}
+			<div>
+				Stage: {e.stageText} - Stored: {e.storedText} - Cost: {e.costText}
+				{#if e.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
+			</div>
+			{#if e.children.length}
+				<ul class="children">
+					{#each e.children as c (c.id)}
+						{@render row(c)}
+					{/each}
+				</ul>
+			{/if}
 		{/if}
 	</li>
 {/snippet}
