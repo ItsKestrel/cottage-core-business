@@ -480,3 +480,84 @@ it('keeps Stage 5c rows through the Stage 6 migration and seeds payment types', 
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('adds the orders tables and keeps lots and make sessions through the Stage 8 migration', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		sqlite.pragma('foreign_keys = ON');
+		migrate(drizzle(sqlite), { migrationsFolder: foldersThrough(dir, 'old', 13) });
+		const run = (sql: string) => sqlite.prepare(sql).run();
+		run(
+			`insert into recipes (id, name, name_key, yield_count, created_at, updated_at)
+			 values ('r1', 'Cookies', 'cookies', 12, 1, 1)`
+		);
+		run(
+			`insert into items (id, name, name_key, kind, dimension, display_unit, created_at)
+			 values ('i1', 'Cookies', 'cookies', 'made', 'batch', 'batch', 1)`
+		);
+		run(
+			`insert into make_sessions (id, recipe_id, recipe_name, batches, cost_cents, cost_incomplete, occurred_at, created_at)
+			 values ('s1', 'r1', 'Cookies', 1, 0, 0, 1, 1)`
+		);
+		run(
+			`insert into lots (id, item_id, session_id, item_name, location, made_base, remaining_base, base_per_batch, unit_label, occurred_at, created_at)
+			 values ('l1', 'i1', 's1', 'Cookies', 'pantry', 1, 1, 1, 'batch', 1, 1)`.replace(
+				"'fresh'",
+				"'pantry'"
+			)
+		);
+		run(
+			`insert into lot_moves (id, lot_id, from_location, to_location, occurred_at, created_at)
+			 values ('m1', 'l1', 'pantry', 'fridge', 1, 1)`
+		);
+		try {
+			migrate(drizzle(sqlite), { migrationsFolder: MIGRATIONS });
+			const cols = (t: string) =>
+				(sqlite.prepare(`pragma table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+			expect(cols('customers')).toEqual(
+				expect.arrayContaining(['name_key', 'phone', 'email', 'notes', 'last_order_at'])
+			);
+			expect(cols('orders')).toEqual(
+				expect.arrayContaining([
+					'number',
+					'customer_id',
+					'customer_name',
+					'due_date',
+					'due_time',
+					'fulfilment',
+					'status',
+					'status_auto',
+					'tax_rate_override_bps',
+					'cost_incomplete',
+					'picked_up_at',
+					'cancelled_at'
+				])
+			);
+			expect(cols('order_lines')).toEqual(
+				expect.arrayContaining(['order_id', 'recipe_id', 'charged_cents', 'unit_cost_cents'])
+			);
+			expect(cols('order_batches')).toEqual(['order_id', 'recipe_id', 'batches']);
+			expect(cols('order_payments')).toEqual(
+				expect.arrayContaining(['kind', 'amount_cents', 'payment_label', 'paid_on', 'void_reason'])
+			);
+			expect(cols('expenses')).toEqual(expect.arrayContaining(['event_id', 'order_id']));
+			expect(cols('product_movements')).toContain('order_line_id');
+			expect(sqlite.prepare('select id, order_id from lots').get()).toEqual({
+				id: 'l1',
+				order_id: null
+			});
+			expect(sqlite.prepare('select id, order_id from make_sessions').get()).toEqual({
+				id: 's1',
+				order_id: null
+			});
+			expect(sqlite.prepare('select count(*) as n from lot_moves').get()).toEqual({ n: 1 });
+			expect(sqlite.prepare('pragma foreign_key_check').all()).toEqual([]);
+		} finally {
+			sqlite.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

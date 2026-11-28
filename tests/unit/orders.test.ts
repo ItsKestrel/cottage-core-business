@@ -1,0 +1,234 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct, updateProduct } from '../../src/lib/server/products/products';
+import { ValidationError } from '../../src/lib/server/errors';
+import { orders } from '../../src/lib/server/db/schema';
+import { eq } from 'drizzle-orm';
+import { searchCustomers } from '../../src/lib/server/orders/customers';
+import {
+	createOrder,
+	getOrder,
+	listOrders,
+	orderTitle,
+	updateOrder,
+	type OrderInput
+} from '../../src/lib/server/orders/orders';
+
+const BASE = { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' };
+const NOW = Date.UTC(2026, 10, 27, 12);
+let db: AppDb;
+let cookie: string;
+beforeEach(() => {
+	db = openDb(':memory:');
+	updateSettings(db, { ...BASE, taxMode: 'added', taxRateBps: 700 });
+	cookie = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true }).id;
+});
+
+const input = (over: Partial<OrderInput> = {}): OrderInput => ({
+	customer: { name: 'Jane Doe' },
+	dueDate: '2026-12-01',
+	fulfilment: 'pickup',
+	discount: { kind: 'percent', bps: 1000 },
+	taxRateOverrideBps: null,
+	lines: [
+		{ kind: 'product', productId: cookie, qty: 2, discount: null },
+		{
+			kind: 'custom',
+			description: 'Name piping',
+			qty: 1,
+			priceCents: 500,
+			recipeId: null,
+			taxable: false,
+			discount: null
+		}
+	],
+	...over
+});
+
+describe('createOrder pricing', () => {
+	it('prices lines, discount and tax, and numbers orders from 1', () => {
+		const o = createOrder(db, input(), null, NOW);
+		expect(o).toMatchObject({
+			number: 1,
+			status: 'new',
+			subtotalCents: 1100,
+			discountCents: 110,
+			taxCents: 38,
+			totalCents: 1028,
+			taxMode: 'added',
+			taxRateBps: 700,
+			customerName: 'Jane Doe'
+		});
+		expect(createOrder(db, input(), null, NOW).number).toBe(2);
+		expect(orderTitle(o)).toBe('#1 Jane Doe');
+		const d = getOrder(db, o.id, '2026-11-27')!;
+		expect(d.lines.map((l) => l.description)).toEqual(['Cookie', 'Name piping']);
+		expect(d.lines[0]).toMatchObject({ listPriceCents: 300, taxable: true, kind: 'product' });
+	});
+
+	it('starts confirmed when asked', () => {
+		expect(createOrder(db, { ...input(), status: 'confirmed' }, null, NOW).status).toBe(
+			'confirmed'
+		);
+	});
+
+	it('a tax override of 0 gives no tax, and later Settings changes leave the order alone', () => {
+		const o = createOrder(db, input({ taxRateOverrideBps: 0 }), null, NOW);
+		expect(o.taxCents).toBe(0);
+		expect(o.taxRateOverrideBps).toBe(0);
+		expect(o.totalCents).toBe(990);
+		const p = createOrder(db, input(), null, NOW);
+		updateSettings(db, { ...BASE, taxMode: 'added', taxRateBps: 900 });
+		expect(getOrder(db, p.id, '2026-11-27')!).toMatchObject({
+			taxRateBps: 700,
+			taxCents: 38,
+			totalCents: 1028
+		});
+	});
+
+	it('keeps the list price when the product price changes later', () => {
+		const o = createOrder(db, input(), null, NOW);
+		updateProduct(db, cookie, { name: 'Cookie', priceCents: 400, taxable: true, forSale: true });
+		expect(getOrder(db, o.id, '2026-11-27')!.lines[0].listPriceCents).toBe(300);
+	});
+
+	it('allows an order with no lines', () => {
+		const o = createOrder(db, input({ lines: [] }), null, NOW);
+		expect(o.totalCents).toBe(0);
+	});
+
+	it('validates the customer, date and lines', () => {
+		const fields = (i: OrderInput) => {
+			try {
+				createOrder(db, i, null, NOW);
+			} catch (e) {
+				return Object.keys((e as ValidationError).fields);
+			}
+			return [];
+		};
+		expect(fields(input({ customer: { name: ' ' } }))).toContain('customer');
+		expect(fields(input({ dueDate: '2026-02-30' }))).toContain('dueDate');
+		expect(
+			fields(input({ lines: [{ kind: 'product', productId: cookie, qty: 0, discount: null }] }))
+		).toContain('lines');
+		expect(
+			fields(
+				input({
+					lines: [
+						{
+							kind: 'custom',
+							description: 'x',
+							qty: 1,
+							priceCents: -1,
+							recipeId: null,
+							taxable: false,
+							discount: null
+						}
+					]
+				})
+			)
+		).toContain('lines');
+	});
+});
+
+describe('customers', () => {
+	it('shares one customer between name spellings and finds it by search', () => {
+		const a = createOrder(db, input({ customer: { name: 'jane doe' } }), null, NOW);
+		const b = createOrder(
+			db,
+			input({ customer: { name: 'Jane Doe', phone: '555-1234' } }),
+			null,
+			NOW + 1000
+		);
+		expect(a.customerId).toBe(b.customerId);
+		const found = searchCustomers(db, 'ja');
+		expect(found).toHaveLength(1);
+		expect(found[0]).toMatchObject({
+			name: 'jane doe',
+			phone: '555-1234',
+			lastOrderAt: NOW + 1000
+		});
+		expect(searchCustomers(db, 'doe')).toHaveLength(1);
+		expect(searchCustomers(db, 'zzz')).toHaveLength(0);
+	});
+});
+
+describe('updateOrder', () => {
+	it('reprices and keeps the number', () => {
+		const o = createOrder(db, input(), null, NOW);
+		const u = updateOrder(db, o.id, input({ discount: null }), NOW);
+		expect(u).toMatchObject({ number: 1, discountCents: 0, subtotalCents: 1100 });
+		expect(getOrder(db, o.id, '2026-11-27')!.lines).toHaveLength(2);
+	});
+
+	it('locks lines once picked up, but notes can still change', () => {
+		const o = createOrder(db, input(), null, NOW);
+		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
+		let err: ValidationError | null = null;
+		try {
+			updateOrder(db, o.id, input({ lines: [] }), NOW);
+		} catch (e) {
+			err = e as ValidationError;
+		}
+		expect(err?.fields.lines).toBe('Move it back from Picked up to change its items');
+		const same = getOrder(db, o.id, '2026-11-27')!;
+		const u = updateOrder(
+			db,
+			o.id,
+			input({
+				notes: 'Thanks',
+				lines: [
+					{ kind: 'product', productId: cookie, qty: 2, discount: null },
+					{
+						kind: 'custom',
+						description: 'Name piping',
+						qty: 1,
+						priceCents: 500,
+						recipeId: null,
+						taxable: false,
+						discount: null
+					}
+				]
+			}),
+			NOW
+		);
+		expect(u.notes).toBe('Thanks');
+		expect(u.totalCents).toBe(same.totalCents);
+	});
+
+	it('asks to reopen a cancelled order', () => {
+		const o = createOrder(db, input(), null, NOW);
+		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
+		expect(() => updateOrder(db, o.id, input(), NOW)).toThrow(ValidationError);
+		try {
+			updateOrder(db, o.id, input(), NOW);
+		} catch (e) {
+			expect((e as ValidationError).fields.lines).toBe('Reopen the order to change it');
+		}
+	});
+});
+
+describe('getOrder and listOrders', () => {
+	it('computes balance and overdue', () => {
+		const o = createOrder(db, input({ dueDate: '2026-11-20' }), null, NOW);
+		const d = getOrder(db, o.id, '2026-11-27')!;
+		expect(d).toMatchObject({ paidCents: 0, balanceCents: 1028, overdue: true });
+		expect(getOrder(db, o.id, '2026-11-20')!.overdue).toBe(false);
+		expect(getOrder(db, 'nope', '2026-11-27')).toBeNull();
+	});
+
+	it('lists open orders by due date and time, then the rest newest-due first', () => {
+		const a = createOrder(db, input({ dueDate: '2026-12-05' }), null, NOW);
+		const b = createOrder(db, input({ dueDate: '2026-12-02', dueTime: '14:00' }), null, NOW);
+		const c = createOrder(db, input({ dueDate: '2026-12-02', dueTime: '09:00' }), null, NOW);
+		const d = createOrder(db, input({ dueDate: '2026-11-01' }), null, NOW);
+		const e = createOrder(db, input({ dueDate: '2026-11-10' }), null, NOW);
+		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, d.id)).run();
+		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, e.id)).run();
+		const open = listOrders(db, { status: 'open', today: '2026-11-27' });
+		expect(open.map((o) => o.id)).toEqual([c.id, b.id, a.id]);
+		const all = listOrders(db, { today: '2026-11-27' });
+		expect(all.map((o) => o.id)).toEqual([c.id, b.id, a.id, e.id, d.id]);
+		expect(all[0]).toMatchObject({ balanceCents: 1028, overdue: false });
+	});
+});

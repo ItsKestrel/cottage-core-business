@@ -1,0 +1,399 @@
+import { and, asc, desc, eq, isNull, max } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { customers, orderLines, orderPayments, orders, products } from '../db/schema';
+import { ValidationError } from '../errors';
+import { getSettings } from '../settings';
+import { priceSale, type Discount, type TaxSetup } from '../../sale-math';
+import { findOrCreateCustomer, type CustomerInput } from './customers';
+
+export type OrderRow = typeof orders.$inferSelect;
+export type OrderLineRow = typeof orderLines.$inferSelect;
+export type OrderPaymentRow = typeof orderPayments.$inferSelect;
+export type OrderStatus = OrderRow['status'];
+
+export type OrderLineInput =
+	| {
+			kind: 'product';
+			productId: string;
+			qty: number;
+			/** Each; defaults to the product's current price. */
+			priceCents?: number;
+			discount: Discount | null;
+	  }
+	| {
+			kind: 'custom';
+			description: string;
+			qty: number;
+			priceCents: number;
+			recipeId: string | null;
+			taxable: boolean;
+			discount: Discount | null;
+	  };
+
+export type OrderInput = {
+	customer: CustomerInput;
+	dueDate: string;
+	dueTime?: string | null;
+	fulfilment: 'pickup' | 'delivery';
+	dueNote?: string;
+	notes?: string;
+	discount: Discount | null;
+	/** Null means the Settings rate. */
+	taxRateOverrideBps: number | null;
+	lines: OrderLineInput[];
+};
+
+/** Whether the order is still being worked on (not picked up or cancelled). */
+export const isOpen = (status: OrderStatus) => status !== 'picked_up' && status !== 'cancelled';
+
+export type OrderMoney = { paidCents: number; balanceCents: number; overdue: boolean };
+export type OrderSummary = OrderRow & OrderMoney;
+export type OrderDetail = OrderRow &
+	OrderMoney & { lines: OrderLineRow[]; payments: OrderPaymentRow[] };
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function validDate(s: string): boolean {
+	const m = DATE.exec(s);
+	if (!m) return false;
+	const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+	return d.toISOString().slice(0, 10) === s;
+}
+
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+
+function discountError(d: Discount | null): boolean {
+	if (!d) return false;
+	return d.kind === 'percent'
+		? !isInt(d.bps) || d.bps < 0 || d.bps > 10000
+		: !isInt(d.cents) || d.cents < 0;
+}
+
+/** A line with its price and tax settled, ready to price and store. */
+type ResolvedLine = {
+	kind: 'product' | 'custom';
+	productId: string | null;
+	recipeId: string | null;
+	description: string;
+	qty: number;
+	listPriceCents: number;
+	taxable: boolean;
+	discount: Discount | null;
+};
+
+function resolveLines(db: AppDb, input: OrderInput): ResolvedLine[] {
+	const errors: Record<string, string> = {};
+	const out: ResolvedLine[] = [];
+	for (const l of input.lines) {
+		if (!isInt(l.qty) || l.qty < 1 || l.qty > 9999) {
+			errors.lines = 'Quantity must be a whole number from 1 to 9999';
+			continue;
+		}
+		if (discountError(l.discount)) {
+			errors.lines = 'Check the discount';
+			continue;
+		}
+		if (l.priceCents !== undefined && (!isInt(l.priceCents) || l.priceCents < 0)) {
+			errors.lines = 'A price must be 0 or more';
+			continue;
+		}
+		if (l.kind === 'product') {
+			const p = db.select().from(products).where(eq(products.id, l.productId)).get();
+			if (!p) {
+				errors.lines = 'Product not found';
+				continue;
+			}
+			out.push({
+				kind: 'product',
+				productId: p.id,
+				recipeId: null,
+				description: p.name,
+				qty: l.qty,
+				listPriceCents: l.priceCents ?? p.priceCents,
+				taxable: p.taxable,
+				discount: l.discount
+			});
+		} else {
+			const description = l.description.trim();
+			if (description === '') {
+				errors.lines = 'Describe each custom item';
+				continue;
+			}
+			out.push({
+				kind: 'custom',
+				productId: null,
+				recipeId: l.recipeId || null,
+				description,
+				qty: l.qty,
+				listPriceCents: l.priceCents,
+				taxable: l.taxable,
+				discount: l.discount
+			});
+		}
+	}
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+	return out;
+}
+
+function checkHeader(input: OrderInput): void {
+	const errors: Record<string, string> = {};
+	const name = input.customer.name.trim();
+	if (name.length < 1 || name.length > 60)
+		errors.customer = 'Enter the customer name (up to 60 letters)';
+	if (!validDate(input.dueDate)) errors.dueDate = 'Enter a due date';
+	if (input.dueTime && !TIME.test(input.dueTime)) errors.dueTime = 'Enter a time like 09:30';
+	if (input.fulfilment !== 'pickup' && input.fulfilment !== 'delivery')
+		errors.fulfilment = 'Choose pickup or delivery';
+	if (discountError(input.discount)) errors.discount = 'Check the discount';
+	const o = input.taxRateOverrideBps;
+	if (o !== null && (!isInt(o) || o < 0 || o > 2500)) errors.taxRate = 'Tax rate must be 0 to 25%';
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+}
+
+const discountCols = (d: Discount | null, kind: 'discountKind' | 'lineDiscountKind') => {
+	const k = d ? d.kind : null;
+	const v = d ? (d.kind === 'percent' ? d.bps : d.cents) : null;
+	return kind === 'discountKind'
+		? { discountKind: k, discountValue: v }
+		: { lineDiscountKind: k, lineDiscountValue: v };
+};
+
+function priceOrder(lines: ResolvedLine[], discount: Discount | null, tax: TaxSetup) {
+	return priceSale(
+		lines.map((l) => ({
+			qty: l.qty,
+			listPriceCents: l.listPriceCents,
+			taxable: l.taxable,
+			discount: l.discount
+		})),
+		discount,
+		tax
+	);
+}
+
+function insertLines(
+	tx: AppDb,
+	orderId: string,
+	lines: ResolvedLine[],
+	priced: ReturnType<typeof priceOrder>
+) {
+	lines.forEach((l, i) => {
+		const p = priced.lines[i];
+		tx.insert(orderLines)
+			.values({
+				id: crypto.randomUUID(),
+				orderId,
+				position: i,
+				kind: l.kind,
+				productId: l.productId,
+				recipeId: l.recipeId,
+				description: l.description,
+				qty: l.qty,
+				listPriceCents: l.listPriceCents,
+				...discountCols(l.discount, 'lineDiscountKind'),
+				discountCents: p.discountCents,
+				chargedCents: p.chargedCents,
+				taxable: l.taxable,
+				taxCents: p.taxCents
+			})
+			.run();
+	});
+}
+
+const header = (input: OrderInput) => ({
+	dueDate: input.dueDate,
+	dueTime: input.dueTime || null,
+	fulfilment: input.fulfilment,
+	dueNote: input.dueNote?.trim() || null,
+	notes: input.notes?.trim() || null
+});
+
+/** Starts as `new`, or `confirmed` when asked. `number` is the next one after the highest. */
+export function createOrder(
+	db: AppDb,
+	input: OrderInput & { status?: 'new' | 'confirmed' },
+	userId: string | null,
+	now: number
+): OrderRow {
+	checkHeader(input);
+	const lines = resolveLines(db, input);
+	const s = getSettings(db);
+	const mode = s?.taxMode ?? 'off';
+	const rateBps = input.taxRateOverrideBps ?? s?.taxRateBps ?? 0;
+	const priced = priceOrder(lines, input.discount, { mode, rateBps });
+	return db.transaction((tx) => {
+		const customer = findOrCreateCustomer(tx, input.customer, now);
+		tx.update(customers).set({ lastOrderAt: now }).where(eq(customers.id, customer.id)).run();
+		const top =
+			tx
+				.select({ n: max(orders.number) })
+				.from(orders)
+				.get()?.n ?? 0;
+		const row = tx
+			.insert(orders)
+			.values({
+				id: crypto.randomUUID(),
+				number: top + 1,
+				customerId: customer.id,
+				customerName: customer.name,
+				...header(input),
+				status: input.status ?? 'new',
+				statusAuto: false,
+				...discountCols(input.discount, 'discountKind'),
+				taxMode: mode,
+				taxRateBps: rateBps,
+				taxRateOverrideBps: input.taxRateOverrideBps,
+				subtotalCents: priced.subtotalCents,
+				discountCents: priced.discountCents,
+				taxCents: priced.taxCents,
+				totalCents: priced.totalCents,
+				createdAt: now,
+				createdBy: userId
+			})
+			.returning()
+			.get();
+		insertLines(tx, row.id, lines, priced);
+		return row;
+	});
+}
+
+const sameDiscount = (a: Discount | null, kind: string | null, value: number | null) =>
+	(a?.kind ?? null) === kind && (a ? (a.kind === 'percent' ? a.bps : a.cents) : null) === value;
+
+/** Whether the typed lines are exactly the stored ones (nothing to reprice). */
+function sameLines(stored: OrderLineRow[], input: OrderLineInput[]): boolean {
+	if (stored.length !== input.length) return false;
+	return input.every((l, i) => {
+		const s = stored[i];
+		if (s.kind !== l.kind || s.qty !== l.qty) return false;
+		if (!sameDiscount(l.discount, s.lineDiscountKind, s.lineDiscountValue)) return false;
+		if (l.kind === 'product')
+			return s.productId === l.productId && (l.priceCents ?? s.listPriceCents) === s.listPriceCents;
+		return (
+			s.description === l.description.trim() &&
+			s.listPriceCents === l.priceCents &&
+			s.taxable === l.taxable &&
+			s.recipeId === (l.recipeId || null)
+		);
+	});
+}
+
+/**
+ * Edits an order. Its lines are replaced and it is repriced. The tax mode stays as it was
+ * saved, and so does the rate unless the tax override changes. A picked-up order's items and
+ * pricing are locked; the rest (customer, due date, notes) can still change.
+ */
+export function updateOrder(db: AppDb, id: string, input: OrderInput, now: number): OrderRow {
+	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
+	if (!cur) throw new ValidationError({ order: 'Order not found' });
+	if (cur.status === 'cancelled')
+		throw new ValidationError({ lines: 'Reopen the order to change it' });
+	checkHeader(input);
+	const locked = cur.status === 'picked_up';
+	const storedLines = db
+		.select()
+		.from(orderLines)
+		.where(eq(orderLines.orderId, id))
+		.orderBy(asc(orderLines.position))
+		.all();
+	if (locked) {
+		const unchanged =
+			sameLines(storedLines, input.lines) &&
+			sameDiscount(input.discount, cur.discountKind, cur.discountValue) &&
+			input.taxRateOverrideBps === cur.taxRateOverrideBps;
+		if (!unchanged)
+			throw new ValidationError({ lines: 'Move it back from Picked up to change its items' });
+	}
+	const lines = locked ? [] : resolveLines(db, input);
+	return db.transaction((tx) => {
+		const customer = findOrCreateCustomer(tx, input.customer, now);
+		const base = {
+			customerId: customer.id,
+			customerName: customer.name,
+			...header(input)
+		};
+		if (locked) {
+			return tx.update(orders).set(base).where(eq(orders.id, id)).returning().get();
+		}
+		const s = getSettings(tx);
+		const rateBps =
+			input.taxRateOverrideBps ??
+			(cur.taxRateOverrideBps === null ? cur.taxRateBps : (s?.taxRateBps ?? 0));
+		const priced = priceOrder(lines, input.discount, { mode: cur.taxMode, rateBps });
+		tx.delete(orderLines).where(eq(orderLines.orderId, id)).run();
+		insertLines(tx, id, lines, priced);
+		return tx
+			.update(orders)
+			.set({
+				...base,
+				...discountCols(input.discount, 'discountKind'),
+				taxRateBps: rateBps,
+				taxRateOverrideBps: input.taxRateOverrideBps,
+				subtotalCents: priced.subtotalCents,
+				discountCents: priced.discountCents,
+				taxCents: priced.taxCents,
+				totalCents: priced.totalCents
+			})
+			.where(eq(orders.id, id))
+			.returning()
+			.get();
+	});
+}
+
+function paidFor(payments: OrderPaymentRow[]): number {
+	return payments.filter((p) => !p.voidedAt).reduce((s, p) => s + p.amountCents, 0);
+}
+
+function money(o: OrderRow, paidCents: number, today: string): OrderMoney {
+	return {
+		paidCents,
+		balanceCents: o.totalCents - paidCents,
+		overdue: isOpen(o.status) && o.dueDate < today
+	};
+}
+
+/**
+ * The order with its lines, payments and money. `today` is the business's current date
+ * (YYYY-MM-DD, from `todayYmd(timezone)`); an open order due before it is `overdue`.
+ */
+export function getOrder(db: AppDb, id: string, today: string): OrderDetail | null {
+	const o = db.select().from(orders).where(eq(orders.id, id)).get();
+	if (!o) return null;
+	const lines = db
+		.select()
+		.from(orderLines)
+		.where(eq(orderLines.orderId, id))
+		.orderBy(asc(orderLines.position))
+		.all();
+	const payments = db
+		.select()
+		.from(orderPayments)
+		.where(eq(orderPayments.orderId, id))
+		.orderBy(asc(orderPayments.occurredAt), asc(orderPayments.createdAt))
+		.all();
+	return { ...o, lines, payments, ...money(o, paidFor(payments), today) };
+}
+
+const byDue = (a: OrderRow, b: OrderRow) =>
+	a.dueDate.localeCompare(b.dueDate) ||
+	(a.dueTime ?? '99:99').localeCompare(b.dueTime ?? '99:99') ||
+	a.number - b.number;
+
+/** Open orders by due date and time; with `status: 'all'` (the default), the rest follow, newest due first. */
+export function listOrders(
+	db: AppDb,
+	opts: { status?: 'open' | 'all'; today: string }
+): OrderSummary[] {
+	const rows = db.select().from(orders).all();
+	const paid = new Map<string, number>();
+	for (const p of db.select().from(orderPayments).where(isNull(orderPayments.voidedAt)).all())
+		paid.set(p.orderId, (paid.get(p.orderId) ?? 0) + p.amountCents);
+	const open = rows.filter((o) => isOpen(o.status)).sort(byDue);
+	const rest =
+		opts.status === 'open' ? [] : rows.filter((o) => !isOpen(o.status)).sort((a, b) => byDue(b, a));
+	return [...open, ...rest].map((o) => ({ ...o, ...money(o, paid.get(o.id) ?? 0, opts.today) }));
+}
+
+export const orderTitle = (o: { number: number; customerName: string }) =>
+	`#${o.number} ${o.customerName}`;

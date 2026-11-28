@@ -37,7 +37,8 @@ const MOVE_LABEL = {
 	sale: 'Sold',
 	write_off: 'Written off',
 	purchase: 'Bought',
-	count: 'Counted'
+	count: 'Counted',
+	order: 'Picked up (order)'
 } as const;
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));

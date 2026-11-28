@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const settings = sqliteTable('settings', {
 	id: integer('id').primaryKey(),
@@ -172,7 +172,9 @@ export const expenses = sqliteTable(
 		createdAt: integer('created_at').notNull(),
 		createdBy: text('created_by'),
 		voidedAt: integer('voided_at'),
-		voidReason: text('void_reason')
+		voidReason: text('void_reason'),
+		eventId: text('event_id').references(() => events.id),
+		orderId: text('order_id').references(() => orders.id)
 	},
 	(t) => [index('expenses_spent_on').on(t.spentOn)]
 );
@@ -337,8 +339,7 @@ export const lots = sqliteTable(
 		createdBy: text('created_by'),
 		voidedAt: integer('voided_at'),
 		voidReason: text('void_reason'),
-		/** Reserved for Stage 8 (orders). */
-		orderId: text('order_id')
+		orderId: text('order_id').references(() => orders.id)
 	},
 	(t) => [index('lots_item_status').on(t.itemId, t.status)]
 );
@@ -375,8 +376,7 @@ export const makeSessions = sqliteTable('make_sessions', {
 	createdBy: text('created_by'),
 	voidedAt: integer('voided_at'),
 	voidReason: text('void_reason'),
-	/** Reserved for Stage 8 (orders). */
-	orderId: text('order_id')
+	orderId: text('order_id').references(() => orders.id)
 });
 
 export const makeSessionLines = sqliteTable(
@@ -474,13 +474,14 @@ export const productMovements = sqliteTable(
 			.notNull()
 			.references(() => products.id),
 		type: text('type', {
-			enum: ['opening', 'pack', 'freeze', 'thaw', 'sale', 'write_off', 'purchase', 'count']
+			enum: ['opening', 'pack', 'freeze', 'thaw', 'sale', 'write_off', 'purchase', 'count', 'order']
 		}).notNull(),
 		freshDelta: integer('fresh_delta').notNull(),
 		frozenDelta: integer('frozen_delta').notNull(),
 		unitCostCents: real('unit_cost_cents'),
 		packId: text('pack_id').references(() => packs.id),
 		saleLineId: text('sale_line_id'),
+		orderLineId: text('order_line_id'),
 		writeOffId: text('write_off_id'),
 		expenseLineId: text('expense_line_id'),
 		occurredAt: integer('occurred_at').notNull(),
@@ -619,3 +620,130 @@ export const clientSubmissions = sqliteTable('client_submissions', {
 	result: text('result').notNull(),
 	createdAt: integer('created_at').notNull()
 });
+
+export const customers = sqliteTable('customers', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	/** Lowercased and trimmed name. */
+	nameKey: text('name_key').notNull().unique(),
+	phone: text('phone'),
+	email: text('email'),
+	notes: text('notes'),
+	createdAt: integer('created_at').notNull(),
+	lastOrderAt: integer('last_order_at')
+});
+
+export const orders = sqliteTable(
+	'orders',
+	{
+		id: text('id').primaryKey(),
+		number: integer('number').notNull().unique(),
+		customerId: text('customer_id')
+			.notNull()
+			.references(() => customers.id),
+		/** Snapshot of the customer name. */
+		customerName: text('customer_name').notNull(),
+		/** YYYY-MM-DD in the business time zone. */
+		dueDate: text('due_date').notNull(),
+		/** HH:MM */
+		dueTime: text('due_time'),
+		fulfilment: text('fulfilment', { enum: ['pickup', 'delivery'] })
+			.notNull()
+			.default('pickup'),
+		dueNote: text('due_note'),
+		notes: text('notes'),
+		status: text('status', {
+			enum: ['new', 'confirmed', 'prepping', 'ready', 'picked_up', 'cancelled']
+		})
+			.notNull()
+			.default('new'),
+		/** True when the last status change was automatic. */
+		statusAuto: integer('status_auto', { mode: 'boolean' }).notNull().default(false),
+		discountKind: text('discount_kind', { enum: ['percent', 'amount'] }),
+		discountValue: integer('discount_value'),
+		taxMode: text('tax_mode', { enum: ['off', 'added', 'included'] }).notNull(),
+		taxRateBps: integer('tax_rate_bps').notNull(),
+		/** Null means the Settings rate. */
+		taxRateOverrideBps: integer('tax_rate_override_bps'),
+		subtotalCents: integer('subtotal_cents').notNull(),
+		discountCents: integer('discount_cents').notNull().default(0),
+		taxCents: integer('tax_cents').notNull().default(0),
+		totalCents: integer('total_cents').notNull(),
+		costCents: real('cost_cents').notNull().default(0),
+		costIncomplete: integer('cost_incomplete', { mode: 'boolean' }).notNull().default(false),
+		pickedUpAt: integer('picked_up_at'),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		cancelledAt: integer('cancelled_at')
+	},
+	(t) => [index('orders_due').on(t.dueDate), index('orders_customer').on(t.customerId)]
+);
+
+export const orderLines = sqliteTable(
+	'order_lines',
+	{
+		id: text('id').primaryKey(),
+		orderId: text('order_id')
+			.notNull()
+			.references(() => orders.id),
+		position: integer('position').notNull(),
+		kind: text('kind', { enum: ['product', 'custom'] }).notNull(),
+		productId: text('product_id').references(() => products.id),
+		/** Custom lines only. */
+		recipeId: text('recipe_id').references(() => recipes.id),
+		description: text('description').notNull(),
+		qty: integer('qty').notNull(),
+		/** Each. */
+		listPriceCents: integer('list_price_cents').notNull(),
+		lineDiscountKind: text('line_discount_kind', { enum: ['percent', 'amount'] }),
+		lineDiscountValue: integer('line_discount_value'),
+		/** Line discount plus this line's share of the order discount. */
+		discountCents: integer('discount_cents').notNull().default(0),
+		/** After discounts, before added tax. */
+		chargedCents: integer('charged_cents').notNull(),
+		taxable: integer('taxable', { mode: 'boolean' }).notNull(),
+		taxCents: integer('tax_cents').notNull().default(0),
+		unitCostCents: real('unit_cost_cents'),
+		costCents: real('cost_cents').notNull().default(0)
+	},
+	(t) => [index('order_lines_order').on(t.orderId)]
+);
+
+/** The owner's own batch count for a recipe on an order. */
+export const orderBatches = sqliteTable(
+	'order_batches',
+	{
+		orderId: text('order_id')
+			.notNull()
+			.references(() => orders.id),
+		recipeId: text('recipe_id')
+			.notNull()
+			.references(() => recipes.id),
+		batches: real('batches').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.orderId, t.recipeId] })]
+);
+
+export const orderPayments = sqliteTable(
+	'order_payments',
+	{
+		id: text('id').primaryKey(),
+		orderId: text('order_id')
+			.notNull()
+			.references(() => orders.id),
+		kind: text('kind', { enum: ['deposit', 'payment', 'refund'] }).notNull(),
+		/** Negative for a refund. */
+		amountCents: integer('amount_cents').notNull(),
+		paymentTypeId: text('payment_type_id').references(() => paymentTypes.id),
+		/** Snapshot of the payment type label. */
+		paymentLabel: text('payment_label').notNull(),
+		/** YYYY-MM-DD in the business time zone. */
+		paidOn: text('paid_on').notNull(),
+		occurredAt: integer('occurred_at').notNull(),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by'),
+		voidedAt: integer('voided_at'),
+		voidReason: text('void_reason')
+	},
+	(t) => [index('order_payments_order').on(t.orderId)]
+);

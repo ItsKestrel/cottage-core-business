@@ -5,7 +5,7 @@ import { ValidationError } from '../errors';
 
 /** `count` is a stock count: it moves stock to what was counted and never joins the average. */
 export type ProductMovementType =
-	'opening' | 'pack' | 'freeze' | 'thaw' | 'sale' | 'write_off' | 'purchase' | 'count';
+	'opening' | 'pack' | 'freeze' | 'thaw' | 'sale' | 'write_off' | 'purchase' | 'count' | 'order';
 
 export type ProductEntry = {
 	id: string;
