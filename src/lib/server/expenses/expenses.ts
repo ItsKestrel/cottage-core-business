@@ -397,9 +397,19 @@ export function recordExpense(
 	const spentOnInput = input.spentOn?.trim() ?? '';
 	let occurredAt = now;
 	let spentOn = spentOnInput;
+	// Correcting an expense dated ahead (a booth fee paid before its event) may keep a future date.
+	const today = businessDate(new Date(now), opts.timeZone);
+	const todayText = `${today.year}-${pad(today.month)}-${pad(today.day)}`;
+	const correctingFuture =
+		!!input.replaces?.id &&
+		(db
+			.select({ spentOn: expenses.spentOn })
+			.from(expenses)
+			.where(eq(expenses.id, input.replaces.id))
+			.get()?.spentOn ?? '') > todayText;
 	try {
 		occurredAt = parseOccurredAt(spentOnInput, opts.timeZone, now, {
-			allowFuture: opts.allowFuture
+			allowFuture: opts.allowFuture || correctingFuture
 		});
 		if (spentOnInput === '') {
 			const d = businessDate(new Date(now), opts.timeZone);

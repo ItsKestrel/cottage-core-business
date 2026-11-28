@@ -258,7 +258,8 @@ describe('correcting an expense', () => {
 		expect((await page(`?from=${id}&replace=1`)).replacing).toEqual({
 			id,
 			date: 'Jan 5, 2026',
-			payeeName: 'Costco'
+			payeeName: 'Costco',
+			future: false
 		});
 		expect((await page(`?from=${id}`)).replacing).toBeNull();
 		voidExpense(db, id, 'Typo', Date.now());

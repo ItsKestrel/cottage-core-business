@@ -473,6 +473,13 @@ test('the calendar lists orders by day, and its month grid opens a day in the li
 	// Month: the order is a chip on its due day.
 	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Month' }).click();
 	await expect(page).toHaveURL(/\?view=month&month=\d{4}-\d{2}$/);
+	// The header reads ‹ Month › Today … List|Month, as in the mockup.
+	const xOf = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())!.x;
+	const nextX = await xOf(page.getByRole('link', { name: 'Next month' }));
+	const todayX = await xOf(page.getByRole('link', { name: 'Today', exact: true }));
+	const switchX = await xOf(page.getByRole('navigation', { name: 'View' }));
+	expect(todayX).toBeGreaterThan(nextX);
+	expect(switchX).toBeGreaterThan(todayX);
 	if (!(await page.locator(`a[data-date="${due}"]:not(.out)`).count()))
 		await page.getByRole('link', { name: 'Next month' }).click();
 	const cell = page.locator(`a[data-date="${due}"]:not(.out)`);

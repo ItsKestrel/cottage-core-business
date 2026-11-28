@@ -97,4 +97,46 @@ describe('recordBoothFee', () => {
 		recordBoothFee(db, ev.id, null, NOW);
 		expect(expenseCount()).toBe(2);
 	});
+
+	it('a booth fee dated ahead can be corrected keeping its event date', () => {
+		const ev = createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
+		const { expenseId } = recordBoothFee(db, ev.id, null, NOW);
+		const fixed = recordExpense(
+			db,
+			{
+				spentOn: '2026-12-20',
+				amountCents: 3500,
+				categoryId: 'cat-booth-event-fees',
+				payee: 'Winter',
+				lines: [],
+				userId: null,
+				eventId: ev.id,
+				replaces: { id: expenseId, reason: 'Fee went up' }
+			},
+			{ timeZone: 'UTC', now: NOW + 1000, receiptsDir: 'unused' }
+		).id;
+		expect(getExpense(db, fixed)).toMatchObject({ spentOn: '2026-12-20', amountCents: 3500 });
+		expect(getExpense(db, expenseId)!.voided).toBe(true);
+		expect(boothFeeExpense(db, ev.id)).toBe(fixed);
+	});
+
+	it('still refuses a future date on an ordinary new expense', () => {
+		try {
+			recordExpense(
+				db,
+				{
+					spentOn: '2026-12-20',
+					amountCents: 500,
+					categoryId: 'cat-booth-event-fees',
+					payee: 'Someone',
+					lines: [],
+					userId: null
+				},
+				{ timeZone: 'UTC', now: NOW, receiptsDir: 'unused' }
+			);
+			expect.unreachable();
+		} catch (e) {
+			expect((e as ValidationError).fields).toEqual({ spentOn: "Date can't be in the future" });
+		}
+	});
 });

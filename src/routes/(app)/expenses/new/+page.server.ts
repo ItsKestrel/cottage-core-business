@@ -210,7 +210,13 @@ export const load: PageServerLoad = ({ url }) => {
 		// "Correct this expense": saving voids this one in the same step.
 		replacing:
 			source && !source.voided && url.searchParams.get('replace') === '1'
-				? { id: source.id, date: ymdText(source.spentOn), payeeName: source.payee.name }
+				? {
+						id: source.id,
+						date: ymdText(source.spentOn),
+						payeeName: source.payee.name,
+						// Dated ahead (a booth fee paid before its event): the date may stay in the future.
+						future: source.spentOn > today
+					}
 				: null
 	};
 };

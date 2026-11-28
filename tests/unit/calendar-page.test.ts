@@ -137,4 +137,25 @@ describe('calendar page', () => {
 		expect(dec.month.grid[0]).toMatchObject({ date: '2026-11-29', out: true, day: 29 });
 		expect(page('?view=month&month=2026-13').month.month).toBe(today.slice(0, 7));
 	});
+
+	it('lists a tapped day older than the past list reaches', () => {
+		const old = addDays(today, -100);
+		createEvent(db, { name: 'Old fair', date: old });
+		order('Old order', old);
+		// 60 newer past entries fill the capped past list.
+		for (let i = 1; i <= 60; i++) createEvent(db, { name: `E${i}`, date: addDays(today, -i) });
+		expect(page().list.past.some((r: { date: string }) => r.date === old)).toBe(false);
+		const data = page(`?day=${old}`);
+		const onDay = data.list.past.filter((r: { date: string }) => r.date === old);
+		expect(onDay.map((r: { title: string; empty: boolean }) => [r.title, r.empty])).toEqual([
+			['Old fair', false]
+		]);
+		// The open order that day is still in Overdue, flagged there.
+		expect(
+			data.list.overdue.map((r: { title: string; date: string }) => [r.title, r.date])
+		).toEqual([['#1 Old order', old]]);
+		// In date order, after the newer ones.
+		const dates = data.list.past.map((r: { date: string }) => r.date);
+		expect(dates).toEqual([...dates].sort().reverse());
+	});
 });

@@ -141,7 +141,13 @@
 
 	<label>
 		Date
-		<input name="spentOn" type="date" max={data.today} required bind:value={spentOn} />
+		<input
+			name="spentOn"
+			type="date"
+			max={data.replacing?.future ? undefined : data.today}
+			required
+			bind:value={spentOn}
+		/>
 	</label>
 	{#if form?.fields?.spentOn}<p role="alert">{form.fields.spentOn}</p>{/if}
 

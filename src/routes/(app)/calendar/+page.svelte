@@ -77,6 +77,8 @@
 				<a class="btn alt arrow" href={monthHref(data.month.prev)} aria-label="Previous month">‹</a>
 				<h1>{data.month.title}</h1>
 				<a class="btn alt arrow" href={monthHref(data.month.next)} aria-label="Next month">›</a>
+				<!-- Beside the arrows on wider screens; on a phone it sits by the switch below. -->
+				<a class="btn alt today-wide" href={monthHref(data.month.thisMonth)}>Today</a>
 			</div>
 		{:else}
 			<h1>Calendar</h1>
@@ -99,7 +101,7 @@
 				</a>
 			</nav>
 			{#if view === 'month'}
-				<a class="btn alt" href={monthHref(data.month.thisMonth)}>Today</a>
+				<a class="btn alt today-narrow" href={monthHref(data.month.thisMonth)}>Today</a>
 			{/if}
 		</div>
 	</div>
@@ -501,7 +503,16 @@
 		display: none;
 	}
 
+	.today-narrow {
+		display: none;
+	}
 	@media (max-width: 639.98px) {
+		.today-wide {
+			display: none;
+		}
+		.today-narrow {
+			display: inline-flex;
+		}
 		.monthnav {
 			flex: 1 1 100%;
 			justify-content: space-between;

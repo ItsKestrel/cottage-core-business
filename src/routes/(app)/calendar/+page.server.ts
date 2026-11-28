@@ -95,21 +95,38 @@ export const load: PageServerLoad = ({ url }) => {
 		empty: false as const
 	}));
 
-	// A tapped day with nothing on it still gets a place in the list to open at.
-	if (day && ![...upcoming, ...past].some((e) => e.date === day)) {
-		if (day >= today) {
-			const at = days.findIndex((g) => g.date > day);
-			const label = dayText(day) + (day === today ? ' · Today' : '');
-			days.splice(at === -1 ? days.length : at, 0, { date: day, label, rows: [] });
-		} else {
+	if (day) {
+		// Everything on the tapped day, even what the capped past list leaves out.
+		const onDay = monthEntries(db, day.slice(0, 7), today).get(day) ?? [];
+		const shown = new Set([...upcoming, ...past].map((e) => `${e.kind}:${e.id}`));
+		const missing = onDay.filter((e) => !shown.has(`${e.kind}:${e.id}`)).reverse();
+		const pastAt = () => {
 			const at = pastRows.findIndex((r) => r.date < day);
-			const empty = {
-				key: `empty:${day}`,
-				date: day,
-				dateText: shortDay(day),
-				empty: true as const
-			};
-			pastRows.splice(at === -1 ? pastRows.length : at, 0, empty);
+			return at === -1 ? pastRows.length : at;
+		};
+		if (onDay.length === 0) {
+			// A day with nothing on it still gets a place in the list to open at.
+			if (day >= today) {
+				const at = days.findIndex((g) => g.date > day);
+				const label = dayText(day) + (day === today ? ' · Today' : '');
+				days.splice(at === -1 ? days.length : at, 0, { date: day, label, rows: [] });
+			} else {
+				const empty = {
+					key: `empty:${day}`,
+					date: day,
+					dateText: shortDay(day),
+					empty: true as const
+				};
+				pastRows.splice(pastAt(), 0, empty);
+			}
+		} else if (missing.length) {
+			// Older than the past list reaches (or a cancelled order beyond it): shown in place.
+			const rows = missing.map((e) => ({
+				...row(e),
+				dateText: shortDay(e.date),
+				empty: false as const
+			}));
+			pastRows.splice(pastAt(), 0, ...rows);
 		}
 	}
 
