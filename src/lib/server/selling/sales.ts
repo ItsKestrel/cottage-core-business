@@ -424,25 +424,6 @@ export function listSales(
 
 const DAY = 86_400_000;
 
-/**
- * Live sales income for a business month (`YYYY-MM`): what was charged less tax, which is not income.
- * Voided sales are left out.
- */
-export function monthSalesCents(db: AppDb, month: string): number {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const [y, m] = month.split('-').map(Number);
-	// The month lies within two days of its first and last noons; filter by business date exactly.
-	const from = Date.UTC(y, m - 1, 1) - 2 * DAY;
-	const to = Date.UTC(y, m, 1) + 2 * DAY;
-	return db
-		.select({ at: sales.occurredAt, total: sales.totalCents, tax: sales.taxCents })
-		.from(sales)
-		.where(and(gte(sales.occurredAt, from), lt(sales.occurredAt, to), isNull(sales.voidedAt)))
-		.all()
-		.filter((r) => todayYmd(tz, new Date(r.at)).startsWith(`${month}-`))
-		.reduce((sum, r) => sum + r.total - r.tax, 0);
-}
-
 /** Count and total of live sales on the business day that contains `now`. */
 export function todaySummary(db: AppDb, now: number): { count: number; totalCents: number } {
 	const tz = getSettings(db)?.timezone ?? 'UTC';

@@ -5,8 +5,8 @@ import { producingStage } from '../../lib/server/recipes/links';
 import { getSettings } from '../../lib/server/settings';
 import { businessDate, monthLabel, todayYmd } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
-import { expenseTotals } from '../../lib/server/expenses/expenses';
-import { monthSalesCents } from '../../lib/server/selling/sales';
+import { salesSummary } from '../../lib/server/reports/sales';
+import { cashFlow } from '../../lib/server/reports/cash';
 import { listItems, type Item } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
 import { lowStock, orderShortfalls } from '../../lib/server/inventory/shopping';
@@ -74,11 +74,11 @@ export const load: PageServerLoad = () => {
 	const currency = s?.currency ?? 'USD';
 	const today = businessDate(new Date(), timezone);
 	const month = `${today.year}-${String(today.month).padStart(2, '0')}`;
-	const salesCents = monthSalesCents(db, month);
-	const expensesCents = expenseTotals(db, {
-		from: `${month}-01`,
-		to: `${month}-${String(today.day).padStart(2, '0')}`
-	}).businessCents;
+	const todayIso = `${month}-${String(today.day).padStart(2, '0')}`;
+	// The same functions Reports uses, for the month to date.
+	const range = { from: `${month}-01`, to: todayIso };
+	const { salesCents, grossProfitCents } = salesSummary(db, range);
+	const { netCents } = cashFlow(db, range);
 	const low = lowStock(db);
 	// Finished items (and anything a product packs) are ready to package. Everything not
 	// finished is in progress, even a dough a product packs: usable either way.
@@ -134,7 +134,6 @@ export const load: PageServerLoad = () => {
 	const upcoming = listEvents(db)
 		.upcoming.slice(0, EVENTS_MAX)
 		.map((e) => ({ id: e.id, name: e.name, dateText: shortDay(e.date) }));
-	const netCents = salesCents - expensesCents;
 	const stock = stockByProduct(db);
 	const held = heldByProduct(db);
 	const flagged = new Set(
@@ -188,10 +187,11 @@ export const load: PageServerLoad = () => {
 		monthLabel: monthLabel(new Date(), timezone, LOCALE),
 		currency,
 		salesCents,
-		expensesCents,
+		grossProfitCents,
 		netCents,
+		reportsHref: `/reports?p=month&d=${todayIso}`,
 		salesText: formatMoney(salesCents, currency, LOCALE),
-		expensesText: formatMoney(expensesCents, currency, LOCALE),
+		grossProfitText: formatMoney(grossProfitCents, currency, LOCALE),
 		netText: formatMoney(netCents, currency, LOCALE)
 	};
 };

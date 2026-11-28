@@ -15,6 +15,7 @@ import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
 import { createOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
 import { createEvent } from '../../src/lib/server/events/events';
+import { pickUpOrder } from '../../src/lib/server/orders/pickup';
 import { recordPayment } from '../../src/lib/server/orders/payments';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
@@ -42,10 +43,10 @@ beforeEach(() => {
 it('returns server-formatted money strings alongside the cents', async () => {
 	expect(await run()).toMatchObject({
 		salesCents: 0,
-		expensesCents: 0,
+		grossProfitCents: 0,
 		netCents: 0,
 		salesText: '$0.00',
-		expensesText: '$0.00',
+		grossProfitText: '$0.00',
 		netText: '$0.00'
 	});
 });
@@ -91,9 +92,7 @@ it("counts this month's business expenses and leaves out last month", async () =
 	spend('', 1250);
 	rmSync(dir, { recursive: true, force: true });
 	expect(await run()).toMatchObject({
-		expensesCents: 1250,
 		netCents: -1250,
-		expensesText: '$12.50',
 		netText: '-$12.50'
 	});
 });
@@ -123,7 +122,7 @@ describe('business time zone near a month boundary', () => {
 		// Dec 1 has not started in the business zone, so it cannot be entered yet.
 		expect(() => spend('2026-12-01', 5000)).toThrow();
 		rmSync(dir, { recursive: true, force: true });
-		expect(await run()).toMatchObject({ expensesCents: 1000, expensesText: '$10.00' });
+		expect(await run()).toMatchObject({ netCents: -1000, netText: '-$10.00' });
 	});
 });
 
@@ -408,6 +407,61 @@ it("this month's sales exclude tax and voided sales", async () => {
 		salesCents: 1000,
 		salesText: '$10.00',
 		netCents: 1000
+	});
+});
+
+describe('order money on Home', () => {
+	const todayIso = () => new Date().toISOString().slice(0, 10);
+	const mkOrder = () =>
+		createOrder(
+			db,
+			{
+				customer: { name: 'Ana' },
+				dueDate: todayIso(),
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [
+					{
+						kind: 'custom',
+						description: 'Cake',
+						qty: 1,
+						priceCents: 8000,
+						recipeId: null,
+						taxable: false,
+						discount: null
+					}
+				],
+				status: 'confirmed'
+			},
+			null,
+			Date.now()
+		);
+
+	it('Net includes order payments', async () => {
+		const o = mkOrder();
+		recordPayment(db, {
+			orderId: o.id,
+			kind: 'deposit',
+			amountCents: 5000,
+			paymentTypeId: listPaymentTypes(db)[0].id,
+			paidOn: todayIso(),
+			userId: null,
+			now: Date.now()
+		});
+		expect(await run()).toMatchObject({ netCents: 5000, netText: '$50.00', salesCents: 0 });
+	});
+
+	it('Sales includes orders picked up this month', async () => {
+		const o = mkOrder();
+		pickUpOrder(db, o.id, null, Date.now());
+		expect(await run()).toMatchObject({ salesCents: 8000, salesText: '$80.00' });
+	});
+
+	it('links to this month in Reports', async () => {
+		expect(await run()).toMatchObject({
+			reportsHref: `/reports?p=month&d=${todayIso()}`
+		});
 	});
 });
 

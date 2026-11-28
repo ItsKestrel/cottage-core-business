@@ -39,7 +39,7 @@ test('simple expense from Home', async ({ page }) => {
 	);
 
 	await page.goto('/');
-	await expect(page.locator('.box', { hasText: 'Expenses' }).first()).toContainText('$25.00');
+	await expect(page.locator('.box', { hasText: 'Net' }).first()).toContainText('-$25.00');
 });
 
 test('itemized mixed trip with a receipt', async ({ page }) => {

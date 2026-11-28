@@ -16,20 +16,26 @@
 </div>
 
 <h1>{data.monthLabel}</h1>
-<div class="grid money">
-	<div class="box">
-		<span class="dim">Sales</span>
-		<div class="big">{data.salesText}</div>
+<a
+	class="plain"
+	href={data.reportsHref}
+	aria-label="{data.monthLabel} reports: Sales {data.salesText}, Gross profit {data.grossProfitText}, Net {data.netText}"
+>
+	<div class="grid money">
+		<div class="box">
+			<span class="dim">Sales</span>
+			<div class="big">{data.salesText}</div>
+		</div>
+		<div class="box">
+			<span class="dim">Gross profit</span>
+			<div class="big">{data.grossProfitText}</div>
+		</div>
+		<div class="box">
+			<span class="dim">Net</span>
+			<div class="big">{data.netText}</div>
+		</div>
 	</div>
-	<div class="box">
-		<span class="dim">Expenses</span>
-		<div class="big">{data.expensesText}</div>
-	</div>
-	<div class="box">
-		<span class="dim">Net</span>
-		<div class="big">{data.netText}</div>
-	</div>
-</div>
+</a>
 
 {#if !data.hasItems}
 	<section class="box start">
@@ -170,6 +176,11 @@
 		grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
 		gap: 0.75rem;
 		margin-bottom: 0.75rem;
+	}
+	.plain {
+		display: block;
+		color: inherit;
+		text-decoration: none;
 	}
 	.money {
 		grid-template-columns: repeat(3, 1fr);
