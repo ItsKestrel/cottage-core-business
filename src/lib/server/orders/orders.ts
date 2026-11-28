@@ -14,6 +14,8 @@ export type OrderStatus = OrderRow['status'];
 export type OrderLineInput =
 	| {
 			kind: 'product';
+			/** The stored line's id, to keep its price, name and tax when editing. */
+			id?: string;
 			productId: string;
 			qty: number;
 			/** Each; defaults to the product's current price. */
@@ -22,6 +24,7 @@ export type OrderLineInput =
 	  }
 	| {
 			kind: 'custom';
+			id?: string;
 			description: string;
 			qty: number;
 			priceCents: number;
@@ -82,7 +85,8 @@ type ResolvedLine = {
 	discount: Discount | null;
 };
 
-function resolveLines(db: AppDb, input: OrderInput): ResolvedLine[] {
+function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = []): ResolvedLine[] {
+	const byId = new Map(stored.map((l) => [l.id, l]));
 	const errors: Record<string, string> = {};
 	const out: ResolvedLine[] = [];
 	for (const l of input.lines) {
@@ -99,6 +103,21 @@ function resolveLines(db: AppDb, input: OrderInput): ResolvedLine[] {
 			continue;
 		}
 		if (l.kind === 'product') {
+			const kept = l.id ? byId.get(l.id) : undefined;
+			if (kept && kept.kind === 'product' && kept.productId === l.productId) {
+				// An existing line keeps what it was saved with, even if the product changed or is archived.
+				out.push({
+					kind: 'product',
+					productId: kept.productId,
+					recipeId: null,
+					description: kept.description,
+					qty: l.qty,
+					listPriceCents: l.priceCents ?? kept.listPriceCents,
+					taxable: kept.taxable,
+					discount: l.discount
+				});
+				continue;
+			}
 			const p = db.select().from(products).where(eq(products.id, l.productId)).get();
 			if (!p) {
 				errors.lines = 'Product not found';
@@ -305,7 +324,7 @@ export function updateOrder(db: AppDb, id: string, input: OrderInput, now: numbe
 		if (!unchanged)
 			throw new ValidationError({ lines: 'Move it back from Picked up to change its items' });
 	}
-	const lines = locked ? [] : resolveLines(db, input);
+	const lines = locked ? [] : resolveLines(db, input, storedLines);
 	return db.transaction((tx) => {
 		const customer = findOrCreateCustomer(tx, input.customer, now);
 		const base = {

@@ -503,10 +503,7 @@ it('adds the orders tables and keeps lots and make sessions through the Stage 8 
 		);
 		run(
 			`insert into lots (id, item_id, session_id, item_name, location, made_base, remaining_base, base_per_batch, unit_label, occurred_at, created_at)
-			 values ('l1', 'i1', 's1', 'Cookies', 'pantry', 1, 1, 1, 'batch', 1, 1)`.replace(
-				"'fresh'",
-				"'pantry'"
-			)
+			 values ('l1', 'i1', 's1', 'Cookies', 'pantry', 1, 1, 1, 'batch', 1, 1)`
 		);
 		run(
 			`insert into lot_moves (id, lot_id, from_location, to_location, occurred_at, created_at)

@@ -1,6 +1,10 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct, updateProduct } from '../../src/lib/server/products/products';
+import {
+	archiveProduct,
+	createProduct,
+	updateProduct
+} from '../../src/lib/server/products/products';
 import { ValidationError } from '../../src/lib/server/errors';
 import { orders } from '../../src/lib/server/db/schema';
 import { eq } from 'drizzle-orm';
@@ -205,6 +209,49 @@ describe('updateOrder', () => {
 		} catch (e) {
 			expect((e as ValidationError).fields.lines).toBe('Reopen the order to change it');
 		}
+	});
+});
+
+describe('updateOrder keeps what each line was saved with', () => {
+	const editInput = (
+		d: NonNullable<ReturnType<typeof getOrder>>,
+		extra: OrderInput['lines'] = []
+	) =>
+		input({
+			lines: [
+				{ kind: 'product', id: d.lines[0].id, productId: cookie, qty: 3, discount: null },
+				...extra
+			]
+		});
+
+	it('after a price change, rename and archive', () => {
+		const o = createOrder(db, input(), null, NOW);
+		const d = getOrder(db, o.id, '2026-11-27')!;
+		updateProduct(db, cookie, {
+			name: 'Big Cookie',
+			priceCents: 900,
+			taxable: false,
+			forSale: true
+		});
+		archiveProduct(db, cookie);
+		updateOrder(db, o.id, editInput(d), NOW);
+		const l = getOrder(db, o.id, '2026-11-27')!.lines[0];
+		expect(l).toMatchObject({
+			description: 'Cookie',
+			listPriceCents: 300,
+			taxable: true,
+			qty: 3
+		});
+	});
+
+	it('a newly added line takes the current price', () => {
+		const o = createOrder(db, input(), null, NOW);
+		const d = getOrder(db, o.id, '2026-11-27')!;
+		updateProduct(db, cookie, { name: 'Cookie', priceCents: 400, taxable: true, forSale: true });
+		const extra = { kind: 'product', productId: cookie, qty: 1, discount: null } as const;
+		updateOrder(db, o.id, editInput(d, [extra]), NOW);
+		const lines = getOrder(db, o.id, '2026-11-27')!.lines;
+		expect(lines.map((l) => l.listPriceCents)).toEqual([300, 400]);
 	});
 });
 
