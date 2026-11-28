@@ -6,7 +6,8 @@
 		prevHref,
 		nextHref,
 		base,
-		today
+		today,
+		extra
 	}: {
 		period: Period;
 		prevHref: string;
@@ -14,6 +15,8 @@
 		base: string;
 		/** The business date; when the period holds it, the switch opens the day, week, month or year around it. */
 		today?: string;
+		/** Extra query params (e.g. `cat=abc`) that survive switching the period. */
+		extra?: string;
 	} = $props();
 
 	const kinds = [
@@ -22,7 +25,7 @@
 		['month', 'Month']
 	] as const;
 	const anchor = $derived(today && containsToday(period, today) ? today : period.from);
-	const href = (kind: string) => `${base}?p=${kind}&d=${anchor}`;
+	const href = (kind: string) => `${base}?p=${kind}&d=${anchor}${extra ? `&${extra}` : ''}`;
 	const inMore = $derived(period.kind === 'year' || period.kind === 'range');
 </script>
 
@@ -38,6 +41,11 @@
 			<a href={href('year')} aria-current={period.kind === 'year' ? 'page' : undefined}>Year</a>
 			<form method="GET" action={base}>
 				<input type="hidden" name="p" value="range" />
+				{#if extra}
+					{#each new URLSearchParams(extra) as [k, v] (k)}
+						<input type="hidden" name={k} value={v} />
+					{/each}
+				{/if}
 				<label>From <input type="date" name="from" value={period.from} required /></label>
 				<label>To <input type="date" name="to" value={period.to} required /></label>
 				<button>Show</button>
