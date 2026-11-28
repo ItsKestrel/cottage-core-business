@@ -220,6 +220,7 @@ function insertMovement(
 		makeLineId?: string | null;
 		packLineId?: string | null;
 		lotId?: string | null;
+		orderLineId?: string | null;
 	}
 ): Movement {
 	const id = crypto.randomUUID();
@@ -273,6 +274,7 @@ export function recordDerivedMovement(
 		makeLineId?: string | null;
 		packLineId?: string | null;
 		lotId?: string | null;
+		orderLineId?: string | null;
 	}
 ): Movement {
 	const rule = DERIVED_SIGNS[row.type];

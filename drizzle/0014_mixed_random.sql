@@ -1,0 +1,1 @@
+ALTER TABLE `stock_movements` ADD `order_line_id` text;

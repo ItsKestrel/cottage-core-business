@@ -12,7 +12,7 @@ import {
 	writeOffs
 } from '../../src/lib/server/db/schema';
 import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening, recordPurchase } from '../../src/lib/server/inventory/ledger';
+import { recordOpening, recordPurchase, voidMovement } from '../../src/lib/server/inventory/ledger';
 import { cascadeCosts } from '../../src/lib/server/kitchen/cascade';
 import { addStockByHand } from '../../src/lib/server/products/stock';
 import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
@@ -689,6 +689,67 @@ describe('cascadeCosts: orders', () => {
 			.where(eq(productMovements.orderLineId, line().id))
 			.get()!;
 		expect(m.unitCostCents).toBe(100);
+	});
+
+	it("voiding the purchase behind a picked-up custom line's lot re-costs the line", () => {
+		const recipe = cookies();
+		// A second flour cost before the session: the average is (1 + 4) / 2 = 2.5 cents a gram.
+		const bought = recordOpening(db, {
+			itemId: flour,
+			qtyBase: 100,
+			unitCostCents: 4,
+			occurredAt: T0 - DAY,
+			userId: null
+		});
+		const custom = (qty: number) => ({
+			kind: 'custom' as const,
+			description: 'Party cookies',
+			qty,
+			priceCents: 300,
+			recipeId: recipe,
+			taxable: false,
+			discount: null
+		});
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-11-21',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [custom(12)]
+			},
+			null,
+			T0 - 2 * DAY
+		).id;
+		const r = saveSession(db, {
+			recipeId: recipe,
+			stopStageId: stage(recipe, 'Bake').id,
+			from: { kind: 'scratch', batches: 1 },
+			count: 12,
+			location: 'pantry',
+			links: {},
+			occurredAt: T0,
+			userId: null,
+			orderId: o
+		} as SaveInput);
+		const made = db.select().from(lots).where(eq(lots.sessionId, r.sessionId)).get()!;
+		expect(made.unitCostCents).toBeCloseTo(125, 9);
+		pickUpOrder(db, o, null, T0 + 1000);
+		const line = () => db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!;
+		const row = () => db.select().from(orders).where(eq(orders.id, o)).get()!;
+		expect(line().unitCostCents).toBeCloseTo(125, 9);
+		expect(row().costCents).toBeCloseTo(1500, 9);
+
+		// Without it, flour is back to 1 cent a gram: 50 cents a cookie.
+		const result = voidMovement(db, bought.id, 'typed wrong', T0 + 5000);
+		expect(result).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 1 });
+		expect(lot(made.id).unitCostCents).toBeCloseTo(50, 9);
+		expect(line().unitCostCents).toBeCloseTo(50, 9);
+		expect(line().costCents).toBeCloseTo(600, 9);
+		expect(row()).toMatchObject({ costIncomplete: false });
+		expect(row().costCents).toBeCloseTo(600, 9);
 	});
 
 	it('an order moved back from Picked up is not re-costed', () => {

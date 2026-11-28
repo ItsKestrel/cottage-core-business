@@ -118,6 +118,7 @@ function takeLots(
 			qtyBase: take,
 			occurredAt: now,
 			userId,
+			orderLineId: line.id,
 			note: `Picked up with order #${o.number}`
 		});
 		used += take;
@@ -207,19 +208,14 @@ export function undoPickup(db: AppDb, orderId: string, reason: string, now: numb
 			why,
 			now
 		);
-		// The pickup's lot uses: this order's lots, used by neither a make session nor a pack.
-		const lotIds = t
-			.select({ id: lots.id })
-			.from(lots)
-			.where(eq(lots.orderId, orderId))
-			.all()
-			.map((l) => l.id);
-		if (lotIds.length) {
+		// The lots the custom lines used.
+		if (lines.length) {
 			const uses = and(
-				inArray(stockMovements.lotId, lotIds),
+				inArray(
+					stockMovements.orderLineId,
+					lines.map((l) => l.id)
+				),
 				eq(stockMovements.type, 'lot_use'),
-				isNull(stockMovements.makeLineId),
-				isNull(stockMovements.packLineId),
 				isNull(stockMovements.voidedAt)
 			);
 			const rows = t

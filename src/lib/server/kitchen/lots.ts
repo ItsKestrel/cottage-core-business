@@ -219,6 +219,8 @@ export function useLot(
 		userId: string | null;
 		makeLineId?: string | null;
 		packLineId?: string | null;
+		/** A picked-up custom order line. */
+		orderLineId?: string | null;
 		note?: string | null;
 	}
 ): void {
@@ -240,6 +242,7 @@ export function useLot(
 		note: input.note ?? null,
 		makeLineId: input.makeLineId ?? null,
 		packLineId: input.packLineId ?? null,
+		orderLineId: input.orderLineId ?? null,
 		lotId: row.id
 	});
 	recomputeLot(t, row.id);

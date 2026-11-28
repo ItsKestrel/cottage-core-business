@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import {
 	lots,
@@ -9,6 +9,7 @@ import {
 	packLines,
 	packs,
 	productMovements,
+	recipes,
 	saleLines,
 	sales,
 	stockMovements,
@@ -93,6 +94,9 @@ export function cascadeCosts(
 
 		const pendingSessions = new Set<string>();
 		const pendingPacks = new Set<string>();
+		/** Picked-up custom order lines that used a re-costed lot. */
+		const pendingOrderLines = new Set<string>();
+		const touchedOrders = new Set<string>();
 		const changedSessions = new Set<string>();
 		const changedPacks = new Set<string>();
 
@@ -232,6 +236,19 @@ export function cascadeCosts(
 					and(eq(packLines.lotId, lot.id), eq(packLines.kind, 'content'), isNull(packs.voidedAt))
 				)
 				.all();
+			for (const r of t
+				.select({ id: stockMovements.orderLineId })
+				.from(stockMovements)
+				.where(
+					and(
+						eq(stockMovements.lotId, lot.id),
+						eq(stockMovements.type, 'lot_use'),
+						isNotNull(stockMovements.orderLineId),
+						isNull(stockMovements.voidedAt)
+					)
+				)
+				.all())
+				pendingOrderLines.add(r.id!);
 			for (const { line } of packed) {
 				pendingPacks.add(line.packId);
 				t.update(packLines)
@@ -291,6 +308,52 @@ export function cascadeCosts(
 			recostSession(sessionId);
 		}
 
+		// 4b. Picked-up custom lines re-total from the lots they used, as pickup costed them: complete
+		// only when the lots covered the line and all had a cost.
+		for (const lineId of pendingOrderLines) {
+			const row = t
+				.select({ line: orderLines, status: orders.status })
+				.from(orderLines)
+				.innerJoin(orders, eq(orders.id, orderLines.orderId))
+				.where(eq(orderLines.id, lineId))
+				.get();
+			if (!row || row.status !== 'picked_up') continue;
+			const { line } = row;
+			const uses = t
+				.select({ qty: stockMovements.qtyBase, unit: stockMovements.unitCostCents, lot: lots })
+				.from(stockMovements)
+				.innerJoin(lots, eq(lots.id, stockMovements.lotId))
+				.where(
+					and(
+						eq(stockMovements.orderLineId, lineId),
+						eq(stockMovements.type, 'lot_use'),
+						isNull(stockMovements.voidedAt)
+					)
+				)
+				.all();
+			const yieldCount = line.recipeId
+				? (t
+						.select({ y: recipes.yieldCount })
+						.from(recipes)
+						.where(eq(recipes.id, line.recipeId))
+						.get()?.y ?? 0)
+				: 0;
+			const cost = uses.reduce((sum, u) => sum + -u.qty * (u.unit ?? 0), 0);
+			const batches = uses.reduce(
+				(sum, u) => sum + (u.lot.basePerBatch > 0 ? -u.qty / u.lot.basePerBatch : 0),
+				0
+			);
+			const covered = yieldCount > 0 && batches >= line.qty / yieldCount - SAME;
+			const complete = uses.length > 0 && covered && uses.every((u) => u.unit !== null);
+			const unit = complete ? cost / line.qty : null;
+			if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
+			touchedOrders.add(line.orderId);
+			t.update(orderLines)
+				.set({ unitCostCents: unit, costCents: cost })
+				.where(eq(orderLines.id, lineId))
+				.run();
+		}
+
 		// 5. Pack totals, cost per pack, and the product's average.
 		const productIds = new Set<string>();
 		/** Each changed product with the earliest date of a changed pack or purchase row. */
@@ -333,7 +396,6 @@ export function cascadeCosts(
 		// 6. Sale lines, picked-up order lines and product write-offs at the product's average on
 		// their own date.
 		const touchedSales = new Set<string>();
-		const touchedOrders = new Set<string>();
 		for (const [productId, since] of productSince) {
 			const lineRows = t
 				.select({ line: saleLines, at: sales.occurredAt })

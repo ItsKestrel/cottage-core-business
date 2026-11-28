@@ -122,7 +122,9 @@ export const stockMovements = sqliteTable(
 		expenseLineId: text('expense_line_id'),
 		makeLineId: text('make_line_id'),
 		packLineId: text('pack_line_id'),
-		lotId: text('lot_id')
+		lotId: text('lot_id'),
+		/** Set on the lot_use rows a picked-up custom order line wrote. */
+		orderLineId: text('order_line_id')
 	},
 	(t) => [
 		index('stock_movements_item_occurred').on(t.itemId, t.occurredAt),

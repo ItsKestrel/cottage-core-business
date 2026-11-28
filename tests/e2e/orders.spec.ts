@@ -355,9 +355,19 @@ test('picking up with short stock warns, takes the stock, and can be moved back'
 		page.getByRole('region', { name: 'Items' }).getByRole('link', { name: 'Edit' })
 	).toHaveCount(0);
 
-	// Moving it back by a status chip puts the boxes back in stock.
+	// Moving it back by a status chip asks first; Keep leaves it picked up.
 	await page.getByRole('button', { name: 'Ready' }).click();
+	const back = page.getByRole('dialog');
+	await expect(back.getByRole('heading', { name: /^Move #\d+ Or Pickup back\?$/ })).toBeVisible();
+	await expect(back).toContainText('Its items go back in stock and its cost is cleared.');
+	await back.getByRole('button', { name: 'Keep it picked up' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.locator('.order-head .status')).toHaveText('Picked up');
+	// Move back puts the boxes back in stock.
+	await page.getByRole('button', { name: 'Ready' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Move back' }).click();
 	await expect(page.locator('.order-head .status')).toHaveText('Ready');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Picked up' }).click();
 	await expect(page.getByRole('dialog')).toContainText('Only 5 Or cookie box in stock');
 	await page.getByRole('dialog').getByRole('button', { name: 'Back' }).click();

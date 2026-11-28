@@ -56,6 +56,19 @@
 		};
 	};
 	let pickingUp = $state(false);
+	// The status a picked-up order is being moved back to, while its confirm sheet is open.
+	let movingBack = $state<string | null>(null);
+	const sendMoveBack: SubmitFunction = () => {
+		posting = 'status';
+		return async ({ update, result }) => {
+			try {
+				await update({ reset: false });
+				if (result.type === 'success') movingBack = null;
+			} finally {
+				posting = null;
+			}
+		};
+	};
 	const k = $derived(data.kitchen);
 	// The batches boxes, refilled from the page data after each save.
 	let typedBatches = $state<Record<string, string>>({});
@@ -189,16 +202,29 @@
 				<h2 id="status-h">Status</h2>
 				<form method="post" action="?/status" use:enhance={send('status')}>
 					{#each data.statuses as s (s.value)}
-						<button
-							type="submit"
-							name="status"
-							value={s.value}
-							class="chip"
-							aria-pressed={o.status === s.value}
-							disabled={posting !== null}
-						>
-							{s.text}
-						</button>
+						{#if o.status === 'picked_up'}
+							<!-- Moving back puts stock back: it asks first. -->
+							<button
+								type="button"
+								class="chip"
+								aria-pressed="false"
+								disabled={!hydrated || posting !== null}
+								onclick={() => (movingBack = s.value)}
+							>
+								{s.text}
+							</button>
+						{:else}
+							<button
+								type="submit"
+								name="status"
+								value={s.value}
+								class="chip"
+								aria-pressed={o.status === s.value}
+								disabled={posting !== null}
+							>
+								{s.text}
+							</button>
+						{/if}
 					{/each}
 				</form>
 				<p class="dim">
@@ -503,6 +529,31 @@
 					</button>
 				</div>
 				<p class="dim">This takes the items out of stock. You can move it back later.</p>
+			</form>
+		</div>
+	</div>
+{/if}
+
+{#if movingBack && o.status === 'picked_up'}
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class="sheet-wrap"
+		onclick={(e) => e.target === e.currentTarget && (movingBack = null)}
+		onkeydown={(e) => e.key === 'Escape' && (movingBack = null)}
+	>
+		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="back-h">
+			<form method="post" action="?/status" use:enhance={sendMoveBack}>
+				<h2 id="back-h">Move {o.title} back?</h2>
+				<p>Its items go back in stock and its cost is cleared.</p>
+				{#if notice}<p class="warning" role="status">{notice}</p>{/if}
+				<input type="hidden" name="status" value={movingBack} />
+				<div class="acts">
+					<button type="button" class="btn alt" onclick={() => (movingBack = null)}>
+						Keep it picked up
+					</button>
+					<span class="grow"></span>
+					<button type="submit" class="btn" disabled={posting !== null}>Move back</button>
+				</div>
 			</form>
 		</div>
 	</div>
