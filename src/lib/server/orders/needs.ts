@@ -15,6 +15,9 @@ import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
 export type RecipeNeed = {
 	recipeId: string;
 	recipeName: string;
+	/** The furthest stage the order needs of it; a session that stops there or later counts. */
+	stageId: string;
+	stagePosition: number;
 	/** What the order uses of it, in the recipe stage's unit (e.g. 44 cookies). */
 	neededBase: number;
 	unitLabel: string;
@@ -56,7 +59,13 @@ type ItemRow = typeof items.$inferSelect;
 type StageShown = Shown & { measured: boolean };
 
 /** One recipe stage's share of the order: how much of its stored item, and its batch size. */
-type Slot = { position: number; base: number; basePerBatch: number | null; shown: StageShown };
+type Slot = {
+	stageId: string;
+	position: number;
+	base: number;
+	basePerBatch: number | null;
+	shown: StageShown;
+};
 
 function stageShown(stage: StageRow, out: ItemRow | undefined): StageShown {
 	if (stage.unitKind === 'mass' || stage.unitKind === 'volume') {
@@ -129,6 +138,7 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 			const asLast =
 				last.stores && last.unitKind === 'count' ? (last.countLabel ?? UNITS.each.label) : null;
 			add(r.id, asLast ? last.id : 'custom', {
+				stageId: last.id,
 				position: last.position,
 				base: line.qty,
 				basePerBatch: r.yieldCount,
@@ -166,6 +176,7 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 				continue;
 			}
 			add(r.id, stage.id, {
+				stageId: stage.id,
 				position: stage.position,
 				base,
 				basePerBatch: stageBasePerBatch(stage, r.yieldCount),
@@ -228,6 +239,8 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 		recipeNeeds.push({
 			recipeId,
 			recipeName: r.name,
+			stageId: far.stageId,
+			stagePosition: far.position,
 			neededBase,
 			unitLabel: shown.label,
 			basePerBatch: bpb,

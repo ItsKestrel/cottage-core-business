@@ -13,6 +13,7 @@ import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
 import { priceSale, type Discount, type TaxSetup } from '../../sale-math';
 import { findOrCreateCustomer, type CustomerInput } from './customers';
+import { refreshOrderStatus } from './status';
 
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderLineRow = typeof orderLines.$inferSelect;
@@ -333,7 +334,7 @@ export function updateOrder(db: AppDb, id: string, input: OrderInput, now: numbe
 			throw new ValidationError({ lines: 'Move it back from Picked up to change its items' });
 	}
 	const lines = locked ? [] : resolveLines(db, input, storedLines);
-	return db.transaction((tx) => {
+	const row = db.transaction((tx) => {
 		const customer = findOrCreateCustomer(tx, input.customer, now);
 		const base = {
 			customerId: customer.id,
@@ -366,6 +367,9 @@ export function updateOrder(db: AppDb, id: string, input: OrderInput, now: numbe
 			.returning()
 			.get();
 	});
+	// New items can change what is covered.
+	refreshOrderStatus(db, id, now);
+	return db.select().from(orders).where(eq(orders.id, id)).get() ?? row;
 }
 
 function paidFor(payments: OrderPaymentRow[]): number {
@@ -460,6 +464,7 @@ export function setOrderBatches(
 	const key = and(eq(orderBatches.orderId, orderId), eq(orderBatches.recipeId, recipeId));
 	if (batches === null) {
 		db.delete(orderBatches).where(key).run();
+		refreshOrderStatus(db, orderId, Date.now());
 		return;
 	}
 	const hundredths = batches * 100;
@@ -476,4 +481,5 @@ export function setOrderBatches(
 		.values({ orderId, recipeId, batches })
 		.onConflictDoUpdate({ target: [orderBatches.orderId, orderBatches.recipeId], set: { batches } })
 		.run();
+	refreshOrderStatus(db, orderId, Date.now());
 }

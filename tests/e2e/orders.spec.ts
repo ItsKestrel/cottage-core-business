@@ -175,3 +175,55 @@ test('an order with no items saves with a warning', async ({ page }) => {
 	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
 	await expect(page.getByText('This order has no items yet')).toBeVisible();
 });
+
+test('Make for an order from its page; it moves to Ready on its own', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/orders');
+	await page.getByRole('link', { name: /#\d+ Jane Order/ }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^#\d+ Jane Order$/);
+	const orderUrl = page.url();
+	const title = (await page.getByRole('heading', { level: 1 }).textContent())!.trim();
+
+	// A jar of icing, made from the Mk icing recipe (1 a batch): one batch to make.
+	await page.getByRole('region', { name: 'Items' }).getByRole('link', { name: 'Edit' }).click();
+	await steps(page);
+	await page.getByRole('button', { name: /^\+ Custom item/ }).click();
+	const custom = page.getByRole('dialog', { name: 'Custom item' });
+	await custom.getByLabel('What is it').fill('Icing jar');
+	await custom.getByLabel('Price each').fill('6.00');
+	await custom.getByLabel('Made from a recipe? (optional)').selectOption({ label: 'Mk icing' });
+	await custom.getByRole('button', { name: 'Add', exact: true }).click();
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page).toHaveURL(orderUrl);
+
+	await page.goto(`${orderUrl}?tab=kitchen`);
+	const batches = page.getByRole('region', { name: 'Batches' });
+	await expect(batches).toContainText('Mk icing');
+	await expect(batches.locator('.status')).toHaveText('0 of 1 made');
+	await expect(page.getByRole('region', { name: 'Made for this order' })).toContainText(
+		'Nothing made for it yet'
+	);
+
+	// Make opens the recipe for this order at its batches.
+	await batches.getByRole('link', { name: 'Make Mk icing' }).click();
+	await expect(page).toHaveURL(/\/session\?from=scratch&batches=1&order=/);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await expect(page.getByText(`For order ${title}`)).toBeVisible();
+	await expect(page.getByRole('link', { name: title })).toHaveAttribute(
+		'href',
+		`${new URL(orderUrl).pathname}?tab=kitchen`
+	);
+	await page.getByRole('button', { name: 'Finish - store Mk icing' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('status').locator('.message')).toHaveText(/^Stored .*Mk icing$/);
+
+	// Back on the order: the batch is covered, so it is Ready, and the session is listed.
+	await page.goto(`${orderUrl}?tab=kitchen`);
+	await expect(page.locator('.order-head .status')).toHaveText('Ready');
+	await expect(batches.locator('.status')).toHaveText('Made');
+	const made = page.getByRole('region', { name: 'Made for this order' });
+	await expect(made).toContainText(/Mk icing × 1 · Finished/);
+	await expect(made.getByRole('link', { name: 'Package' })).toHaveAttribute('href', '/package');
+	await made.getByRole('link', { name: 'Open' }).click();
+	await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+});

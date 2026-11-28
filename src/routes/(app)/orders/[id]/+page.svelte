@@ -187,12 +187,23 @@
 						disabled={!o.open || posting !== null}
 						onchange={(e) => e.currentTarget.form?.requestSubmit()}
 					/>
+					{#if r.madeText}
+						<span class="status {r.covered ? 'ready' : 'prepping'}">{r.madeText}</span>
+					{/if}
+					{#if o.open}
+						<a class="btn make {r.covered ? 'alt' : ''}" href={r.makeHref}>
+							Make<span class="sr">&nbsp;{r.recipeName}</span>
+						</a>
+					{/if}
 				</form>
 			{:else}
 				<p class="dim">Nothing on this order is made from a recipe</p>
 			{/each}
 			{#if k.recipes.length}
-				<p class="dim">Type 1.5 for a different amount. Clear it to go back to whole batches.</p>
+				<p class="dim">
+					Make opens the recipe for this order at that many batches. Type 1.5 for a different
+					amount; clear it to go back to whole batches.
+				</p>
 			{/if}
 		</section>
 		<section class="card" aria-labelledby="ingredients-h">
@@ -217,6 +228,22 @@
 					<a class="textlink" href="/inventory/shopping">Shopping list</a> has the short ones
 				</p>
 			{/if}
+		</section>
+		<section class="card" aria-labelledby="made-h">
+			<h2 id="made-h">Made for this order</h2>
+			{#each k.made as m (m.id)}
+				<div class="ln" class:dim={m.voided}>
+					<span>
+						{m.text}{#if m.voided}&nbsp;· Voided{/if}
+					</span>
+					<a class="textlink open" href="/sessions/{m.id}">Open</a>
+				</div>
+			{:else}
+				<p class="dim">Nothing made for it yet</p>
+			{/each}
+			<p class="dim">
+				Packaging into boxes is on <a class="textlink" href="/package">Package</a>, as usual
+			</p>
 		</section>
 	</div>
 {:else}
@@ -301,6 +328,23 @@
 		min-height: 44px;
 		text-align: center;
 	}
+	.batch .make {
+		min-height: 44px;
+		white-space: nowrap;
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
+	.open {
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+	}
 	.short {
 		color: var(--warn);
 		font-weight: 700;
@@ -349,6 +393,12 @@
 		margin-top: 1rem;
 	}
 	@media (max-width: 639px) {
+		.batch {
+			flex-wrap: wrap;
+		}
+		.batch .what {
+			flex-basis: 100%;
+		}
 		.tabs {
 			justify-content: space-around;
 		}

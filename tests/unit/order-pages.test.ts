@@ -219,9 +219,13 @@ describe('order page actions', () => {
 					recipeName: 'Sugar cookies',
 					text: '44 cookies; 16 extra go to stock',
 					batches: '2',
-					unknownSize: false
+					unknownSize: false,
+					madeText: '0 of 2 made',
+					covered: false,
+					makeHref: `/make/${recipe}/session?from=scratch&batches=2&order=${o.id}`
 				}
 			],
+			made: [],
 			ingredients: [
 				{
 					itemId: flour,

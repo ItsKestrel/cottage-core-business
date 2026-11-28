@@ -163,6 +163,8 @@ export function createLot(
 		kit: boolean;
 		occurredAt: number;
 		userId: string | null;
+		/** The order it was made for, if any. */
+		orderId?: string | null;
 	}
 ): string {
 	if (!(isNum(input.madeBase) && input.madeBase > 0))
@@ -179,6 +181,7 @@ export function createLot(
 			id,
 			itemId: input.itemId,
 			sessionId: input.sessionId,
+			orderId: input.orderId ?? null,
 			itemName: item.name,
 			location: input.location,
 			madeBase: input.madeBase,

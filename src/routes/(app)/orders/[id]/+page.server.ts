@@ -13,9 +13,12 @@ import {
 	type HandStatus
 } from '../../../../lib/server/orders/orders';
 import { orderNeeds } from '../../../../lib/server/orders/needs';
+import { madeForOrder, orderProgress } from '../../../../lib/server/orders/status';
+import { dayText } from '../../../../lib/server/kitchen/dates';
 import { getSettings } from '../../../../lib/server/settings';
 import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
+import { formatQty } from '../../../../lib/units';
 import { discountText } from '../../../../lib/discount-text';
 import { formatMoney } from '../../../../lib/money';
 import { STATUS_TEXT, daysAway, dueText, ordinal } from '../../../../lib/order-text';
@@ -23,6 +26,14 @@ import { bpsToPercent } from '../../../../lib/tax-rate';
 import type { Actions, PageServerLoad } from './$types';
 
 const TABS = ['overview', 'kitchen', 'payments'] as const;
+
+/** "1 of 2 made", or "Made" once the batches are covered; nothing for a recipe with no batches. */
+function madeText(made: number, batches: number): { madeText: string | null; covered: boolean } {
+	if (!(batches > 0))
+		return { madeText: made > 0 ? `${formatQty(made)} made` : null, covered: false };
+	if (made >= batches - 1e-9) return { madeText: 'Made', covered: true };
+	return { madeText: `${formatQty(made)} of ${formatQty(batches)} made`, covered: false };
+}
 
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
@@ -49,6 +60,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 				)
 			: null;
 	const needs = orderNeeds(db, o.id);
+	const made = orderProgress(db, o.id, needs.recipes);
+	const timeZone = s?.timezone ?? 'UTC';
 	return {
 		tab,
 		kitchen: {
@@ -58,7 +71,20 @@ export const load: PageServerLoad = ({ params, url }) => {
 				text: r.text,
 				// A recipe with no batch size has no default: the box starts empty.
 				batches: r.batches > 0 ? String(r.batches) : '',
-				unknownSize: r.basePerBatch === null
+				unknownSize: r.basePerBatch === null,
+				...madeText(made.get(r.recipeId) ?? 0, r.batches),
+				// Make opens the recipe for this order at that many batches.
+				makeHref:
+					r.batches > 0
+						? `/make/${r.recipeId}/session?from=scratch&batches=${r.batches}&order=${o.id}`
+						: `/make/${r.recipeId}`
+			})),
+			made: madeForOrder(db, o.id).map((m) => ({
+				id: m.id,
+				text: `${dayText(m.occurredAt, timeZone)} · ${m.recipeName} × ${formatQty(m.batches)} · ${
+					m.finished ? 'Finished' : (m.stopStageName ?? 'Stopped')
+				}`,
+				voided: m.voided
 			})),
 			ingredients: needs.ingredients.map((i) => ({
 				itemId: i.itemId,

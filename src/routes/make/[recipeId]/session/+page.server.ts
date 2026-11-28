@@ -1,7 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { recipes } from '../../../../lib/server/db/schema';
+import { orders, recipes } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import { setFlashCookie } from '../../../../lib/server/auth/cookies';
 import { getLot, type LotLocation } from '../../../../lib/server/kitchen/lots';
@@ -13,6 +13,7 @@ import {
 	type SessionStart
 } from '../../../../lib/server/kitchen/make';
 import { storeSetup } from '../../../../lib/server/kitchen/make-plan';
+import { isOpen, orderTitle } from '../../../../lib/server/orders/orders';
 import {
 	WARNINGS_COOKIE,
 	makeLot,
@@ -62,6 +63,26 @@ function findStage(stages: PlanStage[], id: string): PlanStage | null {
 	return null;
 }
 
+/**
+ * The order the session is made for, from `?order=<id>`: only an open order, and only for the
+ * owner (helpers never see orders). Anything else is ignored.
+ */
+function orderFor(db: AppDb, url: URL, user: App.Locals['user']) {
+	const id = url.searchParams.get('order');
+	if (!id || user?.role !== 'owner') return null;
+	const o = db
+		.select({
+			id: orders.id,
+			number: orders.number,
+			customerName: orders.customerName,
+			status: orders.status
+		})
+		.from(orders)
+		.where(eq(orders.id, id))
+		.get();
+	return o && isOpen(o.status) ? { id: o.id, title: orderTitle(o) } : null;
+}
+
 function requireRecipe(db: AppDb, id: string) {
 	const r = db
 		.select({ id: recipes.id, name: recipes.name, photo: recipes.photo })
@@ -73,7 +94,7 @@ function requireRecipe(db: AppDb, id: string) {
 }
 
 // No money, ever: every field is built here, never spread from the plan or a lot.
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url, locals }) => {
 	const db = getDb();
 	const recipe = requireRecipe(db, params.recipeId);
 	let start, plan;
@@ -117,6 +138,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 	return {
 		recipe: { id: recipe.id, name: recipe.name, photo: recipe.photo !== null },
 		batches: plan.batches,
+		/** The order it is made for: "For order #12 Jane Doe", linking back. */
+		order: orderFor(db, url, locals.user),
 		/** The latest day the stop sheet can be dated, in the business time zone. */
 		today: todayYmd(timeZone),
 		metaText,
@@ -207,7 +230,8 @@ export const actions: Actions = {
 				separateKits: fd.get('separateKits') === '1',
 				links,
 				occurredAt,
-				userId: locals.user?.id ?? null
+				userId: locals.user?.id ?? null,
+				orderId: orderFor(db, url, locals.user)?.id ?? null
 			});
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { message: firstMessage(e) });

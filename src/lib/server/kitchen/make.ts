@@ -3,6 +3,7 @@ import type { AppDb } from '../db';
 import { lotMoves, lots, makeSessionLines, makeSessions, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from '../inventory/ledger';
+import { refreshOrderStatus } from '../orders/status';
 import { recipeOutline, type OutlineLink, type OutlineStage } from '../recipes/outline';
 import {
 	getLot,
@@ -300,6 +301,7 @@ export function voidSession(db: AppDb, id: string, reason: string, now: number):
 		for (const lotId of usedLots) recomputeLot(t, lotId);
 		for (const itemId of new Set([...rows.map((m) => m.itemId), ...made.map((l) => l.itemId)]))
 			recomputeItem(t, itemId);
+		if (session.orderId) refreshOrderStatus(t, session.orderId, now);
 	});
 }
 

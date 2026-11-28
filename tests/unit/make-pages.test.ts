@@ -1,13 +1,14 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { lots, settings } from '../../src/lib/server/db/schema';
+import { lots, makeSessions, orders, settings } from '../../src/lib/server/db/schema';
 import { createOwner } from '../../src/lib/server/users';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { archiveRecipe, getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { getLot } from '../../src/lib/server/kitchen/lots';
 import { saveSession } from '../../src/lib/server/kitchen/make';
+import { createOrder } from '../../src/lib/server/orders/orders';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;
@@ -129,10 +130,11 @@ const start = (id: string, query = '', cookies = cookieJar()) =>
 		cookies
 	});
 
-const session = (id: string, query: string) =>
+const session = (id: string, query: string, role: 'owner' | 'helper' = 'owner') =>
 	(sessionLoad as unknown as Fn)({
 		params: { recipeId: id },
-		url: new URL(`http://localhost/make/${id}/session${query}`)
+		url: new URL(`http://localhost/make/${id}/session${query}`),
+		locals: { user: { id: 'u', role } }
 	});
 
 function status(fn: () => unknown): number | null {
@@ -495,5 +497,51 @@ describe('Make pages', () => {
 		});
 		await post('toss', { lot: lotId, reason: 'Freezer burn' });
 		expect(getLot(db, lotId)!.status).toBe('written_off');
+	});
+
+	it('a session for an order names it, for the owner only, and saves it on the session', async () => {
+		const id = cookies();
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Order' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [],
+				status: 'confirmed'
+			},
+			null,
+			Date.now()
+		);
+		const q = `?from=scratch&batches=1&order=${o.id}`;
+		expect(session(id, q).order).toEqual({ id: o.id, title: `#${o.number} Jane Order` });
+		// Helpers never see orders; an unknown or closed order is ignored, with no banner.
+		expect(session(id, q, 'helper').order).toBeNull();
+		expect(session(id, '?from=scratch&batches=1&order=nope').order).toBeNull();
+
+		const url = new URL(`http://localhost/make/${id}/session${q}`);
+		const fd = new FormData();
+		fd.set('stop', stageId(id, 'Bake'));
+		fd.set('count', '48');
+		fd.set('location', 'pantry');
+		fd.set('links', '{}');
+		const save = () =>
+			(sessionActions.save as unknown as Fn)({
+				params: { recipeId: id },
+				url,
+				request: new Request(url, { method: 'POST', body: fd }),
+				locals: { user: { id: ownerId, role: 'owner' } },
+				cookies: cookieJar()
+			});
+		const thrown = await save().catch((e: unknown) => e);
+		expect(isRedirect(thrown)).toBe(true);
+		const saved = db.select().from(makeSessions).all();
+		expect(saved.map((x) => x.orderId)).toEqual([o.id]);
+		expect(db.select().from(orders).where(eq(orders.id, o.id)).get()!.status).toBe('prepping');
+
+		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
+		expect(session(id, q).order).toBeNull();
 	});
 });

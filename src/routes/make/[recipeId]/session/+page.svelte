@@ -330,6 +330,11 @@
 	<a class="back" href="/make/{data.recipe.id}"><span aria-hidden="true">&larr;&nbsp;</span>Back</a>
 	<h1>{data.recipe.name}</h1>
 	<p class="meta">{data.metaText}</p>
+	{#if data.order}
+		<p class="for-order">
+			For order <a href="/orders/{data.order.id}?tab=kitchen">{data.order.title}</a>
+		</p>
+	{/if}
 	{#if data.recipe.photo}
 		<img class="photo" src="/make/{data.recipe.id}/photo" alt="Photo of {data.recipe.name}" />
 	{/if}
@@ -443,6 +448,15 @@
 {/if}
 
 <style>
+	.for-order {
+		margin: -0.25rem 0 0.75rem;
+		font-weight: 700;
+	}
+	.for-order a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
 	.making {
 		font-size: 20px;
 		line-height: 1.45;

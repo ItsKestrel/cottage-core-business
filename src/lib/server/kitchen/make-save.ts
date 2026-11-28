@@ -1,9 +1,10 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { lots, makeSessionLines, makeSessions, recipeLines } from '../db/schema';
+import { lots, makeSessionLines, makeSessions, orders, recipeLines } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { belowZeroWarnings } from '../inventory/present';
+import { refreshOrderStatus } from '../orders/status';
 import {
 	recipeOutline,
 	type OutlineLine,
@@ -46,6 +47,8 @@ export type SaveInput = SessionStart & {
 	links: Record<string, LinkChoice>;
 	occurredAt: number;
 	userId: string | null;
+	/** The order it is made for: stored on the session and every lot it makes. */
+	orderId?: string | null;
 };
 
 export type SaveResult = { sessionId: string; lotIds: string[]; warnings: string[] };
@@ -59,6 +62,7 @@ type Ctx = {
 	links: Record<string, LinkChoice>;
 	occurredAt: number;
 	userId: string | null;
+	orderId: string | null;
 	warnings: string[];
 	/** Items whose stock moved, recomputed once at the end. */
 	touched: Set<string>;
@@ -306,6 +310,7 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 			recipeId: run.recipeId,
 			recipeName: outline.recipeName,
 			parentSessionId: run.parentId,
+			orderId: ctx.orderId,
 			batches: run.batches,
 			startStageId: start?.stageId ?? null,
 			stopStageId: stop.stageId,
@@ -394,7 +399,8 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 			location,
 			kit: setup.kit,
 			occurredAt: ctx.occurredAt,
-			userId: ctx.userId
+			userId: ctx.userId,
+			orderId: ctx.orderId
 		})
 	);
 	return { sessionId, lotIds };
@@ -411,8 +417,11 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 	if (!LOCATIONS.includes(input.location))
 		throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
+	const orderId = input.orderId || null;
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
+		if (orderId && !t.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+			throw new ValidationError({ order: 'Order not found' });
 		const { batches, start } = resolveStart(t, input);
 		const order = chainOrder(recipeOutline(t, input.recipeId, batches)!.blocks);
 		const startIdx = start ? order.findIndex((n) => n.stage.stageId === start.stageId) : -1;
@@ -446,6 +455,7 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 			links,
 			occurredAt,
 			userId: input.userId,
+			orderId,
 			warnings: [],
 			touched: new Set()
 		};
@@ -460,6 +470,7 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 			parentId: null
 		});
 		for (const itemId of ctx.touched) recomputeItem(t, itemId);
+		if (orderId) refreshOrderStatus(t, orderId, input.occurredAt);
 		return { ...r, warnings: [...ctx.warnings, ...belowZeroWarnings(t, ctx.touched)] };
 	});
 }
