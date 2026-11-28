@@ -1,0 +1,1 @@
+ALTER TABLE `order_lines` ADD `set_aside_qty` integer DEFAULT 0 NOT NULL;

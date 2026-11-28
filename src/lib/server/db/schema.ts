@@ -695,6 +695,8 @@ export const orderLines = sqliteTable(
 		recipeId: text('recipe_id').references(() => recipes.id),
 		description: text('description').notNull(),
 		qty: integer('qty').notNull(),
+		/** How many of qty are held from existing stock for this order. */
+		setAsideQty: integer('set_aside_qty').notNull().default(0),
 		/** Each. */
 		listPriceCents: integer('list_price_cents').notNull(),
 		lineDiscountKind: text('line_discount_kind', { enum: ['percent', 'amount'] }),

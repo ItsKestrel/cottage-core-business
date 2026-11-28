@@ -90,6 +90,7 @@ type ResolvedLine = {
 	recipeId: string | null;
 	description: string;
 	qty: number;
+	setAsideQty: number;
 	listPriceCents: number;
 	taxable: boolean;
 	discount: Discount | null;
@@ -122,6 +123,7 @@ function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = [])
 					recipeId: null,
 					description: kept.description,
 					qty: l.qty,
+					setAsideQty: Math.min(kept.setAsideQty, l.qty),
 					listPriceCents: l.priceCents ?? kept.listPriceCents,
 					taxable: kept.taxable,
 					discount: l.discount
@@ -139,6 +141,7 @@ function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = [])
 				recipeId: null,
 				description: p.name,
 				qty: l.qty,
+				setAsideQty: 0,
 				listPriceCents: l.priceCents ?? p.priceCents,
 				taxable: p.taxable,
 				discount: l.discount
@@ -149,12 +152,16 @@ function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = [])
 				errors.lines = 'Describe each custom item';
 				continue;
 			}
+			const recipeId = l.recipeId || null;
+			const kept = l.id ? byId.get(l.id) : undefined;
+			const keeps = kept && kept.kind === 'custom' && kept.recipeId === recipeId;
 			out.push({
 				kind: 'custom',
 				productId: null,
-				recipeId: l.recipeId || null,
+				recipeId,
 				description,
 				qty: l.qty,
+				setAsideQty: keeps ? Math.min(kept.setAsideQty, l.qty) : 0,
 				listPriceCents: l.priceCents,
 				taxable: l.taxable,
 				discount: l.discount
@@ -219,6 +226,7 @@ function insertLines(
 				recipeId: l.recipeId,
 				description: l.description,
 				qty: l.qty,
+				setAsideQty: l.setAsideQty,
 				listPriceCents: l.listPriceCents,
 				...discountCols(l.discount, 'lineDiscountKind'),
 				discountCents: p.discountCents,
