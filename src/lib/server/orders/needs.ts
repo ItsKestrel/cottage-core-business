@@ -184,6 +184,8 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 	);
 
 	const recipeNeeds: RecipeNeed[] = [];
+	// The furthest stage each recipe is needed at: its ingredients count only up to there.
+	const upTo = new Map<string, number>();
 	for (const [recipeId, m] of slots) {
 		const r = recipeOf(recipeId)!;
 		const all = [...m.entries()];
@@ -203,6 +205,7 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 			} else warnings.add(`${r.name}: needed at more than one stage; check the batches`);
 		}
 		neededBase = tidy(neededBase);
+		upTo.set(recipeId, far.position);
 		const bpb = far.basePerBatch && far.basePerBatch > 0 ? far.basePerBatch : null;
 		const override = overrides.get(recipeId);
 		const batches =
@@ -218,7 +221,10 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 		if (bpb === null) text = `${neededText}; the recipe has no batch size yet`;
 		else if (made < neededBase - EPSILON)
 			text = `${neededText}; that many batches make ${shownText(made, shown)}`;
-		else if (extraBase > EPSILON) text = `${neededText}; ${extraText} extra go to stock`;
+		else if (extraBase > EPSILON) {
+			const one = !shown.measured && Math.abs(extraBase / shown.factor - 1) < EPSILON;
+			text = `${neededText}; ${extraText} extra ${one ? 'goes' : 'go'} to stock`;
+		}
 		recipeNeeds.push({
 			recipeId,
 			recipeName: r.name,
@@ -234,8 +240,11 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 
 	const needed = new Map(direct);
 	for (const need of recipeNeeds) {
-		if (!(need.batches > 0)) continue;
-		const outline = recipeOutline(db, need.recipeId, need.batches);
+		if (!(need.batches > 0)) {
+			warnings.add(`${need.recipeName}: ingredients can't be worked out until it has a batch size`);
+			continue;
+		}
+		const outline = recipeOutline(db, need.recipeId, need.batches, upTo.get(need.recipeId));
 		if (!outline) continue;
 		for (const l of outlineLines(outline.blocks)) {
 			if (l.qtyBase === null) {

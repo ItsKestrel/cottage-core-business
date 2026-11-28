@@ -243,7 +243,7 @@ describe('order page actions', () => {
 		expect(await typed('1 1/2')).toEqual({ success: true });
 		expect((await kitchen()).recipes[0]).toMatchObject({
 			batches: '1.5',
-			text: '44 cookies; 1 extra go to stock'
+			text: '44 cookies; 1 extra goes to stock'
 		});
 		expect((await typed('0')).status).toBe(400);
 		expect((await typed('lots')).status).toBe(400);

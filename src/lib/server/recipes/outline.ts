@@ -226,8 +226,16 @@ function stagesOf(
 	});
 }
 
-/** A recipe's stages to make, scaled to `batches`, with linked recipes expanded in place. */
-export function recipeOutline(db: AppDb, recipeId: string, batches: number): Outline | null {
+/**
+ * A recipe's stages to make, scaled to `batches`, with linked recipes expanded in place. With
+ * `upTo`, only the stages up to and including that stage position.
+ */
+export function recipeOutline(
+	db: AppDb,
+	recipeId: string,
+	batches: number,
+	upTo?: number
+): Outline | null {
 	const recipe = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
 	if (!recipe) return null;
 	return {
@@ -235,7 +243,7 @@ export function recipeOutline(db: AppDb, recipeId: string, batches: number): Out
 		recipeName: recipe.name,
 		batches,
 		yieldCount: recipe.yieldCount * batches,
-		blocks: stagesOf(db, recipeId, batches, undefined, { n: 0 }, new Set())
+		blocks: stagesOf(db, recipeId, batches, upTo, { n: 0 }, new Set())
 	};
 }
 

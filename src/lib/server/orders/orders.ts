@@ -454,8 +454,9 @@ export function setOrderBatches(
 	recipeId: string,
 	batches: number | null
 ): void {
-	if (!db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
-		throw new ValidationError({ order: 'Order not found' });
+	const o = db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get();
+	if (!o) throw new ValidationError({ order: 'Order not found' });
+	if (!isOpen(o.status)) throw new ValidationError({ batches: 'This order is closed' });
 	const key = and(eq(orderBatches.orderId, orderId), eq(orderBatches.recipeId, recipeId));
 	if (batches === null) {
 		db.delete(orderBatches).where(key).run();

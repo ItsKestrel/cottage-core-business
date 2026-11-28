@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { orders } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
@@ -132,6 +134,28 @@ describe('orderNeeds batches', () => {
 		expect(() => setOrderBatches(db, o, r, Number.NaN)).toThrow(ValidationError);
 	});
 
+	it('refuses batches on a picked-up or cancelled order', () => {
+		const r = sugarCookies();
+		for (const status of ['picked_up', 'cancelled'] as const) {
+			const o = order([productLine(product(`Cookie ${status}`, outputOf(r)), 44)]);
+			db.update(orders).set({ status }).where(eq(orders.id, o)).run();
+			let err: unknown;
+			try {
+				setOrderBatches(db, o, r, 1.5);
+			} catch (e) {
+				err = e;
+			}
+			expect(err).toBeInstanceOf(ValidationError);
+			expect((err as ValidationError).fields).toEqual({ batches: 'This order is closed' });
+		}
+	});
+
+	it('says "goes" for exactly 1 extra', () => {
+		const r = sugarCookies();
+		const o = order([productLine(product('Cookie', outputOf(r)), 29)]);
+		expect(orderNeeds(db, o).recipes[0].text).toBe('29 cookies; 1 extra goes to stock');
+	});
+
 	it('a custom line with the recipe adds to the same recipe', () => {
 		const r = sugarCookies();
 		const o = order([
@@ -186,6 +210,9 @@ describe('orderNeeds batches', () => {
 		});
 		expect(needs.recipes[0].text).toContain('batch size');
 		expect(needs.ingredients).toEqual([]);
+		expect(needs.warnings).toContain(
+			"Royal icing: ingredients can't be worked out until it has a batch size"
+		);
 	});
 
 	it('an archived product on the order still computes', () => {
@@ -198,6 +225,29 @@ describe('orderNeeds batches', () => {
 });
 
 describe('orderNeeds ingredients', () => {
+	it('counts only the stages up to the one the order needs', () => {
+		const r = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Cookies',
+				yieldCount: '30',
+				stages: [
+					stageDraft({ key: 'dough', name: 'Dough', unit: 'batch' }),
+					stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })
+				],
+				lines: [
+					ingDraft(flour, { amount: '500', stage: 'dough' }),
+					ingDraft(butter, { amount: '250', stage: 'bake' })
+				]
+			})
+		);
+		const dough = getRecipe(db, r)!.stages.find((s) => s.name === 'Dough')!.outputItem!.id;
+		const o = order([productLine(product('Dough tub', dough, '1', 'batch'), 1)]);
+		const needs = orderNeeds(db, o);
+		expect(needs.recipes[0]).toMatchObject({ neededBase: 1, batches: 1 });
+		expect(needs.ingredients.map((i) => [i.itemName, i.neededBase])).toEqual([['Flour', 500]]);
+	});
+
 	it('sums the ingredients at the batches, with what is short', () => {
 		const r = sugarCookies();
 		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
