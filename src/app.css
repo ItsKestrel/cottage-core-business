@@ -20,6 +20,9 @@
 	--badge-6: #7a5ca0;
 	--badge-7: #a04a2a;
 	--badge-8: #5f6470;
+	--chart-profit: #8a5a2b;
+	--chart-cost: #dcc3a6;
+	--chart-bar: #3f6e8c;
 	--font-recipe: Georgia, 'Times New Roman', serif;
 	color-scheme: light;
 }
@@ -46,6 +49,9 @@
 	--badge-6: #7c5ea3;
 	--badge-7: #b0512e;
 	--badge-8: #676c79;
+	--chart-profit: #d2a06b;
+	--chart-cost: #5a4630;
+	--chart-bar: #7fb0cf;
 }
 body {
 	margin: 0;

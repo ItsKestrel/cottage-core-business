@@ -37,7 +37,11 @@ const pairs: [string, string, number][] = [
 	['text', 'accent-soft', 4.5],
 	['accent', 'surface-alt', 4.5],
 	['accent', 'accent-soft', 4.5],
-	['accent-2', 'bg', 4.5]
+	['accent-2', 'bg', 4.5],
+	// Charts: the cost segment only needs to read as a fill; profit and the readout carry values.
+	['chart-profit', 'bg', 3],
+	['chart-bar', 'bg', 3],
+	['chart-cost', 'bg', 1.4]
 ];
 const badges = [1, 2, 3, 4, 5, 6, 7, 8];
 
