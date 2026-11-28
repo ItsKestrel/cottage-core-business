@@ -23,6 +23,13 @@
 	// Back from Make: say what was stored once, then drop ?made= so a reload doesn't repeat it.
 	onMount(() => {
 		hydrated = true;
+		if (data.packed) {
+			toast.show(
+				data.packed.warnings.length
+					? { message: data.packed.message, details: data.packed.warnings, tone: 'warning' }
+					: { message: data.packed.message, tone: 'info' }
+			);
+		}
 		const stored = data.stored;
 		if (!stored) return;
 		toast.show(

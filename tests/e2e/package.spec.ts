@@ -211,3 +211,57 @@ test('phone: no sideways scroll at 390px', async ({ page }) => {
 	const takes = page.getByRole('region', { name: 'Takes' });
 	await expect(takes.getByLabel('Take Pk chocolate chip')).toBeVisible();
 });
+
+test('pack for an order from its page', async ({ page }) => {
+	test.setTimeout(120_000);
+	await signIn(page);
+	// A one-cookie product, not for sale so the selling grids stay as they are.
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill('Pk single');
+	await page.getByLabel('Price').fill('2.00');
+	await page.getByLabel('For sale').uncheck();
+	const contents = page.getByRole('region', { name: 'Contents' });
+	await contents.getByRole('button', { name: 'Add contents line' }).click();
+	await contents.getByRole('combobox', { name: 'Contents item' }).fill('Pk chocolate chip');
+	await contents.getByRole('option', { name: 'Pk chocolate chip', exact: true }).click();
+	await contents.getByLabel('Contents amount').fill('1');
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+
+	await page.goto('/orders/new');
+	await expect(page.locator('.order-steps[data-hydrated="true"]')).toBeAttached();
+	await page.getByLabel('Customer name').fill('Pk Packer');
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	const tile = page.locator('.grid').getByRole('button', { name: /^Pk single,/ });
+	for (let i = 0; i < 3; i++) await tile.click();
+	await expect(tile.locator('.ct')).toHaveText('3');
+	await page.getByRole('button', { name: 'Next: When' }).click();
+	const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+	const due = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	await page.getByLabel('Due date').fill(due);
+	await page.getByRole('button', { name: 'Next: Review' }).click();
+	await page.getByRole('button', { name: 'Save order', exact: true }).click();
+	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+	const orderUrl = page.url();
+	await expect(page.locator('.overview[data-hydrated="true"]')).toBeAttached();
+	const number = (await page.getByRole('heading', { level: 1 }).innerText()).match(/#(\d+)/)![1];
+
+	const row = page.getByRole('region', { name: 'Items' }).locator('.item', {
+		hasText: '3 × Pk single'
+	});
+	await row.getByRole('link', { name: /Pack for this order/ }).click();
+	await expect(page).toHaveURL(/\/package\/[0-9a-f-]{36}\?order=/);
+	await expect(page.locator('.pack[data-hydrated="true"]')).toBeAttached();
+	await expect(page.getByText(`For #${number} Pk Packer`)).toBeVisible();
+	await expect(page.getByLabel('How many packs?')).toHaveValue('3');
+	await page.getByRole('button', { name: 'Pack 3' }).click();
+
+	await expect(page).toHaveURL(orderUrl);
+	await expect(toast(page)).toHaveText(`Packed 3 · 3 set aside for #${number}`);
+	await expect(row.getByRole('checkbox', { name: /Set aside/ })).toBeChecked();
+
+	// Leave it cancelled so the open orders stay as the later specs expect.
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
+});

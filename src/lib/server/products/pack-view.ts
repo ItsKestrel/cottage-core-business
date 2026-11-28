@@ -10,13 +10,23 @@ import { amountNumber, shownText } from '../../lot-amount';
 /** Carries a pack's toast and warnings to the Package page it redirects to. */
 export const PACK_FLASH_COOKIE = 'package-flash';
 
+/** Carries the toast of a pack made for an order to the order page it redirects to. */
+export const ORDER_FLASH_COOKIE = 'order-flash';
+
 export type PackFlash = { message: string; warnings: string[] };
 
 /** The flash a pack left, once: it's deleted as it's read. Null when there's none or it isn't ours. */
-export function takePackFlash(cookies: Cookies): PackFlash | null {
-	const raw = cookies.get(PACK_FLASH_COOKIE);
+export const takePackFlash = (cookies: Cookies) =>
+	takeFlash(cookies, PACK_FLASH_COOKIE, '/package');
+
+/** Same, for a pack made for an order: read by the order page. */
+export const takeOrderFlash = (cookies: Cookies) =>
+	takeFlash(cookies, ORDER_FLASH_COOKIE, '/orders');
+
+function takeFlash(cookies: Cookies, name: string, path: string): PackFlash | null {
+	const raw = cookies.get(name);
 	if (raw === undefined) return null;
-	cookies.delete(PACK_FLASH_COOKIE, { path: '/package' });
+	cookies.delete(name, { path });
 	try {
 		const v: unknown = JSON.parse(raw);
 		if (!v || typeof v !== 'object') return null;

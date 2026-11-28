@@ -18,6 +18,7 @@ import { madeForOrder, orderProgress } from '../../../../lib/server/orders/statu
 import { pickUpOrder, pickupPreview } from '../../../../lib/server/orders/pickup';
 import { dayText } from '../../../../lib/server/kitchen/dates';
 import { WARNINGS_COOKIE, storedToast } from '../../../../lib/server/kitchen/make-view';
+import { takeOrderFlash } from '../../../../lib/server/products/pack-view';
 import { getSettings } from '../../../../lib/server/settings';
 import { parseAmount } from '../../../../lib/amount';
 import { ymdText, todayYmd } from '../../../../lib/dates';
@@ -104,6 +105,8 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 	return {
 		tab,
 		stored,
+		/** Back from packing for this order: what it packed and set aside, once. */
+		packed: takeOrderFlash(cookies),
 		pay: {
 			today,
 			totalText: money(o.totalCents),

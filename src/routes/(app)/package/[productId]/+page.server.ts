@@ -5,11 +5,13 @@ import { products } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import { setFlashCookie } from '../../../../lib/server/auth/cookies';
 import { packOptions, packPreview, recordPack } from '../../../../lib/server/products/packing';
-import { PACK_FLASH_COOKIE } from '../../../../lib/server/products/pack-view';
+import { ORDER_FLASH_COOKIE, PACK_FLASH_COOKIE } from '../../../../lib/server/products/pack-view';
 import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import { shownUnit, timeZoneOf } from '../../../../lib/server/kitchen/make-view';
 import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
+import { getOrder, orderTitle } from '../../../../lib/server/orders/orders';
+import { addSetAside } from '../../../../lib/server/orders/set-aside';
 import { typedBase } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -36,16 +38,40 @@ function contentsOf(db: AppDb, productId: string) {
 	}));
 }
 
+/** The order line this pack is for, when `orderId`/`lineId` name a line of this product on an order. */
+function lineFor(db: AppDb, productId: string, orderId: string | null, lineId: string | null) {
+	if (!orderId || !lineId) return null;
+	const o = getOrder(db, orderId, todayYmd(timeZoneOf(db)));
+	const l = o?.lines.find((x) => x.id === lineId && x.productId === productId);
+	return o && l ? { order: o, line: l } : null;
+}
+
 // No money, ever: every field is built here, never spread from the preview or the product.
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
 	const product = requireProduct(db, params.productId);
 	const preview = packPreview(db, product.id, 1);
+	const upTo = packOptions(db).products.find((p) => p.productId === product.id)?.upTo ?? 0;
+	const target = lineFor(
+		db,
+		product.id,
+		url.searchParams.get('order'),
+		url.searchParams.get('line')
+	);
 	return {
 		product: { id: product.id, name: product.name },
+		/** The order line being packed for, and how many packs it still takes. */
+		forOrder: target
+			? {
+					orderId: target.order.id,
+					lineId: target.line.id,
+					title: orderTitle(target.order),
+					packsDefault: Math.max(1, Math.min(target.line.qty - target.line.setAsideQty, upTo))
+				}
+			: null,
 		/** The latest day a pack can be dated, in the business time zone. */
 		today: todayYmd(timeZoneOf(db)),
-		upTo: packOptions(db).products.find((p) => p.productId === product.id)?.upTo ?? 0,
+		upTo,
 		takes: contentsOf(db, product.id),
 		packaging: preview.packaging.map((p) => ({
 			itemName: p.itemName,
@@ -95,6 +121,29 @@ export const actions: Actions = {
 			if (!(e instanceof ValidationError)) throw e;
 			const [key, message] = Object.entries(e.fields)[0] ?? ['', e.message];
 			return fail(400, { message, field: key.replace(/^takes\./, 'take.') });
+		}
+		const target = lineFor(
+			db,
+			product.id,
+			String(fd.get('order') ?? '') || null,
+			String(fd.get('line') ?? '') || null
+		);
+		if (target) {
+			const { added } = addSetAside(db, target.order.id, target.line.id, packs, Date.now());
+			setFlashCookie(
+				cookies,
+				url,
+				ORDER_FLASH_COOKIE,
+				JSON.stringify({
+					message:
+						added > 0
+							? `Packed ${packs} · ${added} set aside for #${target.order.number}`
+							: `Packed ${packs} · the order can't take more`,
+					warnings: result.warnings
+				}),
+				'/orders'
+			);
+			redirect(303, `/orders/${target.order.id}`);
 		}
 		setFlashCookie(
 			cookies,

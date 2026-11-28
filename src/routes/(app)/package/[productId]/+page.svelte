@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
 	import { amountNumber, lotAmountText, typedBase, unitPlural } from '../../../../lib/lot-amount';
@@ -21,7 +21,9 @@
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
 
-	let packsText = $state('1');
+	// Only the first load decides the starting count.
+	const startPacks = untrack(() => data.forOrder?.packsDefault ?? 1);
+	let packsText = $state(String(startPacks));
 	const packs = $derived.by(() => {
 		const n = parseAmount(packsText);
 		return n !== null && Number.isInteger(n) && n >= 1 ? n : null;
@@ -35,7 +37,7 @@
 		return out;
 	}
 	// The amounts start at one pack's; changing the packs rescales them (typed swaps reset).
-	let amounts = $state<Record<string, string>>(scaled(1));
+	let amounts = $state<Record<string, string>>(scaled(startPacks));
 	function onPacks() {
 		if (packs !== null) amounts = scaled(packs, amounts);
 	}
@@ -103,6 +105,7 @@
 <div class="pack" data-hydrated={hydrated ? 'true' : undefined}>
 	<a class="back" href="/package"><span aria-hidden="true">&larr;&nbsp;</span>Package</a>
 	<h1>{data.product.name}</h1>
+	{#if data.forOrder}<p class="for">For {data.forOrder.title}</p>{/if}
 
 	{#if data.takes.length === 0}
 		<p class="empty">
@@ -123,6 +126,10 @@
 		>
 			<!-- Enter before the page is live must not post the form half filled. -->
 			{#if !hydrated}<button type="submit" class="sr-only" disabled tabindex="-1">Pack</button>{/if}
+			{#if data.forOrder}
+				<input type="hidden" name="order" value={data.forOrder.orderId} />
+				<input type="hidden" name="line" value={data.forOrder.lineId} />
+			{/if}
 			<label class="field">
 				<span>How many packs?</span>
 				<input
@@ -229,6 +236,10 @@
 	h1 {
 		font-family: var(--font-recipe);
 		margin: 0.1rem 0;
+	}
+	.for {
+		margin: 0;
+		color: var(--text-dim);
 	}
 	h2 {
 		margin: 1rem 0 0.4rem;

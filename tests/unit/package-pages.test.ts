@@ -1,6 +1,6 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { recipes } from '../../src/lib/server/db/schema';
+import { orderLines, recipes } from '../../src/lib/server/db/schema';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { createItem } from '../../src/lib/server/inventory/items';
@@ -12,6 +12,8 @@ import { saveProductLines } from '../../src/lib/server/products/contents';
 import { stockByProduct } from '../../src/lib/server/products/stock';
 import { listPacks } from '../../src/lib/server/products/packing';
 import { packWord } from '../../src/lib/pack-words';
+import { createOrder, getOrder, type OrderInput } from '../../src/lib/server/orders/orders';
+import { pickUpOrder } from '../../src/lib/server/orders/pickup';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;
@@ -182,7 +184,10 @@ describe('Package pages', () => {
 		expect(list.products).toEqual([{ productId: dozen, name: 'Half dozen', upTo: 2 }]);
 		expect(list.packed).toBeNull();
 
-		const data = (packLoad as unknown as Fn)({ params: { productId: dozen } });
+		const data = (packLoad as unknown as Fn)({
+			params: { productId: dozen },
+			url: new URL('http://localhost/')
+		});
 		expect(JSON.stringify(data)).not.toMatch(MONEY);
 		expect(data.product).toEqual({ id: dozen, name: 'Half dozen' });
 		expect(data.upTo).toBe(2);
@@ -200,18 +205,27 @@ describe('Package pages', () => {
 
 		// A line that can't convert has no per-pack amount; a weighed item reads in its own unit.
 		saveProductLines(db, dozen, [line('content', cookie, '100', 'g'), line('content', dough, '1')]);
-		const odd = (packLoad as unknown as Fn)({ params: { productId: dozen } });
+		const odd = (packLoad as unknown as Fn)({
+			params: { productId: dozen },
+			url: new URL('http://localhost/')
+		});
 		expect(odd.takes.map((t: { perPackBase: number | null }) => t.perPackBase)).toEqual([
 			null,
 			null
 		]);
 		saveProductLines(db, dozen, [line('content', dough, '0.5', 'kg')]);
-		const kg = (packLoad as unknown as Fn)({ params: { productId: dozen } });
+		const kg = (packLoad as unknown as Fn)({
+			params: { productId: dozen },
+			url: new URL('http://localhost/')
+		});
 		expect(kg.takes[0]).toMatchObject({ perPackBase: 500, unitLabel: 'g' });
 
 		let status = 0;
 		try {
-			(packLoad as unknown as Fn)({ params: { productId: 'nope' } });
+			(packLoad as unknown as Fn)({
+				params: { productId: 'nope' },
+				url: new URL('http://localhost/')
+			});
 		} catch (e) {
 			if (!isHttpError(e)) throw e;
 			status = e.status;
@@ -291,9 +305,12 @@ describe('Package pages', () => {
 	});
 
 	it('pack action backdates a pack to noon of the day chosen', async () => {
-		expect((packLoad as unknown as Fn)({ params: { productId: dozen } }).today).toMatch(
-			/^\d{4}-\d{2}-\d{2}$/
-		);
+		expect(
+			(packLoad as unknown as Fn)({
+				params: { productId: dozen },
+				url: new URL('http://localhost/')
+			}).today
+		).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		const { location } = await pack(dozen, {
 			packs: '1',
 			location: 'fresh',
@@ -358,5 +375,110 @@ describe('packWord', () => {
 		expect(packWord('Shortbread box', 3)).toBe('boxes');
 		expect(packWord('Chocolate chip cookie', 2)).toBe('packs');
 		expect(packWord('Dozen', 1)).toBe('pack');
+	});
+
+	describe('for an order', () => {
+		function orderOf(qty: number) {
+			const input: OrderInput = {
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: dozen, qty, discount: null }]
+			};
+			const made = createOrder(db, { ...input, status: 'confirmed' }, null, T0);
+			return getOrder(db, made.id, '2026-11-22')!;
+		}
+		// 24 more cookies: 36 on hand, so up to 6 packs.
+		function moreCookies() {
+			const recipeId = db.select().from(recipes).where(eq(recipes.name, 'Chocolate chip')).get()!
+				.id;
+			saveSession(db, {
+				recipeId,
+				stopStageId: getRecipe(db, recipeId)!.stages.find((s) => s.name === 'Bake')!.id,
+				from: { kind: 'scratch', batches: 2 },
+				count: 24,
+				location: 'pantry',
+				links: {},
+				occurredAt: T0,
+				userId: null
+			} as SaveInput);
+		}
+		const forOrder = (o: { id: string; lines: { id: string }[] }) => ({
+			order: o.id,
+			line: o.lines[0].id
+		});
+
+		it('defaults the packs to what the line still needs', () => {
+			moreCookies();
+			const o = orderOf(4);
+			const url = new URL(`http://localhost/package/${dozen}?order=${o.id}&line=${o.lines[0].id}`);
+			const load = () => (packLoad as unknown as Fn)({ params: { productId: dozen }, url });
+			expect(load().forOrder).toEqual({
+				orderId: o.id,
+				lineId: o.lines[0].id,
+				title: `#${o.number} Jane Doe`,
+				packsDefault: 4
+			});
+			expect(load().upTo).toBe(6);
+			db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
+			expect(load().forOrder.packsDefault).toBe(3);
+			// A line that isn't there, or isn't this product's, is no order.
+			const bad = new URL(`http://localhost/package/${dozen}?order=${o.id}&line=nope`);
+			expect(
+				(packLoad as unknown as Fn)({ params: { productId: dozen }, url: bad }).forOrder
+			).toBeNull();
+			const plain = new URL(`http://localhost/package/${dozen}`);
+			expect(
+				(packLoad as unknown as Fn)({ params: { productId: dozen }, url: plain }).forOrder
+			).toBeNull();
+		});
+
+		it('sets the packs aside on the line and returns to the order', async () => {
+			moreCookies();
+			const o = orderOf(4);
+			db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
+			const jar = cookieJar();
+			const { location } = await pack(
+				dozen,
+				{ packs: '3', location: 'fresh', [`take.${cookie}`]: '18', ...forOrder(o) },
+				jar
+			);
+			expect(location).toBe(`/orders/${o.id}`);
+			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(4);
+			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
+				`Packed 3 · 3 set aside for #${o.number}`
+			);
+			expect(jar.jar.has('package-flash')).toBe(false);
+			// More than the line takes: the pack is recorded, the hold stops at the line.
+			const more = await pack(
+				dozen,
+				{ packs: '1', location: 'fresh', [`take.${cookie}`]: '6', ...forOrder(o) },
+				jar
+			);
+			expect(more.location).toBe(`/orders/${o.id}`);
+			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
+				"Packed 1 · the order can't take more"
+			);
+			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(4);
+		});
+
+		it('records the pack but leaves the hold when the order is picked up', async () => {
+			const o = orderOf(2);
+			pickUpOrder(db, o.id, null, T0);
+			const jar = cookieJar();
+			const { location } = await pack(
+				dozen,
+				{ packs: '1', location: 'fresh', [`take.${cookie}`]: '6', ...forOrder(o) },
+				jar
+			);
+			expect(location).toBe(`/orders/${o.id}`);
+			expect(listPacks(db)).toHaveLength(1);
+			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(0);
+			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
+				"Packed 1 · the order can't take more"
+			);
+		});
 	});
 });
