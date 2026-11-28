@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { toast } from '../../../../lib/toast.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -17,7 +20,20 @@
 		t === 'overview' ? `/orders/${o.id}` : `/orders/${o.id}?tab=${t}`;
 
 	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
+	// Back from Make: say what was stored once, then drop ?made= so a reload doesn't repeat it.
+	onMount(() => {
+		hydrated = true;
+		const stored = data.stored;
+		if (!stored) return;
+		toast.show(
+			stored.warnings.length
+				? { message: stored.message, details: stored.warnings, tone: 'warning' }
+				: { message: stored.message, tone: 'info' }
+		);
+		const url = new URL(page.url.href);
+		url.searchParams.delete('made');
+		goto(url, { state: page.state, shallow: true, replace: true });
+	});
 	let posting = $state<string | null>(null);
 	const send =
 		(what: string): SubmitFunction =>
@@ -384,7 +400,7 @@
 					</label>
 					<label>
 						<span class="lbl">Date</span>
-						<input name="paidOn" type="date" bind:value={payDate} />
+						<input name="paidOn" type="date" max={pay.today} bind:value={payDate} />
 					</label>
 				</div>
 				<div class="lbl">Kind</div>

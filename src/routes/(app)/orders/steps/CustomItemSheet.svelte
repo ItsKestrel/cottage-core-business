@@ -52,6 +52,7 @@
 				qty: n,
 				price: cents === null ? '' : price.trim(),
 				menuCents: null,
+				storedCents: null,
 				recipeId,
 				taxable
 			});

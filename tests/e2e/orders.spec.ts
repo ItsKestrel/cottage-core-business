@@ -215,10 +215,11 @@ test('Make for an order from its page; it moves to Ready on its own', async ({ p
 	);
 	await page.getByRole('button', { name: 'Finish - store Mk icing' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+	// Saving comes back to the order's Kitchen tab, with what was stored.
+	await expect(page).toHaveURL(`${orderUrl}?tab=kitchen`);
 	await expect(page.getByRole('status').locator('.message')).toHaveText(/^Stored .*Mk icing$/);
 
 	// Back on the order: the batch is covered, so it is Ready, and the session is listed.
-	await page.goto(`${orderUrl}?tab=kitchen`);
 	await expect(page.locator('.order-head .status')).toHaveText('Ready');
 	await expect(batches.locator('.status')).toHaveText('Made');
 	const made = page.getByRole('region', { name: 'Made for this order' });

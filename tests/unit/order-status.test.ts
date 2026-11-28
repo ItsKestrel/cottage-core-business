@@ -22,6 +22,7 @@ import {
 	orderProgress,
 	refreshOrderStatus
 } from '../../src/lib/server/orders/status';
+import { orderNeeds } from '../../src/lib/server/orders/needs';
 import { updateSettings } from '../../src/lib/server/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
@@ -276,5 +277,23 @@ describe('saving a session for an order', () => {
 			])
 		);
 		expect(getOrder(db, o, '2026-11-27')!.status).toBe('prepping');
+	});
+});
+
+describe('ingredients still to use', () => {
+	it('counts only the batches still to make', () => {
+		const o = order();
+		const flourLeft = () =>
+			orderNeeds(db, o, { made: orderProgress(db, o) }).ingredients.map((i) => [
+				i.itemName,
+				i.neededBase
+			]);
+		expect(flourLeft()).toEqual([['Flour', 1000]]);
+		make(o, 1);
+		expect(flourLeft()).toEqual([['Flour', 500]]);
+		// Without what is made, the full need stays (the shopping list's Confirmed orders).
+		expect(orderNeeds(db, o).ingredients[0].neededBase).toBe(1000);
+		make(o, 1);
+		expect(flourLeft()).toEqual([]);
 	});
 });

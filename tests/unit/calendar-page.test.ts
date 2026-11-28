@@ -2,7 +2,8 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
 import { createEvent } from '../../src/lib/server/events/events';
 import { createOrder } from '../../src/lib/server/orders/orders';
-import { cancelOrder } from '../../src/lib/server/orders/payments';
+import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
@@ -84,6 +85,26 @@ describe('calendar page', () => {
 			statusText: 'New',
 			balanceText: '$40.00 due'
 		});
+	});
+
+	it('reads a paid order as Paid and an overpaid one as Overpaid', () => {
+		const pay = (orderId: string, amountCents: number) =>
+			recordPayment(db, {
+				orderId,
+				kind: 'payment',
+				amountCents,
+				paymentTypeId: listPaymentTypes(db)[0].id,
+				userId: null,
+				now: Date.now()
+			});
+		const soon = addDays(today, 2);
+		pay(order('Ana', soon).id, 4000);
+		pay(order('Lee', soon).id, 5500);
+		const rows = page().list.days[0].rows;
+		expect(rows.map((r: { balanceText: string }) => r.balanceText)).toEqual([
+			'Paid',
+			'Overpaid $15.00'
+		]);
 	});
 
 	it('opens a tapped day in the list, with an empty place for a day with nothing on', () => {

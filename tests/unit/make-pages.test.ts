@@ -539,6 +539,11 @@ describe('Make pages', () => {
 		expect(isRedirect(thrown)).toBe(true);
 		const saved = db.select().from(makeSessions).all();
 		expect(saved.map((x) => x.orderId)).toEqual([o.id]);
+		// Saved for an order, it goes back to the order's Kitchen tab with what it stored.
+		const made = db.select().from(lots).where(eq(lots.sessionId, saved[0].id)).all();
+		expect((thrown as { location: string }).location).toBe(
+			`/orders/${o.id}?tab=kitchen&made=${made.map((l) => l.id).join(',')}`
+		);
 		expect(db.select().from(orders).where(eq(orders.id, o.id)).get()!.status).toBe('prepping');
 
 		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();

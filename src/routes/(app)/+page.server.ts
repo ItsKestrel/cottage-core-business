@@ -12,7 +12,7 @@ import { itemView } from '../../lib/server/inventory/present';
 import { lowStock, orderShortfalls } from '../../lib/server/inventory/shopping';
 import { listEvents } from '../../lib/server/events/events';
 import { listOrders, orderTitle } from '../../lib/server/orders/orders';
-import { STATUS_TEXT, dayText, timeText } from '../../lib/order-text';
+import { STATUS_TEXT, balanceText, dayText, timeText } from '../../lib/order-text';
 import { UNITS, formatQty, fromBase } from '../../lib/units';
 import { openLots, type LotLocation } from '../../lib/server/kitchen/lots';
 import { finishedItemIds, packOptions } from '../../lib/server/products/packing';
@@ -126,7 +126,7 @@ export const load: PageServerLoad = () => {
 			.filter(Boolean)
 			.join(' '),
 		statusText: STATUS_TEXT[o.status],
-		balanceText: `${formatMoney(o.balanceCents, currency, LOCALE)} due`,
+		balanceText: balanceText(o.balanceCents, (c) => formatMoney(c, currency, LOCALE)),
 		overdue: o.overdue
 	}));
 	const upcoming = listEvents(db)

@@ -1,6 +1,14 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { lotMoves, lots, makeSessionLines, makeSessions, stockMovements } from '../db/schema';
+import {
+	lotMoves,
+	lots,
+	makeSessionLines,
+	makeSessions,
+	orderLines,
+	orders,
+	stockMovements
+} from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from '../inventory/ledger';
 import { refreshOrderStatus } from '../orders/status';
@@ -239,6 +247,21 @@ export function voidSession(db: AppDb, id: string, reason: string, now: number):
 		);
 		if (outside.some((m) => m.packLineId))
 			throw new ValidationError({ session: 'Void the pack that used this first' });
+		// A picked-up order's pickup used the lot: the order has to move back first.
+		const picked = outside.find((m) => m.type === 'lot_use' && m.orderLineId && !m.makeLineId);
+		if (picked) {
+			const o = t
+				.select({ number: orders.number })
+				.from(orderLines)
+				.innerJoin(orders, eq(orders.id, orderLines.orderId))
+				.where(eq(orderLines.id, picked.orderLineId!))
+				.get();
+			throw new ValidationError({
+				session: o
+					? `Move order #${o.number} back from Picked up first`
+					: 'Move the order back from Picked up first'
+			});
+		}
 		if (outside.some((m) => m.type === 'lot_use'))
 			throw new ValidationError({ session: 'Void the session that used this first' });
 		if (outside.length)

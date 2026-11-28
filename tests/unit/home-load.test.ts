@@ -15,6 +15,7 @@ import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
 import { createOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
 import { createEvent } from '../../src/lib/server/events/events';
+import { recordPayment } from '../../src/lib/server/orders/payments';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
@@ -454,6 +455,20 @@ describe('orders due and upcoming events', () => {
 		]);
 		expect(data.ordersDueMore).toBe(2);
 		expect(data.ordersDue[2]).toMatchObject({ balanceText: '$25.00 due' });
+	});
+
+	it('reads an overpaid order as Overpaid', async () => {
+		const o = mk('Ana', '2099-01-01');
+		recordPayment(db, {
+			orderId: o.id,
+			kind: 'payment',
+			amountCents: 4000,
+			paymentTypeId: listPaymentTypes(db)[0].id,
+			userId: null,
+			now: Date.now()
+		});
+		const data = (await run()) as { ordersDue: { balanceText: string }[] };
+		expect(data.ordersDue[0].balanceText).toBe('Overpaid $15.00');
 	});
 
 	it('lists the next 2 events, none in the past', async () => {

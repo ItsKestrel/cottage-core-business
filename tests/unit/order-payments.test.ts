@@ -154,6 +154,30 @@ describe('cancelOrder', () => {
 });
 
 describe('recordPayment validation', () => {
+	it('refuses a date later than today in the business time zone', () => {
+		const o = createOrder(db, input(), null, NOW);
+		const on = (paidOn: string) =>
+			recordPayment(db, {
+				orderId: o.id,
+				kind: 'payment',
+				amountCents: 500,
+				paymentTypeId: cash,
+				paidOn,
+				userId: null,
+				now: NOW
+			});
+		const today = new Date(NOW).toISOString().slice(0, 10);
+		const tomorrow = new Date(NOW + 86_400_000).toISOString().slice(0, 10);
+		try {
+			on(tomorrow);
+			throw new Error('accepted a future date');
+		} catch (e) {
+			expect(e).toBeInstanceOf(ValidationError);
+			expect((e as ValidationError).fields).toEqual({ paidOn: "Date can't be in the future" });
+		}
+		expect(on(today).paidOn).toBe(today);
+	});
+
 	it('needs an amount over 0 and a real payment type', () => {
 		const o = createOrder(db, input(), null, NOW);
 		expect(() => pay(o.id, 'payment', 0)).toThrow(ValidationError);

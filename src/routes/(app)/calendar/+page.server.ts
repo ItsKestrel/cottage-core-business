@@ -4,7 +4,7 @@ import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
 import { isMonth, monthTitle, shiftMonth } from '../../../lib/month-grid';
-import { STATUS_TEXT, dayText, timeText } from '../../../lib/order-text';
+import { STATUS_TEXT, balanceText, dayText, timeText } from '../../../lib/order-text';
 import type { PageServerLoad } from './$types';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,12 +61,7 @@ export const load: PageServerLoad = ({ url }) => {
 			sub: e.time ? timeText(e.time) : '',
 			status: e.status,
 			statusText: STATUS_TEXT[e.status],
-			balanceText:
-				e.status === 'cancelled'
-					? null
-					: e.balanceCents > 0
-						? `${money(e.balanceCents)} due`
-						: 'Paid',
+			balanceText: e.status === 'cancelled' ? null : balanceText(e.balanceCents, money),
 			overdue: e.overdue
 		};
 	};

@@ -93,7 +93,15 @@ function* outlineLines(stages: OutlineStage[]): Generator<OutlineStage['lines'][
 	}
 }
 
-export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
+/**
+ * `made` (batches made so far per recipe, from `orderProgress`) counts the ingredients for the
+ * batches still to make only; without it they are counted for every batch.
+ */
+export function orderNeeds(
+	db: AppDb,
+	orderId: string,
+	opts: { made?: Map<string, number> } = {}
+): OrderNeeds {
 	const warnings = new Set<string>();
 	const cantWorkOut = (name: string) => warnings.add(`${name}: amount can't be worked out yet`);
 	// recipeId -> slot key (a stage id, or 'custom') -> its share. Insertion order is line order.
@@ -257,7 +265,11 @@ export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
 			warnings.add(`${need.recipeName}: ingredients can't be worked out until it has a batch size`);
 			continue;
 		}
-		const outline = recipeOutline(db, need.recipeId, need.batches, upTo.get(need.recipeId));
+		const toMake = opts.made
+			? tidy(Math.max(0, need.batches - (opts.made.get(need.recipeId) ?? 0)))
+			: need.batches;
+		if (!(toMake > EPSILON)) continue;
+		const outline = recipeOutline(db, need.recipeId, toMake, upTo.get(need.recipeId));
 		if (!outline) continue;
 		for (const l of outlineLines(outline.blocks)) {
 			if (l.qtyBase === null) {

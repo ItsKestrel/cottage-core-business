@@ -17,6 +17,8 @@ export type DraftLine = {
 	price: string;
 	/** The product's menu price, when it is still on the menu. */
 	menuCents: number | null;
+	/** A kept product line's saved price: a blank price keeps it, as the server does. */
+	storedCents: number | null;
 	recipeId: string;
 	taxable: boolean;
 };
@@ -82,7 +84,10 @@ export function centsOr(text: string, fallback: number): number {
 	}
 }
 
-export const lineCents = (l: DraftLine) => centsOr(l.price, l.menuCents ?? 0);
+/** What a blank price means: a kept line's saved price, else the menu price. */
+export const fallbackCents = (l: DraftLine) => l.storedCents ?? l.menuCents;
+
+export const lineCents = (l: DraftLine) => centsOr(l.price, fallbackCents(l) ?? 0);
 
 export function draftDiscount(d: Draft): Discount | null {
 	if (d.discountKind === 'percent') {
@@ -131,6 +136,7 @@ export function addProduct(d: Draft, p: MenuProduct): void {
 		qty: 1,
 		price: moneyInput(p.priceCents),
 		menuCents: p.priceCents,
+		storedCents: null,
 		recipeId: '',
 		taxable: p.taxable
 	});

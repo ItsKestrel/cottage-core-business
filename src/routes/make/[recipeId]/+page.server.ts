@@ -9,36 +9,13 @@ import {
 	WARNINGS_COOKIE,
 	makeLot,
 	shownUnit,
+	storedToast,
 	timeZoneOf
 } from '../../../lib/server/kitchen/make-view';
 import { recipeOutline } from '../../../lib/server/recipes/outline';
 import { shownText, typedBase } from '../../../lib/lot-amount';
 import type { AppDb } from '../../../lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
-
-/** What a save just stored ("Stored 46 cookies ..."), from ?made=, and its warnings. */
-function storedToast(db: AppDb, made: string | null, rawWarnings: string | undefined) {
-	let warnings: string[] = [];
-	try {
-		const parsed: unknown = rawWarnings ? JSON.parse(rawWarnings) : [];
-		if (Array.isArray(parsed)) warnings = parsed.filter((w) => typeof w === 'string').slice(0, 10);
-	} catch {
-		// A cookie that isn't ours: no warnings.
-	}
-	if (made === null && !warnings.length) return null;
-	const totals = new Map<string, { base: number; itemId: string; unitLabel: string }>();
-	for (const id of (made ?? '').split(',').slice(0, 50)) {
-		const lot = id ? getLot(db, id) : null;
-		if (!lot || lot.voided) continue;
-		const t = totals.get(lot.itemName) ?? { base: 0, itemId: lot.itemId, unitLabel: lot.unitLabel };
-		t.base += lot.madeBase;
-		totals.set(lot.itemName, t);
-	}
-	const parts = [...totals].map(
-		([name, t]) => `${shownText(t.base, shownUnit(db, t.itemId, t.unitLabel))} ${name}`
-	);
-	return { message: parts.length ? `Stored ${parts.join(', ')}` : 'Saved', warnings };
-}
 
 // No money, ever: every field is built here, never spread from a lot or recipe.
 export const load: PageServerLoad = ({ params, url, cookies }) => {

@@ -237,8 +237,22 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return fail(400, { message: firstMessage(e) });
 			throw e;
 		}
+		// Made for an order: back to the order's Kitchen tab, which shows the same toast.
+		const orderId = orderFor(db, url, locals.user)?.id ?? null;
 		if (result.warnings.length)
-			setFlashCookie(cookies, url, WARNINGS_COOKIE, JSON.stringify(result.warnings), '/make');
-		redirect(303, `/make/${params.recipeId}?made=${result.lotIds.join(',')}`);
+			setFlashCookie(
+				cookies,
+				url,
+				WARNINGS_COOKIE,
+				JSON.stringify(result.warnings),
+				orderId ? '/orders' : '/make'
+			);
+		const made = result.lotIds.join(',');
+		redirect(
+			303,
+			orderId
+				? `/orders/${orderId}?tab=kitchen&made=${made}`
+				: `/make/${params.recipeId}?made=${made}`
+		);
 	}
 };

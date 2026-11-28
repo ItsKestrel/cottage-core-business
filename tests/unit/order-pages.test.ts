@@ -4,7 +4,9 @@ import { createProduct, updateProduct } from '../../src/lib/server/products/prod
 import { createOrder, getOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
 import { findOrCreateCustomer } from '../../src/lib/server/orders/customers';
 import { updateSettings } from '../../src/lib/server/settings';
-import { daysAway, dueText, ordinal, timeText } from '../../src/lib/order-text';
+import { balanceText, daysAway, dueText, ordinal, timeText } from '../../src/lib/order-text';
+import { formatMoney } from '../../src/lib/money';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -21,7 +23,10 @@ import {
 	actions as orderActions,
 	load as orderLoad
 } from '../../src/routes/(app)/orders/[id]/+page.server';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
+import { load as listLoad } from '../../src/routes/(app)/orders/+page.server';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
@@ -45,6 +50,7 @@ const redirected = async (p: Promise<unknown>) => {
 };
 
 const NOW = Date.UTC(2026, 10, 27, 12);
+const noCookies = { get: () => undefined, delete: () => {} };
 let cookie: string;
 beforeEach(() => {
 	db = openDb(':memory:');
@@ -183,6 +189,7 @@ describe('order page actions', () => {
 		const pickup = async () =>
 			(
 				(await (orderLoad as unknown as Fn)({
+					cookies: noCookies,
 					params: { id: o.id },
 					url: new URL(`http://localhost/orders/${o.id}`)
 				})) as { pickup: any }
@@ -244,6 +251,7 @@ describe('order page actions', () => {
 		const kitchen = async () =>
 			(
 				(await (orderLoad as unknown as Fn)({
+					cookies: noCookies,
 					params: { id: o.id },
 					url: new URL(`http://localhost/orders/${o.id}?tab=kitchen`)
 				})) as { kitchen: any }
@@ -291,6 +299,106 @@ describe('order page actions', () => {
 		expect((await kitchen()).recipes[0].batches).toBe('2');
 	});
 
+	it('the Kitchen tab counts what is still to make, and nothing once the order is closed', async () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: flour,
+			qtyBase: 800,
+			unitCostCents: 1,
+			occurredAt: NOW,
+			userId: null
+		});
+		const recipe = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Sugar cookies',
+				yieldCount: '30',
+				stages: [stageDraft({ unit: 'count', countLabel: 'cookie' })],
+				lines: [ingDraft(flour, { amount: '500' })]
+			})
+		);
+		const lastStage = getRecipe(db, recipe)!.stages.at(-1)!.id;
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				status: 'confirmed',
+				lines: [
+					{
+						kind: 'custom',
+						description: 'Cookies',
+						qty: 44,
+						priceCents: 100,
+						recipeId: recipe,
+						taxable: false,
+						discount: null
+					}
+				]
+			},
+			null,
+			NOW
+		);
+		const kitchen = async () =>
+			(
+				(await (orderLoad as unknown as Fn)({
+					cookies: noCookies,
+					params: { id: o.id },
+					url: new URL(`http://localhost/orders/${o.id}?tab=kitchen`)
+				})) as { kitchen: any }
+			).kitchen;
+		// 2 batches need 1000 g with 800 g on hand: short.
+		expect((await kitchen()).shortCount).toBe(1);
+		const saved = saveSession(db, {
+			recipeId: recipe,
+			from: { kind: 'scratch', batches: 1 },
+			stopStageId: lastStage,
+			count: 30,
+			location: 'fridge',
+			links: {},
+			occurredAt: NOW,
+			userId: null,
+			orderId: o.id
+		} as SaveInput);
+		// 1 of 2 made used 500 g; the other batch needs 500 g of the 300 g left.
+		const k = await kitchen();
+		expect(k.recipes[0].makeHref).toBe(
+			`/make/${recipe}/session?from=scratch&batches=1&order=${o.id}`
+		);
+		expect(k.ingredients).toEqual([
+			{
+				itemId: flour,
+				itemName: 'Flour',
+				amountText: '500 g',
+				onHandText: '300 g',
+				shortText: 'short 200 g'
+			}
+		]);
+		expect(k.shortCount).toBe(1);
+		// Back from Make: the order page shows what was stored, with Make's warnings, once.
+		const jar = new Map([['make-warnings', JSON.stringify(['Expected about 60 cookies'])]]);
+		const back = (await (orderLoad as unknown as Fn)({
+			cookies: { get: (n: string) => jar.get(n), delete: (n: string) => void jar.delete(n) },
+			params: { id: o.id },
+			url: new URL(`http://localhost/orders/${o.id}?tab=kitchen&made=${saved.lotIds.join(',')}`)
+		})) as { stored: unknown };
+		expect(back.stored).toEqual({
+			message: 'Stored 30 cookies Sugar cookies',
+			warnings: ['Expected about 60 cookies']
+		});
+		expect(jar.has('make-warnings')).toBe(false);
+		cancelOrder(db, o.id, null, null, NOW);
+		expect(await kitchen()).toMatchObject({ ingredients: [], shortCount: 0 });
+	});
+
 	it('suggests past customers as JSON', async () => {
 		findOrCreateCustomer(db, { name: 'Jane Doe', phone: '555-0142', email: 'j@x.com' }, NOW);
 		const r = await (customersGet as unknown as Fn)({
@@ -300,6 +408,49 @@ describe('order page actions', () => {
 		expect(body.customers).toEqual([
 			{ name: 'Jane Doe', phone: '555-0142', email: 'j@x.com', notes: '', lastOrderText: '' }
 		]);
+	});
+});
+
+describe('balance words', () => {
+	const money = (c: number) => formatMoney(c, 'USD', 'en-US');
+	it('reads due, paid or overpaid', () => {
+		expect(balanceText(500, money)).toBe('$5.00 due');
+		expect(balanceText(0, money)).toBe('Paid');
+		expect(balanceText(-1500, money)).toBe('Overpaid $15.00');
+	});
+
+	it('the order list and the order page read an overpaid balance the same', async () => {
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: cookie, qty: 1, discount: null }]
+			},
+			null,
+			NOW
+		);
+		recordPayment(db, {
+			orderId: o.id,
+			kind: 'payment',
+			amountCents: 1800,
+			paymentTypeId: listPaymentTypes(db)[0].id,
+			userId: null,
+			now: NOW
+		});
+		const list = (await (listLoad as unknown as Fn)({
+			url: new URL('http://localhost/orders')
+		})) as { orders: { balanceText: string }[] };
+		expect(list.orders[0].balanceText).toBe('Overpaid $15.00');
+		const one = (await (orderLoad as unknown as Fn)({
+			cookies: noCookies,
+			params: { id: o.id },
+			url: new URL(`http://localhost/orders/${o.id}`)
+		})) as { order: { balanceText: string } };
+		expect(one.order.balanceText).toBe('Overpaid $15.00');
 	});
 });
 

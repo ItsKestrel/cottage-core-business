@@ -1,9 +1,5 @@
 import { getDb } from '../../../../lib/server/db';
-import {
-	orderShortfalls,
-	shoppingList,
-	suggestPackage
-} from '../../../../lib/server/inventory/shopping';
+import { shoppingWithOrders, suggestPackage } from '../../../../lib/server/inventory/shopping';
 import { UNITS, fromBase, formatQty } from '../../../../lib/units';
 import { getItem, type ItemKind } from '../../../../lib/server/inventory/items';
 import type { PageServerLoad } from './$types';
@@ -16,7 +12,8 @@ const GROUPS: { kind: ItemKind; title: string }[] = [
 
 export const load: PageServerLoad = () => {
 	const db = getDb();
-	const lines = shoppingList(db);
+	// An item short for an order and below its minimum is listed once, under the orders.
+	const { lines, forOrders: shortForOrders } = shoppingWithOrders(db);
 	const groups = GROUPS.map((g) => ({
 		title: g.title,
 		lines: lines
@@ -33,17 +30,27 @@ export const load: PageServerLoad = () => {
 				};
 			})
 	})).filter((g) => g.lines.length > 0);
-	const forOrders = orderShortfalls(db).map((o) => {
+	const forOrders = shortForOrders.map((o) => {
 		const item = getItem(db, o.itemId);
-		const sug = suggestPackage(db, o.itemId, o.shortBase);
-		const short = item
-			? `${formatQty(fromBase(o.shortBase, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`
-			: `${formatQty(o.shortBase)} ${o.unitLabel}`;
+		const sug = suggestPackage(db, o.itemId, o.buyBase);
+		const amount = (base: number) =>
+			item
+				? `${formatQty(fromBase(base, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`
+				: `${formatQty(base)} ${o.unitLabel}`;
+		// Its minimum needs more than the orders: buy that, and say what the orders are short.
+		const more = o.buyBase > o.shortBase + 1e-9;
 		return {
 			id: o.itemId,
 			name: o.itemName,
-			needText: `Short ${short}`,
-			forText: `for ${o.orders.join(', ')}`,
+			needText: more ? `Need ${amount(o.buyBase)}` : `Short ${amount(o.shortBase)}`,
+			forText: [
+				more
+					? `short ${amount(o.shortBase)} for ${o.orders.join(', ')}`
+					: `for ${o.orders.join(', ')}`,
+				o.alsoMinimum ? 'also brings it to its minimum' : null
+			]
+				.filter(Boolean)
+				.join(' · '),
 			suggestionText: sug ? `Buy ${sug.count} × ${sug.packageLabel}` : null
 		};
 	});

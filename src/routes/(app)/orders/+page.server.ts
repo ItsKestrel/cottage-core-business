@@ -3,7 +3,7 @@ import { listOrders, orderTitle } from '../../../lib/server/orders/orders';
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
-import { STATUS_TEXT, dueText } from '../../../lib/order-text';
+import { STATUS_TEXT, balanceText, dueText } from '../../../lib/order-text';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {
@@ -20,7 +20,7 @@ export const load: PageServerLoad = ({ url }) => {
 			dueText: dueText(o),
 			status: o.status,
 			statusText: STATUS_TEXT[o.status],
-			balanceText: o.status === 'cancelled' ? null : `${money(o.balanceCents)} due`,
+			balanceText: o.status === 'cancelled' ? null : balanceText(o.balanceCents, money),
 			overdue: o.overdue
 		}))
 	};

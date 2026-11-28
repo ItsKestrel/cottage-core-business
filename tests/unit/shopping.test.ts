@@ -13,6 +13,7 @@ import {
 	lowStock,
 	orderShortfalls,
 	shoppingList,
+	shoppingWithOrders,
 	suggestPackage
 } from '../../src/lib/server/inventory/shopping';
 import { toBase } from '../../src/lib/units';
@@ -192,6 +193,30 @@ describe('orderShortfalls', () => {
 			}
 		]);
 		expect(suggestPackage(db, flour.id, 700)).toEqual({ packageLabel: '500 g', count: 2 });
+	});
+
+	it('lists an item short for an order and below its minimum once, at the larger amount', () => {
+		const { flour, order } = setup();
+		order('Jane Doe');
+		// Short 100 g for the order; 300 g below its 800 g minimum: buy 300 g, under the order.
+		updateItem(db, flour.id, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			minimum: 800
+		});
+		let plan = shoppingWithOrders(db);
+		expect(plan.lines).toEqual([]);
+		expect(plan.forOrders).toEqual([
+			expect.objectContaining({ itemId: flour.id, shortBase: 100, buyBase: 300, alsoMinimum: true })
+		]);
+		// With a second order the shortfall (700 g) is the larger.
+		order('Sam Lee');
+		plan = shoppingWithOrders(db);
+		expect(plan.lines).toEqual([]);
+		expect(plan.forOrders[0]).toMatchObject({ shortBase: 700, buyBase: 700, alsoMinimum: true });
+		expect(shoppingList(db).map((l) => l.item.id)).toEqual([flour.id]);
 	});
 
 	it('leaves out orders that are prepping or later', () => {

@@ -16,6 +16,7 @@ import { orderNeeds } from '../../../../lib/server/orders/needs';
 import { madeForOrder, orderProgress } from '../../../../lib/server/orders/status';
 import { pickUpOrder, pickupPreview } from '../../../../lib/server/orders/pickup';
 import { dayText } from '../../../../lib/server/kitchen/dates';
+import { WARNINGS_COOKIE, storedToast } from '../../../../lib/server/kitchen/make-view';
 import { getSettings } from '../../../../lib/server/settings';
 import { parseAmount } from '../../../../lib/amount';
 import { ymdText, todayYmd } from '../../../../lib/dates';
@@ -30,7 +31,7 @@ import {
 	voidPayment,
 	type PaymentKind
 } from '../../../../lib/server/orders/payments';
-import { STATUS_TEXT, daysAway, dueText, ordinal } from '../../../../lib/order-text';
+import { STATUS_TEXT, balanceText, daysAway, dueText, ordinal } from '../../../../lib/order-text';
 import { bpsToPercent } from '../../../../lib/tax-rate';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -55,7 +56,13 @@ function madeText(made: number, batches: number): { madeText: string | null; cov
 	return { madeText: `${formatQty(made)} of ${formatQty(batches)} made`, covered: false };
 }
 
-export const load: PageServerLoad = ({ params, url }) => {
+/** The batches still to make, to 2 decimals; the full count when none are left. */
+function batchesLeft(batches: number, made: number): number {
+	const left = Math.round(Math.max(batches - made, 0) * 100) / 100;
+	return left > 0 ? left : batches;
+}
+
+export const load: PageServerLoad = ({ params, url, cookies }) => {
 	const db = getDb();
 	const s = getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC');
@@ -81,12 +88,20 @@ export const load: PageServerLoad = ({ params, url }) => {
 			: null;
 	const needs = orderNeeds(db, o.id);
 	const made = orderProgress(db, o.id, needs.recipes);
+	// What is still to use: the batches still to make; nothing once it is picked up or cancelled.
+	const closed = o.status === 'picked_up' || o.status === 'cancelled';
+	const toUse = closed ? [] : orderNeeds(db, o.id, { made }).ingredients;
 	const timeZone = s?.timezone ?? 'UTC';
 	const live = o.payments.filter((p) => !p.voidedAt);
 	const payTypes = listPaymentTypes(db).map((t) => ({ id: t.id, label: t.label }));
 	const KIND_TEXT = { deposit: 'Deposit', payment: 'Payment', refund: 'Refund' } as const;
+	// Back from a Make session for this order: what it stored, and its warnings.
+	const warned = cookies.get(WARNINGS_COOKIE);
+	const stored = storedToast(db, url.searchParams.get('made'), warned);
+	if (warned !== undefined) cookies.delete(WARNINGS_COOKIE, { path: '/orders' });
 	return {
 		tab,
+		stored,
 		pay: {
 			today,
 			totalText: money(o.totalCents),
@@ -128,10 +143,10 @@ export const load: PageServerLoad = ({ params, url }) => {
 				batches: r.batches > 0 ? String(r.batches) : '',
 				unknownSize: r.basePerBatch === null,
 				...madeText(made.get(r.recipeId) ?? 0, r.batches),
-				// Make opens the recipe for this order at that many batches.
+				// Make opens the recipe for this order at the batches still to make.
 				makeHref:
 					r.batches > 0
-						? `/make/${r.recipeId}/session?from=scratch&batches=${r.batches}&order=${o.id}`
+						? `/make/${r.recipeId}/session?from=scratch&batches=${batchesLeft(r.batches, made.get(r.recipeId) ?? 0)}&order=${o.id}`
 						: `/make/${r.recipeId}`
 			})),
 			made: madeForOrder(db, o.id).map((m) => ({
@@ -141,7 +156,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 				}`,
 				voided: m.voided
 			})),
-			ingredients: needs.ingredients.map((i) => ({
+			ingredients: toUse.map((i) => ({
 				itemId: i.itemId,
 				itemName: i.itemName,
 				amountText: i.amountText,
@@ -149,7 +164,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 				shortText: i.shortText
 			})),
 			warnings: needs.warnings,
-			shortCount: needs.ingredients.filter((i) => i.shortBase > 0).length
+			shortCount: toUse.filter((i) => i.shortBase > 0).length
 		},
 		order: {
 			id: o.id,
@@ -162,8 +177,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 			overdue: o.overdue,
 			dueNote: o.dueNote,
 			notes: o.notes,
-			balanceText:
-				o.balanceCents < 0 ? `Overpaid ${money(-o.balanceCents)}` : `${money(o.balanceCents)} due`,
+			balanceText: balanceText(o.balanceCents, money),
 			paidCents: o.paidCents,
 			totalText: money(o.totalCents),
 			lines: o.lines.map((l) => ({

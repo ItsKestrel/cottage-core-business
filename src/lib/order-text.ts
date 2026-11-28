@@ -64,3 +64,10 @@ export function ordinal(n: number): string {
 	const end = teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10];
 	return `${n}${end ?? 'th'}`;
 }
+
+/** An order's balance: "$5.00 due", "Paid" or "Overpaid $15.00". */
+export function balanceText(cents: number, money: (cents: number) => string): string {
+	if (cents > 0) return `${money(cents)} due`;
+	if (cents < 0) return `Overpaid ${money(-cents)}`;
+	return 'Paid';
+}

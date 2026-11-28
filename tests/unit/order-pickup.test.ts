@@ -13,7 +13,8 @@ import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand } from '../../src/lib/server/products/stock';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { saveSession, voidSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { ValidationError } from '../../src/lib/server/errors';
 import {
 	createOrder,
 	setStatusByHand,
@@ -239,6 +240,24 @@ describe('undoPickup', () => {
 				.where(and(eq(productMovements.type, 'order'), isNull(productMovements.voidedAt)))
 				.all()
 		).toEqual([]);
+	});
+
+	it('voiding a session whose lot went to a picked-up order says to move the order back', () => {
+		const o = order([customLine(20)]);
+		const mine = make(o, 3);
+		pickUpOrder(db, o, null, NOW);
+		const n = orderRow(o).number;
+		try {
+			voidSession(db, lotRow(mine).sessionId!, 'oops', NOW + 1000);
+			throw new Error('voided');
+		} catch (e) {
+			expect(e).toBeInstanceOf(ValidationError);
+			expect((e as ValidationError).fields).toEqual({
+				session: `Move order #${n} back from Picked up first`
+			});
+		}
+		undoPickup(db, o, 'Moved back from Picked up', NOW + 2000);
+		expect(() => voidSession(db, lotRow(mine).sessionId!, 'oops', NOW + 3000)).not.toThrow();
 	});
 
 	it('a lot the pickup used up re-opens', () => {

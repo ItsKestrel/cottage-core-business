@@ -45,9 +45,11 @@ export function recordPayment(db: AppDb, input: PaymentInput): OrderPaymentRow {
 	const type = db.select().from(paymentTypes).where(eq(paymentTypes.id, input.paymentTypeId)).get();
 	if (!type) errors.paymentType = 'Choose how they paid';
 	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const paidOn = input.paidOn || todayYmd(tz, new Date(input.now));
+	const today = todayYmd(tz, new Date(input.now));
+	const paidOn = input.paidOn || today;
 	const parts = parseDate(paidOn);
 	if (!parts) errors.paidOn = 'Enter a date';
+	else if (paidOn > today) errors.paidOn = "Date can't be in the future";
 	if (Object.keys(errors).length || !type || !parts) throw new ValidationError(errors);
 	return db
 		.insert(orderPayments)

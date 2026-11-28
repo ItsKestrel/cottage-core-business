@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import type { PricedSale } from '../../../../lib/sale-math';
-	import { addProduct, lineCents, type Draft, type MenuProduct } from '../draft';
+	import { addProduct, fallbackCents, lineCents, type Draft, type MenuProduct } from '../draft';
 	import CustomItemSheet from './CustomItemSheet.svelte';
 
 	let {
@@ -180,7 +180,7 @@
 						id="line-price"
 						inputmode="decimal"
 						autocomplete="off"
-						placeholder={l.menuCents === null ? '' : money(l.menuCents)}
+						placeholder={fallbackCents(l) === null ? '' : money(fallbackCents(l)!)}
 						bind:value={l.price}
 					/>
 					{#if l.kind === 'product' && l.menuCents !== null}

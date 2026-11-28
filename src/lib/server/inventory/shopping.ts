@@ -129,3 +129,32 @@ export function orderShortfalls(db: AppDb): OrderShortfall[] {
 		.filter((e) => e.shortBase > EPS)
 		.sort((a, b) => a.itemName.localeCompare(b.itemName));
 }
+
+export type OrderShoppingLine = OrderShortfall & {
+	/** What to buy: the larger of the order shortfall and what brings it to its minimum. */
+	buyBase: number;
+	/** It is below its minimum too, and buying `buyBase` brings it there. */
+	alsoMinimum: boolean;
+};
+
+/**
+ * The shopping page's lines. An item short for confirmed orders and below its minimum is listed
+ * once, with the orders, at the larger of the two amounts; it leaves its below-minimum group.
+ */
+export function shoppingWithOrders(db: AppDb): {
+	lines: ShoppingLine[];
+	forOrders: OrderShoppingLine[];
+} {
+	const all = shoppingList(db);
+	const low = new Map(all.map((l) => [l.item.id, l.neededBase]));
+	const forOrders = orderShortfalls(db).map((o) => {
+		const toMinimum = low.get(o.itemId);
+		return {
+			...o,
+			buyBase: Math.max(o.shortBase, toMinimum ?? 0),
+			alsoMinimum: toMinimum !== undefined
+		};
+	});
+	const forIds = new Set(forOrders.map((o) => o.itemId));
+	return { lines: all.filter((l) => !forIds.has(l.item.id)), forOrders };
+}

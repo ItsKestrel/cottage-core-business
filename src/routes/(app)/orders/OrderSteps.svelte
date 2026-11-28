@@ -12,6 +12,7 @@
 	import {
 		STEP_OF,
 		blankDraft,
+		centsOr,
 		formFields,
 		lineKey,
 		priceDraft,
@@ -71,6 +72,9 @@
 					qty: Number(l.qty) || 1,
 					price: l.price,
 					menuCents: menu.find((p) => p.id === l.productId)?.priceCents ?? null,
+					// A kept product line keeps its saved price when the box is cleared.
+					storedCents:
+						l.id && l.kind === 'product' && l.price.trim() !== '' ? centsOr(l.price, 0) : null,
 					recipeId: l.recipeId,
 					taxable: l.taxable
 				}))

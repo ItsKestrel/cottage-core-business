@@ -5,9 +5,9 @@ import { unitsOf } from '../recipes/links';
 import { recipeWarnings, type WarningLine } from '../../recipe-cost';
 import { getSettings } from '../settings';
 import { UNITS, type UnitId } from '../../units';
-import type { Shown } from '../../lot-amount';
+import { shownText, type Shown } from '../../lot-amount';
 import { dayText } from './dates';
-import type { LotLocation, LotView } from './lots';
+import { getLot, type LotLocation, type LotView } from './lots';
 import type { PlanStage, SessionPlan } from './make';
 
 // What Make pages are built from. Every shape here is built field by field and carries no money:
@@ -161,4 +161,31 @@ export function sessionWarnings(db: AppDb, plan: SessionPlan): string[] {
 	walk(plan.blocks);
 	messages.push(...recipeWarnings(lines, 1, 1).map((w) => w.message));
 	return [...new Set(messages)];
+}
+
+/**
+ * What a save just stored ("Stored 46 cookies ..."), from ?made=, and its warnings, for the
+ * toast on the page it redirects to (Make's starting screen, or the order it was made for).
+ */
+export function storedToast(db: AppDb, made: string | null, rawWarnings: string | undefined) {
+	let warnings: string[] = [];
+	try {
+		const parsed: unknown = rawWarnings ? JSON.parse(rawWarnings) : [];
+		if (Array.isArray(parsed)) warnings = parsed.filter((w) => typeof w === 'string').slice(0, 10);
+	} catch {
+		// A cookie that isn't ours: no warnings.
+	}
+	if (made === null && !warnings.length) return null;
+	const totals = new Map<string, { base: number; itemId: string; unitLabel: string }>();
+	for (const id of (made ?? '').split(',').slice(0, 50)) {
+		const lot = id ? getLot(db, id) : null;
+		if (!lot || lot.voided) continue;
+		const t = totals.get(lot.itemName) ?? { base: 0, itemId: lot.itemId, unitLabel: lot.unitLabel };
+		t.base += lot.madeBase;
+		totals.set(lot.itemName, t);
+	}
+	const parts = [...totals].map(
+		([name, t]) => `${shownText(t.base, shownUnit(db, t.itemId, t.unitLabel))} ${name}`
+	);
+	return { message: parts.length ? `Stored ${parts.join(', ')}` : 'Saved', warnings };
 }
