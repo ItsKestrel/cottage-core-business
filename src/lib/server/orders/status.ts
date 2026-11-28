@@ -1,10 +1,11 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { makeSessions, orders, recipeStages } from '../db/schema';
+import { makeSessions, orderLines, orders, recipeStages } from '../db/schema';
 import { orderNeeds, type RecipeNeed } from './needs';
 
 // An order's status moves on its own as the kitchen makes for it: Prepping once a session is
-// saved for it, Ready once its sessions cover every recipe's batches. Picked up and Cancelled
+// saved for it or something is set aside, Ready once everything is set aside or its sessions
+// cover every recipe's batches still to make. Picked up and Cancelled
 // never move here, and a status set by hand only moves forward.
 
 const EPSILON = 1e-9;
@@ -74,9 +75,10 @@ function covered(needs: RecipeNeed[], made: Map<string, number>): boolean {
 }
 
 /**
- * Moves an open order's status from its make sessions:
- * - with sessions, to Prepping, or to Ready when they cover every recipe;
- * - an automatic status goes back when they no longer do (to Confirmed with no sessions left);
+ * Moves an open order's status from its make sessions and what is set aside for it:
+ * - with either, to Prepping, or to Ready when everything is set aside or the sessions cover
+ *   every recipe;
+ * - an automatic status goes back when they no longer do (to Confirmed with neither left);
  * - a status set by hand only moves forward.
  * `now` is when it happened; nothing is timestamped yet, so it is unused for now.
  */
@@ -85,10 +87,17 @@ export function refreshOrderStatus(db: AppDb, orderId: string, now: number): voi
 	if (!o || o.status === 'picked_up' || o.status === 'cancelled') return;
 	const cur = o.status as MovingStatus;
 	const hasSessions = sessionsFor(db, orderId, { voided: false }).length > 0;
+	const anySetAside = !!db
+		.select({ id: orderLines.id })
+		.from(orderLines)
+		.where(and(eq(orderLines.orderId, orderId), gt(orderLines.setAsideQty, 0)))
+		.get();
 	let target: MovingStatus | null = null;
-	if (hasSessions) {
-		const needs = orderNeeds(db, orderId).recipes;
-		target = covered(needs, orderProgress(db, orderId, needs)) ? 'ready' : 'prepping';
+	if (hasSessions || anySetAside) {
+		const needs = orderNeeds(db, orderId);
+		const ready =
+			needs.allSetAside || covered(needs.recipes, orderProgress(db, orderId, needs.recipes));
+		target = ready ? 'ready' : 'prepping';
 	} else if (o.statusAuto && RANK[cur] > RANK.confirmed) target = 'confirmed';
 	if (!target || target === cur) return;
 	if (RANK[target] < RANK[cur] && !o.statusAuto) return;

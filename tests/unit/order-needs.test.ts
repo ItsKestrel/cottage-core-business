@@ -10,10 +10,12 @@ import { archiveProduct, createProduct } from '../../src/lib/server/products/pro
 import { saveProductLines } from '../../src/lib/server/products/contents';
 import {
 	createOrder,
+	getOrder,
 	setOrderBatches,
 	type OrderLineInput
 } from '../../src/lib/server/orders/orders';
 import { orderNeeds } from '../../src/lib/server/orders/needs';
+import { setAside } from '../../src/lib/server/orders/set-aside';
 import { updateSettings } from '../../src/lib/server/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
@@ -187,7 +189,12 @@ describe('orderNeeds batches', () => {
 				discount: null
 			}
 		]);
-		expect(orderNeeds(db, o)).toEqual({ recipes: [], ingredients: [], warnings: [] });
+		expect(orderNeeds(db, o)).toEqual({
+			recipes: [],
+			ingredients: [],
+			warnings: [],
+			allSetAside: false
+		});
 	});
 
 	it('a stage with no batch size warns instead of throwing', () => {
@@ -221,6 +228,32 @@ describe('orderNeeds batches', () => {
 		const o = order([productLine(p, 44)]);
 		archiveProduct(db, p);
 		expect(orderNeeds(db, o).recipes[0]).toMatchObject({ neededBase: 44, batches: 2 });
+	});
+});
+
+describe('orderNeeds with stock set aside', () => {
+	const firstLine = (o: string) => getOrder(db, o, '2026-11-27')!.lines[0].id;
+
+	it('counts only what is not set aside', () => {
+		const r = sugarCookies();
+		const o = order([productLine(product('Cookie', outputOf(r)), 30)]);
+		setAside(db, o, firstLine(o), 6, NOW);
+		const needs = orderNeeds(db, o);
+		expect(needs.recipes).toHaveLength(1);
+		expect(needs.recipes[0]).toMatchObject({ neededBase: 24, setAsideBase: 6, batches: 1 });
+		expect(needs.recipes[0].text).toContain('· 6 cookies set aside');
+		expect(needs.ingredients.map((i) => [i.itemName, i.neededBase])).toEqual([['Flour', 500]]);
+		expect(needs.allSetAside).toBe(false);
+	});
+
+	it('drops a recipe whose lines are all set aside, and says allSetAside', () => {
+		const r = sugarCookies();
+		const o = order([productLine(product('Cookie', outputOf(r)), 30)]);
+		setAside(db, o, firstLine(o), 30, NOW);
+		const needs = orderNeeds(db, o);
+		expect(needs.recipes).toEqual([]);
+		expect(needs.ingredients).toEqual([]);
+		expect(needs.allSetAside).toBe(true);
 	});
 });
 

@@ -23,6 +23,7 @@ import {
 	refreshOrderStatus
 } from '../../src/lib/server/orders/status';
 import { orderNeeds } from '../../src/lib/server/orders/needs';
+import { setAside } from '../../src/lib/server/orders/set-aside';
 import { updateSettings } from '../../src/lib/server/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
@@ -241,6 +242,74 @@ describe('refreshOrderStatus', () => {
 		expect(statusOf(o).status).toBe('prepping');
 		updateOrder(db, o, orderInput(cookieProduct, 20), NOW);
 		expect(statusOf(o).status).toBe('ready');
+	});
+});
+
+describe('refreshOrderStatus with stock set aside', () => {
+	const lineIds = (o: string) => getOrder(db, o, '2026-11-27')!.lines.map((l) => l.id);
+
+	it('moves a confirmed order to Prepping when something is set aside', () => {
+		const o = order();
+		setAside(db, o, lineIds(o)[0], 10, NOW);
+		expect(statusOf(o)).toEqual({ status: 'prepping', statusAuto: true });
+	});
+
+	it('moves an order to Ready when every line is set aside, with no sessions', () => {
+		const o = order();
+		setAside(db, o, lineIds(o)[0], 44, NOW);
+		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
+	});
+
+	it('falls back to Confirmed when the hold is removed and there are no sessions', () => {
+		const o = order();
+		const [line] = lineIds(o);
+		setAside(db, o, line, 44, NOW);
+		expect(statusOf(o).status).toBe('ready');
+		setAside(db, o, line, 0, NOW);
+		expect(statusOf(o)).toEqual({ status: 'confirmed', statusAuto: true });
+	});
+
+	it('keeps a hand-set Ready when the hold is removed', () => {
+		const o = order();
+		const [line] = lineIds(o);
+		setAside(db, o, line, 10, NOW);
+		setStatusByHand(db, o, 'ready');
+		setAside(db, o, line, 0, NOW);
+		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: false });
+	});
+
+	it('is Ready with part set aside and sessions covering the rest', () => {
+		const o = order(cookieProduct, 60);
+		setAside(db, o, lineIds(o)[0], 30, NOW);
+		expect(statusOf(o).status).toBe('prepping');
+		make(o, 1);
+		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
+	});
+
+	it('does not block Ready on an unticked custom line with no recipe', () => {
+		const o = createOrder(
+			db,
+			{
+				...orderInput(cookieProduct, 44),
+				lines: [
+					{ kind: 'product', productId: cookieProduct, qty: 44, discount: null },
+					{
+						kind: 'custom',
+						description: 'Name piping',
+						qty: 1,
+						priceCents: 500,
+						recipeId: null,
+						taxable: false,
+						discount: null
+					}
+				],
+				status: 'confirmed'
+			},
+			null,
+			NOW
+		).id;
+		make(o, 2);
+		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 });
 
