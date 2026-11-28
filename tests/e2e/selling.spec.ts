@@ -130,6 +130,61 @@ test('a sold-out product still sells and shows Needs a count on its product page
 	await expect(page.getByText('Fresh -1 · Frozen 0')).toBeVisible();
 });
 
+test('held stock shows on the tile and selling still works', async ({ page }) => {
+	await signIn(page);
+	await product(page, 'Sl held cookie', '2.00', 3);
+	// An order for 2, with both set aside.
+	await page.goto('/orders/new');
+	await expect(page.locator('.order-steps[data-hydrated="true"]')).toBeAttached();
+	await page.getByLabel('Customer name').fill('Sl Holder');
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	const pick = page.locator('.grid').getByRole('button', { name: /^Sl held cookie,/ });
+	await pick.click();
+	await pick.click();
+	await expect(pick.locator('.ct')).toHaveText('2');
+	await page.getByRole('button', { name: 'Next: When' }).click();
+	const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+	await page
+		.getByLabel('Due date')
+		.fill(
+			`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+		);
+	await page.getByRole('button', { name: 'Next: Review' }).click();
+	await page.getByRole('button', { name: 'Save order', exact: true }).click();
+	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+	await expect(page.locator('.overview[data-hydrated="true"]')).toBeAttached();
+	const orderUrl = page.url();
+	const row = page.getByRole('region', { name: 'Items' }).locator('.item', {
+		hasText: '2 × Sl held cookie'
+	});
+	const more = row.getByRole('button', { name: /Set aside one more/ });
+	await more.click();
+	await expect(row).toContainText('1 of 2');
+	await more.click();
+
+	await page.goto('/sell');
+	await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+	await expect(tile(page, 'Sl held cookie')).toContainText('1 left · 2 held');
+	// Selling the one free cookie, then one more that is held: both sales save.
+	for (const left of ['Sold out · 2 held', 'Sold out · 2 held']) {
+		await tile(page, 'Sl held cookie').click();
+		await pay(page, 'Card').click();
+		await expect(saleToast(page)).toContainText('Sold 1 Sl held cookie');
+		await expect(tile(page, 'Sl held cookie')).toContainText(left);
+	}
+	await synced(page);
+
+	// Cancel the order so later specs are unaffected.
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto(orderUrl);
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
+});
+
 test('a sale shows its toast at once and reaches Sales', async ({ page }) => {
 	await openSelling(page);
 	// Hold the sync: paying must not wait on the network.

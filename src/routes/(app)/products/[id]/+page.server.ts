@@ -1,4 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
+import { heldText } from '../../../../lib/held-stock';
+import { heldByProduct } from '../../../../lib/server/orders/set-aside';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/server/photos';
@@ -103,7 +105,7 @@ export const load: PageServerLoad = ({ params }) => {
 			hasPhoto: p.photo !== null
 		},
 		stock: {
-			summary: `Fresh ${st.fresh} · Frozen ${st.frozen} · Average cost ${money(st.avgCostCents)}`,
+			summary: `Fresh ${st.fresh} · Frozen ${st.frozen}${heldText(heldByProduct(db).get(p.id) ?? 0)} · Average cost ${money(st.avgCostCents)}`,
 			history: history.map((m) => ({
 				id: m.id,
 				packId: m.packId,

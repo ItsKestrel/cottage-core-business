@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { onMount, tick, untrack } from 'svelte';
+	import { freeStock, tileText } from '../../lib/held-stock';
 	import { formatMoney } from '../../lib/money';
 	import { newId } from '../../lib/new-id';
 	import { pendingTaken } from '../../lib/offline/estimate';
@@ -343,9 +344,9 @@
 	>
 		{#each data.products as p (p.id)}
 			{@const n = inCart.get(p.id) ?? 0}
-			{@const fresh = p.fresh - (taken.get(p.id) ?? 0)}
-			{@const left =
-				fresh > 0 ? `${fresh} left` : p.frozen > 0 ? `Sold out · ${p.frozen} frozen` : 'Sold out'}
+			{@const free = freeStock(p.fresh, p.frozen, p.held)}
+			{@const fresh = free.freeFresh - (taken.get(p.id) ?? 0)}
+			{@const left = tileText(fresh, free.freeFrozen, p.held)}
 			<button
 				type="button"
 				class="it"

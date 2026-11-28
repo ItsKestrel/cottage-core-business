@@ -16,6 +16,8 @@ import { STATUS_TEXT, balanceText, dayText, timeText } from '../../lib/order-tex
 import { UNITS, formatQty, fromBase } from '../../lib/units';
 import { openLots, type LotLocation } from '../../lib/server/kitchen/lots';
 import { finishedItemIds, packOptions } from '../../lib/server/products/packing';
+import { heldText } from '../../lib/held-stock';
+import { heldByProduct } from '../../lib/server/orders/set-aside';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
 import type { PageServerLoad } from './$types';
@@ -134,6 +136,7 @@ export const load: PageServerLoad = () => {
 		.map((e) => ({ id: e.id, name: e.name, dateText: shortDay(e.date) }));
 	const netCents = salesCents - expensesCents;
 	const stock = stockByProduct(db);
+	const held = heldByProduct(db);
 	const flagged = new Set(
 		db
 			.select({ id: products.id })
@@ -148,7 +151,7 @@ export const load: PageServerLoad = () => {
 		.map(({ p, s }) => ({
 			id: p.id,
 			needsCount: flagged.has(p.id),
-			text: `${p.name} - ${s!.fresh} fresh${s!.frozen !== 0 ? ` · ${s!.frozen} frozen` : ''}`
+			text: `${p.name} - ${s!.fresh} fresh${s!.frozen !== 0 ? ` · ${s!.frozen} frozen` : ''}${heldText(held.get(p.id) ?? 0)}`
 		}));
 	return {
 		hasItems: listItems(db).length > 0,

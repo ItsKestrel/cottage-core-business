@@ -4,6 +4,7 @@ import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/sessi
 import { getDb } from '../../lib/server/db';
 import { formatMoney } from '../../lib/money';
 import { taxFor, todayEvents } from '../../lib/server/events/events';
+import { heldByProduct } from '../../lib/server/orders/set-aside';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
 import { todaySummary } from '../../lib/server/selling/sales';
@@ -23,6 +24,7 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 	const now = Date.now();
 	const s = getSettings(db);
 	const stock = stockByProduct(db);
+	const held = heldByProduct(db);
 	const { events, today, timezone } = todayEvents(db, now);
 	return {
 		currency: s?.currency ?? 'USD',
@@ -35,6 +37,8 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 				fresh: stock.get(p.id)?.fresh ?? 0,
 				// A count, shown beside Sold out: frozen is kept separately (spec 7.7).
 				frozen: stock.get(p.id)?.frozen ?? 0,
+				// Set aside for open orders; the tile works out what is free from it, on the device.
+				held: held.get(p.id) ?? 0,
 				taxable: p.taxable
 			})),
 		paymentTypes: listPaymentTypes(db).map((p) => ({ id: p.id, label: p.label, isCash: p.isCash })),

@@ -1,3 +1,5 @@
+import { heldText } from '../../../lib/held-stock';
+import { heldByProduct } from '../../../lib/server/orders/set-aside';
 import { getDb } from '../../../lib/server/db';
 import { listProducts } from '../../../lib/server/products/products';
 import { getSettings } from '../../../lib/server/settings';
@@ -16,6 +18,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const archived = url.searchParams.get('archived') === '1';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 	const stock = stockByProduct(db);
+	const held = heldByProduct(db);
 	const products = listProducts(db, { includeArchived: archived })
 		.filter((p) => p.archived === archived)
 		.map((p) => {
@@ -34,7 +37,7 @@ export const load: PageServerLoad = ({ url }) => {
 				marginText: percent === null ? 'Margin -' : `Margin ${Math.round(percent)}%`,
 				lowMargin: percent !== null && percent < threshold,
 				costIncomplete: pc?.incomplete ?? false,
-				stockText: `${stock.get(p.id)?.fresh ?? 0} fresh · ${stock.get(p.id)?.frozen ?? 0} frozen`,
+				stockText: `${stock.get(p.id)?.fresh ?? 0} fresh · ${stock.get(p.id)?.frozen ?? 0} frozen${heldText(held.get(p.id) ?? 0)}`,
 				notForSale: !p.forSale
 			};
 		});
