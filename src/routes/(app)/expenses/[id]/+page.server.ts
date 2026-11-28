@@ -1,6 +1,11 @@
 import { error, fail } from '@sveltejs/kit';
-import { getDb } from '../../../../lib/server/db';
+import { eq } from 'drizzle-orm';
+import { getDb, type AppDb } from '../../../../lib/server/db';
+import { orders } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
+import { getEvent } from '../../../../lib/server/events/events';
+import { orderTitle } from '../../../../lib/server/orders/orders';
+import { dayText } from '../../../../lib/order-text';
 import { getExpense, voidExpense } from '../../../../lib/server/expenses/expenses';
 import { str } from '../../../../lib/server/inventory/form';
 import { getSettings } from '../../../../lib/server/settings';
@@ -16,6 +21,32 @@ const INLINE_IMAGES = ['image/jpeg', 'image/png', 'image/webp'];
 function count(url: URL, key: string): number {
 	const n = Number(url.searchParams.get(key) ?? 0);
 	return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** What the expense was for, as a link: the event, or the order. */
+function tagOf(
+	db: AppDb,
+	eventId: string | null,
+	orderId: string | null
+): { label: string; href: string | null } | null {
+	if (eventId) {
+		const ev = getEvent(db, eventId);
+		if (!ev) return null;
+		return {
+			label: `${ev.name} · ${dayText(ev.date)}`,
+			// An archived event has no page.
+			href: ev.archivedAt === null ? `/events/${ev.id}` : null
+		};
+	}
+	if (orderId) {
+		const o = db
+			.select({ number: orders.number, customerName: orders.customerName })
+			.from(orders)
+			.where(eq(orders.id, orderId))
+			.get();
+		return o ? { label: orderTitle(o), href: `/orders/${orderId}` } : null;
+	}
+	return null;
 }
 
 export const load: PageServerLoad = ({ params, url }) => {
@@ -43,6 +74,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 		personalText: money(e.personalCents),
 		voided: e.voided,
 		voidReason: e.voidReason,
+		tag: tagOf(db, e.eventId, e.orderId),
 		receipt:
 			e.receiptFile === null
 				? null

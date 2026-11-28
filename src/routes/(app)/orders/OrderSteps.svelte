@@ -28,6 +28,7 @@
 		tax,
 		currency,
 		dueByDate,
+		today,
 		values,
 		step: firstStep = 0,
 		title = '',
@@ -42,6 +43,8 @@
 		tax: TaxSetup;
 		currency: string;
 		dueByDate: Record<string, string[]>;
+		/** The business's today, YYYY-MM-DD. */
+		today: string;
 		/** The saved order, when editing. */
 		values?: OrderFormValues;
 		step?: number;
@@ -196,7 +199,7 @@
 			{saveChanges}
 		/>
 	{:else if step === 2}
-		<WhenStep bind:draft {dueByDate} />
+		<WhenStep bind:draft {dueByDate} {today} />
 		<div class="foot">
 			<button type="button" class="btn alt big" onclick={() => go(1)}>‹ Back</button>
 			<span class="grow"></span>

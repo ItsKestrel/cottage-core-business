@@ -1,0 +1,140 @@
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createEvent } from '../../src/lib/server/events/events';
+import { createOrder } from '../../src/lib/server/orders/orders';
+import { cancelOrder } from '../../src/lib/server/orders/payments';
+import { todayYmd } from '../../src/lib/dates';
+import { addDays } from '../../src/lib/month-grid';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { load } from '../../src/routes/(app)/calendar/+page.server';
+
+type Fn = (e: unknown) => any;
+const page = (query = '') =>
+	(load as unknown as Fn)({ url: new URL('http://localhost/calendar' + query) });
+
+let today: string;
+beforeEach(() => {
+	db = openDb(':memory:');
+	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+	today = todayYmd('UTC');
+});
+
+const order = (name: string, dueDate: string, priceCents = 4000) =>
+	createOrder(
+		db,
+		{
+			customer: { name },
+			dueDate,
+			dueTime: '14:00',
+			fulfilment: 'pickup',
+			discount: null,
+			taxRateOverrideBps: null,
+			lines: [
+				{
+					kind: 'custom',
+					description: 'Cake',
+					qty: 1,
+					priceCents,
+					recipeId: null,
+					taxable: false,
+					discount: null
+				}
+			]
+		},
+		null,
+		Date.now()
+	);
+
+describe('calendar page', () => {
+	it('groups upcoming by day with an order’s status and balance, overdue on top', () => {
+		const soon = addDays(today, 2);
+		createEvent(db, {
+			name: 'Holiday Market',
+			date: soon,
+			startTime: '09:00',
+			endTime: '14:00',
+			location: 'Town Square'
+		});
+		order('Ana Ortiz', soon);
+		order('Sam Lee', addDays(today, -1), 1800);
+		const data = page();
+		expect(data.view).toBeNull();
+		expect(data.list.overdue).toHaveLength(1);
+		expect(data.list.overdue[0]).toMatchObject({
+			title: '#2 Sam Lee',
+			overdue: true,
+			balanceText: '$18.00 due'
+		});
+		expect(data.list.days).toHaveLength(1);
+		const [g] = data.list.days;
+		expect(g.date).toBe(soon);
+		expect(g.rows.map((r: { title: string }) => r.title)).toEqual([
+			'Holiday Market',
+			'#1 Ana Ortiz'
+		]);
+		expect(g.rows[0]).toMatchObject({ sub: '9:00 AM–2:00 PM · Town Square', statusText: null });
+		expect(g.rows[1]).toMatchObject({
+			sub: '2:00 PM',
+			statusText: 'New',
+			balanceText: '$40.00 due'
+		});
+	});
+
+	it('opens a tapped day in the list, with an empty place for a day with nothing on', () => {
+		const later = addDays(today, 9);
+		order('Ana', addDays(today, 3));
+		order('Lee', addDays(today, 20));
+		const data = page(`?view=month&day=${later}`);
+		expect(data.view).toBe('list');
+		expect(data.day).toBe(later);
+		expect(data.list.days.map((g: { date: string }) => g.date)).toEqual([
+			addDays(today, 3),
+			later,
+			addDays(today, 20)
+		]);
+		expect(data.list.days[1].rows).toEqual([]);
+		const before = addDays(today, -5);
+		const past = page(`?day=${before}`);
+		expect(past.list.past).toEqual([expect.objectContaining({ date: before, empty: true })]);
+	});
+
+	it('builds the month grid, defaulting to this month, with chips', () => {
+		const o = order('Jane Doe', today);
+		const data = page('?view=month');
+		expect(data.view).toBe('month');
+		expect(data.month.month).toBe(today.slice(0, 7));
+		expect(data.month.grid).toHaveLength(data.month.weeks * 7);
+		const cell = data.month.grid.find((c: { date: string }) => c.date === today);
+		expect(cell).toMatchObject({ today: true, out: false });
+		expect(cell.chips).toEqual([
+			expect.objectContaining({ title: `#${o.number} Jane Doe`, short: '#1 Jane', kind: 'order' })
+		]);
+		// A cancelled order never takes a live one's place among the day's chips.
+		const gone = order('Gone', today);
+		cancelOrder(db, gone.id, null, null, Date.now());
+		order('Late', today);
+		const chips = page('?view=month')
+			.month.grid.find((c: { date: string }) => c.date === today)
+			.chips.map((c: { title: string; cancelled: boolean }) => [c.title, c.cancelled]);
+		expect(chips).toEqual([
+			['#1 Jane Doe', false],
+			['#3 Late', false],
+			['#2 Gone', true]
+		]);
+		const dec = page('?view=month&month=2026-12');
+		expect(dec.month).toMatchObject({
+			title: 'December 2026',
+			prev: '2026-11',
+			next: '2027-01',
+			weeks: 5
+		});
+		expect(dec.month.grid[0]).toMatchObject({ date: '2026-11-29', out: true, day: 29 });
+		expect(page('?view=month&month=2026-13').month.month).toBe(today.slice(0, 7));
+	});
+});

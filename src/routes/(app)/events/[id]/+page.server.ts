@@ -1,14 +1,34 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { archiveEvent, getEvent, updateEvent } from '../../../../lib/server/events/events';
+import {
+	archiveEvent,
+	boothFeeExpense,
+	getEvent,
+	recordBoothFee,
+	updateEvent
+} from '../../../../lib/server/events/events';
 import { eventInputFrom, formValues, rowValues } from '../../../../lib/server/events/form';
+import { getSettings } from '../../../../lib/server/settings';
+import { formatMoney } from '../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params }) => {
-	const e = getEvent(getDb(), params.id);
+	const db = getDb();
+	const e = getEvent(db, params.id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
-	return { id: e.id, values: rowValues(e) };
+	const recorded = boothFeeExpense(db, e.id);
+	const currency = getSettings(db)?.currency ?? 'USD';
+	return {
+		id: e.id,
+		values: rowValues(e),
+		// The booth fee as an expense: a link once recorded, else a button when there is a fee.
+		boothFee: recorded
+			? { recorded: true as const, href: `/expenses/${recorded}` }
+			: e.boothFeeCents && e.boothFeeCents > 0
+				? { recorded: false as const, text: formatMoney(e.boothFeeCents, currency, 'en-US') }
+				: null
+	};
 };
 
 export const actions: Actions = {
@@ -22,6 +42,18 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
+	},
+	boothFee: ({ params, locals }) => {
+		const db = getDb();
+		const e = getEvent(db, params.id);
+		if (!e || e.archivedAt !== null) error(404, 'Event not found');
+		try {
+			recordBoothFee(db, e.id, locals.user?.id ?? null, Date.now());
+		} catch (err) {
+			if (err instanceof ValidationError) return fail(400, { boothFeeError: err.message });
+			throw err;
+		}
+		return { boothFeeRecorded: true };
 	},
 	archive: ({ params }) => {
 		archiveEvent(getDb(), params.id);

@@ -1,9 +1,13 @@
 <script lang="ts">
 	import { dayText } from '../../../../lib/order-text';
 	import type { Draft } from '../draft';
+	import DuePicker from './DuePicker.svelte';
 
-	let { draft = $bindable(), dueByDate }: { draft: Draft; dueByDate: Record<string, string[]> } =
-		$props();
+	let {
+		draft = $bindable(),
+		dueByDate,
+		today
+	}: { draft: Draft; dueByDate: Record<string, string[]>; today: string } = $props();
 
 	const TIMES = [
 		{ label: '10 AM', value: '10:00' },
@@ -24,8 +28,10 @@
 
 <div class="when">
 	<div class="date">
-		<label>
-			<span class="lbl">Due date</span>
+		<span class="lbl" aria-hidden="true">Due date</span>
+		<DuePicker bind:value={draft.dueDate} {today} busy={dueByDate} />
+		<label class="typed">
+			<span class="lbl">Or type the due date</span>
 			<input type="date" bind:value={draft.dueDate} />
 		</label>
 	</div>
@@ -105,6 +111,10 @@
 	}
 	label {
 		margin-bottom: 0;
+	}
+	.typed {
+		margin-top: 0.5rem;
+		max-width: 14rem;
 	}
 	.other {
 		margin-top: 0.25rem;

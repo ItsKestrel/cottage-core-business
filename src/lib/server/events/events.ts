@@ -1,8 +1,10 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { events } from '../db/schema';
+import { expenseLines, expenses, events } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
+import { recordExpense } from '../expenses/expenses';
+import { receiptsDir } from '../expenses/receipts';
 import { todayYmd } from '../../dates';
 import type { TaxSetup } from '../../sale-math';
 
@@ -133,4 +135,63 @@ export function todayEvents(db: AppDb, now: number) {
 		timezone: tz,
 		events: eventsOn(db, today).map((e) => ({ id: e.id, name: e.name, tax: taxFor(db, e.id) }))
 	};
+}
+
+/** The expense category booth fees go under (seeded). */
+export const BOOTH_CATEGORY = 'cat-booth-event-fees';
+
+/** The id of the event's booth fee expense (not voided, tagged to it, in the booth category), or null. */
+export function boothFeeExpense(db: AppDb, eventId: string): string | null {
+	return (
+		db
+			.selectDistinct({ id: expenses.id })
+			.from(expenses)
+			.innerJoin(expenseLines, eq(expenseLines.expenseId, expenses.id))
+			.where(
+				and(
+					eq(expenses.eventId, eventId),
+					isNull(expenses.voidedAt),
+					eq(expenseLines.categoryId, BOOTH_CATEGORY)
+				)
+			)
+			.orderBy(desc(expenses.createdAt))
+			.get()?.id ?? null
+	);
+}
+
+/**
+ * Records the event's booth fee as an expense: paid to the event, on its date (even one still
+ * ahead), tagged with it. When one is already recorded it returns that one instead.
+ */
+export function recordBoothFee(
+	db: AppDb,
+	eventId: string,
+	userId: string | null,
+	now: number
+): { expenseId: string } {
+	const e = getEvent(db, eventId);
+	if (!e) throw new ValidationError({ event: 'Event not found' });
+	if (!e.boothFeeCents || e.boothFeeCents <= 0)
+		throw new ValidationError({ boothFee: 'Add the booth fee to the event first' });
+	const existing = boothFeeExpense(db, eventId);
+	if (existing) return { expenseId: existing };
+	const { id } = recordExpense(
+		db,
+		{
+			spentOn: e.date,
+			amountCents: e.boothFeeCents,
+			categoryId: BOOTH_CATEGORY,
+			payee: e.name.slice(0, 60),
+			lines: [],
+			userId,
+			eventId
+		},
+		{
+			timeZone: getSettings(db)?.timezone ?? 'UTC',
+			now,
+			receiptsDir: receiptsDir(),
+			allowFuture: true
+		}
+	);
+	return { expenseId: id };
 }

@@ -377,3 +377,158 @@ test('picking up with short stock warns, takes the stock, and can be moved back'
 	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
 	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
 });
+
+/** A YYYY-MM-DD date as the calendar's day heading, "Sat, Dec 13". */
+const dayLabel = (ymd: string) =>
+	new Intl.DateTimeFormat('en-US', {
+		timeZone: 'UTC',
+		weekday: 'short',
+		month: 'short',
+		day: 'numeric'
+	}).format(new Date(`${ymd}T12:00:00Z`));
+
+function daysAgo(n: number): string {
+	const d = new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+test('the When step picks the due date from a month with busy days shaded', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/orders/new');
+	await steps(page);
+	await page.getByLabel('Customer name').fill('Or Picker');
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	await page.getByRole('button', { name: 'Next: When' }).click();
+
+	const due = tomorrow();
+	const picker = page.getByRole('group', { name: /^Pick a day/ });
+	// Prev and Next change the month in place.
+	const title = picker.locator('xpath=..').locator('.head b');
+	const shown = (await title.textContent())!.trim();
+	await page.getByRole('button', { name: 'Next month' }).click();
+	await expect(title).not.toHaveText(shown);
+	await page.getByRole('button', { name: 'Previous month' }).click();
+	await expect(title).toHaveText(shown);
+	const month = new Intl.DateTimeFormat('en-US', {
+		timeZone: 'UTC',
+		month: 'long',
+		year: 'numeric'
+	}).format(new Date(`${due}T12:00:00Z`));
+	if (shown !== month) await page.getByRole('button', { name: 'Next month' }).click();
+
+	// Jane Order is due tomorrow, so that day is shaded and says so.
+	const day = picker.locator(`[data-date="${due}"]`);
+	await expect(day).toHaveClass(/busy/);
+	await expect(day).toHaveAttribute('aria-label', /#\d+ Jane Order/);
+	await day.click();
+	await expect(day).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByLabel('Or type the due date')).toHaveValue(due);
+	await expect(page.getByText(/also due that day: .*Jane Order/)).toBeVisible();
+
+	// The keyboard moves between days; Enter picks one.
+	await day.focus();
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('Enter');
+	const next = new Date(Date.parse(`${due}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+	await expect(page.getByLabel('Or type the due date')).toHaveValue(next);
+
+	// Typing a date still works, and shows its month.
+	await page.getByLabel('Or type the due date').fill('2030-03-15');
+	await expect(title).toHaveText('March 2030');
+	await expect(picker.locator('[data-date="2030-03-15"]')).toHaveAttribute('aria-pressed', 'true');
+
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await page
+		.getByRole('dialog', { name: 'Discard this order?' })
+		.getByRole('button', { name: 'Discard' })
+		.click();
+	await expect(page).toHaveURL(/\/orders$/);
+});
+
+test('the calendar lists orders by day, and its month grid opens a day in the list', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/orders');
+	const balance = (await page
+		.getByRole('link', { name: /#\d+ Jane Order/ })
+		.locator('.bal')
+		.textContent())!.trim();
+	expect(balance).toMatch(/^\$[\d,.]+ due$/);
+
+	// The nav's Calendar opens the list: Jane Order under its due day, with its balance.
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: 'Calendar' })
+		.click();
+	await expect(page).toHaveURL(/\/calendar$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
+	const due = tomorrow();
+	const dayGroup = page.getByRole('region', { name: new RegExp(`^${dayLabel(due)}`) });
+	const row = dayGroup.getByRole('link', { name: /#\d+ Jane Order/ });
+	await expect(row).toContainText('Order');
+	await expect(row).toContainText(balance);
+	await expect(row.locator('.status')).toHaveText('Ready');
+
+	// Month: the order is a chip on its due day.
+	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Month' }).click();
+	await expect(page).toHaveURL(/\?view=month&month=\d{4}-\d{2}$/);
+	if (!(await page.locator(`a[data-date="${due}"]:not(.out)`).count()))
+		await page.getByRole('link', { name: 'Next month' }).click();
+	const cell = page.locator(`a[data-date="${due}"]:not(.out)`);
+	await expect(cell.locator('.chip.order', { hasText: /#\d+ Jane Order/ })).toBeVisible();
+	// Month is remembered on this device.
+	await page.goto('/calendar');
+	await expect(page.locator('.grid a[data-date]').first()).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Calendar');
+
+	// Tapping the day opens the list at that day, highlighted.
+	await page.goto(`/calendar?view=month&month=${due.slice(0, 7)}`);
+	await page.locator(`a[data-date="${due}"]:not(.out)`).click();
+	await expect(page).toHaveURL(new RegExp(`\\?view=list&day=${due}$`));
+	const opened = page.locator(`section[data-day="${due}"]`);
+	await expect(opened).toHaveAttribute('aria-current', 'date');
+	await expect(opened).toHaveClass(/hl/);
+	await expect(opened.getByRole('link', { name: /#\d+ Jane Order/ })).toBeInViewport();
+	// List switches back, and is remembered.
+	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'List' }).click();
+	await page.goto('/calendar');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
+});
+
+test('Record booth fee makes one expense, and Add expense can be for an order', async ({
+	page
+}) => {
+	await signIn(page);
+	// Over a month back, so this month's expense totals the later specs check are unchanged.
+	await page.goto('/events/new');
+	await page.getByLabel('Name').fill('Or Booth Fair');
+	await page.getByLabel('Date').fill(daysAgo(40));
+	await page.getByLabel('Booth fee').fill('40');
+	await page.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events$/);
+	await page.getByRole('link', { name: /Or Booth Fair/ }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
+
+	await page.getByRole('button', { name: 'Record booth fee ($40.00) as an expense' }).click();
+	const recorded = page.getByRole('link', { name: 'Booth fee recorded' });
+	await expect(recorded).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Record booth fee/ })).toHaveCount(0);
+	await page.reload();
+	await expect(recorded).toHaveCount(1);
+	await expect(page.getByRole('button', { name: /^Record booth fee/ })).toHaveCount(0);
+	await recorded.click();
+	await expect(page).toHaveURL(/\/expenses\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Or Booth Fair');
+	await expect(page.locator('dt', { hasText: 'Paid' }).locator('+ dd')).toHaveText('$40.00');
+	await expect(page.locator('dt', { hasText: 'For' }).locator('+ dd')).toContainText(
+		'Or Booth Fair'
+	);
+
+	// Add expense's For list offers the open order.
+	await page.goto('/expenses/new');
+	const forList = page.getByRole('combobox', { name: /^For/ });
+	await expect(forList.locator('option', { hasText: /#\d+ Jane Order/ })).toHaveCount(1);
+	await expect(forList.locator('option', { hasText: 'Or Booth Fair' })).toHaveCount(0);
+	await expect(forList).toHaveValue('');
+});

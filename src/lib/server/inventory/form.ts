@@ -8,9 +8,14 @@ export const str = (data: FormData, key: string) => {
 };
 /**
  * Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today.
- * Dates after today are rejected.
+ * Dates after today are rejected unless `allowFuture`.
  */
-export function parseOccurredAt(dateStr: string, timeZone: string, now = Date.now()): number {
+export function parseOccurredAt(
+	dateStr: string,
+	timeZone: string,
+	now = Date.now(),
+	opts: { allowFuture?: boolean } = {}
+): number {
 	if (dateStr === '') return now;
 	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
 	if (!m) throw new ValidationError({ occurredAt: 'Enter a valid date' });
@@ -20,7 +25,8 @@ export function parseOccurredAt(dateStr: string, timeZone: string, now = Date.no
 		throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	const today = businessDate(new Date(now), timeZone);
 	const cmp = y - today.year || mo - today.month || d - today.day;
-	if (cmp > 0) throw new ValidationError({ occurredAt: "Date can't be in the future" });
+	if (cmp > 0 && !opts.allowFuture)
+		throw new ValidationError({ occurredAt: "Date can't be in the future" });
 	if (cmp === 0) return now;
 	return localNoonUtc(y, mo, d, timeZone);
 }

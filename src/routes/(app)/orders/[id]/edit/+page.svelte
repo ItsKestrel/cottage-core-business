@@ -15,6 +15,7 @@
 	tax={data.tax}
 	currency={data.currency}
 	dueByDate={data.dueByDate}
+	today={data.today}
 	values={data.values}
 	step={data.step}
 	title={data.order.title}

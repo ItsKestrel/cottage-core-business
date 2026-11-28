@@ -37,6 +37,16 @@
 	<dd>{data.date}</dd>
 	<dt>Paid</dt>
 	<dd>{data.amountText}</dd>
+	{#if data.tag}
+		<dt>For</dt>
+		<dd>
+			{#if data.tag.href}
+				<a class="textlink" href={data.tag.href}>{data.tag.label}</a>
+			{:else}
+				{data.tag.label}
+			{/if}
+		</dd>
+	{/if}
 	{#if data.paymentMethod}
 		<dt>Payment method</dt>
 		<dd>{data.paymentMethod}</dd>

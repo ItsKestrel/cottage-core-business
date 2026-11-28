@@ -15,6 +15,7 @@
 	tax={data.tax}
 	currency={data.currency}
 	dueByDate={data.dueByDate}
+	today={data.today}
 	cancelHref="/orders"
 	fields={form?.fields}
 />

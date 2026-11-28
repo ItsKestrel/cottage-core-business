@@ -450,3 +450,56 @@ test('phone layout: the Items step and an order page fit 360px with 44px control
 	await expect(panel.getByRole('button', { name: /^2 × Or cookie box/ })).toBeVisible();
 	await check('the Items step with its lines open');
 });
+
+test('phone layout: the month grid fills the screen, and a day opens in the list', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+	const small = () =>
+		page.evaluate(() =>
+			[...document.querySelectorAll<HTMLElement>('main button, main a')]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		);
+
+	await page.goto('/calendar?view=month');
+	const grid = page.locator('.grid');
+	await expect(grid).toBeVisible();
+	// Measured once the page's script runs: down to the tabs, rows sharing the height.
+	await expect(grid).toHaveAttribute('style', /height: \d+px/);
+	const box = (await grid.boundingBox())!;
+	const tabs = (await page.getByRole('navigation', { name: 'Tabs' }).boundingBox())!;
+	expect(box.y + box.height).toBeLessThanOrEqual(tabs.y + 1);
+	expect(box.y + box.height).toBeGreaterThanOrEqual(tabs.y - 24);
+	const cells = page.locator('.grid a[data-date]');
+	const rows = (await cells.count()) / 7;
+	const first = (await cells.first().boundingBox())!;
+	expect(first.height).toBeGreaterThanOrEqual(((box.height - 30) / rows) * 0.9);
+	expect(await fits(), 'the month grid scrolls sideways').toBe(true);
+	expect(await small(), 'month controls under 44px').toEqual([]);
+
+	// Tapping a day with an entry opens the list there, highlighted.
+	const busy = page.locator('.grid a[data-date]:not(.out):has(.chip)');
+	const target = (await busy.count())
+		? busy.first()
+		: page.locator('.grid a[data-date]:not(.out)').first();
+	const date = (await target.getAttribute('data-date'))!;
+	await target.click();
+	await expect(page).toHaveURL(new RegExp(`\\?view=list&day=${date}$`));
+	const opened = page.locator(`[data-day="${date}"]`).first();
+	await expect(opened).toBeInViewport();
+	await expect(page.locator('[aria-current="date"]').first()).toBeVisible();
+	expect(await fits(), 'the list scrolls sideways').toBe(true);
+	expect(await small(), 'list controls under 44px').toEqual([]);
+	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Month' }).click();
+	await expect(grid).toBeVisible();
+});

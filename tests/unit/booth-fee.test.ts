@@ -1,0 +1,100 @@
+import { count } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { expenses } from '../../src/lib/server/db/schema';
+import { ValidationError } from '../../src/lib/server/errors';
+import { updateSettings } from '../../src/lib/server/settings';
+import { boothFeeExpense, createEvent, recordBoothFee } from '../../src/lib/server/events/events';
+import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
+import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
+
+const NOW = Date.UTC(2026, 10, 27, 12);
+let db: AppDb;
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+});
+
+const expenseCount = () => db.select({ n: count() }).from(expenses).get()!.n;
+
+describe('recordBoothFee', () => {
+	it('makes one booth expense for the event, paid to it, on its date', () => {
+		const ev = createEvent(db, { name: 'Holiday Market', date: '2026-11-20', boothFeeCents: 4000 });
+		expect(boothFeeExpense(db, ev.id)).toBeNull();
+		const { expenseId } = recordBoothFee(db, ev.id, null, NOW);
+		const e = getExpense(db, expenseId)!;
+		expect(e).toMatchObject({
+			spentOn: '2026-11-20',
+			amountCents: 4000,
+			businessCents: 4000,
+			eventId: ev.id,
+			orderId: null,
+			voided: false
+		});
+		expect(e.payee.name).toBe('Holiday Market');
+		expect(e.lines).toHaveLength(1);
+		expect(e.lines[0]).toMatchObject({ categoryId: 'cat-booth-event-fees', lineCents: 4000 });
+		expect(boothFeeExpense(db, ev.id)).toBe(expenseId);
+	});
+
+	it('returns the same expense on a second call', () => {
+		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
+		const first = recordBoothFee(db, ev.id, null, NOW).expenseId;
+		expect(recordBoothFee(db, ev.id, null, NOW + 1000).expenseId).toBe(first);
+		expect(expenseCount()).toBe(1);
+	});
+
+	it('makes a new one after the first is voided', () => {
+		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
+		const first = recordBoothFee(db, ev.id, null, NOW).expenseId;
+		voidExpense(db, first, 'Wrong amount', NOW + 1000);
+		expect(boothFeeExpense(db, ev.id)).toBeNull();
+		const second = recordBoothFee(db, ev.id, null, NOW + 2000).expenseId;
+		expect(second).not.toBe(first);
+		expect(expenseCount()).toBe(2);
+	});
+
+	it('records a booth fee paid ahead of a future event on the event date', () => {
+		const ev = createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
+		const { expenseId } = recordBoothFee(db, ev.id, null, NOW);
+		expect(getExpense(db, expenseId)!.spentOn).toBe('2026-12-20');
+	});
+
+	it('refuses an event with no booth fee', () => {
+		const none = createEvent(db, { name: 'Free', date: '2026-11-20' });
+		const zero = createEvent(db, { name: 'Zero', date: '2026-11-20', boothFeeCents: 0 });
+		for (const id of [none.id, zero.id]) {
+			try {
+				recordBoothFee(db, id, null, NOW);
+				expect.unreachable();
+			} catch (e) {
+				expect(e).toBeInstanceOf(ValidationError);
+				expect((e as ValidationError).fields).toEqual({
+					boothFee: 'Add the booth fee to the event first'
+				});
+			}
+		}
+		expect(expenseCount()).toBe(0);
+	});
+
+	it('ignores an expense for the event in another category', () => {
+		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
+		const other = listExpenseCategories(db).find((c) => c.id !== 'cat-booth-event-fees')!;
+		recordExpense(
+			db,
+			{
+				spentOn: '2026-11-20',
+				amountCents: 900,
+				categoryId: other.id,
+				payee: 'Fair',
+				lines: [],
+				userId: null,
+				eventId: ev.id
+			},
+			{ timeZone: 'UTC', now: NOW, receiptsDir: 'unused' }
+		);
+		expect(boothFeeExpense(db, ev.id)).toBeNull();
+		recordBoothFee(db, ev.id, null, NOW);
+		expect(expenseCount()).toBe(2);
+	});
+});

@@ -47,6 +47,8 @@ import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { addStockByHand } from '../../src/lib/server/products/stock';
 import { productMovements, products } from '../../src/lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { createEvent } from '../../src/lib/server/events/events';
+import { createOrder } from '../../src/lib/server/orders/orders';
 
 const LB = 453.59237;
 const NOW = Date.UTC(2026, 10, 20, 15);
@@ -849,5 +851,62 @@ describe('resale lines', () => {
 		expect(
 			fieldsOf(() => record({ amountCents: 500, lines: [resale(mugs.id, 1.5, 500)] }))
 		).toEqual({ 'lines.0.count': 'Count must be a whole number of 1 or more' });
+	});
+});
+
+describe('tagged to an event or order', () => {
+	const newOrder = () =>
+		createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-01',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: []
+			},
+			null,
+			NOW
+		);
+
+	it('stores the order and returns it', () => {
+		const o = newOrder();
+		const { id } = record({ categoryId: cat('Packaging'), orderId: o.id });
+		expect(getExpense(db, id)).toMatchObject({ orderId: o.id, eventId: null });
+	});
+
+	it('stores the event and returns it', () => {
+		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20' });
+		const { id } = record({ categoryId: cat('Booth & event fees'), eventId: ev.id });
+		expect(getExpense(db, id)).toMatchObject({ eventId: ev.id, orderId: null });
+	});
+
+	it('is untagged by default', () => {
+		const { id } = record({ categoryId: cat('Packaging') });
+		expect(getExpense(db, id)).toMatchObject({ eventId: null, orderId: null });
+	});
+
+	it('refuses an unknown event or order and writes nothing', () => {
+		const before = snapshot();
+		expect(fieldsOf(() => record({ categoryId: cat('Packaging'), eventId: 'nope' }))).toEqual({
+			eventId: 'Event not found'
+		});
+		expect(fieldsOf(() => record({ categoryId: cat('Packaging'), orderId: 'nope' }))).toEqual({
+			orderId: 'Order not found'
+		});
+		expect(snapshot()).toEqual(before);
+	});
+
+	it('a correction keeps the tag it is given', () => {
+		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20' });
+		const first = record({ categoryId: cat('Booth & event fees'), eventId: ev.id }).id;
+		const second = record({
+			categoryId: cat('Booth & event fees'),
+			amountCents: 1200,
+			eventId: ev.id,
+			replaces: { id: first, reason: 'Typo' }
+		}).id;
+		expect(getExpense(db, second)).toMatchObject({ eventId: ev.id, amountCents: 1200 });
 	});
 });

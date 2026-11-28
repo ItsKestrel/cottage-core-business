@@ -13,6 +13,9 @@ import { barcodesFor, findByBarcode } from '../../src/lib/server/inventory/barco
 import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
 import { stockByProduct } from '../../src/lib/server/products/stock';
 import { businessDate } from '../../src/lib/dates';
+import { createEvent } from '../../src/lib/server/events/events';
+import { createOrder } from '../../src/lib/server/orders/orders';
+import { cancelOrder } from '../../src/lib/server/orders/payments';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -382,6 +385,7 @@ describe('add expense load', () => {
 		voidExpense(db, id, 'Typo', Date.now());
 		const data = await page('?from=' + id);
 		expect(data.prefill).toEqual({
+			for: '',
 			spentOn: '2026-01-05',
 			amount: '20.00',
 			categoryId: '',
@@ -481,5 +485,68 @@ describe('add expense load', () => {
 			{ id: mug.id, name: 'Mug' },
 			{ id: old.id, name: 'Vase (archived)' }
 		]);
+	});
+});
+
+describe('what an expense is for', () => {
+	const daysFrom = (n: number) =>
+		new Date(Date.parse(`${today()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+	const order = (name: string, status?: 'confirmed') =>
+		createOrder(
+			db,
+			{
+				customer: { name },
+				dueDate: daysFrom(3),
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [],
+				status
+			},
+			null,
+			Date.now()
+		);
+
+	it('offers events from the last 30 days on and open orders', async () => {
+		createEvent(db, { name: 'Old fair', date: daysFrom(-31) });
+		const recent = createEvent(db, { name: 'Recent fair', date: daysFrom(-30) });
+		const soon = createEvent(db, { name: 'Soon fair', date: daysFrom(5) });
+		const open = order('Jane Doe', 'confirmed');
+		const gone = order('Gone');
+		cancelOrder(db, gone.id, null, null, Date.now());
+		const data = await page();
+		expect(data.forOptions.events.map((o: { value: string }) => o.value)).toEqual([
+			`event:${recent.id}`,
+			`event:${soon.id}`
+		]);
+		expect(data.forOptions.orders).toEqual([
+			{ value: `order:${open.id}`, label: expect.stringMatching(/^#1 Jane Doe · /) }
+		]);
+	});
+
+	it('saves the order it was for, and a copy keeps it', async () => {
+		const o = order('Jane Doe');
+		const id = idFrom(
+			await saved({
+				amount: '8.00',
+				categoryId: cat('Packaging'),
+				payee: 'Store',
+				for: `order:${o.id}`
+			})
+		);
+		expect(getExpense(db, id)).toMatchObject({ orderId: o.id, eventId: null });
+		expect((await page('?from=' + id)).prefill.for).toBe(`order:${o.id}`);
+	});
+
+	it('refuses an event that does not exist', async () => {
+		const r = await post({
+			amount: '8.00',
+			categoryId: cat('Packaging'),
+			payee: 'Store',
+			for: 'event:nope'
+		});
+		expect(r.status).toBe(400);
+		expect(r.data.fields.eventId).toBe('Event not found');
+		expect(r.data.values.for).toBe('event:nope');
 	});
 });

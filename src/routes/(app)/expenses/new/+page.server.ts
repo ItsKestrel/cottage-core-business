@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { isNotNull } from 'drizzle-orm';
+import { and, gte, isNotNull, isNull } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { expenses, productLines } from '../../../../lib/server/db/schema';
+import { events, expenses, productLines } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import { listExpenseCategories } from '../../../../lib/server/expenses/categories';
 import {
@@ -25,9 +25,13 @@ import {
 	type BoughtKind,
 	type Item
 } from '../../../../lib/server/inventory/items';
+import { getEvent } from '../../../../lib/server/events/events';
+import { getOrder, listOrders, orderTitle } from '../../../../lib/server/orders/orders';
 import { listProducts } from '../../../../lib/server/products/products';
 import { getSettings } from '../../../../lib/server/settings';
 import { businessDate, ymdText } from '../../../../lib/dates';
+import { addDays } from '../../../../lib/month-grid';
+import { dayText } from '../../../../lib/order-text';
 import { moneyInput, parseMoney } from '../../../../lib/money';
 import { UNITS, unitsFor, type UnitId } from '../../../../lib/units';
 import type { LineDraft } from './lines';
@@ -61,6 +65,8 @@ function paymentMethods(db: AppDb): string[] {
 }
 
 type Prefill = {
+	/** What it was for: 'event:<id>', 'order:<id>' or ''. */
+	for: string;
 	spentOn: string;
 	amount: string;
 	categoryId: string;
@@ -76,6 +82,7 @@ function prefillFrom(e: ExpenseDetail): Prefill {
 	// A simple expense is stored as one 'other' line with no description.
 	const simple = e.lines.length === 1 && e.lines[0].kind === 'other' && !e.lines[0].description;
 	return {
+		for: e.eventId ? `event:${e.eventId}` : e.orderId ? `order:${e.orderId}` : '',
 		spentOn: e.spentOn,
 		amount: moneyInput(e.amountCents),
 		categoryId: simple ? e.lines[0].categoryId : '',
@@ -108,6 +115,48 @@ function prefillFrom(e: ExpenseDetail): Prefill {
 									amount: moneyInput(l.lineCents)
 								}
 				)
+	};
+}
+
+type ForOption = { value: string; label: string };
+
+/**
+ * What an expense can be for: events from the last 30 days on, soonest first, and open orders by
+ * due date. `keep` (a copied or corrected expense's tag) is offered even when out of range.
+ */
+function forOptions(db: AppDb, today: string, keep: string) {
+	const eventLabel = (e: { name: string; date: string }) => `${e.name} · ${dayText(e.date)}`;
+	const orderLabel = (o: { number: number; customerName: string; dueDate: string }) =>
+		`${orderTitle(o)} · ${dayText(o.dueDate)}`;
+	const evs: ForOption[] = db
+		.select()
+		.from(events)
+		.where(and(isNull(events.archivedAt), gte(events.date, addDays(today, -30))))
+		.all()
+		.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
+		.map((e) => ({ value: `event:${e.id}`, label: eventLabel(e) }));
+	const ords: ForOption[] = listOrders(db, { status: 'open', today }).map((o) => ({
+		value: `order:${o.id}`,
+		label: orderLabel(o)
+	}));
+	const [kind, id] = keep.split(':');
+	if (kind === 'event' && !evs.some((o) => o.value === keep)) {
+		const e = getEvent(db, id);
+		if (e) evs.unshift({ value: keep, label: eventLabel(e) });
+	}
+	if (kind === 'order' && !ords.some((o) => o.value === keep)) {
+		const o = getOrder(db, id, today);
+		if (o) ords.unshift({ value: keep, label: orderLabel(o) });
+	}
+	return { events: evs, orders: ords };
+}
+
+/** 'event:<id>' or 'order:<id>' as the expense's tag; anything else is no tag. */
+function forIds(v: string): { eventId: string | null; orderId: string | null } {
+	const [kind, id] = v.split(':');
+	return {
+		eventId: kind === 'event' && id ? id : null,
+		orderId: kind === 'order' && id ? id : null
 	};
 }
 
@@ -157,6 +206,7 @@ export const load: PageServerLoad = ({ url }) => {
 		barcodes: barcodeMap(db),
 		lookupEnabled: s?.barcodeLookup ?? false,
 		prefill: source ? prefillFrom(source) : null,
+		forOptions: forOptions(db, today, source ? prefillFrom(source).for : ''),
 		// "Correct this expense": saving voids this one in the same step.
 		replacing:
 			source && !source.voided && url.searchParams.get('replace') === '1'
@@ -267,7 +317,8 @@ export const actions: Actions = {
 			adjustment: str(data, 'adjustment'),
 			linesJson: str(data, 'linesJson'),
 			replaces: str(data, 'replaces'),
-			replaceReason: str(data, 'replaceReason')
+			replaceReason: str(data, 'replaceReason'),
+			for: str(data, 'for')
 		};
 		const fields: Record<string, string> = {};
 		const refuse = (errors: Record<string, string>) => fail(400, { fields: errors, values });
@@ -304,7 +355,8 @@ export const actions: Actions = {
 			lines: drafts.map((d, i) => toLine(d, i, fields)),
 			receipt,
 			userId: locals.user?.id ?? null,
-			replaces: values.replaces ? { id: values.replaces, reason: values.replaceReason } : undefined
+			replaces: values.replaces ? { id: values.replaces, reason: values.replaceReason } : undefined,
+			...forIds(values.for)
 		};
 
 		const db = getDb();

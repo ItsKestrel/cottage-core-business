@@ -41,6 +41,7 @@
 	let committedPayee = $state(start?.payee ?? '');
 	let categoryId = $state(start?.categoryId ?? '');
 	let adjustment = $state(start?.adjustment ?? '');
+	let forId = $state(start?.for ?? '');
 	let lines = $state<Line[]>(startLines.map(fromDraft));
 	let itemized = $state(startLines.length > 0);
 	// Restored lines are keyed by their position in what was sent.
@@ -184,6 +185,32 @@
 		</datalist>
 	</label>
 	{#if form?.fields?.payee}<p role="alert">{form.fields.payee}</p>{/if}
+
+	{#if data.forOptions.events.length || data.forOptions.orders.length || forId}
+		<label>
+			For <small>(optional)</small>
+			<select name="for" bind:value={forId}>
+				<option value="">None</option>
+				{#if data.forOptions.events.length}
+					<optgroup label="Events">
+						{#each data.forOptions.events as o (o.value)}
+							<option value={o.value}>{o.label}</option>
+						{/each}
+					</optgroup>
+				{/if}
+				{#if data.forOptions.orders.length}
+					<optgroup label="Orders">
+						{#each data.forOptions.orders as o (o.value)}
+							<option value={o.value}>{o.label}</option>
+						{/each}
+					</optgroup>
+				{/if}
+			</select>
+		</label>
+		{#if form?.fields?.eventId ?? form?.fields?.orderId}
+			<p role="alert">{form?.fields?.eventId ?? form?.fields?.orderId}</p>
+		{/if}
+	{/if}
 
 	<details open={!!(start?.paymentMethod || start?.note)}>
 		<summary>More details</summary>

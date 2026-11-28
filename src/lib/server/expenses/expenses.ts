@@ -4,7 +4,9 @@ import {
 	expenseCategories,
 	expenseLines,
 	expenses,
+	events,
 	items,
+	orders,
 	packages,
 	payees,
 	products,
@@ -76,6 +78,9 @@ export type ExpenseInput = {
 	userId: string | null;
 	/** Correcting an earlier expense: it is voided with this reason in the same save. */
 	replaces?: { id: string; reason: string };
+	/** What it was spent for: an event or an order (at most one). */
+	eventId?: string | null;
+	orderId?: string | null;
 };
 
 export type ExpenseLineDetail = {
@@ -110,6 +115,8 @@ export type ExpenseDetail = {
 	receiptMime: string | null;
 	voided: boolean;
 	voidReason: string | null;
+	eventId: string | null;
+	orderId: string | null;
 	lines: ExpenseLineDetail[];
 };
 
@@ -376,7 +383,13 @@ function rekey<T>(field: string, fn: () => T): T {
 export function recordExpense(
 	db: AppDb,
 	input: ExpenseInput,
-	opts: { timeZone: string; now?: number; receiptsDir: string }
+	opts: {
+		timeZone: string;
+		now?: number;
+		receiptsDir: string;
+		/** Takes a date after today, such as a booth fee paid ahead of the event. */
+		allowFuture?: boolean;
+	}
 ): { id: string; cascade: CascadeResult } {
 	const now = opts.now ?? Date.now();
 	const errors: Record<string, string> = {};
@@ -385,7 +398,9 @@ export function recordExpense(
 	let occurredAt = now;
 	let spentOn = spentOnInput;
 	try {
-		occurredAt = parseOccurredAt(spentOnInput, opts.timeZone, now);
+		occurredAt = parseOccurredAt(spentOnInput, opts.timeZone, now, {
+			allowFuture: opts.allowFuture
+		});
 		if (spentOnInput === '') {
 			const d = businessDate(new Date(now), opts.timeZone);
 			spentOn = `${d.year}-${pad(d.month)}-${pad(d.day)}`;
@@ -400,6 +415,14 @@ export function recordExpense(
 
 	const payeeName = clean(input.payee) ?? '';
 	if (payeeName.length < 1 || payeeName.length > 60) errors.payee = 'Enter who was paid';
+
+	const eventId = input.eventId || null;
+	const orderId = input.orderId || null;
+	if (eventId && !db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
+		errors.eventId = 'Event not found';
+	if (orderId && !db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+		errors.orderId = 'Order not found';
+	if (eventId && orderId) errors.eventId = 'Choose an event or an order, not both';
 
 	const adjustmentCents = input.adjustmentCents ?? 0;
 	if (!isInt(adjustmentCents)) errors.adjustment = 'Enter an amount like 4.99';
@@ -559,6 +582,8 @@ export function recordExpense(
 				payeeId: payee.id,
 				paymentMethod: clean(input.paymentMethod),
 				note: input.note?.trim() || null,
+				eventId,
+				orderId,
 				createdAt,
 				createdBy: input.userId
 			})
@@ -756,6 +781,8 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 		receiptMime: e.receiptMime,
 		voided: e.voidedAt !== null,
 		voidReason: e.voidReason,
+		eventId: e.eventId,
+		orderId: e.orderId,
 		lines
 	};
 }
