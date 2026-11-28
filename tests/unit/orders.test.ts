@@ -14,6 +14,7 @@ import {
 	getOrder,
 	listOrders,
 	orderTitle,
+	setStatusByHand,
 	updateOrder,
 	type OrderInput
 } from '../../src/lib/server/orders/orders';
@@ -277,5 +278,22 @@ describe('getOrder and listOrders', () => {
 		const all = listOrders(db, { today: '2026-11-27' });
 		expect(all.map((o) => o.id)).toEqual([c.id, b.id, a.id, e.id, d.id]);
 		expect(all[0]).toMatchObject({ balanceCents: 1028, overdue: false });
+	});
+});
+
+describe('setStatusByHand', () => {
+	it('sets an open status and marks it as set by hand', () => {
+		const o = createOrder(db, input(), null, NOW);
+		db.update(orders).set({ statusAuto: true }).where(eq(orders.id, o.id)).run();
+		const r = setStatusByHand(db, o.id, 'ready');
+		expect(r).toMatchObject({ status: 'ready', statusAuto: false });
+	});
+
+	it('leaves Picked up and Cancelled to their own actions', () => {
+		const o = createOrder(db, input(), null, NOW);
+		expect(() => setStatusByHand(db, o.id, 'picked_up' as never)).toThrow(ValidationError);
+		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
+		expect(() => setStatusByHand(db, o.id, 'new')).toThrow(ValidationError);
+		expect(() => setStatusByHand(db, 'nope', 'new')).toThrow(ValidationError);
 	});
 });

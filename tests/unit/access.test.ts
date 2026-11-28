@@ -58,6 +58,14 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/sessions', 'GET', true, helper, false, forbidden],
 	['/sales', 'GET', true, helper, false, forbidden],
 	['/sales/abc', 'POST', true, helper, false, forbidden],
+	// helpers never see orders or the calendar
+	['/orders', 'GET', true, helper, false, forbidden],
+	['/orders/new', 'GET', true, helper, false, forbidden],
+	['/orders/new', 'POST', true, helper, false, forbidden],
+	['/orders/x', 'GET', true, helper, false, forbidden],
+	['/orders/x', 'POST', true, helper, false, forbidden],
+	['/orders/customers', 'GET', true, helper, false, forbidden],
+	['/calendar', 'GET', true, helper, false, forbidden],
 	// keepalive
 	['/keepalive', 'POST', true, owner, false, allow],
 	['/keepalive', 'POST', true, helper, false, allow],

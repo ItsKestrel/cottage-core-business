@@ -12,7 +12,7 @@
 	<a class="btn alt" href="/expenses/new">Add expense</a>
 	<a class="btn alt" href="/make">Make</a>
 	<a class="btn alt" href="/package">Package</a>
-	<a class="btn alt" href="/orders-new">New order</a>
+	<a class="btn alt" href="/orders/new">New order</a>
 </div>
 
 <h1>{data.monthLabel}</h1>

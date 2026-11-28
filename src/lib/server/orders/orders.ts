@@ -416,3 +416,22 @@ export function listOrders(
 
 export const orderTitle = (o: { number: number; customerName: string }) =>
 	`#${o.number} ${o.customerName}`;
+
+/** The statuses the owner can set by tapping a chip; Picked up and Cancelled have their own steps. */
+export const HAND_STATUSES = ['new', 'confirmed', 'prepping', 'ready'] as const;
+export type HandStatus = (typeof HAND_STATUSES)[number];
+
+/** Sets an open order's status by hand, so automatic moves leave it alone (`statusAuto` false). */
+export function setStatusByHand(db: AppDb, id: string, status: HandStatus): OrderRow {
+	if (!(HAND_STATUSES as readonly string[]).includes(status))
+		throw new ValidationError({ status: 'Choose New, Confirmed, Prepping or Ready' });
+	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
+	if (!cur) throw new ValidationError({ order: 'Order not found' });
+	if (!isOpen(cur.status)) throw new ValidationError({ status: 'Reopen the order to change it' });
+	return db
+		.update(orders)
+		.set({ status, statusAuto: false })
+		.where(eq(orders.id, id))
+		.returning()
+		.get();
+}

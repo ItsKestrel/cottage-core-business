@@ -394,3 +394,59 @@ test('phone layout: selling screen fits a phone with the cart as a bottom bar', 
 	);
 	expect(fitsSheet, 'discount sheet scrolls horizontally').toBe(true);
 });
+
+test('phone layout: the Items step and an order page fit 360px with 44px controls', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (what: string) => {
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${what} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main button, main input:not([type="hidden"]), main select, main textarea, main a'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		);
+		expect(small, `${what} controls under 44px`).toEqual([]);
+	};
+
+	// The order orders.spec.ts saved.
+	await page.goto('/orders');
+	await page.getByRole('link', { name: /#\d+ Jane Order/ }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Jane Order/);
+	await check('the Overview tab');
+
+	await page.goto('/orders/new');
+	await expect(page.locator('.order-steps[data-hydrated="true"]')).toBeAttached();
+	await page.getByLabel('Customer name').fill('Phone Person');
+	await page.getByRole('button', { name: /Next: Items/ }).click();
+	const tile = page.locator('.grid').getByRole('button', { name: /^Or cookie box,/ });
+	await tile.click();
+	await tile.click();
+	const panel = page.getByRole('region', { name: 'This order' });
+	const bar = panel.getByRole('button', { name: /^2 items/ });
+	await expect(bar).toContainText('$24.00');
+	// The order is a bar at the bottom, above the tabs, with its lines folded away.
+	await expect(panel.getByRole('button', { name: /^2 × Or cookie box/ })).toBeHidden();
+	const box = (await panel.boundingBox())!;
+	const tabs = (await page.getByRole('navigation', { name: 'Tabs' }).boundingBox())!;
+	expect(Math.round(box.y + box.height)).toBeLessThanOrEqual(Math.round(tabs.y) + 1);
+	await check('the Items step');
+	await bar.click();
+	await expect(panel.getByRole('button', { name: /^2 × Or cookie box/ })).toBeVisible();
+	await check('the Items step with its lines open');
+});

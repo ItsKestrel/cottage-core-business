@@ -6,8 +6,7 @@ const run = (section: string) =>
 
 describe('placeholder [section] load', () => {
 	it('returns the title for a known section', () => {
-		expect(run('orders')).toEqual({ title: 'Orders' });
-		expect(run('orders-new')).toEqual({ title: 'New order' });
+		expect(run('reports')).toEqual({ title: 'Reports' });
 	});
 	it('no longer treats built sections as placeholders', () => {
 		for (const built of [
@@ -17,7 +16,10 @@ describe('placeholder [section] load', () => {
 			'recipes',
 			'prep',
 			'batches',
-			'batches-new'
+			'batches-new',
+			'orders',
+			'orders-new',
+			'calendar'
 		]) {
 			try {
 				run(built);

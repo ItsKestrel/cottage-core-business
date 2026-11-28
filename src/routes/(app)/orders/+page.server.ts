@@ -1,0 +1,27 @@
+import { getDb } from '../../../lib/server/db';
+import { listOrders, orderTitle } from '../../../lib/server/orders/orders';
+import { getSettings } from '../../../lib/server/settings';
+import { todayYmd } from '../../../lib/dates';
+import { formatMoney } from '../../../lib/money';
+import { STATUS_TEXT, dueText } from '../../../lib/order-text';
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = ({ url }) => {
+	const db = getDb();
+	const s = getSettings(db);
+	const today = todayYmd(s?.timezone ?? 'UTC');
+	const show = url.searchParams.get('show') === 'all' ? 'all' : 'open';
+	const money = (c: number) => formatMoney(c, s?.currency ?? 'USD', 'en-US');
+	return {
+		show,
+		orders: listOrders(db, { status: show, today }).map((o) => ({
+			id: o.id,
+			title: orderTitle(o),
+			dueText: dueText(o),
+			status: o.status,
+			statusText: STATUS_TEXT[o.status],
+			balanceText: o.status === 'cancelled' ? null : `${money(o.balanceCents)} due`,
+			overdue: o.overdue
+		}))
+	};
+};
