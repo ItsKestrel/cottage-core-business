@@ -1,0 +1,135 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct } from '../../src/lib/server/products/products';
+import { addStockByHand } from '../../src/lib/server/products/stock';
+import { recordSale } from '../../src/lib/server/selling/sales';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
+import { recordExpense } from '../../src/lib/server/expenses/expenses';
+import { todayYmd } from '../../src/lib/dates';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { load } from '../../src/routes/(app)/reports/+page.server';
+
+type Data = {
+	period: { kind: string; from: string; to: string };
+	grossProfitText: string;
+	marginText: string | null;
+	changeText: string | null;
+	salesText: string;
+	channelText: string | null;
+	cogsText: string;
+	costsMissing: boolean;
+	bars: { key: string; costCents: number; profitCents: number; href: string; readout: string }[];
+	dayRows: unknown[];
+	cash: { categories: { href: string }[] };
+};
+
+const run = async (query = '') =>
+	(await (load as unknown as (e: { url: URL }) => unknown)({
+		url: new URL(`http://localhost/reports${query}`)
+	})) as Data;
+
+let dir: string;
+let card: string;
+let cookie: string;
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	dir = mkdtempSync(join(tmpdir(), 'reports-page-'));
+	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	cookie = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true }).id;
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const sellCookies = (qty: number) =>
+	recordSale(db, {
+		id: crypto.randomUUID(),
+		occurredAt: Date.now(),
+		eventId: null,
+		paymentTypeId: card,
+		saleDiscount: null,
+		lines: [{ kind: 'product', productId: cookie, qty, discount: null }],
+		userId: null
+	});
+
+it('defaults to this week', async () => {
+	const data = await run();
+	expect(data.period.kind).toBe('week');
+	expect(data.bars).toHaveLength(7);
+});
+
+it('an empty period renders zeros', async () => {
+	const data = await run();
+	expect(data.grossProfitText).toBe('$0.00');
+	expect(data.marginText).toBeNull();
+	expect(data.bars.every((b) => b.costCents === 0)).toBe(true);
+});
+
+it('fills tiles from one sale', async () => {
+	addStockByHand(db, {
+		productId: cookie,
+		qty: 10,
+		unitCostCents: 150,
+		frozen: false,
+		occurredAt: 1,
+		userId: null
+	});
+	sellCookies(4);
+	const data = await run();
+	expect(data).toMatchObject({
+		grossProfitText: '$6.00',
+		marginText: '50% margin',
+		cogsText: '$6.00',
+		salesText: '$12.00',
+		channelText: 'other $12.00',
+		costsMissing: false
+	});
+	const today = data.bars.find((b) => b.key === todayYmd('UTC'))!;
+	expect(today).toMatchObject({
+		costCents: 600,
+		profitCents: 600,
+		href: `/reports?p=day&d=${todayYmd('UTC')}`
+	});
+	expect(today.readout).toMatch(/: sales \$12\.00 · cost \$6\.00 · gross profit \$6\.00$/);
+	expect(data.changeText).toBe('▲ $6.00 vs last week');
+});
+
+it('a day period has rows, not bars', async () => {
+	sellCookies(1);
+	const data = await run(`?p=day&d=${todayYmd('UTC')}`);
+	expect(data.bars).toEqual([]);
+	expect(data.dayRows).toHaveLength(1);
+});
+
+it('category links carry the period', async () => {
+	const ingredients = listExpenseCategories(db).find((c) => c.name === 'Ingredients')!.id;
+	recordExpense(
+		db,
+		{
+			spentOn: todayYmd('UTC'),
+			amountCents: 1000,
+			categoryId: ingredients,
+			payee: 'Costco',
+			lines: [],
+			userId: null
+		},
+		{ timeZone: 'UTC', now: Date.now(), receiptsDir: dir }
+	);
+	const data = await run();
+	expect(data.cash.categories[0].href).toMatch(/^\/reports\/expenses\?cat=.+&p=week&d=/);
+});
+
+it('costsMissing is true when a sale has no cost', async () => {
+	sellCookies(1);
+	expect((await run()).costsMissing).toBe(true);
+});
