@@ -9,10 +9,18 @@ import {
 } from '../../src/lib/server/inventory/items';
 import { itemView } from '../../src/lib/server/inventory/present';
 import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
-import { lowStock, shoppingList } from '../../src/lib/server/inventory/shopping';
+import {
+	lowStock,
+	orderShortfalls,
+	shoppingList,
+	suggestPackage
+} from '../../src/lib/server/inventory/shopping';
 import { toBase } from '../../src/lib/units';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { recipeDraft, stageDraft } from './recipe-fixtures';
+import { createProduct } from '../../src/lib/server/products/products';
+import { saveProductLines } from '../../src/lib/server/products/contents';
+import { createOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const LB = 453.59237;
 let db: AppDb;
@@ -120,4 +128,77 @@ it('a make line links the recipe that stores the item', () => {
 	});
 	expect(getItem(db, item.id)!.producingStageId).toBe(getRecipe(db, id)!.stages[0].id);
 	expect(lowStock(db)).toMatchObject([{ item: { id: item.id }, action: 'make', recipeId: id }]);
+});
+
+describe('orderShortfalls', () => {
+	function setup() {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		});
+		recordOpening(db, {
+			itemId: flour.id,
+			qtyBase: 500,
+			unitCostCents: 1,
+			occurredAt: 1,
+			userId: null
+		});
+		addPackage(db, flour.id, { size: 500, unit: 'g' });
+		const r = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Sugar cookies',
+				yieldCount: '30',
+				stages: [stageDraft({ unit: 'count', countLabel: 'cookie' })],
+				lines: [ingDraft(flour.id, { amount: '600' })]
+			})
+		);
+		const made = getRecipe(db, r)!.stages.find((s) => s.outputItem)!.outputItem!.id;
+		const p = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+		saveProductLines(db, p.id, [
+			{ key: 'k', kind: 'content', itemId: made, amount: '1', unit: 'each' }
+		]);
+		const order = (name: string) =>
+			createOrder(
+				db,
+				{
+					customer: { name },
+					dueDate: '2026-12-13',
+					fulfilment: 'pickup',
+					discount: null,
+					taxRateOverrideBps: null,
+					lines: [{ kind: 'product', productId: p.id, qty: 30, discount: null }],
+					status: 'confirmed'
+				},
+				null,
+				1
+			);
+		return { flour, order };
+	}
+
+	it('sums needs per item across confirmed orders and compares once with on hand', () => {
+		const { flour, order } = setup();
+		order('Jane Doe');
+		order('Sam Lee');
+		expect(orderShortfalls(db)).toEqual([
+			{
+				itemId: flour.id,
+				itemName: 'Flour',
+				shortBase: 700,
+				unitLabel: 'g',
+				orders: ['#1 Jane Doe', '#2 Sam Lee']
+			}
+		]);
+		expect(suggestPackage(db, flour.id, 700)).toEqual({ packageLabel: '500 g', count: 2 });
+	});
+
+	it('leaves out orders that are prepping or later', () => {
+		const { order } = setup();
+		const a = order('Jane Doe');
+		order('Sam Lee');
+		setStatusByHand(db, a.id, 'prepping');
+		expect(orderShortfalls(db)[0]).toMatchObject({ shortBase: 100, orders: ['#2 Sam Lee'] });
+	});
 });

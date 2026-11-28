@@ -13,6 +13,8 @@ import { saveProductLines } from '../../src/lib/server/products/contents';
 import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
 import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
+import { createOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
+import { createEvent } from '../../src/lib/server/events/events';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
@@ -405,5 +407,104 @@ it("this month's sales exclude tax and voided sales", async () => {
 		salesCents: 1000,
 		salesText: '$10.00',
 		netCents: 1000
+	});
+});
+
+describe('orders due and upcoming events', () => {
+	const mk = (name: string, dueDate: string, dueTime: string | null = null) =>
+		createOrder(
+			db,
+			{
+				customer: { name },
+				dueDate,
+				dueTime,
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [
+					{
+						kind: 'custom',
+						description: 'Cake',
+						qty: 1,
+						priceCents: 2500,
+						recipeId: null,
+						taxable: false,
+						discount: null
+					}
+				]
+			},
+			null,
+			1
+		);
+
+	it('lists open orders soonest first, capped at 5, with the balance', async () => {
+		for (let i = 0; i < 6; i++) mk(`C${i}`, `2099-01-0${6 - i}`);
+		const done = mk('Done', '2099-01-01');
+		setStatusByHand(db, done.id, 'ready');
+		const data = (await run()) as {
+			ordersDue: { title: string; balanceText: string; href: string; dueText: string }[];
+			ordersDueMore: number;
+		};
+		expect(data.ordersDue.map((o) => o.title)).toEqual([
+			'#6 C5',
+			'#7 Done',
+			'#5 C4',
+			'#4 C3',
+			'#3 C2'
+		]);
+		expect(data.ordersDueMore).toBe(2);
+		expect(data.ordersDue[2]).toMatchObject({ balanceText: '$25.00 due' });
+	});
+
+	it('lists the next 2 events, none in the past', async () => {
+		createEvent(db, { name: 'Old', date: '2000-01-01' });
+		createEvent(db, { name: 'B', date: '2099-02-01' });
+		createEvent(db, { name: 'A', date: '2099-01-01' });
+		createEvent(db, { name: 'C', date: '2099-03-01' });
+		const data = (await run()) as { upcoming: { name: string; dateText: string }[] };
+		expect(data.upcoming.map((e) => e.name)).toEqual(['A', 'B']);
+		expect(data.upcoming[0].dateText).toBe('Thu Jan 1');
+	});
+
+	it('shows items short for confirmed orders in Running low', async () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		});
+		const r = saveRecipe(
+			db,
+			recipeDraft({
+				yieldCount: '30',
+				stages: [stageDraft({ unit: 'count', countLabel: 'cookie' })],
+				lines: [ingDraft(flour.id, { amount: '600' })]
+			})
+		);
+		const made = getRecipe(db, r)!.stages.find((s) => s.outputItem)!.outputItem!.id;
+		const p = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+		saveProductLines(db, p.id, [
+			{ key: 'k', kind: 'content', itemId: made, amount: '1', unit: 'each' }
+		]);
+		createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2099-01-01',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: p.id, qty: 30, discount: null }],
+				status: 'confirmed'
+			},
+			null,
+			1
+		);
+		const data = (await run()) as {
+			runningLow: { name: string; forOrders?: string; href: string }[];
+			runningLowCount: number;
+		};
+		expect(data.runningLowCount).toBe(1);
+		expect(data.runningLow[0]).toMatchObject({ name: 'Flour', href: '/inventory/shopping' });
 	});
 });

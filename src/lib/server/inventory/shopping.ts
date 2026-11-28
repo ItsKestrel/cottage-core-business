@@ -1,6 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { recipeStages } from '../db/schema';
+import { orders, recipeStages } from '../db/schema';
+import { orderNeeds } from '../orders/needs';
+import { orderTitle } from '../orders/orders';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
 
 export type ShoppingLine = {
@@ -21,6 +23,27 @@ const KIND_ORDER: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 // Guards against float noise (e.g. 10 / 5 = 2.0000000001) inflating the count.
 const EPS = 1e-9;
 
+/** The package (and how many) that covers `neededBase` with the least left over, or null with no packages. */
+export function suggestPackage(
+	db: AppDb,
+	itemId: string,
+	neededBase: number
+): ShoppingLine['suggestion'] {
+	let best: { label: string; count: number; total: number } | null = null;
+	for (const p of listPackages(db, itemId)) {
+		if (!(p.sizeBase > 0)) continue;
+		const count = Math.max(1, Math.ceil(neededBase / p.sizeBase - EPS));
+		const total = count * p.sizeBase;
+		if (
+			!best ||
+			total < best.total - EPS ||
+			(Math.abs(total - best.total) <= EPS && count < best.count)
+		)
+			best = { label: p.label, count, total };
+	}
+	return best ? { packageLabel: best.label, count: best.count } : null;
+}
+
 /** Every item below its minimum: bought items to buy, made items to make. */
 export function lowStock(db: AppDb): LowLine[] {
 	const lines: LowLine[] = [];
@@ -38,24 +61,13 @@ export function lowStock(db: AppDb): LowLine[] {
 			lines.push({ item, neededBase, action: 'make', recipeId, suggestion: null });
 			continue;
 		}
-		let best: { label: string; count: number; total: number } | null = null;
-		for (const p of listPackages(db, item.id)) {
-			if (!(p.sizeBase > 0)) continue;
-			const count = Math.max(1, Math.ceil(neededBase / p.sizeBase - EPS));
-			const total = count * p.sizeBase;
-			if (
-				!best ||
-				total < best.total - EPS ||
-				(Math.abs(total - best.total) <= EPS && count < best.count)
-			)
-				best = { label: p.label, count, total };
-		}
+		const suggestion = suggestPackage(db, item.id, neededBase);
 		lines.push({
 			item,
 			neededBase,
 			action: 'buy',
 			recipeId: null,
-			suggestion: best ? { packageLabel: best.label, count: best.count } : null
+			suggestion
 		});
 	}
 	// listItems is already sorted by name, and Array.sort is stable.
@@ -66,4 +78,54 @@ export function shoppingList(db: AppDb): ShoppingLine[] {
 	return lowStock(db)
 		.filter((l) => l.action === 'buy')
 		.map(({ item, neededBase, suggestion }) => ({ item, neededBase, suggestion }));
+}
+
+export type OrderShortfall = {
+	itemId: string;
+	itemName: string;
+	shortBase: number;
+	unitLabel: string;
+	/** Titles of the confirmed orders that need it, e.g. "#12 Jane Doe". */
+	orders: string[];
+};
+
+/**
+ * Ingredients short for orders that are exactly `confirmed` (Prepping and later are already being
+ * made). Each item's need is summed across those orders and compared once with what is on hand.
+ */
+export function orderShortfalls(db: AppDb): OrderShortfall[] {
+	const byItem = new Map<
+		string,
+		{ itemName: string; unitLabel: string; needed: number; onHand: number; orders: string[] }
+	>();
+	const confirmed = db
+		.select()
+		.from(orders)
+		.where(eq(orders.status, 'confirmed'))
+		.orderBy(asc(orders.number))
+		.all();
+	for (const o of confirmed) {
+		for (const n of orderNeeds(db, o.id).ingredients) {
+			const e = byItem.get(n.itemId) ?? {
+				itemName: n.itemName,
+				unitLabel: n.unitLabel,
+				needed: 0,
+				onHand: n.onHandBase,
+				orders: []
+			};
+			e.needed += n.neededBase;
+			e.orders.push(orderTitle(o));
+			byItem.set(n.itemId, e);
+		}
+	}
+	return [...byItem]
+		.map(([itemId, e]) => ({
+			itemId,
+			itemName: e.itemName,
+			shortBase: e.needed - e.onHand,
+			unitLabel: e.unitLabel,
+			orders: e.orders
+		}))
+		.filter((e) => e.shortBase > EPS)
+		.sort((a, b) => a.itemName.localeCompare(b.itemName));
 }

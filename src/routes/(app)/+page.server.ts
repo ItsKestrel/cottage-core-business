@@ -3,13 +3,17 @@ import { isNotNull } from 'drizzle-orm';
 import { products, recipes } from '../../lib/server/db/schema';
 import { producingStage } from '../../lib/server/recipes/links';
 import { getSettings } from '../../lib/server/settings';
-import { businessDate, monthLabel } from '../../lib/dates';
+import { businessDate, monthLabel, todayYmd } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { expenseTotals } from '../../lib/server/expenses/expenses';
 import { monthSalesCents } from '../../lib/server/selling/sales';
-import { listItems } from '../../lib/server/inventory/items';
+import { listItems, type Item } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
-import { lowStock } from '../../lib/server/inventory/shopping';
+import { lowStock, orderShortfalls } from '../../lib/server/inventory/shopping';
+import { listEvents } from '../../lib/server/events/events';
+import { listOrders, orderTitle } from '../../lib/server/orders/orders';
+import { STATUS_TEXT, dayText, timeText } from '../../lib/order-text';
+import { UNITS, formatQty, fromBase } from '../../lib/units';
 import { openLots, type LotLocation } from '../../lib/server/kitchen/lots';
 import { finishedItemIds, packOptions } from '../../lib/server/products/packing';
 import { listProducts } from '../../lib/server/products/products';
@@ -24,6 +28,9 @@ const PLACE: Record<LotLocation, string> = {
 	freezer: 'Freezer'
 };
 const LIST_MAX = 5;
+const EVENTS_MAX = 2;
+/** "Sat Dec 13": the short date without the comma. */
+const shortDay = (ymd: string) => dayText(ymd).replace(',', '');
 
 /**
  * Open lots of made items not at a recipe's Finished stage, one row per producing recipe: the recipe with the
@@ -75,11 +82,56 @@ export const load: PageServerLoad = () => {
 	// finished is in progress, even a dough a product packs: usable either way.
 	const ready = packOptions(db).ready;
 	const progress = inProgressRows(db, new Set(finishedItemIds(db)));
-	// Make lines first, so the cap never hides something only you can make.
-	const lowShown = [
-		...low.filter((l) => l.action === 'make'),
-		...low.filter((l) => l.action === 'buy')
-	].slice(0, LIST_MAX);
+	// Make lines first (only you can make them), then items short for confirmed orders (they have a
+	// date), then the rest to buy. An item both below its minimum and short for an order shows once,
+	// as the order line.
+	const shortForOrders = orderShortfalls(db);
+	const orderItemIds = new Set(shortForOrders.map((o) => o.itemId));
+	const items = new Map(listItems(db).map((i) => [i.id, i]));
+	type Row = {
+		item: Item;
+		action: 'buy' | 'make';
+		recipeId: string | null;
+		shortText: string | null;
+	};
+	const lowRows: Row[] = [
+		...low
+			.filter((l) => l.action === 'make')
+			.map((l) => ({ item: l.item, action: l.action, recipeId: l.recipeId, shortText: null })),
+		...shortForOrders.flatMap((o): Row[] => {
+			const item = items.get(o.itemId);
+			if (!item) return [];
+			const amount = `${formatQty(fromBase(o.shortBase, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`;
+			return [
+				{
+					item,
+					action: 'buy',
+					recipeId: null,
+					shortText: `short ${amount} for ${o.orders.join(', ')}`
+				}
+			];
+		}),
+		...low
+			.filter((l) => l.action === 'buy' && !orderItemIds.has(l.item.id))
+			.map((l) => ({ item: l.item, action: l.action, recipeId: null, shortText: null }))
+	];
+	const lowShown = lowRows.slice(0, LIST_MAX);
+	const runningLowCount = lowRows.length;
+	const todayDate = todayYmd(timezone);
+	const open = listOrders(db, { status: 'open', today: todayDate });
+	const ordersDue = open.slice(0, LIST_MAX).map((o) => ({
+		id: o.id,
+		title: orderTitle(o),
+		dueText: [shortDay(o.dueDate), o.dueTime ? timeText(o.dueTime) : null]
+			.filter(Boolean)
+			.join(' '),
+		statusText: STATUS_TEXT[o.status],
+		balanceText: `${formatMoney(o.balanceCents, currency, LOCALE)} due`,
+		overdue: o.overdue
+	}));
+	const upcoming = listEvents(db)
+		.upcoming.slice(0, EVENTS_MAX)
+		.map((e) => ({ id: e.id, name: e.name, dateText: shortDay(e.date) }));
 	const netCents = salesCents - expensesCents;
 	const stock = stockByProduct(db);
 	const flagged = new Set(
@@ -107,22 +159,27 @@ export const load: PageServerLoad = () => {
 			itemId: r.itemId,
 			text: `${r.itemName} - ${r.amountText}`
 		})),
-		runningLowCount: low.length,
-		runningLowMore: low.length - lowShown.length,
+		runningLowCount,
+		runningLowMore: runningLowCount - lowShown.length,
+		ordersDue,
+		ordersDueMore: Math.max(0, open.length - LIST_MAX),
+		upcoming,
 		runningLow: lowShown.map((l) => {
 			const v = itemView(l.item, currency);
+			const href =
+				l.action === 'make'
+					? l.recipeId
+						? `/make/${l.recipeId}`
+						: '/make'
+					: '/inventory/shopping';
 			return {
 				id: v.id,
 				name: v.name,
 				onHandText: v.onHandText,
 				minimumText: v.minimumText,
 				action: l.action,
-				href:
-					l.action === 'make'
-						? l.recipeId
-							? `/make/${l.recipeId}`
-							: '/make'
-						: '/inventory/shopping'
+				shortText: l.shortText,
+				href
 			};
 		}),
 		monthLabel: monthLabel(new Date(), timezone, LOCALE),

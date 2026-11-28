@@ -45,7 +45,21 @@
 <div class="grid">
 	<section class="box">
 		<h2>Orders due</h2>
-		<p class="dim">No orders due</p>
+		{#if data.ordersDue.length > 0}
+			<ul class="low">
+				{#each data.ordersDue as o (o.id)}
+					<li>
+						<a class="textlink" href="/orders/{o.id}">{o.title}</a> · {o.dueText} · {o.statusText} · {o.balanceText}
+						{#if o.overdue}<span class="tag warn">Overdue</span>{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if data.ordersDueMore > 0}
+				<a class="more" href="/orders">+{data.ordersDueMore} more</a>
+			{/if}
+		{:else}
+			<p class="dim">No orders due</p>
+		{/if}
 	</section>
 	<section class="box" aria-labelledby="progress-h">
 		<h2 id="progress-h">In progress</h2>
@@ -80,7 +94,8 @@
 			<ul class="low">
 				{#each data.runningLow as l (l.id)}
 					<li>
-						<a class="textlink" href={l.href}>{l.name}</a>: {l.onHandText} (min {l.minimumText})
+						<a class="textlink" href={l.href}>{l.name}</a>: {#if l.shortText}{l.shortText}{:else}{l.onHandText}
+							(min {l.minimumText}){/if}
 						{#if l.action === 'make'}<span class="tag">Make</span>{/if}
 					</li>
 				{/each}
@@ -110,7 +125,15 @@
 	</section>
 	<section class="box">
 		<h2>Upcoming</h2>
-		<p class="dim">No upcoming events</p>
+		{#if data.upcoming.length > 0}
+			<ul class="low">
+				{#each data.upcoming as e (e.id)}
+					<li><a class="textlink" href="/events/{e.id}">{e.name}</a> · {e.dateText}</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="dim">No upcoming events</p>
+		{/if}
 	</section>
 </div>
 

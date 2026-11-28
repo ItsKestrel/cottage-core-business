@@ -1,7 +1,11 @@
 import { getDb } from '../../../../lib/server/db';
-import { shoppingList } from '../../../../lib/server/inventory/shopping';
+import {
+	orderShortfalls,
+	shoppingList,
+	suggestPackage
+} from '../../../../lib/server/inventory/shopping';
 import { UNITS, fromBase, formatQty } from '../../../../lib/units';
-import type { ItemKind } from '../../../../lib/server/inventory/items';
+import { getItem, type ItemKind } from '../../../../lib/server/inventory/items';
 import type { PageServerLoad } from './$types';
 
 const GROUPS: { kind: ItemKind; title: string }[] = [
@@ -11,7 +15,8 @@ const GROUPS: { kind: ItemKind; title: string }[] = [
 ];
 
 export const load: PageServerLoad = () => {
-	const lines = shoppingList(getDb());
+	const db = getDb();
+	const lines = shoppingList(db);
 	const groups = GROUPS.map((g) => ({
 		title: g.title,
 		lines: lines
@@ -28,5 +33,19 @@ export const load: PageServerLoad = () => {
 				};
 			})
 	})).filter((g) => g.lines.length > 0);
-	return { groups };
+	const forOrders = orderShortfalls(db).map((o) => {
+		const item = getItem(db, o.itemId);
+		const sug = suggestPackage(db, o.itemId, o.shortBase);
+		const short = item
+			? `${formatQty(fromBase(o.shortBase, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`
+			: `${formatQty(o.shortBase)} ${o.unitLabel}`;
+		return {
+			id: o.itemId,
+			name: o.itemName,
+			needText: `Short ${short}`,
+			forText: `for ${o.orders.join(', ')}`,
+			suggestionText: sug ? `Buy ${sug.count} × ${sug.packageLabel}` : null
+		};
+	});
+	return { groups, forOrders };
 };

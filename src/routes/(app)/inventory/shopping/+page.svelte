@@ -10,13 +10,13 @@
 	<h1>Shopping list</h1>
 	<div class="actions no-print">
 		<a class="btn" href="/inventory">Back to inventory</a>
-		{#if data.groups.length}
+		{#if data.groups.length || data.forOrders.length}
 			<button type="button" onclick={() => window.print()}>Print</button>
 		{/if}
 	</div>
 </div>
 
-{#if data.groups.length === 0}
+{#if data.groups.length === 0 && data.forOrders.length === 0}
 	<p class="dim">Nothing to buy. Everything is at or above its minimum.</p>
 {:else}
 	{#each data.groups as group (group.title)}
@@ -38,6 +38,26 @@
 			</ul>
 		</section>
 	{/each}
+	{#if data.forOrders.length}
+		<section>
+			<h2>For confirmed orders</h2>
+			<ul>
+				{#each data.forOrders as line (line.id)}
+					<li>
+						<label>
+							<input type="checkbox" />
+							<span class="text">
+								<a class="name textlink" href="/inventory/{line.id}">{line.name}</a>
+								<span class="need">{line.needText}</span>
+								<span class="need">{line.forText}</span>
+								{#if line.suggestionText}<span class="buy">{line.suggestionText}</span>{/if}
+							</span>
+						</label>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 {/if}
 
 <style>
