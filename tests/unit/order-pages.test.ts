@@ -2,6 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createProduct, updateProduct } from '../../src/lib/server/products/products';
 import { createOrder, getOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
+import { pickUpOrder } from '../../src/lib/server/orders/pickup';
 import { findOrCreateCustomer } from '../../src/lib/server/orders/customers';
 import { updateSettings } from '../../src/lib/server/settings';
 import { balanceText, daysAway, dueText, ordinal, timeText } from '../../src/lib/order-text';
@@ -460,6 +461,9 @@ describe('order page actions', () => {
 			order: { status: 'ready' },
 			kitchen: { allSetAside: true }
 		});
+		// Picked up: the stock warning no longer applies.
+		pickUpOrder(db, o.id, null, NOW);
+		expect((await data()).order.lines[0]).toMatchObject({ setAsideQty: 4, warnText: null });
 	});
 
 	it('suggests past customers as JSON', async () => {

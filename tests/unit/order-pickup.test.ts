@@ -244,6 +244,18 @@ describe('set-aside custom lines', () => {
 		expect(linesOf(o)[0].unitCostCents).toBeNull();
 	});
 
+	it('uses the own lot first, then the untagged lot for the rest of the set-aside part', () => {
+		const untagged = spare(5);
+		const o = order([customLine(3)]);
+		const own = make(o, 3, 1);
+		setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		pickUpOrder(db, o, null, NOW);
+		expect(lotRow(own).remainingBase).toBeCloseTo(0, 9);
+		expect(lotRow(untagged).remainingBase).toBeCloseTo(3, 9);
+		expect(linesOf(o)[0].unitCostCents).not.toBeNull();
+		expect(orderRow(o).costIncomplete).toBe(false);
+	});
+
 	it('undo pickup restores the untagged lot', () => {
 		const lot = spare(2);
 		const o = order([customLine(2)]);

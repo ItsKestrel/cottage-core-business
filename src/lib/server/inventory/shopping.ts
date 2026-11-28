@@ -1,6 +1,6 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { orders, recipeStages } from '../db/schema';
+import { makeSessions, orders, recipeStages } from '../db/schema';
 import { orderNeeds } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
@@ -90,8 +90,10 @@ export type OrderShortfall = {
 };
 
 /**
- * Ingredients short for orders that are exactly `confirmed` (Prepping and later are already being
- * made). Each item's need is summed across those orders and compared once with what is on hand.
+ * Ingredients short for orders not yet being made: Confirmed, or Prepping with no make session
+ * saved for it (setting something aside also moves an order to Prepping, but what is left to make
+ * still needs buying). Each item's need is summed across those orders and compared once with what
+ * is on hand.
  */
 export function orderShortfalls(db: AppDb): OrderShortfall[] {
 	const byItem = new Map<
@@ -101,9 +103,24 @@ export function orderShortfalls(db: AppDb): OrderShortfall[] {
 	const confirmed = db
 		.select()
 		.from(orders)
-		.where(eq(orders.status, 'confirmed'))
+		.where(inArray(orders.status, ['confirmed', 'prepping']))
 		.orderBy(asc(orders.number))
-		.all();
+		.all()
+		.filter(
+			(o) =>
+				o.status === 'confirmed' ||
+				!db
+					.select({ id: makeSessions.id })
+					.from(makeSessions)
+					.where(
+						and(
+							eq(makeSessions.orderId, o.id),
+							isNull(makeSessions.parentSessionId),
+							isNull(makeSessions.voidedAt)
+						)
+					)
+					.get()
+		);
 	for (const o of confirmed) {
 		for (const n of orderNeeds(db, o.id).ingredients) {
 			const e = byItem.get(n.itemId) ?? {
@@ -155,7 +172,7 @@ export function shoppingWithOrders(db: AppDb): {
 		return {
 			...o,
 			buyBase: o.shortBase + (minimum ?? 0),
-			alsoMinimum: minimum !== null
+			alsoMinimum: minimum !== null && minimum > 0
 		};
 	});
 	const forIds = new Set(forOrders.map((o) => o.itemId));

@@ -20,7 +20,9 @@ import { toBase } from '../../src/lib/units';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
 import { saveProductLines } from '../../src/lib/server/products/contents';
-import { createOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
+import { createOrder, getOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
+import { setAside } from '../../src/lib/server/orders/set-aside';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const LB = 453.59237;
@@ -176,7 +178,7 @@ describe('orderShortfalls', () => {
 				null,
 				1
 			);
-		return { flour, order };
+		return { flour, order, recipeId: r };
 	}
 
 	it('sums needs per item across confirmed orders and compares once with on hand', () => {
@@ -246,11 +248,52 @@ describe('orderShortfalls', () => {
 		});
 	});
 
-	it('leaves out orders that are prepping or later', () => {
-		const { order } = setup();
+	it('does not add a 0 minimum to the buy line', () => {
+		const { flour, order } = setup();
+		order('Jane Doe');
+		updateItem(db, flour.id, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			minimum: 0
+		});
+		expect(shoppingWithOrders(db).forOrders[0]).toMatchObject({ buyBase: 100, alsoMinimum: false });
+	});
+
+	it('leaves out prepping orders that have a make session', () => {
+		const { order, recipeId } = setup();
 		const a = order('Jane Doe');
 		order('Sam Lee');
 		setStatusByHand(db, a.id, 'prepping');
-		expect(orderShortfalls(db)[0]).toMatchObject({ shortBase: 100, orders: ['#2 Sam Lee'] });
+		saveSession(db, {
+			recipeId,
+			from: { kind: 'scratch', batches: 1 },
+			stopStageId: getRecipe(db, recipeId)!.stages[0].id,
+			count: 30,
+			location: 'pantry',
+			links: {},
+			occurredAt: 2,
+			userId: null,
+			orderId: a.id
+		} as SaveInput);
+		expect(orderShortfalls(db).flatMap((s) => s.orders)).toEqual(['#2 Sam Lee']);
+	});
+
+	it('keeps the shortfall for what is left to make once part of a line is set aside', () => {
+		const { flour, order } = setup();
+		const a = order('Jane Doe');
+		const lineId = getOrder(db, a.id, '2026-12-01')!.lines[0].id;
+		setAside(db, a.id, lineId, 10, 2);
+		expect(getOrder(db, a.id, '2026-12-01')!.status).toBe('prepping');
+		// Nothing is in stock to cover the held cookies, so all 600 g are still needed: short 300 g.
+		recordCount(db, {
+			occurredAt: 3,
+			userId: null,
+			counts: [{ itemId: flour.id, actualBase: 300, reason: 'count' }]
+		});
+		expect(orderShortfalls(db)).toEqual([
+			expect.objectContaining({ itemId: flour.id, shortBase: 300, orders: ['#1 Jane Doe'] })
+		]);
 	});
 });

@@ -200,7 +200,9 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 					packUpTo: st.packUpTo,
 					// Warn, don't block: more than the free stock can be set aside.
 					warnText:
-						st.free !== null && l.setAsideQty > st.free ? `Only ${st.free} free in stock` : null,
+						!closed && st.free !== null && l.setAsideQty > st.free
+							? `Only ${st.free} free in stock`
+							: null,
 					packHref:
 						!closed && l.productId && st.packUpTo > 0 && l.setAsideQty < l.qty
 							? `/package/${l.productId}?order=${o.id}&line=${l.id}`

@@ -102,7 +102,11 @@ export function heldFinishedByRecipe(db: AppDb, opts: { exceptOrderId?: string }
 }
 
 export type LineStock = {
-	/** Free count for the warning: product fresh+frozen − held by other open orders, or finished items − other orders' custom holds; null for a custom line without a recipe. */
+	/**
+	 * Free count for the warning: product fresh+frozen, or finished items, less what other open
+	 * orders hold and what this order's other lines of the same product or recipe hold; null for a
+	 * custom line without a recipe.
+	 */
 	free: number | null;
 	/** "In stock: 5 · 1 frozen · 2 held for other orders" (product) or "30 cookies finished, not packaged" (custom with recipe); null otherwise. */
 	stockText: string | null;

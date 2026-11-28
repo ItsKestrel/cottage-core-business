@@ -46,9 +46,16 @@
 		(what: string): SubmitFunction =>
 		() => {
 			posting = what;
-			return async ({ update }) => {
+			return async ({ update, result, formElement }) => {
 				try {
 					await update({ reset: false });
+					// A refused change leaves the Set aside box as the server has it.
+					if (result.type === 'failure') {
+						const box = formElement.querySelector<HTMLInputElement>('input[type="checkbox"]');
+						if (box)
+							box.checked =
+								formElement.querySelector<HTMLInputElement>('[name="qty"]')?.value === '0';
+					}
 				} finally {
 					posting = null;
 				}

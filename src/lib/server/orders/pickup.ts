@@ -152,8 +152,9 @@ function takeLots(
 
 /**
  * Marks an order picked up (or delivered: the same status). Product lines take stock at the
- * product's average now; custom lines with a recipe use this order's finished lots; custom lines
- * without one cost nothing. The order's cost is incomplete when any line has no unit cost.
+ * product's average now; custom lines with a recipe use this order's finished lots, and a
+ * set-aside custom line may also use finished lots not made for an open order; custom lines
+ * without a recipe cost nothing. The order's cost is incomplete when any line has no unit cost.
  */
 export function pickUpOrder(db: AppDb, orderId: string, userId: string | null, now: number): void {
 	db.transaction((tx) => {

@@ -344,9 +344,10 @@
 	>
 		{#each data.products as p (p.id)}
 			{@const n = inCart.get(p.id) ?? 0}
-			{@const free = freeStock(p.fresh, p.frozen, p.held)}
+			{@const held = (p as { held?: number }).held ?? 0}
+			{@const free = freeStock(p.fresh, p.frozen, held)}
 			{@const fresh = free.freeFresh - (taken.get(p.id) ?? 0)}
-			{@const left = tileText(fresh, free.freeFrozen, p.held)}
+			{@const left = tileText(fresh, free.freeFrozen, held)}
 			<button
 				type="button"
 				class="it"
