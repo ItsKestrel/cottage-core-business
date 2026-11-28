@@ -23,6 +23,7 @@
 			prevHref={data.prevHref}
 			nextHref={data.nextHref}
 			base="/reports"
+			today={data.today}
 		/>
 	</div>
 
@@ -31,6 +32,9 @@
 			<div class="l">Gross profit</div>
 			<div class="v">{data.grossProfitText}</div>
 			{#if heroSub}<div class="s">{heroSub}</div>{/if}
+			{#if data.costsMissing}
+				<a class="missing" href={data.costsMissingHref}>Some costs missing</a>
+			{/if}
 		</div>
 		<div class="tile">
 			<div class="l">Sales</div>
@@ -41,9 +45,6 @@
 			<div class="l">Cost of goods sold</div>
 			<div class="v">{data.cogsText}</div>
 			<div class="s">ingredients + packaging used</div>
-			{#if data.costsMissing}
-				<a class="missing" href={data.costsMissingHref}>Some costs missing</a>
-			{/if}
 		</div>
 	</div>
 
@@ -55,7 +56,7 @@
 			{:else}
 				<table class="rows">
 					<thead>
-						<tr><th></th><th>Sales</th><th>Cost</th><th>Gross profit</th></tr>
+						<tr><th></th><th>Sales</th><th>Cost of goods sold</th><th>Gross profit</th></tr>
 					</thead>
 					<tbody>
 						{#each data.dayRows as r (r.key)}
@@ -87,7 +88,6 @@
 				directLabel={data.directLabel}
 				{money}
 				title="Gross profit and cost of goods sold, {data.period.label}"
-				thinLabels={data.period.kind === 'month'}
 			/>
 			{#if !data.hasSales}<p class="dim empty">No sales in this period</p>{/if}
 		</section>
@@ -116,7 +116,10 @@
 					<tbody>
 						{#each data.topSellers as p (p.productId)}
 							<tr>
-								<td>{p.name}</td>
+								<td>
+									{p.name}
+									{#if p.costsMissing}<span class="flag">costs missing</span>{/if}
+								</td>
 								<td class="n">{p.sold}</td>
 								<td class="n">{p.salesText}</td>
 								<td class="n">{p.grossProfitText}</td>

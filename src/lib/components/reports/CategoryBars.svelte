@@ -20,12 +20,12 @@
 <style>
 	.cat {
 		display: grid;
-		grid-template-columns: 72px 1fr 44px;
+		/* The mockup's compact rows: name, a 10px bar, amount. */
+		grid-template-columns: 6rem 1fr auto;
 		gap: 6px;
 		align-items: center;
-		padding: 2px 0;
-		font-size: 11.5px;
-		min-height: 44px;
+		padding: 3px 0;
+		font-size: 0.85rem;
 		color: var(--text);
 		text-decoration: none;
 	}

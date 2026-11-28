@@ -108,6 +108,7 @@ export const load: PageServerLoad = ({ url }) => {
 
 	return {
 		period,
+		today,
 		prevHref: hrefFor(shiftPeriod(period, -1)),
 		nextHref: hrefFor(shiftPeriod(period, 1)),
 		currency,
@@ -117,7 +118,7 @@ export const load: PageServerLoad = ({ url }) => {
 		salesText: money(summary.salesCents),
 		channelText,
 		cogsText: money(summary.cogsCents),
-		hasSales: summary.byDay.size > 0,
+		hasSales: summary.salesCents !== 0,
 		costsMissing:
 			summary.costsMissing.saleIds.length > 0 || summary.costsMissing.orderIds.length > 0,
 		costsMissingHref: `/reports/products?${q}`,

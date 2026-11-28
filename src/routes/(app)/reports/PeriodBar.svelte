@@ -1,19 +1,28 @@
 <script lang="ts">
-	import type { Period } from '../../../lib/report-period';
+	import { containsToday, type Period } from '../../../lib/report-period';
 
 	let {
 		period,
 		prevHref,
 		nextHref,
-		base
-	}: { period: Period; prevHref: string; nextHref: string; base: string } = $props();
+		base,
+		today
+	}: {
+		period: Period;
+		prevHref: string;
+		nextHref: string;
+		base: string;
+		/** The business date; when the period holds it, the switch opens the day, week, month or year around it. */
+		today?: string;
+	} = $props();
 
 	const kinds = [
 		['day', 'Day'],
 		['week', 'Week'],
 		['month', 'Month']
 	] as const;
-	const href = (kind: string) => `${base}?p=${kind}&d=${period.from}`;
+	const anchor = $derived(today && containsToday(period, today) ? today : period.from);
+	const href = (kind: string) => `${base}?p=${kind}&d=${anchor}`;
 	const inMore = $derived(period.kind === 'year' || period.kind === 'range');
 </script>
 
