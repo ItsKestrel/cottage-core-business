@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { lots, orderLines, orders, recipeStages, recipes, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
@@ -14,7 +14,8 @@ import {
 } from '../products/stock';
 
 // Picking up an order takes its items: product lines out of product stock at the product's
-// average, and custom lines with a recipe out of this order's own finished lots. Short stock
+// average, and custom lines with a recipe out of this order's own finished lots (and, for the part set aside,
+// finished lots not made for another open order). Short stock
 // never blocks (stock may go below zero). Moving it back voids those rows and restores the lots.
 
 const EPSILON = 1e-9;
@@ -89,42 +90,61 @@ function takeLots(
 		: undefined;
 	const itemId = r ? lastStageItem(t, r.id) : null;
 	if (!r || !itemId || !(r.yieldCount > 0)) return { unitCostCents: null, costCents: 0 };
-	const open = t
+	const base = [
+		eq(lots.itemId, itemId),
+		eq(lots.status, 'open'),
+		eq(lots.kit, false),
+		isNull(lots.voidedAt)
+	];
+	const ordered = [asc(lots.occurredAt), asc(lots.createdAt), asc(lots.id)] as const;
+	const own = t
 		.select()
 		.from(lots)
-		.where(
-			and(
-				eq(lots.orderId, o.id),
-				eq(lots.itemId, itemId),
-				eq(lots.status, 'open'),
-				eq(lots.kit, false),
-				isNull(lots.voidedAt)
-			)
-		)
-		.orderBy(asc(lots.occurredAt), asc(lots.createdAt), asc(lots.id))
+		.where(and(eq(lots.orderId, o.id), ...base))
+		.orderBy(...ordered)
 		.all();
 	// What is still needed, in batches, so lots of different batch sizes add up.
 	let batchesLeft = line.qty / r.yieldCount;
 	let cost = 0;
 	let used = 0;
 	let uncosted = false;
-	for (const lot of open) {
-		if (batchesLeft <= EPSILON) break;
-		if (!(lot.basePerBatch > 0) || lot.remainingBase <= EPSILON) continue;
-		const take = tidy(Math.min(lot.remainingBase, batchesLeft * lot.basePerBatch));
-		if (take <= EPSILON) continue;
-		useLot(t, {
-			lotId: lot.id,
-			qtyBase: take,
-			occurredAt: now,
-			userId,
-			orderLineId: line.id,
-			note: `Picked up with order #${o.number}`
-		});
-		used += take;
-		if (lot.unitCostCents === null) uncosted = true;
-		else cost += take * lot.unitCostCents;
-		batchesLeft = tidy(batchesLeft - take / lot.basePerBatch);
+	const draw = (pool: (typeof own)[number][], limitBatches: number) => {
+		let limit = Math.min(limitBatches, batchesLeft);
+		for (const lot of pool) {
+			if (limit <= EPSILON) break;
+			if (!(lot.basePerBatch > 0) || lot.remainingBase <= EPSILON) continue;
+			const take = tidy(Math.min(lot.remainingBase, limit * lot.basePerBatch));
+			if (take <= EPSILON) continue;
+			useLot(t, {
+				lotId: lot.id,
+				qtyBase: take,
+				occurredAt: now,
+				userId,
+				orderLineId: line.id,
+				note: `Picked up with order #${o.number}`
+			});
+			used += take;
+			if (lot.unitCostCents === null) uncosted = true;
+			else cost += take * lot.unitCostCents;
+			const batches = take / lot.basePerBatch;
+			batchesLeft = tidy(batchesLeft - batches);
+			limit = tidy(limit - batches);
+		}
+	};
+	draw(own, batchesLeft);
+	// A set-aside line also takes finished stock not made for an open order, up to the held count.
+	if (line.setAsideQty > 0 && batchesLeft > EPSILON) {
+		const closed = t
+			.select({ id: orders.id })
+			.from(orders)
+			.where(inArray(orders.status, ['picked_up', 'cancelled']));
+		const spare = t
+			.select()
+			.from(lots)
+			.where(and(or(isNull(lots.orderId), inArray(lots.orderId, closed)), ...base))
+			.orderBy(...ordered)
+			.all();
+		draw(spare, line.setAsideQty / r.yieldCount);
 	}
 	const complete = used > 0 && !uncosted && batchesLeft <= EPSILON;
 	return { unitCostCents: complete ? cost / line.qty : null, costCents: cost };

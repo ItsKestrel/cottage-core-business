@@ -20,6 +20,7 @@ import {
 	setStatusByHand,
 	type OrderLineInput
 } from '../../src/lib/server/orders/orders';
+import { setAside } from '../../src/lib/server/orders/set-aside';
 import { pickUpOrder, pickupPreview, undoPickup } from '../../src/lib/server/orders/pickup';
 import { cancelOrder } from '../../src/lib/server/orders/payments';
 import { updateSettings } from '../../src/lib/server/settings';
@@ -116,12 +117,12 @@ const linesOf = (id: string) =>
 const lotRow = (id: string) => db.select().from(lots).where(eq(lots.id, id)).get()!;
 
 /** One batch to the last stage, for an order or not, made `daysAgo` days back. */
-function make(orderId: string | null, daysAgo: number): string {
+function make(orderId: string | null, daysAgo: number, count = 30): string {
 	const r = saveSession(db, {
 		recipeId,
 		from: { kind: 'scratch', batches: 1 },
 		stopStageId: bakeStage,
-		count: 30,
+		count,
 		location: 'pantry',
 		links: {},
 		occurredAt: NOW - daysAgo * DAY,
@@ -208,6 +209,48 @@ describe('pickUpOrder', () => {
 		const c = order([productLine(1)]);
 		cancelOrder(db, c, null, null, NOW);
 		expect(() => pickUpOrder(db, c, null, NOW)).toThrow();
+	});
+});
+
+describe('set-aside custom lines', () => {
+	/** An untagged finished lot trimmed to `items` finished items. */
+	const spare = (items: number) => make(null, 5, items);
+
+	it('takes a set-aside custom line from finished lots not made for an order', () => {
+		const lot = spare(2);
+		const o = order([customLine(2)]);
+		setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		pickUpOrder(db, o, null, NOW);
+		expect(linesOf(o)[0].unitCostCents).not.toBeNull();
+		expect(lotRow(lot).remainingBase).toBe(0);
+	});
+
+	it('skips lots made for another open order', () => {
+		const other = order([customLine(10)]);
+		const lot = make(other, 4);
+		const o = order([customLine(2)]);
+		setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		pickUpOrder(db, o, null, NOW);
+		expect(linesOf(o)[0].unitCostCents).toBeNull();
+		expect(lotRow(lot).remainingBase).toBe(30);
+	});
+
+	it('takes only the set-aside part from untagged lots', () => {
+		const lot = spare(5);
+		const o = order([customLine(3)]);
+		setAside(db, o, linesOf(o)[0].id, 1, NOW);
+		pickUpOrder(db, o, null, NOW);
+		expect(lotRow(lot).remainingBase).toBeCloseTo(4, 9);
+		expect(linesOf(o)[0].unitCostCents).toBeNull();
+	});
+
+	it('undo pickup restores the untagged lot', () => {
+		const lot = spare(2);
+		const o = order([customLine(2)]);
+		setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		pickUpOrder(db, o, null, NOW);
+		undoPickup(db, o, 'oops', NOW);
+		expect(lotRow(lot).remainingBase).toBe(2);
 	});
 });
 
