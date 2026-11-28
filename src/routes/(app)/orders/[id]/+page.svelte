@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { PageProps } from './$types';
 
@@ -15,6 +16,8 @@
 	const tabHref = (t: string) =>
 		t === 'overview' ? `/orders/${o.id}` : `/orders/${o.id}?tab=${t}`;
 
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
 	let posting = $state<string | null>(null);
 	const send =
 		(what: string): SubmitFunction =>
@@ -34,6 +37,35 @@
 	$effect.pre(() => {
 		typedBatches = Object.fromEntries(k.recipes.map((r) => [r.recipeId, r.batches]));
 	});
+	const pay = $derived(data.pay);
+	// The payment form, refilled from the page data after each save.
+	let payAmount = $state('');
+	let payKind = $state<'deposit' | 'payment' | 'refund'>('deposit');
+	let payTypeId = $state('');
+	let payDate = $state('');
+	$effect.pre(() => {
+		payAmount = pay.amount;
+		payKind = pay.kind;
+		payTypeId = pay.defaultTypeId;
+		payDate = pay.today;
+	});
+	const KINDS = [
+		{ value: 'deposit', text: 'Deposit' },
+		{ value: 'payment', text: 'Payment' },
+		{ value: 'refund', text: 'Refund' }
+	] as const;
+	let payShown = $derived(payAmount.trim() === '' ? '' : payAmount.trim().replace(/^\$/, ''));
+	// Cancel order and Void payment sheets.
+	let cancelling = $state(false);
+	let refundAmount = $state('');
+	let refundTypeId = $state('');
+	let voiding = $state<string | null>(null);
+	let voidReason = $state('');
+	function openCancel() {
+		refundAmount = pay.refundAmount;
+		refundTypeId = pay.defaultTypeId;
+		cancelling = true;
+	}
 	const notice = $derived(
 		form && 'notice' in form
 			? form.notice
@@ -130,7 +162,7 @@
 			</section>
 			<section class="card" aria-labelledby="status-h">
 				<h2 id="status-h">Status</h2>
-				{#if o.open}
+				{#if o.status !== 'picked_up'}
 					<form method="post" action="?/status" use:enhance={send('status')}>
 						{#each data.statuses as s (s.value)}
 							<button
@@ -145,7 +177,10 @@
 							</button>
 						{/each}
 					</form>
-					<p class="dim">Moves on its own when you Make for this order; you can set it any time.</p>
+					<p class="dim">
+						{#if o.open}Moves on its own when you Make for this order; you can set it any time.{:else}This
+							order is cancelled. Tap a status to reopen it.{/if}
+					</p>
 				{:else}
 					<p>{o.statusText}</p>
 				{/if}
@@ -155,9 +190,14 @@
 
 	{#if o.open}
 		<div class="foot">
-			<form method="post" action="?/cancel" use:enhance={send('cancel')}>
-				<button type="submit" class="btn warn" disabled={posting !== null}>Cancel order</button>
-			</form>
+			<button
+				type="button"
+				class="btn warn"
+				disabled={!hydrated || posting !== null}
+				onclick={openCancel}
+			>
+				Cancel order
+			</button>
 			<span class="grow"></span>
 			<form method="post" action="?/pickup" use:enhance={send('pickup')}>
 				<button type="submit" class="btn big" disabled={posting !== null}>Picked up</button>
@@ -247,7 +287,193 @@
 		</section>
 	</div>
 {:else}
-	<p class="dim coming">Coming next</p>
+	<div class="kitchen" data-hydrated={hydrated ? 'true' : undefined}>
+		<section class="card" aria-labelledby="pay-list-h">
+			<h2 id="pay-list-h">Payments</h2>
+			<div class="ln"><span>Order total</span><b>{pay.totalText}</b></div>
+			{#each pay.rows as p (p.id)}
+				<div class="ln" class:dim={p.voided}>
+					<span>
+						{#if p.voided}<s>{p.text}</s>&nbsp;· Voided{p.voidReason
+								? ` (${p.voidReason})`
+								: ''}{:else}{p.text}{/if}
+					</span>
+					<span>
+						{#if p.voided}<s>{p.amountText}</s>{:else}{p.amountText}
+							<button
+								type="button"
+								class="textlink void"
+								disabled={posting !== null}
+								onclick={() => {
+									voiding = p.id;
+									voidReason = '';
+								}}
+							>
+								Void<span class="sr">&nbsp;payment {p.text}</span>
+							</button>{/if}
+					</span>
+				</div>
+			{:else}
+				<p class="dim">Nothing paid yet</p>
+			{/each}
+			<div class="ln"><span>Paid so far</span><span>{pay.paidText}</span></div>
+			<div class="ln big" class:over={pay.balanceCents < 0}>
+				<b>{pay.balanceLabel}</b><b>{pay.balanceText}</b>
+			</div>
+		</section>
+		<section class="card" aria-labelledby="pay-form-h">
+			<h2 id="pay-form-h">Record a payment</h2>
+			<form method="post" action="?tab=payments&/pay" use:enhance={send('pay')}>
+				<div class="two">
+					<label>
+						<span class="lbl">Amount</span>
+						<input name="amount" inputmode="decimal" autocomplete="off" bind:value={payAmount} />
+					</label>
+					<label>
+						<span class="lbl">Date</span>
+						<input name="paidOn" type="date" bind:value={payDate} />
+					</label>
+				</div>
+				<div class="lbl">Kind</div>
+				<div class="chips" role="group" aria-label="Kind">
+					{#each KINDS as k (k.value)}
+						<button
+							type="button"
+							class="chip"
+							aria-pressed={payKind === k.value}
+							onclick={() => (payKind = k.value)}
+						>
+							{k.text}
+						</button>
+					{/each}
+				</div>
+				<div class="lbl">How they paid</div>
+				<div class="chips" role="group" aria-label="How they paid">
+					{#each pay.types as t (t.id)}
+						<button
+							type="button"
+							class="chip"
+							aria-pressed={payTypeId === t.id}
+							onclick={() => (payTypeId = t.id)}
+						>
+							{t.label}
+						</button>
+					{/each}
+				</div>
+				<input type="hidden" name="kind" value={payKind} />
+				<input type="hidden" name="paymentTypeId" value={payTypeId} />
+				<button type="submit" class="btn big" disabled={posting !== null}>
+					Record ${payShown || '0.00'}
+				</button>
+			</form>
+		</section>
+	</div>
+	<p class="dim">
+		Each payment counts as money in on the day it's received. The balance updates if the order
+		changes.
+	</p>
+{/if}
+
+{#if cancelling && o.open}
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class="sheet-wrap"
+		onclick={(e) => e.target === e.currentTarget && (cancelling = false)}
+		onkeydown={(e) => e.key === 'Escape' && (cancelling = false)}
+	>
+		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cancel-h">
+			{#if o.paidCents > 0}
+				<form method="post" action="?/cancel" use:enhance={send('cancel')}>
+					<h2 id="cancel-h">Record a refund of ${refundAmount.trim() || '0.00'}?</h2>
+					<p>Cancel {o.title}. {pay.refundText} has been paid.</p>
+					{#if notice}<p class="warning" role="status">{notice}</p>{/if}
+					<div class="two">
+						<label>
+							<span class="lbl">Refund</span>
+							<input
+								name="amount"
+								inputmode="decimal"
+								autocomplete="off"
+								bind:value={refundAmount}
+							/>
+						</label>
+						<label>
+							<span class="lbl">How</span>
+							<select name="paymentTypeId" bind:value={refundTypeId}>
+								{#each pay.types as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+							</select>
+						</label>
+					</div>
+					<div class="acts">
+						<button type="button" class="btn alt" onclick={() => (cancelling = false)}>
+							Keep order
+						</button>
+						<span class="grow"></span>
+						<button type="submit" class="btn alt" disabled={posting !== null}>
+							Cancel without refund
+						</button>
+						<button type="submit" name="refund" value="yes" class="btn" disabled={posting !== null}>
+							Cancel and refund
+						</button>
+					</div>
+				</form>
+			{:else}
+				<form method="post" action="?/cancel" use:enhance={send('cancel')}>
+					<h2 id="cancel-h">Cancel {o.title}?</h2>
+					{#if notice}<p class="warning" role="status">{notice}</p>{/if}
+					<div class="acts">
+						<button type="button" class="btn alt" onclick={() => (cancelling = false)}>
+							Keep order
+						</button>
+						<span class="grow"></span>
+						<button type="submit" class="btn warn" disabled={posting !== null}>Cancel order</button>
+					</div>
+				</form>
+			{/if}
+		</div>
+	</div>
+{/if}
+
+{#if voiding}
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class="sheet-wrap"
+		onclick={(e) => e.target === e.currentTarget && (voiding = null)}
+		onkeydown={(e) => e.key === 'Escape' && (voiding = null)}
+	>
+		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="void-h">
+			<form
+				method="post"
+				action="?tab=payments&/voidPayment"
+				use:enhance={() => {
+					posting = 'void';
+					return async ({ update, result }) => {
+						try {
+							await update({ reset: false });
+							if (result.type === 'success') voiding = null;
+						} finally {
+							posting = null;
+						}
+					};
+				}}
+			>
+				<h2 id="void-h">Void this payment?</h2>
+				<input type="hidden" name="id" value={voiding} />
+				<label>
+					<span class="lbl">Why</span>
+					<input name="reason" autocomplete="off" bind:value={voidReason} />
+				</label>
+				{#if notice}<p class="warning" role="status">{notice}</p>{/if}
+				<div class="acts">
+					<button type="button" class="btn alt" onclick={() => (voiding = null)}>Back</button>
+					<span class="grow"></span>
+					<button type="submit" class="btn warn" disabled={posting !== null || !voidReason.trim()}>
+						Void payment
+					</button>
+				</div>
+			</form>
+		</div>
+	</div>
 {/if}
 
 <style>
@@ -389,8 +615,42 @@
 	.foot form {
 		margin: 0;
 	}
-	.coming {
-		margin-top: 1rem;
+	.ln.big {
+		font-size: 1.1rem;
+	}
+	.ln.over {
+		color: var(--warn);
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin-bottom: 0.5rem;
+	}
+	.chips .chip {
+		min-height: 44px;
+	}
+	.two {
+		display: flex;
+		gap: 0.5rem;
+	}
+	.two label {
+		flex: 1;
+		min-width: 0;
+	}
+	.two input,
+	.two select {
+		width: 100%;
+		min-height: 44px;
+		box-sizing: border-box;
+	}
+	.void {
+		min-height: 44px;
+		margin-left: 0.5rem;
+	}
+	.card form .btn.big {
+		width: 100%;
+		margin-top: 0.5rem;
 	}
 	@media (max-width: 639px) {
 		.batch {

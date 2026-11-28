@@ -227,3 +227,76 @@ test('Make for an order from its page; it moves to Ready on its own', async ({ p
 	await made.getByRole('link', { name: 'Open' }).click();
 	await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
 });
+
+test('payments: a deposit lowers the balance', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/orders');
+	await page.getByRole('link', { name: /#\d+ Jane Order/ }).click();
+	await page.getByRole('link', { name: 'Payments' }).click();
+	await expect(page).toHaveURL(/\?tab=payments$/);
+	const list = page.getByRole('region', { name: 'Payments' });
+	await expect(page.locator('.kitchen[data-hydrated="true"]')).toBeAttached();
+	await expect(list).toContainText('Nothing paid yet');
+	const total = (await list.locator('.ln').first().locator('b').textContent())!.trim();
+	const cents = Math.round(Number(total.replace(/[$,]/g, '')) * 100);
+
+	const form = page.locator('form[action="?tab=payments&/pay"]');
+	// Nothing is paid, so it starts on Deposit with the whole balance.
+	await expect(form.getByRole('button', { name: 'Deposit' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(form.getByLabel('Amount')).toHaveValue((cents / 100).toFixed(2));
+	await form.getByLabel('Amount').fill('10.00');
+	await expect(form.getByRole('button', { name: 'Record $10.00' })).toBeVisible();
+	await form
+		.getByRole('group', { name: 'How they paid' })
+		.getByRole('button', { name: 'Cash' })
+		.click();
+	await form.getByRole('button', { name: 'Record $10.00' }).click();
+
+	await expect(list).toContainText('Deposit · Cash');
+	await expect(list.locator('.ln', { hasText: 'Paid so far' })).toContainText('$10.00');
+	const left = '$' + ((cents - 1000) / 100).toFixed(2);
+	await expect(list.locator('.ln', { hasText: 'Balance due' })).toContainText(left);
+	await expect(page.locator('.order-head .bal')).toHaveText(left + ' due');
+	// Afterwards the form is on Payment.
+	await expect(form.getByRole('button', { name: 'Payment' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+});
+
+test('cancelling a paid order records a refund', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/orders/new');
+	await steps(page);
+	await page.getByLabel('Customer name').fill('Or Throwaway');
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	await page.getByRole('button', { name: 'Next: When' }).click();
+	await page.getByLabel('Due date').fill(tomorrow());
+	await page.getByRole('button', { name: 'Next: Review' }).click();
+	await page.getByRole('button', { name: 'Save order', exact: true }).click();
+	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+	const orderUrl = page.url();
+
+	await page.goto(orderUrl + '?tab=payments');
+	await expect(page.locator('.kitchen[data-hydrated="true"]')).toBeAttached();
+	const form = page.locator('form[action="?tab=payments&/pay"]');
+	await form.getByLabel('Amount').fill('5.00');
+	await form.getByRole('button', { name: 'Record $5.00' }).click();
+	const list = page.getByRole('region', { name: 'Payments' });
+	await expect(list.locator('.ln', { hasText: 'Paid so far' })).toContainText('$5.00');
+
+	await page.goto(orderUrl);
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	const sheet = page.getByRole('dialog');
+	await expect(sheet.getByRole('heading', { name: 'Record a refund of $5.00?' })).toBeVisible();
+	await sheet.getByRole('button', { name: 'Cancel and refund' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
+
+	await page.goto(orderUrl + '?tab=payments');
+	await expect(list).toContainText('Refund · Cash');
+	await expect(list).toContainText('-$5.00');
+	await expect(list.locator('.ln', { hasText: 'Paid so far' })).toContainText('$0.00');
+});

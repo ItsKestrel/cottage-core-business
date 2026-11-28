@@ -433,16 +433,22 @@ export const orderTitle = (o: { number: number; customerName: string }) =>
 export const HAND_STATUSES = ['new', 'confirmed', 'prepping', 'ready'] as const;
 export type HandStatus = (typeof HAND_STATUSES)[number];
 
-/** Sets an open order's status by hand, so automatic moves leave it alone (`statusAuto` false). */
+/** Sets an order's status by hand (reopening it if cancelled), so automatic moves leave it alone (`statusAuto` false). */
 export function setStatusByHand(db: AppDb, id: string, status: HandStatus): OrderRow {
 	if (!(HAND_STATUSES as readonly string[]).includes(status))
 		throw new ValidationError({ status: 'Choose New, Confirmed, Prepping or Ready' });
 	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
-	if (!isOpen(cur.status)) throw new ValidationError({ status: 'Reopen the order to change it' });
+	// A cancelled order can be reopened by setting an open status; Picked up moves back first.
+	if (cur.status === 'picked_up')
+		throw new ValidationError({ status: 'Move it back from Picked up first' });
 	return db
 		.update(orders)
-		.set({ status, statusAuto: false })
+		.set({
+			status,
+			statusAuto: false,
+			...(cur.status === 'cancelled' ? { cancelledAt: null } : {})
+		})
 		.where(eq(orders.id, id))
 		.returning()
 		.get();

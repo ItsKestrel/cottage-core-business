@@ -292,7 +292,7 @@ describe('setStatusByHand', () => {
 	it('leaves Picked up and Cancelled to their own actions', () => {
 		const o = createOrder(db, input(), null, NOW);
 		expect(() => setStatusByHand(db, o.id, 'picked_up' as never)).toThrow(ValidationError);
-		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
+		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
 		expect(() => setStatusByHand(db, o.id, 'new')).toThrow(ValidationError);
 		expect(() => setStatusByHand(db, 'nope', 'new')).toThrow(ValidationError);
 	});

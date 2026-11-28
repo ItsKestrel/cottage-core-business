@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { and, count, eq, lte } from 'drizzle-orm';
 import { getDb } from '../../../../lib/server/db';
-import { customers, orders } from '../../../../lib/server/db/schema';
+import { customers, orderPayments, orders } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import {
 	HAND_STATUSES,
@@ -17,13 +17,32 @@ import { madeForOrder, orderProgress } from '../../../../lib/server/orders/statu
 import { dayText } from '../../../../lib/server/kitchen/dates';
 import { getSettings } from '../../../../lib/server/settings';
 import { parseAmount } from '../../../../lib/amount';
-import { todayYmd } from '../../../../lib/dates';
+import { ymdText, todayYmd } from '../../../../lib/dates';
 import { formatQty } from '../../../../lib/units';
 import { discountText } from '../../../../lib/discount-text';
-import { formatMoney } from '../../../../lib/money';
+import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
+import { listPaymentTypes } from '../../../../lib/server/selling/setup';
+import {
+	PAYMENT_KINDS,
+	cancelOrder,
+	recordPayment,
+	voidPayment,
+	type PaymentKind
+} from '../../../../lib/server/orders/payments';
 import { STATUS_TEXT, daysAway, dueText, ordinal } from '../../../../lib/order-text';
 import { bpsToPercent } from '../../../../lib/tax-rate';
 import type { Actions, PageServerLoad } from './$types';
+
+/** A typed dollar amount as cents; blank or not money is a validation error. */
+function typedCents(text: string): number {
+	try {
+		const c = parseMoney(text);
+		if (c !== null) return c;
+	} catch {
+		// falls through to the message below
+	}
+	throw new ValidationError({ amount: 'Enter an amount like 4.99' });
+}
 
 const TABS = ['overview', 'kitchen', 'payments'] as const;
 
@@ -62,8 +81,35 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const needs = orderNeeds(db, o.id);
 	const made = orderProgress(db, o.id, needs.recipes);
 	const timeZone = s?.timezone ?? 'UTC';
+	const live = o.payments.filter((p) => !p.voidedAt);
+	const payTypes = listPaymentTypes(db).map((t) => ({ id: t.id, label: t.label }));
+	const KIND_TEXT = { deposit: 'Deposit', payment: 'Payment', refund: 'Refund' } as const;
 	return {
 		tab,
+		pay: {
+			today,
+			totalText: money(o.totalCents),
+			paidText: money(o.paidCents),
+			balanceLabel: o.balanceCents < 0 ? 'Overpaid' : 'Balance due',
+			balanceText: money(Math.abs(o.balanceCents)),
+			balanceCents: o.balanceCents,
+			// What the form starts with: the balance, and Deposit while nothing is paid.
+			amount: o.balanceCents > 0 ? moneyInput(o.balanceCents) : '',
+			kind: (o.paidCents === 0 ? 'deposit' : 'payment') as PaymentKind,
+			types: payTypes,
+			defaultTypeId:
+				payTypes.find((t) => t.id === live.at(-1)?.paymentTypeId)?.id ?? payTypes[0]?.id ?? '',
+			// The cancel sheet offers the net paid back, to the last payment's type.
+			refundAmount: o.paidCents > 0 ? moneyInput(o.paidCents) : '',
+			refundText: money(o.paidCents),
+			rows: o.payments.map((p) => ({
+				id: p.id,
+				text: `${ymdText(p.paidOn).replace(/, \d{4}$/, '')} · ${KIND_TEXT[p.kind]} · ${p.paymentLabel}`,
+				amountText: money(p.amountCents),
+				voided: !!p.voidedAt,
+				voidReason: p.voidReason
+			}))
+		},
 		kitchen: {
 			recipes: needs.recipes.map((r) => ({
 				recipeId: r.recipeId,
@@ -107,7 +153,9 @@ export const load: PageServerLoad = ({ params, url }) => {
 			overdue: o.overdue,
 			dueNote: o.dueNote,
 			notes: o.notes,
-			balanceText: `${money(o.balanceCents)} due`,
+			balanceText:
+				o.balanceCents < 0 ? `Overpaid ${money(-o.balanceCents)}` : `${money(o.balanceCents)} due`,
+			paidCents: o.paidCents,
 			totalText: money(o.totalCents),
 			lines: o.lines.map((l) => ({
 				id: l.id,
@@ -165,7 +213,61 @@ export const actions: Actions = {
 		}
 		return { success: true };
 	},
-	// Picked up and Cancel order are filled in by the payments and pickup work that follows.
+	/** Records a deposit, payment or refund. */
+	pay: async ({ request, params, locals }) => {
+		const fd = await request.formData();
+		const kind = String(fd.get('kind') ?? '') as PaymentKind;
+		try {
+			const amountCents = typedCents(String(fd.get('amount') ?? ''));
+			if (!PAYMENT_KINDS.includes(kind))
+				throw new ValidationError({ kind: 'Choose Deposit, Payment or Refund' });
+			recordPayment(getDb(), {
+				orderId: params.id,
+				kind,
+				amountCents,
+				paymentTypeId: String(fd.get('paymentTypeId') ?? ''),
+				paidOn: String(fd.get('paidOn') ?? '') || null,
+				userId: locals.user?.id ?? null,
+				now: Date.now()
+			});
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+			throw e;
+		}
+		return { success: true };
+	},
+	voidPayment: async ({ request, params }) => {
+		const fd = await request.formData();
+		const id = String(fd.get('id') ?? '');
+		try {
+			const row = getDb().select().from(orderPayments).where(eq(orderPayments.id, id)).get();
+			if (!row || row.orderId !== params.id)
+				throw new ValidationError({ payment: 'Payment not found' });
+			voidPayment(getDb(), id, String(fd.get('reason') ?? ''), Date.now());
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+			throw e;
+		}
+		return { success: true };
+	},
+	// Picked up is filled in by the pickup work that follows.
 	pickup: () => fail(400, { notice: 'Picked up is coming next' }),
-	cancel: () => fail(400, { notice: 'Cancel order is coming next' })
+	/** Cancels the order; `refund=yes` also records the typed refund. */
+	cancel: async ({ request, params, locals }) => {
+		const fd = await request.formData();
+		try {
+			const refund =
+				fd.get('refund') === 'yes'
+					? {
+							amountCents: typedCents(String(fd.get('amount') ?? '')),
+							paymentTypeId: String(fd.get('paymentTypeId') ?? '')
+						}
+					: null;
+			cancelOrder(getDb(), params.id, refund, locals.user?.id ?? null, Date.now());
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+			throw e;
+		}
+		return { success: true };
+	}
 };
