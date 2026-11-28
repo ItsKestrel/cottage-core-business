@@ -107,7 +107,13 @@ test('owner takes a custom order', async ({ page }) => {
 	await page.getByRole('link', { name: 'Kitchen' }).click();
 	await expect(page).toHaveURL(/\?tab=kitchen$/);
 	await page.reload();
-	await expect(page.getByText('Coming next')).toBeVisible();
+	// Nothing on it comes from a recipe, so there is nothing to make or use.
+	await expect(page.getByRole('region', { name: 'Batches' })).toContainText(
+		'Nothing on this order is made from a recipe'
+	);
+	await expect(page.getByRole('region', { name: 'Ingredients still to use' })).toContainText(
+		'No ingredients to use'
+	);
 	await page.getByRole('link', { name: 'Overview' }).click();
 
 	// Status by hand.

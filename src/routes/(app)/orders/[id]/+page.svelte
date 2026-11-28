@@ -28,6 +28,12 @@
 				}
 			};
 		};
+	const k = $derived(data.kitchen);
+	// The batches boxes, refilled from the page data after each save.
+	let typedBatches = $state<Record<string, string>>({});
+	$effect.pre(() => {
+		typedBatches = Object.fromEntries(k.recipes.map((r) => [r.recipeId, r.batches]));
+	});
 	const notice = $derived(
 		form && 'notice' in form
 			? form.notice
@@ -50,7 +56,12 @@
 
 <nav class="tabs" aria-label="Order">
 	{#each tabs as t (t.id)}
-		<a href={tabHref(t.id)} aria-current={data.tab === t.id ? 'page' : undefined}>{t.label}</a>
+		<a href={tabHref(t.id)} aria-current={data.tab === t.id ? 'page' : undefined}>
+			{t.label}
+			{#if t.id === 'kitchen' && k.shortCount > 0}
+				<span class="badge">{k.shortCount}<span class="wide">&nbsp;short</span></span>
+			{/if}
+		</a>
 	{/each}
 </nav>
 
@@ -153,6 +164,61 @@
 			</form>
 		</div>
 	{/if}
+{:else if data.tab === 'kitchen'}
+	<div class="kitchen">
+		<section class="card full" aria-labelledby="batches-h">
+			<h2 id="batches-h">Batches</h2>
+			{#each k.recipes as r (r.recipeId)}
+				<form class="ln batch" method="post" action="?/batches" use:enhance={send('batches')}>
+					<input type="hidden" name="recipeId" value={r.recipeId} />
+					<span class="what">
+						<b>{r.recipeName}</b><br />
+						<span class={r.unknownSize ? 'warning-text' : 'dim'}>{r.text}</span>
+					</span>
+					<label class="dim" for="batches-{r.recipeId}">batches</label>
+					<input
+						id="batches-{r.recipeId}"
+						class="batches"
+						name="batches"
+						inputmode="decimal"
+						autocomplete="off"
+						aria-label="Batches of {r.recipeName}"
+						bind:value={typedBatches[r.recipeId]}
+						disabled={!o.open || posting !== null}
+						onchange={(e) => e.currentTarget.form?.requestSubmit()}
+					/>
+				</form>
+			{:else}
+				<p class="dim">Nothing on this order is made from a recipe</p>
+			{/each}
+			{#if k.recipes.length}
+				<p class="dim">Type 1.5 for a different amount. Clear it to go back to whole batches.</p>
+			{/if}
+		</section>
+		<section class="card" aria-labelledby="ingredients-h">
+			<h2 id="ingredients-h">Ingredients still to use</h2>
+			{#each k.ingredients as i (i.itemId)}
+				<div class="ln">
+					<span>{i.itemName}</span>
+					{#if i.shortText}
+						<span class="short">{i.shortText}</span>
+					{:else}
+						<span class="dim">{i.amountText} · have {i.onHandText}</span>
+					{/if}
+				</div>
+			{:else}
+				<p class="dim">No ingredients to use</p>
+			{/each}
+			{#each k.warnings as w (w)}
+				<p class="warning-text">{w}</p>
+			{/each}
+			{#if k.shortCount > 0}
+				<p class="dim">
+					<a class="textlink" href="/inventory/shopping">Shopping list</a> has the short ones
+				</p>
+			{/if}
+		</section>
+	</div>
 {:else}
 	<p class="dim coming">Coming next</p>
 {/if}
@@ -197,6 +263,52 @@
 		color: var(--accent);
 		border-bottom-color: var(--accent);
 	}
+	.badge {
+		margin-left: 0.35rem;
+		padding: 0.05rem 0.45rem;
+		border-radius: 999px;
+		background: var(--warn-soft);
+		color: var(--warn);
+		font-size: 0.75rem;
+		font-weight: 800;
+	}
+	.kitchen {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		align-items: flex-start;
+	}
+	.kitchen .card {
+		flex: 1 1 18rem;
+		min-width: 0;
+	}
+	.kitchen .card.full {
+		flex-basis: 100%;
+	}
+	.batch {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0;
+	}
+	.batch .what {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.batch .batches {
+		width: 4.5rem;
+		min-height: 44px;
+		text-align: center;
+	}
+	.short {
+		color: var(--warn);
+		font-weight: 700;
+		white-space: nowrap;
+	}
+	.warning-text {
+		color: var(--warn);
+	}
 	.overview {
 		display: flex;
 		flex-wrap: wrap;
@@ -239,6 +351,9 @@
 	@media (max-width: 639px) {
 		.tabs {
 			justify-content: space-around;
+		}
+		.badge .wide {
+			display: none;
 		}
 		.foot {
 			flex-direction: column-reverse;

@@ -1,6 +1,14 @@
 import { and, asc, desc, eq, isNull, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { customers, orderLines, orderPayments, orders, products } from '../db/schema';
+import {
+	customers,
+	orderBatches,
+	orderLines,
+	orderPayments,
+	orders,
+	products,
+	recipes
+} from '../db/schema';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
 import { priceSale, type Discount, type TaxSetup } from '../../sale-math';
@@ -434,4 +442,37 @@ export function setStatusByHand(db: AppDb, id: string, status: HandStatus): Orde
 		.where(eq(orders.id, id))
 		.returning()
 		.get();
+}
+
+/**
+ * The owner's own number of batches of a recipe for this order (e.g. 1.5), or null to go back
+ * to the rounded-up default. More than 0, with at most 2 decimals.
+ */
+export function setOrderBatches(
+	db: AppDb,
+	orderId: string,
+	recipeId: string,
+	batches: number | null
+): void {
+	if (!db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+		throw new ValidationError({ order: 'Order not found' });
+	const key = and(eq(orderBatches.orderId, orderId), eq(orderBatches.recipeId, recipeId));
+	if (batches === null) {
+		db.delete(orderBatches).where(key).run();
+		return;
+	}
+	const hundredths = batches * 100;
+	if (
+		!Number.isFinite(batches) ||
+		batches <= 0 ||
+		batches > 999 ||
+		Math.abs(hundredths - Math.round(hundredths)) > 1e-6
+	)
+		throw new ValidationError({ batches: 'Batches must be more than 0, like 2 or 1.5' });
+	if (!db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId)).get())
+		throw new ValidationError({ batches: 'Recipe not found' });
+	db.insert(orderBatches)
+		.values({ orderId, recipeId, batches })
+		.onConflictDoUpdate({ target: [orderBatches.orderId, orderBatches.recipeId], set: { batches } })
+		.run();
 }

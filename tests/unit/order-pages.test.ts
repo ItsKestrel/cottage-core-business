@@ -17,7 +17,14 @@ import {
 	actions as editActions,
 	load as editLoad
 } from '../../src/routes/(app)/orders/[id]/edit/+page.server';
-import { actions as orderActions } from '../../src/routes/(app)/orders/[id]/+page.server';
+import {
+	actions as orderActions,
+	load as orderLoad
+} from '../../src/routes/(app)/orders/[id]/+page.server';
+import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { GET as customersGet } from '../../src/routes/(app)/orders/customers/+server';
 
 type Fn = (e: unknown) => Promise<any>;
@@ -150,6 +157,98 @@ describe('order page actions', () => {
 		expect((await post(orderActions.pickup, new FormData(), o.id)).status).toBe(400);
 		expect(getOrder(db, o.id, '2026-11-27')!.status).toBe('prepping');
 		expect(() => setStatusByHand(db, o.id, 'ready')).not.toThrow();
+	});
+
+	it('the Kitchen tab shows batches and short ingredients, and saves batches typed', async () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: flour,
+			qtyBase: 600,
+			unitCostCents: 1,
+			occurredAt: NOW,
+			userId: null
+		});
+		const recipe = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Sugar cookies',
+				yieldCount: '30',
+				stages: [stageDraft({ unit: 'count', countLabel: 'cookie' })],
+				lines: [ingDraft(flour, { amount: '500' })]
+			})
+		);
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [
+					{
+						kind: 'custom',
+						description: 'Cookies',
+						qty: 44,
+						priceCents: 100,
+						recipeId: recipe,
+						taxable: false,
+						discount: null
+					}
+				]
+			},
+			null,
+			NOW
+		);
+		const kitchen = async () =>
+			(
+				(await (orderLoad as unknown as Fn)({
+					params: { id: o.id },
+					url: new URL(`http://localhost/orders/${o.id}?tab=kitchen`)
+				})) as { kitchen: any }
+			).kitchen;
+		expect(await kitchen()).toEqual({
+			recipes: [
+				{
+					recipeId: recipe,
+					recipeName: 'Sugar cookies',
+					text: '44 cookies; 16 extra go to stock',
+					batches: '2',
+					unknownSize: false
+				}
+			],
+			ingredients: [
+				{
+					itemId: flour,
+					itemName: 'Flour',
+					amountText: '1000 g',
+					onHandText: '600 g',
+					shortText: 'short 400 g'
+				}
+			],
+			warnings: [],
+			shortCount: 1
+		});
+		const typed = (v: string) => {
+			const fd = new FormData();
+			fd.set('recipeId', recipe);
+			fd.set('batches', v);
+			return post(orderActions.batches, fd, o.id);
+		};
+		expect(await typed('1 1/2')).toEqual({ success: true });
+		expect((await kitchen()).recipes[0]).toMatchObject({
+			batches: '1.5',
+			text: '44 cookies; 1 extra go to stock'
+		});
+		expect((await typed('0')).status).toBe(400);
+		expect((await typed('lots')).status).toBe(400);
+		expect(await typed('')).toEqual({ success: true });
+		expect((await kitchen()).recipes[0].batches).toBe('2');
 	});
 
 	it('suggests past customers as JSON', async () => {

@@ -8,10 +8,13 @@ import {
 	getOrder,
 	isOpen,
 	orderTitle,
+	setOrderBatches,
 	setStatusByHand,
 	type HandStatus
 } from '../../../../lib/server/orders/orders';
+import { orderNeeds } from '../../../../lib/server/orders/needs';
 import { getSettings } from '../../../../lib/server/settings';
+import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
 import { discountText } from '../../../../lib/discount-text';
 import { formatMoney } from '../../../../lib/money';
@@ -45,8 +48,28 @@ export const load: PageServerLoad = ({ params, url }) => {
 						: { kind: 'amount', cents: o.discountValue }
 				)
 			: null;
+	const needs = orderNeeds(db, o.id);
 	return {
 		tab,
+		kitchen: {
+			recipes: needs.recipes.map((r) => ({
+				recipeId: r.recipeId,
+				recipeName: r.recipeName,
+				text: r.text,
+				// A recipe with no batch size has no default: the box starts empty.
+				batches: r.batches > 0 ? String(r.batches) : '',
+				unknownSize: r.basePerBatch === null
+			})),
+			ingredients: needs.ingredients.map((i) => ({
+				itemId: i.itemId,
+				itemName: i.itemName,
+				amountText: i.amountText,
+				onHandText: i.onHandText,
+				shortText: i.shortText
+			})),
+			warnings: needs.warnings,
+			shortCount: needs.ingredients.filter((i) => i.shortBase > 0).length
+		},
 		order: {
 			id: o.id,
 			title: orderTitle(o),
@@ -94,6 +117,22 @@ export const actions: Actions = {
 		const status = String((await request.formData()).get('status') ?? '') as HandStatus;
 		try {
 			setStatusByHand(getDb(), params.id, status);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+			throw e;
+		}
+		return { success: true };
+	},
+	/** The owner's batches for one recipe; a blank box goes back to the rounded-up default. */
+	batches: async ({ request, params }) => {
+		const fd = await request.formData();
+		const recipeId = String(fd.get('recipeId') ?? '');
+		const typed = String(fd.get('batches') ?? '').trim();
+		const batches = typed === '' ? null : parseAmount(typed);
+		try {
+			if (typed !== '' && batches === null)
+				throw new ValidationError({ batches: 'Batches must be more than 0, like 2 or 1.5' });
+			setOrderBatches(getDb(), params.id, recipeId, batches);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;

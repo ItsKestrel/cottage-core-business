@@ -1,0 +1,271 @@
+import { asc, eq } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { items, orderBatches, orderLines, productLines, recipeStages, recipes } from '../db/schema';
+import { listItems, type Item } from '../inventory/items';
+import { producingStage, unitsOf } from '../recipes/links';
+import { recipeOutline, type OutlineStage } from '../recipes/outline';
+import { DEFAULT_AMOUNT_UNIT, stageBasePerBatch } from '../recipes/recipes';
+import { qtyBaseOf } from '../../recipe-cost';
+import { amountNumber, shownText, type Shown } from '../../lot-amount';
+import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
+
+// What one order needs from the kitchen: batches per recipe and the ingredients they use, with
+// what is short. Each order on its own (no planning across orders), and no money.
+
+export type RecipeNeed = {
+	recipeId: string;
+	recipeName: string;
+	/** What the order uses of it, in the recipe stage's unit (e.g. 44 cookies). */
+	neededBase: number;
+	unitLabel: string;
+	basePerBatch: number | null;
+	/** ceil(neededBase / basePerBatch), or the owner's override. */
+	batches: number;
+	overridden: boolean;
+	/** Made beyond what the order uses; 0 when basePerBatch is null. */
+	extraBase: number;
+	/** e.g. "44 cookies; 14 extra go to stock", or a warning when the batch size is unknown. */
+	text: string;
+};
+
+export type IngredientNeed = {
+	itemId: string;
+	itemName: string;
+	neededBase: number;
+	onHandBase: number;
+	shortBase: number;
+	unitLabel: string;
+	amountText: string;
+	onHandText: string;
+	shortText: string | null;
+};
+
+export type OrderNeeds = {
+	recipes: RecipeNeed[];
+	ingredients: IngredientNeed[];
+	warnings: string[];
+};
+
+const EPSILON = 1e-9;
+const tidy = (n: number) => Math.round(n * 1e9) / 1e9;
+
+type StageRow = typeof recipeStages.$inferSelect;
+type ItemRow = typeof items.$inferSelect;
+
+/** How a stage's stored amount reads; `measured` amounts (g, ml) keep their unit after "extra". */
+type StageShown = Shown & { measured: boolean };
+
+/** One recipe stage's share of the order: how much of its stored item, and its batch size. */
+type Slot = { position: number; base: number; basePerBatch: number | null; shown: StageShown };
+
+function stageShown(stage: StageRow, out: ItemRow | undefined): StageShown {
+	if (stage.unitKind === 'mass' || stage.unitKind === 'volume') {
+		const u = out?.displayUnit as UnitId | undefined;
+		const unit =
+			u && UNITS[u]?.dimension === stage.unitKind ? u : DEFAULT_AMOUNT_UNIT[stage.unitKind];
+		return { label: UNITS[unit].label, factor: UNITS[unit].toBase, measured: true };
+	}
+	if (stage.unitKind === 'count')
+		return { label: stage.countLabel ?? UNITS.each.label, factor: 1, measured: false };
+	return { label: UNITS.batch.label, factor: 1, measured: false };
+}
+
+function itemAmount(base: number, item: Item): string {
+	const unit = item.displayUnit;
+	return `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
+}
+
+/** Every ingredient line of an outline, its linked recipes' stages included. */
+function* outlineLines(stages: OutlineStage[]): Generator<OutlineStage['lines'][number]> {
+	for (const s of stages) {
+		yield* s.lines;
+		for (const c of s.containers) yield* c.lines;
+		for (const l of s.links) yield* outlineLines(l.stages);
+	}
+}
+
+export function orderNeeds(db: AppDb, orderId: string): OrderNeeds {
+	const warnings = new Set<string>();
+	const cantWorkOut = (name: string) => warnings.add(`${name}: amount can't be worked out yet`);
+	// recipeId -> slot key (a stage id, or 'custom') -> its share. Insertion order is line order.
+	const slots = new Map<string, Map<string, Slot>>();
+	const direct = new Map<string, number>();
+	const recipeRows = new Map<string, typeof recipes.$inferSelect>();
+	const recipeOf = (id: string) => {
+		if (!recipeRows.has(id)) {
+			const r = db.select().from(recipes).where(eq(recipes.id, id)).get();
+			if (r) recipeRows.set(id, r);
+		}
+		return recipeRows.get(id);
+	};
+	const stagesOf = (recipeId: string) =>
+		db
+			.select()
+			.from(recipeStages)
+			.where(eq(recipeStages.recipeId, recipeId))
+			.orderBy(asc(recipeStages.position))
+			.all();
+	const add = (recipeId: string, key: string, slot: Slot) => {
+		const m = slots.get(recipeId) ?? new Map<string, Slot>();
+		slots.set(recipeId, m);
+		const cur = m.get(key);
+		if (cur) cur.base += slot.base;
+		else m.set(key, slot);
+	};
+
+	const lines = db
+		.select()
+		.from(orderLines)
+		.where(eq(orderLines.orderId, orderId))
+		.orderBy(asc(orderLines.position))
+		.all();
+	for (const line of lines) {
+		if (line.kind === 'custom') {
+			const r = line.recipeId ? recipeOf(line.recipeId) : undefined;
+			if (!r) continue;
+			const last = stagesOf(r.id).at(-1);
+			if (!last) continue;
+			// A custom line is that many finished items: one batch makes yieldCount of them.
+			const asLast =
+				last.stores && last.unitKind === 'count' ? (last.countLabel ?? UNITS.each.label) : null;
+			add(r.id, asLast ? last.id : 'custom', {
+				position: last.position,
+				base: line.qty,
+				basePerBatch: r.yieldCount,
+				shown: { label: asLast ?? 'item', factor: 1, measured: false }
+			});
+			continue;
+		}
+		if (!line.productId) continue;
+		// An archived product still has its contents.
+		const contents = db
+			.select({ line: productLines, item: items })
+			.from(productLines)
+			.innerJoin(items, eq(items.id, productLines.itemId))
+			.where(eq(productLines.productId, line.productId))
+			.all()
+			.filter((r) => r.line.kind === 'content');
+		for (const { line: pl, item } of contents) {
+			const per = qtyBaseOf(pl.qty, pl.unit as UnitId, unitsOf(item));
+			if (per === null) {
+				cantWorkOut(item.name);
+				continue;
+			}
+			const base = per * line.qty;
+			if (item.kind !== 'made') {
+				direct.set(item.id, (direct.get(item.id) ?? 0) + base);
+				continue;
+			}
+			const producer = producingStage(db, item.id);
+			const r = producer ? recipeOf(producer.recipeId) : undefined;
+			const stage = producer
+				? db.select().from(recipeStages).where(eq(recipeStages.id, producer.stageId)).get()
+				: undefined;
+			if (!r || !stage) {
+				warnings.add(`${item.name}: no recipe makes it yet`);
+				continue;
+			}
+			add(r.id, stage.id, {
+				position: stage.position,
+				base,
+				basePerBatch: stageBasePerBatch(stage, r.yieldCount),
+				shown: stageShown(stage, item)
+			});
+		}
+	}
+
+	const overrides = new Map(
+		db
+			.select()
+			.from(orderBatches)
+			.where(eq(orderBatches.orderId, orderId))
+			.all()
+			.map((o) => [o.recipeId, o.batches])
+	);
+
+	const recipeNeeds: RecipeNeed[] = [];
+	for (const [recipeId, m] of slots) {
+		const r = recipeOf(recipeId)!;
+		const all = [...m.entries()];
+		// The furthest stage reads the need; a finished-items custom slot gives way to a stage.
+		const [, far] = all.reduce((a, b) =>
+			b[1].position > a[1].position || (b[1].position === a[1].position && a[0] === 'custom')
+				? b
+				: a
+		);
+		let neededBase = far.base;
+		let fraction = far.basePerBatch ? far.base / far.basePerBatch : 0;
+		for (const [, s] of all) {
+			if (s === far) continue;
+			if (s.basePerBatch && far.basePerBatch) {
+				neededBase += (s.base / s.basePerBatch) * far.basePerBatch;
+				fraction += s.base / s.basePerBatch;
+			} else warnings.add(`${r.name}: needed at more than one stage; check the batches`);
+		}
+		neededBase = tidy(neededBase);
+		const bpb = far.basePerBatch && far.basePerBatch > 0 ? far.basePerBatch : null;
+		const override = overrides.get(recipeId);
+		const batches =
+			override ?? (bpb === null ? 0 : Math.max(0, Math.ceil(tidy(fraction) - EPSILON)));
+		const made = bpb === null ? 0 : tidy(batches * bpb);
+		const extraBase = bpb === null ? 0 : Math.max(0, tidy(made - neededBase));
+		const shown = far.shown;
+		const neededText = shownText(neededBase, shown);
+		const extraText = shown.measured
+			? shownText(extraBase, shown)
+			: amountNumber(extraBase / shown.factor, shown.label);
+		let text = neededText;
+		if (bpb === null) text = `${neededText}; the recipe has no batch size yet`;
+		else if (made < neededBase - EPSILON)
+			text = `${neededText}; that many batches make ${shownText(made, shown)}`;
+		else if (extraBase > EPSILON) text = `${neededText}; ${extraText} extra go to stock`;
+		recipeNeeds.push({
+			recipeId,
+			recipeName: r.name,
+			neededBase,
+			unitLabel: shown.label,
+			basePerBatch: bpb,
+			batches,
+			overridden: override !== undefined,
+			extraBase,
+			text
+		});
+	}
+
+	const needed = new Map(direct);
+	for (const need of recipeNeeds) {
+		if (!(need.batches > 0)) continue;
+		const outline = recipeOutline(db, need.recipeId, need.batches);
+		if (!outline) continue;
+		for (const l of outlineLines(outline.blocks)) {
+			if (l.qtyBase === null) {
+				cantWorkOut(l.itemName);
+				continue;
+			}
+			needed.set(l.itemId, (needed.get(l.itemId) ?? 0) + l.qtyBase);
+		}
+	}
+
+	const byId = new Map(listItems(db, { includeArchived: true }).map((i) => [i.id, i]));
+	const ingredients: IngredientNeed[] = [];
+	for (const item of byId.values()) {
+		const raw = needed.get(item.id);
+		if (raw === undefined) continue;
+		const neededBase = tidy(raw);
+		const shortRaw = tidy(neededBase - item.onHandBase);
+		const shortBase = shortRaw > EPSILON ? shortRaw : 0;
+		ingredients.push({
+			itemId: item.id,
+			itemName: item.name,
+			neededBase,
+			onHandBase: item.onHandBase,
+			shortBase,
+			unitLabel: UNITS[item.displayUnit].label,
+			amountText: itemAmount(neededBase, item),
+			onHandText: itemAmount(item.onHandBase, item),
+			shortText: shortBase > 0 ? `short ${itemAmount(shortBase, item)}` : null
+		});
+	}
+
+	return { recipes: recipeNeeds, ingredients, warnings: [...warnings] };
+}
