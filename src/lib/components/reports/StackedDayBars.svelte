@@ -13,12 +13,15 @@
 		bars,
 		directLabel,
 		money,
-		title
+		title,
+		thinLabels = false
 	}: {
 		bars: Bar[];
 		directLabel?: { key: string; text: string };
 		money: (cents: number) => string;
 		title: string;
+		/** Month buckets: on a phone only every 5th label shows. */
+		thinLabels?: boolean;
 	} = $props();
 
 	const W = 600;
@@ -79,7 +82,13 @@
 				{#if hp > 0}
 					<path d={topRounded(x, BASE - hc - hp - (hc > 0 ? GAP : 0), bw, hp, 4)} class="profit" />
 				{/if}
-				<text x={x + bw / 2} y={H - 4} text-anchor="middle" class="xlabel" class:thin={i % 5 !== 0}>
+				<text
+					x={x + bw / 2}
+					y={H - 4}
+					text-anchor="middle"
+					class="xlabel"
+					class:thin={thinLabels && i % 5 !== 0}
+				>
 					{b.label}
 				</text>
 				{#if directLabel && directLabel.key === b.key}
@@ -87,16 +96,23 @@
 						{directLabel.text}
 					</text>
 				{/if}
-				{#if active === b.key}
-					{@const tw = Math.min(W, b.readout.length * 5.6 + 12)}
-					{@const tx = Math.min(W - tw, Math.max(PAD, x + bw / 2 - tw / 2))}
-					{@const ty = Math.max(0, topY - 32)}
-					<g class="tip" pointer-events="none">
-						<rect x={tx} y={ty} width={tw} height="18" rx="4" />
-						<text x={tx + tw / 2} y={ty + 12.5} text-anchor="middle">{b.readout}</text>
-					</g>
-				{/if}
 			</a>
+		{/each}
+		{#each bars as b, i (b.key)}
+			{#if active === b.key}
+				{@const x = PAD + slot * i + (slot - bw) / 2}
+				{@const topY =
+					BASE -
+					scale(b.costCents + Math.max(0, b.profitCents)) -
+					(b.profitCents > 0 && b.costCents > 0 ? GAP : 0)}
+				{@const tw = Math.min(W, b.readout.length * 5.6 + 12)}
+				{@const tx = Math.min(W - tw, Math.max(PAD, x + bw / 2 - tw / 2))}
+				{@const ty = Math.max(0, topY - 32)}
+				<g class="tip" pointer-events="none">
+					<rect x={tx} y={ty} width={tw} height="18" rx="4" />
+					<text x={tx + tw / 2} y={ty + 12.5} text-anchor="middle">{b.readout}</text>
+				</g>
+			{/if}
 		{/each}
 	</svg>
 	<table class="sr-only">
