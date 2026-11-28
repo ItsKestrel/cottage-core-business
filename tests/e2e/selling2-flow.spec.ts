@@ -221,7 +221,23 @@ test('tablet: only the menu and a long cart scroll; pay buttons are big', async 
 		}
 		await page.goto('/sell');
 		await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
-		for (const name of names.slice(0, 10)) await tile(page, name).click();
+		// A short cart: everything, down to the cash note, shows without scrolling.
+		await tile(page, names[0]).click();
+		await expect(page.getByText('Cash asks for the amount received')).toBeInViewport({ ratio: 1 });
+		const short = await page.locator('.side').evaluate((el) => el.scrollHeight - el.clientHeight);
+		expect(short, 'a short cart does not scroll').toBeLessThanOrEqual(1);
+		// The screen is pinned to the window, not sized by 100dvh: in an installed app on Android
+		// 15 that unit can measure taller than what shows, which let the whole page scroll.
+		const pinned = await page.locator('.sell').evaluate((el) => {
+			const r = el.getBoundingClientRect();
+			return { position: getComputedStyle(el).position, top: r.top, bottom: r.bottom };
+		});
+		expect(pinned).toEqual({
+			position: 'fixed',
+			top: 0,
+			bottom: await page.evaluate(() => innerHeight)
+		});
+		for (const name of names.slice(1, 10)) await tile(page, name).click();
 
 		const noPageScroll = await page.evaluate(
 			() => document.scrollingElement!.scrollHeight <= window.innerHeight + 1

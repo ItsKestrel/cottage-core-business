@@ -107,17 +107,37 @@ async function sell(
 	return outcome;
 }
 
+/** A redirect, not /sell's HTML at the start page's address, so the router sees the right route. */
+const toSell = () => Response.redirect(new URL(SELL_PAGE, self.location.origin).href, 302);
+
+/**
+ * Opening the app: when this device holds a selling screen, a missing or weak signal goes to it
+ * after the same wait /sell gives the network. With Wi-Fi off, Android leaves the request hanging
+ * rather than failing, so a thrown error alone is not enough.
+ */
+async function start(request: Request): Promise<Response | 'sell'> {
+	if (self.navigator.onLine === false) return 'sell';
+	const outcome = await Promise.race([
+		fetch(request).catch(() => 'error' as const),
+		timeout(SELL_TIMEOUT_MS)
+	]);
+	return outcome === 'error' || outcome === 'timeout' || useCachedInstead(outcome, true)
+		? 'sell'
+		: outcome;
+}
+
 async function navigate(request: Request): Promise<Response> {
 	let res: Response;
-	try {
-		res = await fetch(request);
-	} catch {
-		// The start page can't be reached: go to the selling screen if this device holds one.
-		// A redirect, not /sell's HTML at this address, so the router sees the right route.
-		if (offlineStart(new URL(request.url)) && (await cachedSell(SELL_PAGE))) {
-			return Response.redirect(new URL(SELL_PAGE, self.location.origin).href, 302);
+	if (offlineStart(new URL(request.url)) && (await cachedSell(SELL_PAGE))) {
+		const outcome = await start(request);
+		if (outcome === 'sell') return toSell();
+		res = outcome;
+	} else {
+		try {
+			res = await fetch(request);
+		} catch {
+			return offlinePage();
 		}
-		return offlinePage();
 	}
 	if (isLoginPage(new URL(res.url || request.url)) && res.ok) await clearSell();
 	return res;

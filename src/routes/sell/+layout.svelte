@@ -313,9 +313,16 @@
 		display: flex;
 		flex-direction: column;
 	}
-	/* The selling screen fits the window: the grid scrolls, the cart and pay buttons stay put. */
+	/*
+	 * The selling screen fits the window: the grid scrolls, the cart and pay buttons stay put.
+	 * Pinned to the window rather than sized by 100dvh: in an installed app on Android 15 that
+	 * unit can measure taller than what shows, and the whole page then scrolled. Pinned, the page
+	 * has nothing to scroll.
+	 */
 	.sell.fit {
-		height: 100dvh;
+		position: fixed;
+		inset: 0;
+		min-height: 0;
 	}
 	.sell.fit main {
 		min-height: 0;

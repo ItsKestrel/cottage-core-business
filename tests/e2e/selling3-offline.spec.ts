@@ -360,7 +360,24 @@ test('offline: the app opens to the selling screen when its start page is unreac
 		await expect(page).toHaveURL(/\/sell$/);
 		await hydrated(page);
 		await expect(page.locator('.grid')).toBeVisible();
+		await context.setOffline(false);
+
+		// Wi-Fi off on Android: the start page's request hangs instead of failing at once. The
+		// app still opens to selling after the same wait /sell gives the network.
+		await context.route(
+			(url) => url.pathname === '/',
+			() => {
+				/* never answered */
+			}
+		);
+		const started = Date.now();
+		await page.goto('/', { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/sell$/);
+		expect(Date.now() - started).toBeLessThan(10_000);
+		await hydrated(page);
+		await expect(page.locator('.grid')).toBeVisible();
 	} finally {
+		await context.unrouteAll({ behavior: 'ignoreErrors' });
 		await context.setOffline(false);
 		try {
 			await page.goto('/sell/exit');
