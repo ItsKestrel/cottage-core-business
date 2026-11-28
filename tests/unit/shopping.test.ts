@@ -195,10 +195,10 @@ describe('orderShortfalls', () => {
 		expect(suggestPackage(db, flour.id, 700)).toEqual({ packageLabel: '500 g', count: 2 });
 	});
 
-	it('lists an item short for an order and below its minimum once, at the larger amount', () => {
+	it('lists an item short for an order and below its minimum once, buying enough to end at its minimum', () => {
 		const { flour, order } = setup();
 		order('Jane Doe');
-		// Short 100 g for the order; 300 g below its 800 g minimum: buy 300 g, under the order.
+		// 500 g on hand, the order uses 600 g, minimum 800 g: buy 900 g so 800 g is left after it.
 		updateItem(db, flour.id, {
 			name: 'Flour',
 			kind: 'ingredient',
@@ -209,14 +209,41 @@ describe('orderShortfalls', () => {
 		let plan = shoppingWithOrders(db);
 		expect(plan.lines).toEqual([]);
 		expect(plan.forOrders).toEqual([
-			expect.objectContaining({ itemId: flour.id, shortBase: 100, buyBase: 300, alsoMinimum: true })
+			expect.objectContaining({ itemId: flour.id, shortBase: 100, buyBase: 900, alsoMinimum: true })
 		]);
-		// With a second order the shortfall (700 g) is the larger.
+		// Two orders use 1200 g: buy 1500 g.
 		order('Sam Lee');
 		plan = shoppingWithOrders(db);
 		expect(plan.lines).toEqual([]);
-		expect(plan.forOrders[0]).toMatchObject({ shortBase: 700, buyBase: 700, alsoMinimum: true });
+		expect(plan.forOrders[0]).toMatchObject({ shortBase: 700, buyBase: 1500, alsoMinimum: true });
 		expect(shoppingList(db).map((l) => l.item.id)).toEqual([flour.id]);
+	});
+
+	it('tops up to the minimum an item the orders would take below it, even if it is not low yet', () => {
+		const { flour, order } = setup();
+		order('Jane Doe');
+		order('Sam Lee');
+		// 500 g on hand, minimum 400 g (not low), orders use 1200 g: buy 700 + 400 = 1100 g.
+		updateItem(db, flour.id, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			minimum: 400
+		});
+		const plan = shoppingWithOrders(db);
+		expect(plan.lines).toEqual([]);
+		expect(plan.forOrders[0]).toMatchObject({ shortBase: 700, buyBase: 1100, alsoMinimum: true });
+	});
+
+	it('buys just the shortfall for an item with no minimum', () => {
+		const { order } = setup();
+		order('Jane Doe');
+		expect(shoppingWithOrders(db).forOrders[0]).toMatchObject({
+			shortBase: 100,
+			buyBase: 100,
+			alsoMinimum: false
+		});
 	});
 
 	it('leaves out orders that are prepping or later', () => {

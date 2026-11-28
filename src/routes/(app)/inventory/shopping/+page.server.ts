@@ -37,7 +37,7 @@ export const load: PageServerLoad = () => {
 			item
 				? `${formatQty(fromBase(base, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`
 				: `${formatQty(base)} ${o.unitLabel}`;
-		// Its minimum needs more than the orders: buy that, and say what the orders are short.
+		// Its minimum adds to what the orders are short: buy the total, and say what the orders are short.
 		const more = o.buyBase > o.shortBase + 1e-9;
 		return {
 			id: o.itemId,
@@ -47,7 +47,7 @@ export const load: PageServerLoad = () => {
 				more
 					? `short ${amount(o.shortBase)} for ${o.orders.join(', ')}`
 					: `for ${o.orders.join(', ')}`,
-				o.alsoMinimum ? 'also brings it to its minimum' : null
+				o.alsoMinimum ? `plus its ${amount(o.buyBase - o.shortBase)} minimum` : null
 			]
 				.filter(Boolean)
 				.join(' · '),

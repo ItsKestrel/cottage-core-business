@@ -131,28 +131,31 @@ export function orderShortfalls(db: AppDb): OrderShortfall[] {
 }
 
 export type OrderShoppingLine = OrderShortfall & {
-	/** What to buy: the larger of the order shortfall and what brings it to its minimum. */
+	/** What to buy: the order shortfall plus its minimum, so the minimum is left after the orders. */
 	buyBase: number;
-	/** It is below its minimum too, and buying `buyBase` brings it there. */
+	/** It has a minimum, and buying `buyBase` leaves it there once the orders are made. */
 	alsoMinimum: boolean;
 };
 
 /**
- * The shopping page's lines. An item short for confirmed orders and below its minimum is listed
- * once, with the orders, at the larger of the two amounts; it leaves its below-minimum group.
+ * The shopping page's lines. An item short for confirmed orders is listed once, with the orders,
+ * at the shortfall plus its minimum (if it has one); it leaves its below-minimum group.
  */
 export function shoppingWithOrders(db: AppDb): {
 	lines: ShoppingLine[];
 	forOrders: OrderShoppingLine[];
 } {
 	const all = shoppingList(db);
-	const low = new Map(all.map((l) => [l.item.id, l.neededBase]));
-	const forOrders = orderShortfalls(db).map((o) => {
-		const toMinimum = low.get(o.itemId);
+	const shortfalls = orderShortfalls(db);
+	const minimums = new Map(
+		shortfalls.length ? listItems(db).map((i) => [i.id, i.minimumBase] as const) : []
+	);
+	const forOrders = shortfalls.map((o) => {
+		const minimum = minimums.get(o.itemId) ?? null;
 		return {
 			...o,
-			buyBase: Math.max(o.shortBase, toMinimum ?? 0),
-			alsoMinimum: toMinimum !== undefined
+			buyBase: o.shortBase + (minimum ?? 0),
+			alsoMinimum: minimum !== null
 		};
 	});
 	const forIds = new Set(forOrders.map((o) => o.itemId));
