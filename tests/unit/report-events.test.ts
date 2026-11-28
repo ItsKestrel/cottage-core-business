@@ -129,6 +129,11 @@ describe('eventSummary', () => {
 		expect(s.otherExpensesCents).toBe(500); // spent two days after
 	});
 
+	it('an event with no booth fee has none to show', () => {
+		const ev = setup({ boothFee: false });
+		expect(eventSummary(db, ev.id)!.boothFee).toEqual({ recorded: false, cents: null });
+	});
+
 	it('returns null for an unknown event', () => {
 		expect(eventSummary(db, 'nope')).toBeNull();
 	});

@@ -3,7 +3,6 @@ import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import {
 	archiveEvent,
-	boothFeeExpense,
 	getEvent,
 	recordBoothFee,
 	updateEvent
@@ -18,7 +17,6 @@ export const load: PageServerLoad = ({ params }) => {
 	const db = getDb();
 	const e = getEvent(db, params.id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
-	const recorded = boothFeeExpense(db, e.id);
 	const currency = getSettings(db)?.currency ?? 'USD';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 	const sum = eventSummary(db, e.id)!;
@@ -26,10 +24,10 @@ export const load: PageServerLoad = ({ params }) => {
 		id: e.id,
 		values: rowValues(e),
 		// The booth fee as an expense: a link once recorded, else a button when there is a fee.
-		boothFee: recorded
-			? { recorded: true as const, href: `/expenses/${recorded}` }
-			: e.boothFeeCents && e.boothFeeCents > 0
-				? { recorded: false as const, text: formatMoney(e.boothFeeCents, currency, 'en-US') }
+		boothFee: sum.boothFee.recorded
+			? { recorded: true as const, href: `/expenses/${sum.boothFee.expenseId}` }
+			: sum.boothFee.cents !== null
+				? { recorded: false as const, text: money(sum.boothFee.cents) }
 				: null,
 		summary: {
 			salesText: money(sum.salesCents),

@@ -33,7 +33,7 @@
 							<th class="n">Cost</th>
 							<th class="n">Giveaways &amp; waste</th>
 							<th class="n">Expenses</th>
-							<th class="n">Event profit</th>
+							<th class="n">Event profit (not cash Net)</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -55,6 +55,9 @@
 					</tbody>
 				</table>
 			</div>
+		{/if}
+		{#if data.events.some((e) => e.costsMissing)}
+			<p class="dim note">* some costs missing</p>
 		{/if}
 		<p class="dim note">
 			Totals cover everything tagged to each event, so they can differ from the Events figure on

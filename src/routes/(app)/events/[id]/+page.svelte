@@ -15,29 +15,6 @@
 <p><a class="textlink" href="/events">Back to Events</a></p>
 <h1>Edit event</h1>
 
-{#if data.boothFee?.recorded}
-	<p class="booth"><a class="textlink" href={data.boothFee.href}>Booth fee recorded</a></p>
-{:else if data.boothFee}
-	<form
-		class="booth"
-		method="post"
-		action="?/boothFee"
-		use:enhance={() => {
-			recording = true;
-			return async ({ update }) => {
-				try {
-					await update({ reset: false });
-				} finally {
-					recording = false;
-				}
-			};
-		}}
-	>
-		<button type="submit" class="secondary" disabled={recording}>
-			Record booth fee ({data.boothFee.text}) as an expense
-		</button>
-	</form>
-{/if}
 {#if boothError}<p role="alert">{boothError}</p>{/if}
 
 <EventForm
@@ -74,11 +51,32 @@
 		<dd>
 			{#if data.summary.boothFee.recorded}
 				{data.summary.boothFee.text}
-				<a class="textlink" href={data.summary.boothFee.href}>recorded</a>
+				<a class="textlink" href={data.summary.boothFee.href} aria-label="Booth fee recorded">
+					recorded
+				</a>
+			{:else if data.boothFee && !data.boothFee.recorded}
+				<span class="dim">{data.boothFee.text} not recorded</span>
+				<form
+					class="booth"
+					method="post"
+					action="?/boothFee"
+					use:enhance={() => {
+						recording = true;
+						return async ({ update }) => {
+							try {
+								await update({ reset: false });
+							} finally {
+								recording = false;
+							}
+						};
+					}}
+				>
+					<button type="submit" class="secondary" disabled={recording}>
+						Record booth fee ({data.boothFee.text}) as an expense
+					</button>
+				</form>
 			{:else}
-				<span class="dim">
-					{data.summary.boothFee.text ? `${data.summary.boothFee.text} ` : ''}not recorded
-				</span>
+				<span class="dim">None</span>
 			{/if}
 		</dd>
 		<dt>Other expenses</dt>
