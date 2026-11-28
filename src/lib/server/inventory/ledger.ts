@@ -59,7 +59,7 @@ export type Movement = LedgerEntry & {
 export type CostedMovement = Movement & { cascade: CascadeResult };
 
 const EPSILON = 1e-9;
-const NO_CHANGE: CascadeResult = Object.freeze({ sessions: 0, packs: 0, sales: 0 });
+const NO_CHANGE: CascadeResult = Object.freeze({ sessions: 0, packs: 0, sales: 0, orders: 0 });
 
 function compareEntries(a: LedgerEntry, b: LedgerEntry): number {
 	return (

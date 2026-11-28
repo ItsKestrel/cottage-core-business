@@ -292,8 +292,16 @@ describe('setStatusByHand', () => {
 	it('leaves Picked up and Cancelled to their own actions', () => {
 		const o = createOrder(db, input(), null, NOW);
 		expect(() => setStatusByHand(db, o.id, 'picked_up' as never)).toThrow(ValidationError);
-		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
-		expect(() => setStatusByHand(db, o.id, 'new')).toThrow(ValidationError);
+		expect(() => setStatusByHand(db, o.id, 'cancelled' as never)).toThrow(ValidationError);
 		expect(() => setStatusByHand(db, 'nope', 'new')).toThrow(ValidationError);
+	});
+
+	it('moves a picked-up order back before setting the status', () => {
+		const o = createOrder(db, input(), null, NOW);
+		db.update(orders)
+			.set({ status: 'picked_up', pickedUpAt: NOW })
+			.where(eq(orders.id, o.id))
+			.run();
+		expect(setStatusByHand(db, o.id, 'new')).toMatchObject({ status: 'new', pickedUpAt: null });
 	});
 });

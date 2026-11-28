@@ -1,5 +1,5 @@
-/** How many make sessions, packs and sales a purchase correction re-costed. */
-export type CascadeResult = { sessions: number; packs: number; sales: number };
+/** How many make sessions, packs, sales and picked-up orders a purchase correction re-costed. */
+export type CascadeResult = { sessions: number; packs: number; sales: number; orders: number };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -9,7 +9,8 @@ export function cascadeMessage(r: CascadeResult | null | undefined): string | nu
 	const parts = [
 		r.sessions > 0 ? plural(r.sessions, 'make session', 'make sessions') : null,
 		r.packs > 0 ? plural(r.packs, 'pack', 'packs') : null,
-		r.sales > 0 ? plural(r.sales, 'sale', 'sales') : null
+		r.sales > 0 ? plural(r.sales, 'sale', 'sales') : null,
+		r.orders > 0 ? plural(r.orders, 'order', 'orders') : null
 	].filter((p): p is string => p !== null);
 	if (parts.length === 0) return null;
 	const text =

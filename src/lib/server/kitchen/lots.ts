@@ -219,6 +219,7 @@ export function useLot(
 		userId: string | null;
 		makeLineId?: string | null;
 		packLineId?: string | null;
+		note?: string | null;
 	}
 ): void {
 	if (!(isNum(input.qtyBase) && input.qtyBase > 0))
@@ -236,6 +237,7 @@ export function useLot(
 		unitCostCents: row.unitCostCents,
 		occurredAt: at,
 		createdBy: input.userId,
+		note: input.note ?? null,
 		makeLineId: input.makeLineId ?? null,
 		packLineId: input.packLineId ?? null,
 		lotId: row.id

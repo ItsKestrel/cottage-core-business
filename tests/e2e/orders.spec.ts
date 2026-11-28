@@ -308,3 +308,62 @@ test('cancelling a paid order records a refund', async ({ page }) => {
 	await expect(list).toContainText('-$5.00');
 	await expect(list.locator('.ln', { hasText: 'Paid so far' })).toContainText('$0.00');
 });
+
+test('picking up with short stock warns, takes the stock, and can be moved back', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/orders/new');
+	await steps(page);
+	await page.getByLabel('Customer name').fill('Or Pickup');
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	// Six boxes with five in stock.
+	for (let i = 0; i < 6; i++) await tile(page, 'Or cookie box').click();
+	await expect(tile(page, 'Or cookie box').locator('.ct')).toHaveText('6');
+	await page.getByRole('button', { name: 'Next: When' }).click();
+	await page.getByLabel('Due date').fill(tomorrow());
+	await page.getByRole('button', { name: 'Next: Review' }).click();
+	await page.getByRole('button', { name: 'Save order', exact: true }).click();
+	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+	const orderUrl = page.url();
+	const due = (await page.locator('.order-head .bal').textContent())!.trim().replace(/ due$/, '');
+
+	await page.getByRole('button', { name: 'Picked up' }).click();
+	const sheet = page.getByRole('dialog');
+	await expect(
+		sheet.getByRole('heading', { name: /^Mark #\d+ Or Pickup picked up\?$/ })
+	).toBeVisible();
+	await expect(sheet).toContainText(
+		'Only 5 Or cookie box in stock; this takes 6 (stock goes to -1). Package them first, or pick up anyway.'
+	);
+	await expect(sheet.locator('.ln', { hasText: 'Balance due' })).toContainText(due);
+	await expect(sheet.getByRole('link', { name: `Take ${due} first` })).toHaveAttribute(
+		'href',
+		`${new URL(orderUrl).pathname}?tab=payments`
+	);
+	await expect(sheet).toContainText(
+		'This takes the items out of stock. You can move it back later.'
+	);
+	await sheet.getByRole('button', { name: 'Back' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Picked up' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Picked up' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Picked up');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(
+		page.getByRole('region', { name: 'Items' }).getByRole('link', { name: 'Edit' })
+	).toHaveCount(0);
+
+	// Moving it back by a status chip puts the boxes back in stock.
+	await page.getByRole('button', { name: 'Ready' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Ready');
+	await page.getByRole('button', { name: 'Picked up' }).click();
+	await expect(page.getByRole('dialog')).toContainText('Only 5 Or cookie box in stock');
+	await page.getByRole('dialog').getByRole('button', { name: 'Back' }).click();
+
+	// Leave it cancelled so the open orders stay as the later specs expect.
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
+});

@@ -30,7 +30,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		recosted: cascadeMessage({
 			sessions: count(url, 'sessions'),
 			packs: count(url, 'packs'),
-			sales: count(url, 'sales')
+			sales: count(url, 'sales'),
+			orders: count(url, 'orders')
 		}),
 		date: ymdText(e.spentOn),
 		payeeName: e.payee.name,

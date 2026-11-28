@@ -320,9 +320,11 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
 			throw e;
 		}
-		const { sessions, packs, sales } = saved.cascade;
+		const { sessions, packs, sales, orders } = saved.cascade;
 		const recosted =
-			sessions + packs + sales > 0 ? `&sessions=${sessions}&packs=${packs}&sales=${sales}` : '';
+			sessions + packs + sales + orders > 0
+				? `&sessions=${sessions}&packs=${packs}&sales=${sales}&orders=${orders}`
+				: '';
 		redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
 	}
 };

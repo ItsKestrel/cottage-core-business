@@ -14,6 +14,7 @@ import { getSettings } from '../settings';
 import { priceSale, type Discount, type TaxSetup } from '../../sale-math';
 import { findOrCreateCustomer, type CustomerInput } from './customers';
 import { refreshOrderStatus } from './status';
+import { undoPickup } from './pickup';
 
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderLineRow = typeof orderLines.$inferSelect;
@@ -433,25 +434,36 @@ export const orderTitle = (o: { number: number; customerName: string }) =>
 export const HAND_STATUSES = ['new', 'confirmed', 'prepping', 'ready'] as const;
 export type HandStatus = (typeof HAND_STATUSES)[number];
 
-/** Sets an order's status by hand (reopening it if cancelled), so automatic moves leave it alone (`statusAuto` false). */
-export function setStatusByHand(db: AppDb, id: string, status: HandStatus): OrderRow {
+/** Why a picked-up order's pickup rows are voided when its status is set back by hand. */
+export const MOVED_BACK = 'Moved back from Picked up';
+
+/**
+ * Sets an order's status by hand, so automatic moves leave it alone (`statusAuto` false). It
+ * reopens a cancelled order, and moves a picked-up one back first (its items go back in stock).
+ */
+export function setStatusByHand(
+	db: AppDb,
+	id: string,
+	status: HandStatus,
+	now = Date.now()
+): OrderRow {
 	if (!(HAND_STATUSES as readonly string[]).includes(status))
 		throw new ValidationError({ status: 'Choose New, Confirmed, Prepping or Ready' });
 	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
-	// A cancelled order can be reopened by setting an open status; Picked up moves back first.
-	if (cur.status === 'picked_up')
-		throw new ValidationError({ status: 'Move it back from Picked up first' });
-	return db
-		.update(orders)
-		.set({
-			status,
-			statusAuto: false,
-			...(cur.status === 'cancelled' ? { cancelledAt: null } : {})
-		})
-		.where(eq(orders.id, id))
-		.returning()
-		.get();
+	return db.transaction((tx) => {
+		if (cur.status === 'picked_up') undoPickup(tx, id, MOVED_BACK, now);
+		return tx
+			.update(orders)
+			.set({
+				status,
+				statusAuto: false,
+				...(cur.status === 'cancelled' ? { cancelledAt: null } : {})
+			})
+			.where(eq(orders.id, id))
+			.returning()
+			.get();
+	});
 }
 
 /**

@@ -4,6 +4,8 @@ import {
 	lots,
 	makeSessionLines,
 	makeSessions,
+	orderLines,
+	orders,
 	packLines,
 	packs,
 	productMovements,
@@ -55,9 +57,10 @@ const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out'] as const;
  * voided, with the date of the earliest such row. After the products are recomputed, each product
  * whose pack or purchase rows changed re-costs its live sale lines and product write-offs dated on
  * or after its earliest changed row, at the product's average on the sale's date; touched sales
- * re-total. Prices charged and tax are never touched.
+ * re-total. Picked-up orders' product lines re-cost the same way, at the average on the day they
+ * were picked up, and their orders re-total. Prices charged and tax are never touched.
  *
- * Returns how many sessions, packs and sales changed: total moved by more than 1e-6 cents, or cost
+ * Returns how many sessions, packs, sales and orders changed: total moved by more than 1e-6 cents, or cost
  * incomplete flipped. Rows are ordered by their stored timestamp, and re-derivation uses each
  * item's current cost window, as in Stage 5b.
  */
@@ -68,7 +71,8 @@ export function cascadeCosts(
 	productChanges: { productId: string; at: number }[] = []
 ): CascadeResult {
 	const ids = [...new Set(itemIds)];
-	if (ids.length === 0 && productChanges.length === 0) return { sessions: 0, packs: 0, sales: 0 };
+	if (ids.length === 0 && productChanges.length === 0)
+		return { sessions: 0, packs: 0, sales: 0, orders: 0 };
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const avg = new Map<string, number>();
@@ -326,8 +330,10 @@ export function cascadeCosts(
 		}
 		for (const productId of productIds) recomputeProduct(t, productId);
 
-		// 6. Sale lines and product write-offs at the product's average on their own date.
+		// 6. Sale lines, picked-up order lines and product write-offs at the product's average on
+		// their own date.
 		const touchedSales = new Set<string>();
+		const touchedOrders = new Set<string>();
 		for (const [productId, since] of productSince) {
 			const lineRows = t
 				.select({ line: saleLines, at: sales.occurredAt })
@@ -355,6 +361,35 @@ export function cascadeCosts(
 				t.update(productMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(productMovements.saleLineId, line.id), isNull(productMovements.voidedAt)))
+					.run();
+			}
+			const orderRows = t
+				.select({ line: orderLines, at: orders.pickedUpAt })
+				.from(orderLines)
+				.innerJoin(orders, eq(orders.id, orderLines.orderId))
+				.where(
+					and(
+						eq(orderLines.productId, productId),
+						eq(orderLines.kind, 'product'),
+						eq(orders.status, 'picked_up'),
+						gte(orders.pickedUpAt, since)
+					)
+				)
+				.all();
+			for (const { line, at } of orderRows) {
+				if (at === null) continue;
+				const avgNow = productAvgAt(t, productId, at);
+				const unit = avgNow > 0 ? avgNow : null;
+				const cost = unit === null ? 0 : line.qty * unit;
+				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
+				touchedOrders.add(line.orderId);
+				t.update(orderLines)
+					.set({ unitCostCents: unit, costCents: cost })
+					.where(eq(orderLines.id, line.id))
+					.run();
+				t.update(productMovements)
+					.set({ unitCostCents: unit })
+					.where(and(eq(productMovements.orderLineId, line.id), isNull(productMovements.voidedAt)))
 					.run();
 			}
 			const offs = t
@@ -391,6 +426,21 @@ export function cascadeCosts(
 			t.update(sales).set({ costCents, costIncomplete }).where(eq(sales.id, saleId)).run();
 		}
 
-		return { sessions: changedSessions.size, packs: changedPacks.size, sales: changedSales };
+		let changedOrders = 0;
+		for (const orderId of touchedOrders) {
+			const o = t.select().from(orders).where(eq(orders.id, orderId)).get()!;
+			const lines = t.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
+			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0);
+			const costIncomplete = lines.some((l) => l.unitCostCents === null);
+			if (moved(o.costCents, costCents) || o.costIncomplete !== costIncomplete) changedOrders++;
+			t.update(orders).set({ costCents, costIncomplete }).where(eq(orders.id, orderId)).run();
+		}
+
+		return {
+			sessions: changedSessions.size,
+			packs: changedPacks.size,
+			sales: changedSales,
+			orders: changedOrders
+		};
 	});
 }

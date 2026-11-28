@@ -694,7 +694,7 @@ export function voidExpense(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		const voided = voidIn(t, id, reason, now);
-		if (!voided) return { cascade: { sessions: 0, packs: 0, sales: 0 } };
+		if (!voided) return { cascade: { sessions: 0, packs: 0, sales: 0, orders: 0 } };
 		const cascade = cascadeCosts(
 			t,
 			voided.itemIds,

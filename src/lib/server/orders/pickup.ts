@@ -1,0 +1,249 @@
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { lots, orderLines, orders, recipeStages, recipes, stockMovements } from '../db/schema';
+import { ValidationError } from '../errors';
+import { recomputeItem } from '../inventory/ledger';
+import { recomputeLot, useLot } from '../kitchen/lots';
+import {
+	flagIfShort,
+	productAvgAt,
+	recordOrderStock,
+	stockByProduct,
+	takeStockAt,
+	voidProductMovementsFor
+} from '../products/stock';
+
+// Picking up an order takes its items: product lines out of product stock at the product's
+// average, and custom lines with a recipe out of this order's own finished lots. Short stock
+// never blocks (stock may go below zero). Moving it back voids those rows and restores the lots.
+
+const EPSILON = 1e-9;
+const tidy = (n: number) => Math.round(n * 1e9) / 1e9;
+
+type OrderRow = typeof orders.$inferSelect;
+type LineRow = typeof orderLines.$inferSelect;
+
+function orderRow(db: AppDb, orderId: string): OrderRow {
+	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
+	if (!o) throw new ValidationError({ order: 'Order not found' });
+	return o;
+}
+
+const linesOf = (db: AppDb, orderId: string): LineRow[] =>
+	db
+		.select()
+		.from(orderLines)
+		.where(eq(orderLines.orderId, orderId))
+		.orderBy(asc(orderLines.position))
+		.all();
+
+/** What the Picked up sheet warns about: each product it takes more of than is in stock. */
+export function pickupPreview(db: AppDb, orderId: string): { shortages: string[] } {
+	orderRow(db, orderId);
+	const wanted = new Map<string, { name: string; qty: number }>();
+	for (const l of linesOf(db, orderId)) {
+		if (l.kind !== 'product' || !l.productId) continue;
+		const cur = wanted.get(l.productId);
+		if (cur) cur.qty += l.qty;
+		else wanted.set(l.productId, { name: l.description, qty: l.qty });
+	}
+	const stock = stockByProduct(db);
+	const shortages: string[] = [];
+	for (const [productId, w] of wanted) {
+		const s = stock.get(productId);
+		const have = s ? s.fresh + s.frozen : 0;
+		if (w.qty > have)
+			shortages.push(
+				`Only ${have} ${w.name} in stock; this takes ${w.qty} (stock goes to ${have - w.qty})`
+			);
+	}
+	return { shortages };
+}
+
+/** The item a recipe's last stage stores, or null when it stores nothing. */
+function lastStageItem(db: AppDb, recipeId: string): string | null {
+	const last = db
+		.select({ itemId: recipeStages.outputItemId })
+		.from(recipeStages)
+		.where(eq(recipeStages.recipeId, recipeId))
+		.orderBy(asc(recipeStages.position))
+		.all()
+		.at(-1);
+	return last?.itemId ?? null;
+}
+
+/**
+ * Uses up this order's open finished lots of the recipe's last-stage item, oldest first, up to
+ * `qty` finished items (one batch makes the recipe's yield). The cost is complete only when the
+ * lots covered the whole line and all had a cost.
+ */
+function takeLots(
+	t: AppDb,
+	o: OrderRow,
+	line: LineRow,
+	userId: string | null,
+	now: number
+): { unitCostCents: number | null; costCents: number } {
+	const r = line.recipeId
+		? t.select().from(recipes).where(eq(recipes.id, line.recipeId)).get()
+		: undefined;
+	const itemId = r ? lastStageItem(t, r.id) : null;
+	if (!r || !itemId || !(r.yieldCount > 0)) return { unitCostCents: null, costCents: 0 };
+	const open = t
+		.select()
+		.from(lots)
+		.where(
+			and(
+				eq(lots.orderId, o.id),
+				eq(lots.itemId, itemId),
+				eq(lots.status, 'open'),
+				eq(lots.kit, false),
+				isNull(lots.voidedAt)
+			)
+		)
+		.orderBy(asc(lots.occurredAt), asc(lots.createdAt), asc(lots.id))
+		.all();
+	// What is still needed, in batches, so lots of different batch sizes add up.
+	let batchesLeft = line.qty / r.yieldCount;
+	let cost = 0;
+	let used = 0;
+	let uncosted = false;
+	for (const lot of open) {
+		if (batchesLeft <= EPSILON) break;
+		if (!(lot.basePerBatch > 0) || lot.remainingBase <= EPSILON) continue;
+		const take = tidy(Math.min(lot.remainingBase, batchesLeft * lot.basePerBatch));
+		if (take <= EPSILON) continue;
+		useLot(t, {
+			lotId: lot.id,
+			qtyBase: take,
+			occurredAt: now,
+			userId,
+			note: `Picked up with order #${o.number}`
+		});
+		used += take;
+		if (lot.unitCostCents === null) uncosted = true;
+		else cost += take * lot.unitCostCents;
+		batchesLeft = tidy(batchesLeft - take / lot.basePerBatch);
+	}
+	const complete = used > 0 && !uncosted && batchesLeft <= EPSILON;
+	return { unitCostCents: complete ? cost / line.qty : null, costCents: cost };
+}
+
+/**
+ * Marks an order picked up (or delivered: the same status). Product lines take stock at the
+ * product's average now; custom lines with a recipe use this order's finished lots; custom lines
+ * without one cost nothing. The order's cost is incomplete when any line has no unit cost.
+ */
+export function pickUpOrder(db: AppDb, orderId: string, userId: string | null, now: number): void {
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const o = orderRow(t, orderId);
+		if (o.status === 'picked_up') throw new ValidationError({ status: 'Already picked up' });
+		if (o.status === 'cancelled')
+			throw new ValidationError({ status: 'Reopen the order to pick it up' });
+		const touchedItems = new Set<string>();
+		let total = 0;
+		let incomplete = false;
+		for (const line of linesOf(t, orderId)) {
+			let unit: number | null = null;
+			let cost = 0;
+			if (line.kind === 'product' && line.productId) {
+				const avg = productAvgAt(t, line.productId, now);
+				unit = avg > 0 ? avg : null;
+				cost = unit === null ? 0 : line.qty * unit;
+				recordOrderStock(t, {
+					productId: line.productId,
+					orderLineId: line.id,
+					...takeStockAt(t, line.productId, line.qty, now),
+					unitCostCents: unit,
+					occurredAt: now,
+					userId
+				});
+				flagIfShort(t, line.productId, now);
+			} else if (line.kind === 'custom' && line.recipeId) {
+				const r = takeLots(t, o, line, userId, now);
+				unit = r.unitCostCents;
+				cost = r.costCents;
+				const itemId = lastStageItem(t, line.recipeId);
+				if (itemId) touchedItems.add(itemId);
+			}
+			if (unit === null) incomplete = true;
+			total += cost;
+			t.update(orderLines)
+				.set({ unitCostCents: unit, costCents: cost })
+				.where(eq(orderLines.id, line.id))
+				.run();
+		}
+		for (const itemId of touchedItems) recomputeItem(t, itemId);
+		t.update(orders)
+			.set({
+				status: 'picked_up',
+				statusAuto: false,
+				pickedUpAt: now,
+				costCents: total,
+				costIncomplete: incomplete
+			})
+			.where(eq(orders.id, orderId))
+			.run();
+	});
+}
+
+/**
+ * Moves a picked-up order back to Ready: voids its stock rows (the products recompute), restores
+ * the lots it used, and clears the line costs. The rows stay, voided with the reason.
+ */
+export function undoPickup(db: AppDb, orderId: string, reason: string, now: number): void {
+	const why = reason?.trim();
+	if (!why) throw new ValidationError({ reason: 'Give a reason' });
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const o = orderRow(t, orderId);
+		if (o.status !== 'picked_up') throw new ValidationError({ status: 'It is not picked up' });
+		const lines = linesOf(t, orderId);
+		voidProductMovementsFor(
+			t,
+			'orderLine',
+			lines.map((l) => l.id),
+			why,
+			now
+		);
+		// The pickup's lot uses: this order's lots, used by neither a make session nor a pack.
+		const lotIds = t
+			.select({ id: lots.id })
+			.from(lots)
+			.where(eq(lots.orderId, orderId))
+			.all()
+			.map((l) => l.id);
+		if (lotIds.length) {
+			const uses = and(
+				inArray(stockMovements.lotId, lotIds),
+				eq(stockMovements.type, 'lot_use'),
+				isNull(stockMovements.makeLineId),
+				isNull(stockMovements.packLineId),
+				isNull(stockMovements.voidedAt)
+			);
+			const rows = t
+				.select({ lotId: stockMovements.lotId, itemId: stockMovements.itemId })
+				.from(stockMovements)
+				.where(uses)
+				.all();
+			t.update(stockMovements).set({ voidedAt: now, voidReason: why }).where(uses).run();
+			for (const lotId of new Set(rows.map((r) => r.lotId!))) recomputeLot(t, lotId);
+			for (const itemId of new Set(rows.map((r) => r.itemId))) recomputeItem(t, itemId);
+		}
+		t.update(orderLines)
+			.set({ unitCostCents: null, costCents: 0 })
+			.where(eq(orderLines.orderId, orderId))
+			.run();
+		t.update(orders)
+			.set({
+				status: 'ready',
+				statusAuto: false,
+				pickedUpAt: null,
+				costCents: 0,
+				costIncomplete: false
+			})
+			.where(eq(orders.id, orderId))
+			.run();
+	});
+}

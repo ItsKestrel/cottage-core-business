@@ -22,7 +22,7 @@ export type ProductMovement = ProductEntry & {
 	packId: string | null;
 	/** Set on a row a write-off wrote: it is voided through the write-off. */
 	writeOffId: string | null;
-	/** Set on a row a sale line or a resale expense line wrote. */
+	/** Set on a row a sale line, an order line or a resale expense line wrote. */
 	fromRecord: boolean;
 	note: string | null;
 	createdBy: string | null;
@@ -70,7 +70,7 @@ function toMovement(r: Row): ProductMovement {
 		productId: r.productId,
 		packId: r.packId,
 		writeOffId: r.writeOffId,
-		fromRecord: r.saleLineId !== null || r.expenseLineId !== null,
+		fromRecord: r.saleLineId !== null || r.orderLineId !== null || r.expenseLineId !== null,
 		note: r.note,
 		createdBy: r.createdBy
 	};
@@ -127,6 +127,7 @@ function insertRow(
 		unitCostCents: number | null;
 		packId?: string | null;
 		saleLineId?: string | null;
+		orderLineId?: string | null;
 		writeOffId?: string | null;
 		expenseLineId?: string | null;
 		occurredAt: number;
@@ -144,13 +145,14 @@ function insertRow(
 		.get()?.v;
 	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
 	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
-	const { userId, note, packId, saleLineId, writeOffId, expenseLineId, ...rest } = row;
+	const { userId, note, packId, saleLineId, orderLineId, writeOffId, expenseLineId, ...rest } = row;
 	db.insert(productMovements)
 		.values({
 			id: crypto.randomUUID(),
 			...rest,
 			packId: packId ?? null,
 			saleLineId: saleLineId ?? null,
+			orderLineId: orderLineId ?? null,
 			writeOffId: writeOffId ?? null,
 			expenseLineId: expenseLineId ?? null,
 			createdBy: userId,
@@ -361,6 +363,11 @@ export function recordSaleStock(db: AppDb, input: TakeInput & { saleLineId: stri
 	insertRow(db, { ...input, type: 'sale' });
 }
 
+/** The row a picked-up order line writes. Runs inside the caller's transaction. */
+export function recordOrderStock(db: AppDb, input: TakeInput & { orderLineId: string }): void {
+	insertRow(db, { ...input, type: 'order' });
+}
+
 /** The row a product write-off writes. Runs inside the caller's transaction. */
 export function recordWriteOffStock(db: AppDb, input: TakeInput & { writeOffId: string }): void {
 	insertRow(db, { ...input, type: 'write_off' });
@@ -393,11 +400,12 @@ export function recordPurchaseStock(
 const LINK = {
 	pack: productMovements.packId,
 	saleLine: productMovements.saleLineId,
+	orderLine: productMovements.orderLineId,
 	writeOff: productMovements.writeOffId,
 	expenseLine: productMovements.expenseLineId
 } as const;
 
-/** Voids the live rows a parent record wrote (a pack, sale lines, write-offs), then recomputes. */
+/** Voids the live rows a parent record wrote (a pack, sale or order lines, write-offs), then recomputes. */
 export function voidProductMovementsFor(
 	db: AppDb,
 	link: keyof typeof LINK,
@@ -449,6 +457,10 @@ export function voidProductMovement(
 			});
 		if (row.saleLineId !== null || row.type === 'sale')
 			throw new ValidationError({ movement: 'This came from a sale - void the sale instead' });
+		if (row.orderLineId !== null || row.type === 'order')
+			throw new ValidationError({
+				movement: 'This came from an order - move the order back from Picked up instead'
+			});
 		if (row.writeOffId !== null || row.expenseLineId !== null)
 			throw new ValidationError({ movement: 'This entry is voided through its record' });
 		if (row.voidedAt !== null) return;

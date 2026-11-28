@@ -130,7 +130,7 @@ describe('order page actions', () => {
 		expect(after.totalCents).toBe(900);
 	});
 
-	it('sets a status by hand; Picked up and Cancel are stubs for now', async () => {
+	it('sets a status by hand, picks up, and moves back from Picked up', async () => {
 		const o = createOrder(
 			db,
 			{
@@ -154,9 +154,45 @@ describe('order page actions', () => {
 		const bad = new FormData();
 		bad.set('status', 'picked_up');
 		expect((await post(orderActions.status, bad, o.id)).status).toBe(400);
-		expect((await post(orderActions.pickup, new FormData(), o.id)).status).toBe(400);
 		expect(getOrder(db, o.id, '2026-11-27')!.status).toBe('prepping');
-		expect(() => setStatusByHand(db, o.id, 'ready')).not.toThrow();
+		expect(await post(orderActions.pickup, new FormData(), o.id)).toEqual({ success: true });
+		expect(getOrder(db, o.id, '2026-11-27')!.status).toBe('picked_up');
+		// A second tap (another tab) is refused, not doubled.
+		expect((await post(orderActions.pickup, new FormData(), o.id)).status).toBe(400);
+		const back = new FormData();
+		back.set('status', 'ready');
+		expect(await post(orderActions.status, back, o.id)).toEqual({ success: true });
+		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'ready', pickedUpAt: null });
+		expect(() => setStatusByHand(db, o.id, 'confirmed')).not.toThrow();
+	});
+
+	it('the Picked up sheet warns of short stock and says Delivered for a delivery', async () => {
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'delivery',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: cookie, qty: 3, discount: null }]
+			},
+			null,
+			NOW
+		);
+		const pickup = async () =>
+			(
+				(await (orderLoad as unknown as Fn)({
+					params: { id: o.id },
+					url: new URL(`http://localhost/orders/${o.id}`)
+				})) as { pickup: any }
+			).pickup;
+		expect(await pickup()).toEqual({
+			shortages: ['Only 0 Cookie in stock; this takes 3 (stock goes to -3)'],
+			doneText: 'Delivered'
+		});
+		expect(await post(orderActions.pickup, new FormData(), o.id)).toEqual({ success: true });
+		expect((await pickup()).shortages).toEqual([]);
 	});
 
 	it('the Kitchen tab shows batches and short ingredients, and saves batches typed', async () => {

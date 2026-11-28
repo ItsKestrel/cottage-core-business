@@ -14,6 +14,7 @@ import {
 } from '../../../../lib/server/orders/orders';
 import { orderNeeds } from '../../../../lib/server/orders/needs';
 import { madeForOrder, orderProgress } from '../../../../lib/server/orders/status';
+import { pickUpOrder, pickupPreview } from '../../../../lib/server/orders/pickup';
 import { dayText } from '../../../../lib/server/kitchen/dates';
 import { getSettings } from '../../../../lib/server/settings';
 import { parseAmount } from '../../../../lib/amount';
@@ -109,6 +110,14 @@ export const load: PageServerLoad = ({ params, url }) => {
 				voided: !!p.voidedAt,
 				voidReason: p.voidReason
 			}))
+		},
+		// The Picked up sheet: short stock warns, never blocks.
+		pickup: {
+			shortages:
+				o.status === 'picked_up' || o.status === 'cancelled'
+					? []
+					: pickupPreview(db, o.id).shortages,
+			doneText: o.fulfilment === 'delivery' ? 'Delivered' : 'Picked up'
 		},
 		kitchen: {
 			recipes: needs.recipes.map((r) => ({
@@ -250,8 +259,16 @@ export const actions: Actions = {
 		}
 		return { success: true };
 	},
-	// Picked up is filled in by the pickup work that follows.
-	pickup: () => fail(400, { notice: 'Picked up is coming next' }),
+	/** Marks it picked up (or delivered): its items come out of stock, even when short. */
+	pickup: async ({ params, locals }) => {
+		try {
+			pickUpOrder(getDb(), params.id, locals.user?.id ?? null, Date.now());
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+			throw e;
+		}
+		return { success: true };
+	},
 	/** Cancels the order; `refund=yes` also records the typed refund. */
 	cancel: async ({ request, params, locals }) => {
 		const fd = await request.formData();

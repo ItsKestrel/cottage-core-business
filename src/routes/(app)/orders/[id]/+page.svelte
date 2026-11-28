@@ -43,6 +43,19 @@
 			}
 		};
 	};
+	// Closes the Picked up sheet once it is done.
+	const sendPickup: SubmitFunction = () => {
+		posting = 'pickup';
+		return async ({ update, result }) => {
+			try {
+				await update({ reset: false });
+				if (result.type === 'success') pickingUp = false;
+			} finally {
+				posting = null;
+			}
+		};
+	};
+	let pickingUp = $state(false);
 	const k = $derived(data.kitchen);
 	// The batches boxes, refilled from the page data after each save.
 	let typedBatches = $state<Record<string, string>>({});
@@ -174,28 +187,25 @@
 			</section>
 			<section class="card" aria-labelledby="status-h">
 				<h2 id="status-h">Status</h2>
-				{#if o.status !== 'picked_up'}
-					<form method="post" action="?/status" use:enhance={send('status')}>
-						{#each data.statuses as s (s.value)}
-							<button
-								type="submit"
-								name="status"
-								value={s.value}
-								class="chip"
-								aria-pressed={o.status === s.value}
-								disabled={posting !== null}
-							>
-								{s.text}
-							</button>
-						{/each}
-					</form>
-					<p class="dim">
-						{#if o.open}Moves on its own when you Make for this order; you can set it any time.{:else}This
-							order is cancelled. Tap a status to reopen it.{/if}
-					</p>
-				{:else}
-					<p>{o.statusText}</p>
-				{/if}
+				<form method="post" action="?/status" use:enhance={send('status')}>
+					{#each data.statuses as s (s.value)}
+						<button
+							type="submit"
+							name="status"
+							value={s.value}
+							class="chip"
+							aria-pressed={o.status === s.value}
+							disabled={posting !== null}
+						>
+							{s.text}
+						</button>
+					{/each}
+				</form>
+				<p class="dim">
+					{#if o.open}Moves on its own when you Make for this order; you can set it any time.{:else if o.status === 'picked_up'}To
+						move it back, tap a status. Its items go back in stock.{:else}This order is cancelled.
+						Tap a status to reopen it.{/if}
+				</p>
 			</section>
 		</div>
 	</div>
@@ -211,9 +221,14 @@
 				Cancel order
 			</button>
 			<span class="grow"></span>
-			<form method="post" action="?/pickup" use:enhance={send('pickup')}>
-				<button type="submit" class="btn big" disabled={posting !== null}>Picked up</button>
-			</form>
+			<button
+				type="button"
+				class="btn big"
+				disabled={!hydrated || posting !== null}
+				onclick={() => (pickingUp = true)}
+			>
+				{data.pickup.doneText}
+			</button>
 		</div>
 	{/if}
 {:else if data.tab === 'kitchen'}
@@ -458,6 +473,41 @@
 	</div>
 {/if}
 
+{#if pickingUp && o.open}
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class="sheet-wrap"
+		onclick={(e) => e.target === e.currentTarget && (pickingUp = false)}
+		onkeydown={(e) => e.key === 'Escape' && (pickingUp = false)}
+	>
+		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pickup-h">
+			<form method="post" action="?/pickup" use:enhance={sendPickup}>
+				<h2 id="pickup-h">Mark {o.title} {data.pickup.doneText.toLowerCase()}?</h2>
+				{#if data.pickup.shortages.length}
+					<div class="warning" role="status">
+						{data.pickup.shortages.join('. ')}. Package them first, or pick up anyway.
+					</div>
+				{/if}
+				{#if notice}<p class="warning" role="status">{notice}</p>{/if}
+				<div class="ln big">
+					<b>{pay.balanceLabel}</b><b>{pay.balanceText}</b>
+				</div>
+				<div class="acts">
+					{#if pay.balanceCents > 0}
+						<a class="btn alt" href={tabHref('payments')}>Take {pay.balanceText} first</a>
+					{/if}
+					<span class="grow"></span>
+					<button type="button" class="btn alt" onclick={() => (pickingUp = false)}>Back</button>
+					<button type="submit" class="btn" disabled={posting !== null}>
+						{data.pickup.doneText}
+					</button>
+				</div>
+				<p class="dim">This takes the items out of stock. You can move it back later.</p>
+			</form>
+		</div>
+	</div>
+{/if}
+
 {#if voiding}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
@@ -635,9 +685,6 @@
 		align-items: center;
 		gap: 0.75rem;
 		margin-top: 1.25rem;
-	}
-	.foot form {
-		margin: 0;
 	}
 	.ln.big {
 		font-size: 1.1rem;
