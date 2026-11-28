@@ -1,7 +1,11 @@
-import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { orderLines, orders } from '../db/schema';
+import { orderLines, orders, recipeStages } from '../db/schema';
 import { ValidationError } from '../errors';
+import { getItem } from '../inventory/items';
+import { packOptions } from '../products/packing';
+import { stockByProduct } from '../products/stock';
+import { UNITS, formatQty } from '../../units';
 import { isOpen } from './orders';
 import { refreshOrderStatus } from './status';
 
@@ -95,4 +99,76 @@ export function heldByProduct(db: AppDb, opts: { exceptOrderId?: string } = {}) 
 /** What open orders hold on custom lines that have a recipe, by recipe id, in finished items. */
 export function heldFinishedByRecipe(db: AppDb, opts: { exceptOrderId?: string } = {}) {
 	return held(db, 'custom', 'recipeId', opts);
+}
+
+export type LineStock = {
+	/** Free count for the warning: product fresh+frozen − held by other open orders, or finished items − other orders' custom holds; null for a custom line without a recipe. */
+	free: number | null;
+	/** "In stock: 5 · 1 frozen · 2 held for other orders" (product) or "30 cookies finished, not packaged" (custom with recipe); null otherwise. */
+	stockText: string | null;
+	/** Packs the Pack screen could make now (product lines only; 0 otherwise). */
+	packUpTo: number;
+};
+
+/**
+ * What stock fits each line of an order, by line id. A line's free count also leaves room for
+ * what the order's other lines of the same product (or recipe) hold, so two lines can't both
+ * count the same stock; the text names other orders' holds only.
+ */
+export function lineStock(db: AppDb, orderId: string): Map<string, LineStock> {
+	const lines = db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
+	const others = { exceptOrderId: orderId };
+	const out = new Map<string, LineStock>();
+	if (!lines.length) return out;
+	const heldProduct = heldByProduct(db, others);
+	const heldRecipe = heldFinishedByRecipe(db, others);
+	const stock = stockByProduct(db);
+	const upTo = new Map(packOptions(db).products.map((p) => [p.productId, p.upTo]));
+	// What this order's other lines hold of the same product or recipe.
+	const ownHeld = (line: (typeof lines)[number], key: 'productId' | 'recipeId') =>
+		lines
+			.filter((l) => l.id !== line.id && l.kind === line.kind && l[key] === line[key])
+			.reduce((n, l) => n + l.setAsideQty, 0);
+	for (const l of lines) {
+		if (l.kind === 'product' && l.productId) {
+			const s = stock.get(l.productId) ?? { fresh: 0, frozen: 0 };
+			const held = heldProduct.get(l.productId) ?? 0;
+			const parts = [`In stock: ${s.fresh}`];
+			if (s.frozen !== 0) parts.push(`${s.frozen} frozen`);
+			if (held !== 0) parts.push(`${held} held for other orders`);
+			out.set(l.id, {
+				free: Math.max(0, s.fresh + s.frozen - held - ownHeld(l, 'productId')),
+				stockText: parts.join(' · '),
+				packUpTo: upTo.get(l.productId) ?? 0
+			});
+			continue;
+		}
+		const finished = l.kind === 'custom' && l.recipeId ? finishedOf(db, l.recipeId) : null;
+		if (!finished) {
+			out.set(l.id, { free: null, stockText: null, packUpTo: 0 });
+			continue;
+		}
+		const shown = Math.max(0, finished.count - (heldRecipe.get(l.recipeId!) ?? 0));
+		out.set(l.id, {
+			free: Math.max(0, shown - ownHeld(l, 'recipeId')),
+			stockText: `${formatQty(shown)} ${finished.label} finished, not packaged`,
+			packUpTo: 0
+		});
+	}
+	return out;
+}
+
+/** The finished items on hand of a recipe whose last stage stores a count; null otherwise. */
+function finishedOf(db: AppDb, recipeId: string): { count: number; label: string } | null {
+	const last = db
+		.select()
+		.from(recipeStages)
+		.where(eq(recipeStages.recipeId, recipeId))
+		.orderBy(asc(recipeStages.position))
+		.all()
+		.at(-1);
+	if (!last?.outputItemId || last.unitKind !== 'count') return null;
+	const item = getItem(db, last.outputItemId);
+	if (!item) return null;
+	return { count: item.onHandBase, label: last.countLabel ?? UNITS.each.label };
 }

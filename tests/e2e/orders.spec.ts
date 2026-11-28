@@ -379,6 +379,84 @@ test('picking up with short stock warns, takes the stock, and can be moved back'
 	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
 });
 
+/** Saves a new order for `name` with `count` taps of a product tile; returns its URL. */
+async function orderOf(page: Page, name: string, product: string, count: number) {
+	await page.goto('/orders/new');
+	await steps(page);
+	await page.getByLabel('Customer name').fill(name);
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	for (let i = 0; i < count; i++) await tile(page, product).click();
+	await expect(tile(page, product).locator('.ct')).toHaveText(String(count));
+	await page.getByRole('button', { name: 'Next: When' }).click();
+	await page.getByLabel('Due date').fill(tomorrow());
+	await page.getByRole('button', { name: 'Next: Review' }).click();
+	await page.getByRole('button', { name: 'Save order', exact: true }).click();
+	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+	await expect(page.locator('.overview[data-hydrated="true"]')).toBeAttached();
+	return page.url();
+}
+
+test('set aside part of a line, then all of it', async ({ page }) => {
+	await signIn(page);
+	// Four boxes with five in stock.
+	await orderOf(page, 'Or Aside', 'Or cookie box', 4);
+	const head = page.locator('.order-head');
+	const row = page.getByRole('region', { name: 'Items' }).locator('.item', {
+		hasText: '4 × Or cookie box'
+	});
+	await expect(row).toContainText('In stock: 5');
+	const more = row.getByRole('button', { name: /Set aside one more/ });
+	for (const n of [1, 2, 3]) {
+		await more.click();
+		await expect(row).toContainText(`${n} of 4`);
+	}
+	await expect(head.locator('.status')).toHaveText('Prepping');
+
+	// The checkbox sets aside the whole line: nothing is left to make, so it is Ready.
+	await row.getByRole('checkbox', { name: /Set aside/ }).check();
+	await expect(head.locator('.status')).toHaveText('Ready');
+	await expect(row.getByRole('checkbox', { name: /Set aside/ })).toBeChecked();
+	await expect(row).not.toContainText('of 4');
+	await page.getByRole('link', { name: 'Kitchen' }).click();
+	await expect(page.getByRole('region', { name: 'Batches' })).toContainText(
+		'Everything is set aside.'
+	);
+	await page.getByRole('link', { name: 'Overview' }).click();
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+	await expect(head.locator('.status')).toHaveText('Cancelled');
+
+	// More than the free stock can be set aside; the row warns. A product not for sale keeps the
+	// selling grids unchanged.
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill('Or brownie box');
+	await page.getByLabel('Price').fill('10.00');
+	await page.getByLabel('For sale').uncheck();
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+	const form = page.locator('form[action="?/addStock"]');
+	await form.getByLabel('Quantity').fill('1');
+	await form.getByLabel('Cost each').fill('3.00');
+	await form.getByRole('button', { name: 'Add stock' }).click();
+	await expect(page.getByText('Fresh 1 · Frozen 0')).toBeVisible();
+	await orderOf(page, 'Or Aside', 'Or brownie box', 2);
+	const brownies = page.getByRole('region', { name: 'Items' }).locator('.item', {
+		hasText: '2 × Or brownie box'
+	});
+	await expect(brownies).toContainText('In stock: 1');
+	await brownies.getByRole('button', { name: /Set aside one more/ }).click();
+	await expect(brownies).toContainText('1 of 2');
+	await expect(brownies).not.toContainText('free in stock');
+	await brownies.getByRole('button', { name: /Set aside one more/ }).click();
+	await expect(brownies).toContainText('Only 1 free in stock');
+	await expect(brownies.getByRole('checkbox', { name: /Set aside/ })).toBeChecked();
+
+	// Leave it cancelled so the open orders stay as the later specs expect.
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+	await expect(head.locator('.status')).toHaveText('Cancelled');
+});
+
 /** A YYYY-MM-DD date as the calendar's day heading, "Sat, Dec 13". */
 const dayLabel = (ymd: string) =>
 	new Intl.DateTimeFormat('en-US', {

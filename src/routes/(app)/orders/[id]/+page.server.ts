@@ -13,6 +13,7 @@ import {
 	type HandStatus
 } from '../../../../lib/server/orders/orders';
 import { orderNeeds } from '../../../../lib/server/orders/needs';
+import { lineStock, setAside } from '../../../../lib/server/orders/set-aside';
 import { madeForOrder, orderProgress } from '../../../../lib/server/orders/status';
 import { pickUpOrder, pickupPreview } from '../../../../lib/server/orders/pickup';
 import { dayText } from '../../../../lib/server/kitchen/dates';
@@ -87,6 +88,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 				)
 			: null;
 	const needs = orderNeeds(db, o.id);
+	const stock = lineStock(db, o.id);
 	const made = orderProgress(db, o.id, needs.recipes);
 	// What is still to use: the batches still to make; nothing once it is picked up or cancelled.
 	const closed = o.status === 'picked_up' || o.status === 'cancelled';
@@ -164,6 +166,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 				shortText: i.shortText
 			})),
 			warnings: needs.warnings,
+			allSetAside: needs.allSetAside,
 			shortCount: toUse.filter((i) => i.shortBase > 0).length
 		},
 		order: {
@@ -180,12 +183,27 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			balanceText: balanceText(o.balanceCents, money),
 			paidCents: o.paidCents,
 			totalText: money(o.totalCents),
-			lines: o.lines.map((l) => ({
-				id: l.id,
-				text: `${l.qty} × ${l.description}`,
-				custom: l.kind === 'custom',
-				amountText: money(l.qty * l.listPriceCents)
-			})),
+			lines: o.lines.map((l) => {
+				const st = stock.get(l.id) ?? { free: null, stockText: null, packUpTo: 0 };
+				return {
+					id: l.id,
+					text: `${l.qty} × ${l.description}`,
+					description: l.description,
+					custom: l.kind === 'custom',
+					amountText: money(l.qty * l.listPriceCents),
+					qty: l.qty,
+					setAsideQty: l.setAsideQty,
+					stockText: st.stockText,
+					packUpTo: st.packUpTo,
+					// Warn, don't block: more than the free stock can be set aside.
+					warnText:
+						st.free !== null && l.setAsideQty > st.free ? `Only ${st.free} free in stock` : null,
+					packHref:
+						!closed && l.productId && st.packUpTo > 0 && l.setAsideQty < l.qty
+							? `/package/${l.productId}?order=${o.id}&line=${l.id}`
+							: null
+				};
+			}),
 			// Line and order discounts together, as the order total takes them.
 			discountText: o.discountCents > 0 ? `−${money(o.discountCents)}` : null,
 			discountLabel: discount ? `Discount ${discount}` : 'Discount',
@@ -216,6 +234,25 @@ export const actions: Actions = {
 			setStatusByHand(getDb(), params.id, status);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+			throw e;
+		}
+		return { success: true };
+	},
+	/** Sets aside `qty` of one line from stock (0 clears it). */
+	setAside: async ({ request, params }) => {
+		const fd = await request.formData();
+		try {
+			setAside(
+				getDb(),
+				params.id,
+				String(fd.get('lineId') ?? ''),
+				// A missing qty is refused, not read as 0.
+				Number(String(fd.get('qty') ?? '').trim() || NaN),
+				Date.now()
+			);
+		} catch (e) {
+			if (e instanceof ValidationError)
+				return fail(400, { message: Object.values(e.fields)[0] ?? e.message });
 			throw e;
 		}
 		return { success: true };

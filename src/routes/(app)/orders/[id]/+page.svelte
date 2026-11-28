@@ -123,9 +123,11 @@
 	const notice = $derived(
 		form && 'notice' in form
 			? form.notice
-			: form && 'fields' in form && form.fields
-				? Object.values(form.fields).join(' ')
-				: null
+			: form && 'message' in form
+				? form.message
+				: form && 'fields' in form && form.fields
+					? Object.values(form.fields).join(' ')
+					: null
 	);
 </script>
 
@@ -154,7 +156,7 @@
 {#if notice}<p class="warning" role="status">{notice}</p>{/if}
 
 {#if data.tab === 'overview'}
-	<div class="overview">
+	<div class="overview" data-hydrated={hydrated ? 'true' : undefined}>
 		<div class="col">
 			<section class="card" aria-labelledby="items-h">
 				<h2 id="items-h">
@@ -164,11 +166,67 @@
 					{/if}
 				</h2>
 				{#each o.lines as l (l.id)}
-					<div class="ln">
-						<span>
-							{l.text}{#if l.custom}&nbsp;<span class="dim">custom</span>{/if}
-						</span>
-						<span>{l.amountText}</span>
+					{@const full = l.setAsideQty >= l.qty}
+					{@const locked = !o.open || !hydrated || posting !== null}
+					<div class="item">
+						<div class="head">
+							<span>
+								{l.text}{#if l.custom}&nbsp;<span class="dim">custom</span>{/if}
+							</span>
+							<span>{l.amountText}</span>
+						</div>
+						{#if l.stockText}<div class="dim">{l.stockText}</div>{/if}
+						{#if l.packHref}
+							<div class="pack">
+								<span class="dim">Can pack {l.packUpTo} from finished stock</span>
+								<a class="btn alt" href={l.packHref}>
+									Pack for this order<span class="sr">&nbsp;{l.description}</span>
+								</a>
+							</div>
+						{/if}
+						{#if l.warnText}<div class="warning-text">{l.warnText}</div>{/if}
+						<div class="aside">
+							<form method="post" action="?/setAside" use:enhance={send('aside')}>
+								<input type="hidden" name="lineId" value={l.id} />
+								<input type="hidden" name="qty" value={full ? 0 : l.qty} />
+								<label class="check">
+									<input
+										type="checkbox"
+										checked={full}
+										disabled={locked}
+										onchange={(e) => e.currentTarget.form?.requestSubmit()}
+									/>
+									<span class="box" aria-hidden="true"></span>
+									Set aside<span class="sr">&nbsp;{l.description}</span>
+								</label>
+							</form>
+							{#if l.qty > 1}
+								<form class="stepper" method="post" action="?/setAside" use:enhance={send('aside')}>
+									<input type="hidden" name="lineId" value={l.id} />
+									<button
+										type="submit"
+										class="btn alt"
+										name="qty"
+										value={l.setAsideQty - 1}
+										disabled={locked || l.setAsideQty <= 0}
+									>
+										−<span class="sr">&nbsp;Set aside one fewer {l.description}</span>
+									</button>
+									{#if l.setAsideQty > 0 && !full}
+										<span class="of">{l.setAsideQty} of {l.qty}</span>
+									{/if}
+									<button
+										type="submit"
+										class="btn alt"
+										name="qty"
+										value={l.setAsideQty + 1}
+										disabled={locked || full}
+									>
+										+<span class="sr">&nbsp;Set aside one more {l.description}</span>
+									</button>
+								</form>
+							{/if}
+						</div>
 					</div>
 				{:else}
 					<p class="warning">This order has no items yet</p>
@@ -306,7 +364,11 @@
 					{/if}
 				</form>
 			{:else}
-				<p class="dim">Nothing on this order is made from a recipe</p>
+				{#if k.allSetAside}
+					<p>Everything is set aside.</p>
+				{:else}
+					<p class="dim">Nothing on this order is made from a recipe</p>
+				{/if}
 			{/each}
 			{#if k.recipes.length}
 				<p class="dim">
@@ -736,6 +798,99 @@
 	.card p {
 		margin: 0.25rem 0;
 	}
+	/* An item row: the line, its stock, and what is set aside for it. */
+	.item {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		padding: 0.3rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+	.item .head {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.item .pack {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.25rem 0.5rem;
+	}
+	.aside {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 1rem;
+	}
+	.aside form {
+		margin: 0;
+	}
+	/* The checkbox covers its label, so the whole 44px label is the target; .box draws it. */
+	.check {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 44px;
+		padding-right: 0.25rem;
+		cursor: pointer;
+	}
+	.check input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		cursor: pointer;
+	}
+	.check .box {
+		display: inline-grid;
+		place-items: center;
+		width: 1.35rem;
+		height: 1.35rem;
+		box-sizing: border-box;
+		border: 2px solid var(--text-dim);
+		border-radius: 4px;
+		background: var(--bg);
+	}
+	.check:has(input:checked) .box {
+		border-color: var(--accent);
+		background: var(--accent);
+	}
+	.check:has(input:checked) .box::after {
+		content: '✓';
+		color: var(--accent-text);
+		font-weight: 800;
+		font-size: 0.9rem;
+		line-height: 1;
+	}
+	.check:has(input:focus-visible) .box {
+		outline: 2px solid var(--accent-2);
+		outline-offset: 2px;
+	}
+	.check:has(input:disabled) {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.check input:disabled {
+		cursor: default;
+	}
+	.stepper {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.stepper .btn {
+		min-width: 44px;
+		padding: 0 0.6rem;
+		font-size: 1.1rem;
+	}
+	.of {
+		white-space: nowrap;
+	}
 	.text {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
@@ -791,6 +946,9 @@
 		margin-top: 0.5rem;
 	}
 	@media (max-width: 639px) {
+		.item .pack .btn {
+			width: 100%;
+		}
 		.batch {
 			flex-wrap: wrap;
 		}

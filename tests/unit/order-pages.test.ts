@@ -7,6 +7,7 @@ import { updateSettings } from '../../src/lib/server/settings';
 import { balanceText, daysAway, dueText, ordinal, timeText } from '../../src/lib/order-text';
 import { formatMoney } from '../../src/lib/money';
 import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { addStockByHand } from '../../src/lib/server/products/stock';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -280,6 +281,7 @@ describe('order page actions', () => {
 				}
 			],
 			warnings: [],
+			allSetAside: false,
 			shortCount: 1
 		});
 		const typed = (v: string) => {
@@ -397,6 +399,67 @@ describe('order page actions', () => {
 		expect(jar.has('make-warnings')).toBe(false);
 		cancelOrder(db, o.id, null, null, NOW);
 		expect(await kitchen()).toMatchObject({ ingredients: [], shortCount: 0 });
+	});
+
+	it('sets aside part of a line, warns past the free stock, and refuses too many', async () => {
+		addStockByHand(db, {
+			productId: cookie,
+			qty: 2,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: NOW,
+			userId: null
+		});
+		const o = createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: cookie, qty: 4, discount: null }]
+			},
+			null,
+			NOW
+		);
+		const lineId = getOrder(db, o.id, '2026-11-27')!.lines[0].id;
+		const data = async () =>
+			(await (orderLoad as unknown as Fn)({
+				cookies: noCookies,
+				params: { id: o.id },
+				url: new URL(`http://localhost/orders/${o.id}`)
+			})) as { order: { lines: any[]; status: string }; kitchen: { allSetAside: boolean } };
+		const aside = (qty: string) => {
+			const fd = new FormData();
+			fd.set('lineId', lineId);
+			fd.set('qty', qty);
+			return post(orderActions.setAside, fd, o.id);
+		};
+		expect((await data()).order.lines[0]).toMatchObject({
+			qty: 4,
+			setAsideQty: 0,
+			stockText: 'In stock: 2',
+			warnText: null,
+			packUpTo: 0,
+			packHref: null
+		});
+		expect(await aside('3')).toEqual({ success: true });
+		const after = await data();
+		expect(after.order.status).toBe('prepping');
+		expect(after.order.lines[0]).toMatchObject({
+			setAsideQty: 3,
+			warnText: 'Only 2 free in stock'
+		});
+		expect(after.kitchen.allSetAside).toBe(false);
+		const bad = await aside('5');
+		expect(bad.status).toBe(400);
+		expect(bad.data).toEqual({ message: 'Set aside 0 to 4' });
+		expect(await aside('4')).toEqual({ success: true });
+		expect(await data()).toMatchObject({
+			order: { status: 'ready' },
+			kitchen: { allSetAside: true }
+		});
 	});
 
 	it('suggests past customers as JSON', async () => {
