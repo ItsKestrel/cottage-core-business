@@ -1,0 +1,158 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { sales, writeOffs } from '../../src/lib/server/db/schema';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct } from '../../src/lib/server/products/products';
+import { recordGiveaway, recordSale } from '../../src/lib/server/selling/sales';
+import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { archiveEvent, createEvent, recordBoothFee } from '../../src/lib/server/events/events';
+import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
+import { recordExpense } from '../../src/lib/server/expenses/expenses';
+import { eventsInRange, eventSummary } from '../../src/lib/server/reports/events';
+
+let db: AppDb;
+let dir: string;
+let card: string;
+
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+vi.mock('../../src/lib/server/expenses/receipts', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/expenses/receipts')>()),
+	receiptsDir: () => dir
+}));
+
+const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	dir = mkdtempSync(join(tmpdir(), 'ev-'));
+	updateSettings(db, {
+		businessName: 'B',
+		currency: 'USD',
+		timezone: 'UTC',
+		taxMode: 'off',
+		taxRateBps: 0
+	});
+	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const cat = (name: string) =>
+	listExpenseCategories(db, { includeArchived: true }).find((c) => c.name === name)!.id;
+
+function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
+	const ev = createEvent(db, {
+		name: 'Market',
+		date: '2026-11-25',
+		boothFeeCents: opts.boothFee === false ? null : 4000
+	});
+	const p = createProduct(db, { name: 'Cake', priceCents: 10000, taxable: false, forSale: true });
+	const sale = recordSale(db, {
+		id: crypto.randomUUID(),
+		// A day after the event: tagged rows count whatever their date.
+		occurredAt: NOON('2026-11-26'),
+		eventId: ev.id,
+		paymentTypeId: card,
+		saleDiscount: null,
+		lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }],
+		userId: null
+	});
+	db.update(sales).set({ costCents: 3500 }).where(eq(sales.id, sale.id)).run();
+	const [g] = recordGiveaway(db, {
+		id: 'g1',
+		occurredAt: NOON('2026-11-25'),
+		eventId: ev.id,
+		lines: [{ productId: p.id, qty: 1 }],
+		userId: null
+	});
+	db.update(writeOffs).set({ costCents: 300 }).where(eq(writeOffs.id, g)).run();
+	recordLeftovers(db, {
+		id: 'l1',
+		eventId: ev.id,
+		occurredAt: NOON('2026-11-25'),
+		userId: null,
+		entries: [{ productId: p.id, qty: 1, outcome: 'tossed', reason: 'Stale' }]
+	});
+	db.update(writeOffs).set({ costCents: 200 }).where(eq(writeOffs.kind, 'tossed')).run();
+	if (opts.recordFee !== false && opts.boothFee !== false)
+		recordBoothFee(db, ev.id, null, NOON('2026-11-24'));
+	recordExpense(
+		db,
+		{
+			spentOn: '2026-11-27',
+			amountCents: 500,
+			categoryId: cat('Ingredients'),
+			payee: 'Shop',
+			lines: [],
+			userId: null,
+			eventId: ev.id
+		},
+		{ timeZone: 'UTC', now: NOON('2026-11-28'), receiptsDir: dir }
+	);
+	return ev;
+}
+
+describe('eventSummary', () => {
+	it('event profit subtracts cost, giveaways, waste and tagged expenses', () => {
+		const ev = setup();
+		const s = eventSummary(db, ev.id)!;
+		expect(s).toMatchObject({
+			name: 'Market',
+			date: '2026-11-25',
+			salesCents: 10000,
+			cogsCents: 3500,
+			giveawayCostCents: 300,
+			tossedCostCents: 200,
+			otherExpensesCents: 500
+		});
+		expect(s.boothFee).toMatchObject({ recorded: true, cents: 4000 });
+		expect(s.profitCents).toBe(10000 - 3500 - 300 - 200 - 4000 - 500);
+	});
+
+	it('an unrecorded booth fee is shown, not subtracted', () => {
+		const ev = setup({ recordFee: false });
+		const s = eventSummary(db, ev.id)!;
+		expect(s.boothFee).toEqual({ recorded: false, cents: 4000 });
+		expect(s.profitCents).toBe(10000 - 3500 - 300 - 200 - 500);
+	});
+
+	it('includes tagged rows dated outside the event day', () => {
+		const ev = setup();
+		const s = eventSummary(db, ev.id)!;
+		expect(s.salesCents).toBe(10000); // sold the day after
+		expect(s.otherExpensesCents).toBe(500); // spent two days after
+	});
+
+	it('returns null for an unknown event', () => {
+		expect(eventSummary(db, 'nope')).toBeNull();
+	});
+});
+
+describe('eventsInRange', () => {
+	it('returns events by date in range and skips archived ones', () => {
+		const a = createEvent(db, { name: 'B', date: '2026-11-26' });
+		createEvent(db, { name: 'A', date: '2026-11-24' });
+		createEvent(db, { name: 'Out', date: '2026-12-10' });
+		const gone = createEvent(db, { name: 'Gone', date: '2026-11-25' });
+		archiveEvent(db, gone.id);
+		const r = eventsInRange(db, { from: '2026-11-23', to: '2026-11-29' });
+		expect(r.map((e) => e.name)).toEqual(['A', 'B']);
+		expect(r[1].eventId).toBe(a.id);
+	});
+});
+
+describe('event page load', () => {
+	it('returns the summary', async () => {
+		const ev = setup();
+		const { load } = await import('../../src/routes/(app)/events/[id]/+page.server');
+		const r = (await (load as any)({ params: { id: ev.id } })) as any;
+		expect(r.summary.profitText).toBe('$15.00');
+		expect(r.summary.boothFee).toMatchObject({ recorded: true });
+	});
+});

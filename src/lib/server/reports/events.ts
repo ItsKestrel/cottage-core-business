@@ -1,0 +1,109 @@
+import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { events, expenses, sales, writeOffs } from '../db/schema';
+import { boothFeeExpense, getEvent, type EventRow } from '../events/events';
+import type { Range } from '../../report-period';
+
+export type EventSummary = {
+	eventId: string;
+	name: string;
+	date: string;
+	salesCents: number;
+	discountCents: number;
+	taxCents: number;
+	cogsCents: number;
+	giveawayCostCents: number;
+	tossedCostCents: number;
+	boothFee:
+		| { recorded: true; cents: number; expenseId: string }
+		| { recorded: false; cents: number | null };
+	otherExpensesCents: number;
+	profitCents: number;
+	costsMissing: boolean;
+};
+
+function summarize(db: AppDb, e: EventRow): EventSummary {
+	let salesCents = 0;
+	let discountCents = 0;
+	let taxCents = 0;
+	let cogsCents = 0;
+	let costsMissing = false;
+	// Everything tagged to the event counts, whatever its own date.
+	for (const s of db
+		.select()
+		.from(sales)
+		.where(and(eq(sales.eventId, e.id), isNull(sales.voidedAt)))
+		.all()) {
+		salesCents += s.totalCents - s.taxCents;
+		discountCents += s.discountCents;
+		taxCents += s.taxCents;
+		cogsCents += s.costCents;
+		if (s.costIncomplete) costsMissing = true;
+	}
+
+	let giveawayCostCents = 0;
+	let tossedCostCents = 0;
+	for (const w of db
+		.select()
+		.from(writeOffs)
+		.where(and(eq(writeOffs.eventId, e.id), isNull(writeOffs.voidedAt)))
+		.all()) {
+		if (w.kind === 'given_away') giveawayCostCents += w.costCents;
+		else tossedCostCents += w.costCents;
+	}
+
+	const boothId = boothFeeExpense(db, e.id);
+	let boothCents = 0;
+	let otherExpensesCents = 0;
+	for (const x of db
+		.select()
+		.from(expenses)
+		.where(and(eq(expenses.eventId, e.id), isNull(expenses.voidedAt)))
+		.all()) {
+		if (x.id === boothId) boothCents = x.businessCents;
+		else otherExpensesCents += x.businessCents;
+	}
+
+	const boothFee: EventSummary['boothFee'] = boothId
+		? { recorded: true, cents: boothCents, expenseId: boothId }
+		: { recorded: false, cents: e.boothFeeCents && e.boothFeeCents > 0 ? e.boothFeeCents : null };
+
+	return {
+		eventId: e.id,
+		name: e.name,
+		date: e.date,
+		salesCents,
+		discountCents,
+		taxCents,
+		cogsCents,
+		giveawayCostCents,
+		tossedCostCents,
+		boothFee,
+		otherExpensesCents,
+		profitCents:
+			salesCents -
+			cogsCents -
+			giveawayCostCents -
+			tossedCostCents -
+			(boothFee.recorded ? boothFee.cents : 0) -
+			otherExpensesCents,
+		costsMissing
+	};
+}
+
+/** One event's whole-event figures, or null when it does not exist. */
+export function eventSummary(db: AppDb, eventId: string): EventSummary | null {
+	const e = getEvent(db, eventId);
+	return e ? summarize(db, e) : null;
+}
+
+/** Live events dated in the range, by date. */
+export function eventsInRange(db: AppDb, r: Range): EventSummary[] {
+	return db
+		.select()
+		.from(events)
+		.where(and(isNull(events.archivedAt), gte(events.date, r.from), lte(events.date, r.to)))
+		.orderBy(asc(events.date), asc(events.startTime), asc(events.createdAt))
+		.all()
+		.map((e) => summarize(db, e));
+}
