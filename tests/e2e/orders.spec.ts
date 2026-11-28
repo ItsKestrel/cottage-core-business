@@ -291,8 +291,16 @@ test('cancelling a paid order records a refund', async ({ page }) => {
 	await page.goto(orderUrl);
 	await page.getByRole('button', { name: 'Cancel order' }).click();
 	const sheet = page.getByRole('dialog');
-	await expect(sheet.getByRole('heading', { name: 'Record a refund of $5.00?' })).toBeVisible();
+	await expect(sheet.getByRole('heading', { name: /^Cancel #\d+ Or Throwaway\?$/ })).toBeVisible();
+	await expect(sheet).toContainText('$5.00 has been paid. Record a refund?');
 	await sheet.getByRole('button', { name: 'Cancel and refund' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
+	// Reopening by a status chip does not bring the cancel sheet back.
+	await page.getByRole('button', { name: 'Confirmed' }).click();
+	await expect(page.locator('.order-head .status')).toHaveText('Confirmed');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Cancel order' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
 	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
 
 	await page.goto(orderUrl + '?tab=payments');

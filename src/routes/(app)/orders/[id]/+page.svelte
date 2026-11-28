@@ -31,6 +31,18 @@
 				}
 			};
 		};
+	// Closes the cancel sheet once the order is cancelled, so reopening it later doesn't bring it back.
+	const sendCancel: SubmitFunction = () => {
+		posting = 'cancel';
+		return async ({ update, result }) => {
+			try {
+				await update({ reset: false });
+				if (result.type === 'success') cancelling = false;
+			} finally {
+				posting = null;
+			}
+		};
+	};
 	const k = $derived(data.kitchen);
 	// The batches boxes, refilled from the page data after each save.
 	let typedBatches = $state<Record<string, string>>({});
@@ -383,9 +395,21 @@
 	>
 		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cancel-h">
 			{#if o.paidCents > 0}
-				<form method="post" action="?/cancel" use:enhance={send('cancel')}>
-					<h2 id="cancel-h">Record a refund of ${refundAmount.trim() || '0.00'}?</h2>
-					<p>Cancel {o.title}. {pay.refundText} has been paid.</p>
+				<form method="post" action="?/cancel" use:enhance={sendCancel}>
+					<!-- Enter in the amount box means Cancel and refund. -->
+					<button
+						type="submit"
+						name="refund"
+						value="yes"
+						class="sr"
+						tabindex="-1"
+						aria-hidden="true"
+						disabled={posting !== null}
+					>
+						Cancel and refund
+					</button>
+					<h2 id="cancel-h">Cancel {o.title}?</h2>
+					<p>{pay.refundText} has been paid. Record a refund?</p>
 					{#if notice}<p class="warning" role="status">{notice}</p>{/if}
 					<div class="two">
 						<label>
@@ -418,7 +442,7 @@
 					</div>
 				</form>
 			{:else}
-				<form method="post" action="?/cancel" use:enhance={send('cancel')}>
+				<form method="post" action="?/cancel" use:enhance={sendCancel}>
 					<h2 id="cancel-h">Cancel {o.title}?</h2>
 					{#if notice}<p class="warning" role="status">{notice}</p>{/if}
 					<div class="acts">
