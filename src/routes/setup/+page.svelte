@@ -12,6 +12,11 @@
 
 <h1>Set up your business</h1>
 
+<nav class="choice" aria-label="Welcome">
+	<span aria-current="page">Set up a new business</span>
+	<a class="textlink" href="/setup/restore">Restore from a backup</a>
+</nav>
+
 <form method="post" use:enhance>
 	{#if form?.fields?.setup}<p role="alert">{form.fields.setup}</p>{/if}
 
@@ -66,3 +71,15 @@
 
 	<button type="submit">Create account</button>
 </form>
+
+<style>
+	.choice {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1.5rem;
+		margin: 0.5rem 0 1rem;
+	}
+	.choice [aria-current] {
+		font-weight: 600;
+	}
+</style>

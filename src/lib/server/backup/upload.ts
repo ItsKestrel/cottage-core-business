@@ -8,6 +8,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
+import { RestoreError, validateBackup } from './restore';
 import { backupsDir } from './state';
 
 export const CHUNK_BYTES = 8 * 1024 * 1024;
@@ -102,4 +103,44 @@ export function cleanStaleUploads(now = Date.now()): void {
 			// removed meanwhile, or in use; tried again next time
 		}
 	}
+}
+
+/** A non-negative integer written in digits, or null when missing or anything else. */
+const whole = (v: string | null) => (v !== null && /^\d{1,9}$/.test(v) ? Number(v) : null);
+
+const reply = (body: object, status = 200) =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+	});
+
+/** One chunk of a backup zip, as a raw body: ?id=&index=&total=; the last one is validated. */
+export async function receiveChunk(request: Request, url: URL): Promise<Response> {
+	const refuse = (message: string) => reply({ message }, 400);
+	const id = url.searchParams.get('id') ?? '';
+	const index = whole(url.searchParams.get('index'));
+	const total = whole(url.searchParams.get('total'));
+	if (index === null || total === null) return refuse('Bad chunk number');
+	if (Number(request.headers.get('content-length') ?? 0) > CHUNK_BYTES)
+		return refuse('Chunk too large');
+	const bytes = new Uint8Array(await request.arrayBuffer());
+
+	if (index === 0) cleanStaleUploads();
+	let done: { done: boolean; path?: string };
+	try {
+		done = appendChunk(id, index, total, bytes);
+	} catch (e) {
+		if (e instanceof UploadError) return refuse(e.message);
+		throw e;
+	}
+	if (!done.done || !done.path) return reply({ done: false });
+
+	try {
+		validateBackup(done.path);
+	} catch (e) {
+		rmSync(done.path, { force: true });
+		if (e instanceof RestoreError) return refuse(e.message);
+		throw e;
+	}
+	return reply({ done: true });
 }

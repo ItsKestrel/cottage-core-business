@@ -22,6 +22,14 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	// rule 3
 	['/setup', 'GET', true, null, false, redir('/login')],
 	['/setup', 'GET', true, owner, false, redir('/')],
+	// restoring on a fresh install: only while no owner exists, then exactly like /setup
+	['/setup/restore', 'GET', false, null, false, allow],
+	['/setup/restore', 'POST', false, null, false, allow],
+	['/setup/restore/upload', 'POST', false, null, false, allow],
+	['/setup/restore', 'GET', true, null, false, redir('/login')],
+	['/setup/restore', 'POST', true, null, false, redir('/login')],
+	['/setup/restore', 'GET', true, owner, false, redir('/')],
+	['/setup/restore/upload', 'POST', true, null, false, redir('/login')],
 	// rule 4
 	['/login', 'GET', true, null, false, allow],
 	['/login', 'GET', true, owner, false, redir('/')],

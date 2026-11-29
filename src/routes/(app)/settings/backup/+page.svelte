@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
+	import RestoreConfirm from '../../../../lib/components/RestoreConfirm.svelte';
+	import RestoreFromFile from '../../../../lib/components/RestoreFromFile.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const CHUNK_BYTES = 8 * 1024 * 1024;
 
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
@@ -42,75 +42,7 @@
 	};
 
 	const confirm = $derived(form?.confirm ?? null);
-	let confirmText = $state('');
-	// a different backup to confirm starts with an empty field; a failed try at the same one keeps it
-	let confirmKey = '';
-	$effect(() => {
-		const key = confirm ? `${confirm.name ?? ''}|${confirm.uploadId ?? ''}` : '';
-		if (key !== confirmKey) {
-			confirmKey = key;
-			confirmText = '';
-		}
-	});
-
-	let restoring = $state(false);
-	const restore: SubmitFunction = () => {
-		posting = true;
-		restoring = true;
-		return async ({ update }) => {
-			try {
-				await update({ reset: false });
-			} finally {
-				posting = false;
-				restoring = false;
-			}
-		};
-	};
-
-	// Restore from a file: sent in 8 MB slices, then confirmed like a saved backup.
-	let file = $state<File | null>(null);
-	let uploadId = $state('');
-	let progress = $state<number | null>(null);
-	let uploadError = $state<string | null>(null);
-	let confirmUpload: HTMLFormElement | undefined = $state();
-
-	function newUploadId(): string {
-		const bytes = crypto.getRandomValues(new Uint8Array(16));
-		return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-	}
-
-	async function upload() {
-		if (!file || posting) return;
-		posting = true;
-		uploadError = null;
-		progress = 0;
-		const id = newUploadId();
-		const total = Math.max(1, Math.ceil(file.size / CHUNK_BYTES));
-		try {
-			for (let index = 0; index < total; index++) {
-				const slice = file.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES);
-				const res = await fetch(`/settings/backup/upload?id=${id}&index=${index}&total=${total}`, {
-					method: 'POST',
-					headers: { 'content-type': 'application/octet-stream' },
-					body: slice
-				});
-				if (!res.ok) {
-					const body = (await res.json().catch(() => null)) as { message?: string } | null;
-					throw new Error(body?.message ?? `Upload failed (${res.status})`);
-				}
-				progress = Math.round(((index + 1) / total) * 100);
-			}
-		} catch (e) {
-			uploadError = e instanceof Error ? e.message : String(e);
-			progress = null;
-			posting = false;
-			return;
-		}
-		posting = false;
-		uploadId = id;
-		await tick();
-		confirmUpload?.requestSubmit();
-	}
+	const setPosting = (value: boolean) => (posting = value);
 
 	const errorFor = (...actions: string[]) =>
 		form?.message && actions.includes(form.action ?? '') ? form.message : null;
@@ -153,47 +85,13 @@
 	{#if form?.action === 'backup' && form.ok}<p role="status">Backup saved.</p>{/if}
 
 	{#if confirm}
-		<section class="confirm" aria-labelledby="confirm-title">
-			<h2 id="confirm-title">Restore this backup?</h2>
-			<dl>
-				<dt>Date</dt>
-				<dd>{confirm.dateText}</dd>
-				<dt>Kind</dt>
-				<dd>{confirm.kindLabel}</dd>
-				<dt>Business</dt>
-				<dd>{confirm.businessName || '(no name)'}</dd>
-				<dt>Receipts</dt>
-				<dd>{confirm.receipts}</dd>
-				<dt>Photos</dt>
-				<dd>{confirm.photos}</dd>
-			</dl>
-			<p class="warning">
-				This replaces everything in the app with this backup. Your current data is backed up first,
-				so you can undo this from the list. Everyone will be signed out.
-			</p>
-			<p>Phones selling offline will need to sign in again; their waiting sales then sync.</p>
-			<form method="post" action="?/restore" use:enhance={restore}>
-				{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
-					></button>{/if}
-				{#if confirm.name}<input type="hidden" name="name" value={confirm.name} />{/if}
-				{#if confirm.uploadId}<input type="hidden" name="uploadId" value={confirm.uploadId} />{/if}
-				<label>
-					Type RESTORE to confirm
-					<input
-						name="confirmText"
-						autocomplete="off"
-						autocapitalize="characters"
-						spellcheck="false"
-						bind:value={confirmText}
-					/>
-				</label>
-				<div class="actions">
-					<button type="submit" disabled={busy || confirmText !== 'RESTORE'}>Restore</button>
-					<a class="textlink" href="/settings/backup">Cancel</a>
-				</div>
-			</form>
-			{#if restoring}<p class="dim" role="status">Restoring… this can take a minute.</p>{/if}
-		</section>
+		<RestoreConfirm
+			{confirm}
+			{busy}
+			{hydrated}
+			cancelHref="/settings/backup"
+			onposting={setPosting}
+		/>
 	{/if}
 	{#if errorFor('confirm', 'restore')}<p role="alert">{errorFor('confirm', 'restore')}</p>{/if}
 
@@ -223,32 +121,14 @@
 	{/if}
 
 	<h2>Restore from a file</h2>
-	<div class="actions">
-		<input
-			type="file"
-			accept=".zip,application/zip"
-			aria-label="Backup zip file"
-			disabled={!hydrated || posting}
-			onchange={(e) => {
-				file = e.currentTarget.files?.[0] ?? null;
-				uploadError = null;
-				progress = null;
-			}}
-		/>
-		<button type="button" class="secondary" disabled={busy || !file} onclick={upload}>
-			Restore…
-		</button>
-	</div>
-	{#if progress !== null}
-		<p class="dim" role="status">
-			Uploading… {progress}%
-			<progress max="100" value={progress}></progress>
-		</p>
-	{/if}
-	{#if uploadError}<p role="alert">{uploadError}</p>{/if}
-	<form method="post" action="?/confirm" use:enhance={keep} bind:this={confirmUpload} hidden>
-		<input type="hidden" name="uploadId" value={uploadId} />
-	</form>
+	<RestoreFromFile
+		endpoint="/settings/backup/upload"
+		{busy}
+		{posting}
+		{hydrated}
+		onposting={setPosting}
+		confirmSubmit={keep}
+	/>
 
 	<h2>Where backups are kept</h2>
 	<p class="dim">
@@ -304,23 +184,6 @@
 	}
 	.row-actions form {
 		margin: 0;
-	}
-	.confirm {
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 0.75rem 1rem;
-		margin: 1rem 0;
-	}
-	.confirm dl {
-		display: grid;
-		grid-template-columns: max-content 1fr;
-		gap: 0.25rem 1rem;
-	}
-	.confirm dd {
-		margin: 0;
-	}
-	.guard {
-		display: none;
 	}
 	.dim {
 		color: var(--text-dim);
