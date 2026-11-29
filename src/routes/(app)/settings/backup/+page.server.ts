@@ -1,21 +1,15 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { rmSync } from 'node:fs';
-import { clearSessionCookie } from '../../../../lib/server/auth/cookies';
 import {
 	BackupBusyError,
 	createBackup,
 	isBackupRunning
 } from '../../../../lib/server/backup/create';
 import { listBackups } from '../../../../lib/server/backup/list';
-import { restoreBackup, RestoreError } from '../../../../lib/server/backup/restore';
 import {
-	GONE,
+	confirmAction,
 	KIND_LABEL,
 	nameDateText,
-	resolveSource,
-	restoreDetails,
-	UNREADABLE,
-	type Source
+	restoreAction
 } from '../../../../lib/server/backup/restore-form';
 import { backupsDir, copyDir, readState } from '../../../../lib/server/backup/state';
 import { getDb } from '../../../../lib/server/db';
@@ -87,10 +81,8 @@ export const load: PageServerLoad = () => {
 	};
 };
 
-const OWN = { allInstalls: false };
-
-const confirmation = (source: Source, path: string) =>
-	restoreDetails(source, path, { tz: timeZone() });
+// This install's backups, dated in the business time zone.
+const own = () => ({ allInstalls: false, date: { tz: timeZone() } });
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -116,32 +108,8 @@ export const actions: Actions = {
 		redirect(303, `/settings/backup/download/${encodeURIComponent(name)}`);
 	},
 
-	confirm: async ({ request }) => {
-		const found = resolveSource(await request.formData(), OWN);
-		if (!found) return fail(404, { action: 'confirm', message: GONE });
-		const confirm = confirmation(found.source, found.path);
-		if (!confirm) return fail(400, { action: 'confirm', message: UNREADABLE });
-		return { action: 'confirm', confirm };
-	},
+	confirm: async ({ request }) => confirmAction(await request.formData(), own()),
 
-	restore: async ({ request, cookies }) => {
-		const data = await request.formData();
-		const found = resolveSource(data, OWN);
-		if (!found) return fail(404, { action: 'restore', message: GONE });
-		const confirm = confirmation(found.source, found.path);
-		if (data.get('confirmText') !== 'RESTORE')
-			return fail(400, { action: 'restore', message: 'Type RESTORE to confirm.', confirm });
-
-		let createdAt: string;
-		try {
-			createdAt = (await restoreBackup(found.path, { freshInstall: false })).createdAt;
-		} catch (e) {
-			if (e instanceof RestoreError)
-				return fail(400, { action: 'restore', message: e.message, confirm });
-			throw e;
-		}
-		if (found.source.uploadId) rmSync(found.path, { force: true });
-		clearSessionCookie(cookies);
-		redirect(303, `/login?restored=${encodeURIComponent(createdAt)}`);
-	}
+	restore: async ({ request, cookies }) =>
+		restoreAction(await request.formData(), cookies, { ...own(), freshInstall: false })
 };

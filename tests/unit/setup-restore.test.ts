@@ -118,6 +118,11 @@ describe('restore on a fresh install', () => {
 			}
 		]);
 		expect(data.copyConfigured).toBe(true);
+
+		// "on NAS" means only on the NAS, as on Settings
+		copyFileSync(onNas.path, join(backupsDir(), onNas.name));
+		const again = (await (load as unknown as Fn)({ locals })) as any;
+		expect(again.rows.map((r: any) => r.onNas)).toEqual([false, false]);
 	});
 
 	it('restore on a fresh install brings back the owner and skips before-restore', async () => {
@@ -126,8 +131,8 @@ describe('restore on a fresh install', () => {
 			name: onNas.name,
 			kindLabel: 'Manual',
 			businessName: 'Crumb & Co',
-			// no business time zone yet, so the zone is named
-			dateText: 'Nov 28, 2026, 9:00 AM UTC'
+			// dated by its name, like the list
+			dateText: 'Nov 28, 2026, 3:00 AM'
 		});
 
 		const typo = await outcome(() => act('restore', { name: onNas.name, confirmText: 'restore' }));
@@ -162,7 +167,12 @@ describe('restore on a fresh install', () => {
 		expect((await bad.json()).message).toBe('Bad chunk number');
 
 		const confirm = await act('confirm', { uploadId: id });
-		expect(confirm.confirm).toMatchObject({ uploadId: id, businessName: 'Crumb & Co' });
+		expect(confirm.confirm).toMatchObject({
+			uploadId: id,
+			businessName: 'Crumb & Co',
+			// an upload has no name and there is no business time zone yet, so the zone is named
+			dateText: 'Nov 28, 2026, 9:00 AM UTC'
+		});
 		const out = await outcome(() => act('restore', { uploadId: id, confirmText: 'RESTORE' }));
 		expect(out.redirect?.location).toMatch(/^\/login\?restored=/);
 		expect(hasOwner(getDb())).toBe(true);
