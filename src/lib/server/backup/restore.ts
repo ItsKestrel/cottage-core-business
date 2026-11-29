@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { strFromU8, unzipSync } from 'fflate';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { isSafeEntryPath, parseBackupName } from '../../backup-rules';
 import { closeDb, getDb, rawClient } from '../db';
 import { appliedLastWhen, isNewerThanApp } from '../db/migrations';
@@ -151,6 +151,15 @@ function swappedPaths(): [string, string][] {
 	];
 }
 
+/** Where an entry is unpacked to; throws unless that stays inside the data folder. */
+export function entryTarget(dataDir: string, name: string): string {
+	if (!isSafeEntryPath(name)) throw new Error(`Unsafe path ${name}`);
+	const root = resolve(dataDir);
+	const target = resolve(root, ...name.split('/'));
+	if (!target.startsWith(root + sep)) throw new Error(`Unsafe path ${name}`);
+	return target;
+}
+
 function unpack(c: Checked): void {
 	const dataDir = process.env.DATA_DIR ?? './data';
 	const files = c.entries.filter((e) => !e.dir && e.name !== 'manifest.json');
@@ -166,8 +175,7 @@ function unpack(c: Checked): void {
 		}
 		const out = unzipSync(c.data, { filter: (f) => batch.has(f.name) });
 		for (const name of batch) {
-			if (!isSafeEntryPath(name)) throw new Error(`Unsafe path ${name}`);
-			const target = join(dataDir, ...name.split('/'));
+			const target = entryTarget(dataDir, name);
 			mkdirSync(dirname(target), { recursive: true });
 			writeFileSync(target, out[name]);
 			restoreSeam.afterEntry?.(name);
@@ -236,11 +244,24 @@ function swap(c: Checked): void {
 	}
 }
 
+// True from the moment a restore starts (before validation and its before-restore backup) until
+// it ends, so a second restore is told one is running rather than that a backup is.
+let starting = false;
+
 export async function restoreBackup(
 	zipPath: string,
 	opts: { freshInstall: boolean }
 ): Promise<Manifest> {
-	if (isRestoring()) throw new RestoreError(RESTORING);
+	if (isRestoring() || starting) throw new RestoreError(RESTORING);
+	starting = true;
+	try {
+		return await runRestore(zipPath, opts);
+	} finally {
+		starting = false;
+	}
+}
+
+async function runRestore(zipPath: string, opts: { freshInstall: boolean }): Promise<Manifest> {
 	const checked = inspect(zipPath);
 	keepInVolume(zipPath, checked.data);
 	if (!opts.freshInstall) {

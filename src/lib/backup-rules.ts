@@ -12,11 +12,13 @@ export type BackupName = {
 	ymd: string;
 	hm: string;
 	kind: BackupKind;
+	/** 1, or the counter a later backup in the same minute adds (`-2`, `-3`, ...). */
+	seq: number;
 	name: string;
 };
 
 const NAME_RE =
-	/^cottage-backup-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2})-(\d{4})-(daily|manual|before-update|before-restore)\.zip$/;
+	/^cottage-backup-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2})-(\d{4})-(daily|manual|before-update|before-restore)(?:-([2-9]|[1-9]\d{1,3}))?\.zip$/;
 
 const DAILY_HOUR_HM = '0300';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,16 +45,27 @@ export function backupFileName(
 	install: string,
 	at: number,
 	timeZone: string,
-	kind: BackupKind
+	kind: BackupKind,
+	seq = 1
 ): string {
 	const { ymd, hm } = localParts(at, timeZone);
-	return `cottage-backup-${install}-${ymd}-${hm}-${kind}.zip`;
+	return `cottage-backup-${install}-${ymd}-${hm}-${kind}${seq > 1 ? `-${seq}` : ''}.zip`;
 }
 
 export function parseBackupName(name: string): BackupName | null {
 	const m = NAME_RE.exec(name);
 	if (!m) return null;
-	return { install: m[1], ymd: m[2], hm: m[3], kind: m[4] as BackupKind, name };
+	const seq = m[5] ? Number(m[5]) : 1;
+	return { install: m[1], ymd: m[2], hm: m[3], kind: m[4] as BackupKind, seq, name };
+}
+
+/** Newest first: by local date and time, then by the same-minute counter, then by name. */
+export function newestFirst(a: BackupName, b: BackupName): number {
+	const ka = a.ymd + a.hm;
+	const kb = b.ymd + b.hm;
+	if (ka !== kb) return ka < kb ? 1 : -1;
+	if (a.seq !== b.seq) return b.seq - a.seq;
+	return a.name < b.name ? 1 : a.name > b.name ? -1 : 0;
 }
 
 /** Names to delete so each kind keeps its newest KEEP[kind], never `justMade`, never everything. */
@@ -63,12 +76,7 @@ export function filesToPrune(names: string[], install: string, justMade: string)
 
 	const prune: string[] = [];
 	for (const [kind, group] of groups) {
-		group.sort((a, b) => {
-			const ka = a.ymd + a.hm;
-			const kb = b.ymd + b.hm;
-			if (ka !== kb) return ka < kb ? 1 : -1;
-			return a.name < b.name ? 1 : a.name > b.name ? -1 : 0;
-		});
+		group.sort(newestFirst);
 		for (const b of group.slice(KEEP[kind])) if (b.name !== justMade) prune.push(b.name);
 	}
 	return prune.length >= mine.length ? [] : prune;
@@ -90,7 +98,8 @@ export function isDailyDue(lastDailyAt: number | null, now: number, timeZone: st
 export function isSafeEntryPath(path: string): boolean {
 	if (path.includes('\\') || path.includes(':') || path.startsWith('/')) return false;
 	const segments = path.split('/');
-	if (segments.some((s) => s === '' || s === '..')) return false;
+	// '.', '..', and names Windows would silently trim ('a.', 'a ') are all refused
+	if (segments.some((s) => s === '' || s.endsWith('.') || s.endsWith(' '))) return false;
 	if (path === 'app.db' || path === 'manifest.json') return true;
 	return segments.length > 1 && (segments[0] === 'receipts' || segments[0] === 'photos');
 }

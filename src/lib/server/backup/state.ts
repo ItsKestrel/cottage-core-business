@@ -11,6 +11,8 @@ export type BackupState = {
 	copyOk: boolean | null;
 	copyError: string | null;
 	beforeUpdateFailure: string | null;
+	/** True once the NAS folder's sentinel file was written; its absence then means unmounted. */
+	copySentinel: boolean;
 };
 
 const EMPTY: Omit<BackupState, 'installId'> = {
@@ -20,7 +22,8 @@ const EMPTY: Omit<BackupState, 'installId'> = {
 	lastFailure: null,
 	copyOk: null,
 	copyError: null,
-	beforeUpdateFailure: null
+	beforeUpdateFailure: null,
+	copySentinel: false
 };
 
 const INSTALL_ID = /^[0-9a-f]{32}$/;
@@ -44,24 +47,41 @@ function save(state: BackupState): void {
 	renameSync(`${file}.tmp`, file);
 }
 
-/** The saved state; the first read creates the install ID (32 hex chars; names use the first 8). */
+export const STATE_UNREADABLE = 'Backup state file is unreadable';
+
+/** Thrown when state.json exists but can't be read; it is never replaced, so the install ID stays. */
+export class BackupStateError extends Error {
+	constructor(detail: string) {
+		super(`${STATE_UNREADABLE}: ${detail}`);
+		this.name = 'BackupStateError';
+	}
+}
+
+/**
+ * The saved state; the first read (no state file yet) creates the install ID (32 hex chars; names
+ * use the first 8). A state file that exists but can't be read or parsed throws BackupStateError.
+ */
 export function readState(): BackupState {
-	let saved: Partial<BackupState> = {};
+	const file = stateFile();
+	let text: string;
 	try {
-		saved = JSON.parse(readFileSync(stateFile(), 'utf8')) as Partial<BackupState>;
+		text = readFileSync(file, 'utf8');
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+			throw new BackupStateError((e as Error).message);
+		const state: BackupState = { ...EMPTY, installId: randomUUID().replace(/-/g, '') };
+		save(state);
+		return state;
+	}
+	let saved: Partial<BackupState>;
+	try {
+		saved = JSON.parse(text) as Partial<BackupState>;
 	} catch {
-		// missing or unreadable: start fresh
+		throw new BackupStateError(`${file} is not valid JSON`);
 	}
-	if (typeof saved.installId === 'string' && INSTALL_ID.test(saved.installId)) {
-		return { ...EMPTY, ...saved, installId: saved.installId };
-	}
-	const state: BackupState = {
-		...EMPTY,
-		...saved,
-		installId: randomUUID().replace(/-/g, '')
-	};
-	save(state);
-	return state;
+	if (!saved || typeof saved.installId !== 'string' || !INSTALL_ID.test(saved.installId))
+		throw new BackupStateError(`${file} has no install ID`);
+	return { ...EMPTY, ...saved, installId: saved.installId };
 }
 
 export function writeState(patch: Partial<BackupState>): BackupState {

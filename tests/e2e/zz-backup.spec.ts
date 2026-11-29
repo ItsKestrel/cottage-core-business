@@ -45,14 +45,14 @@ test('download gives a zip', async ({ page }) => {
 		rows(page).first().getByRole('link', { name: 'Download' }).click()
 	]);
 	expect(download.suggestedFilename()).toMatch(
-		/^cottage-backup-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}-\d{4}-(manual|daily)\.zip$/
+		/^cottage-backup-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}-\d{4}-(manual|daily)(-\d+)?\.zip$/
 	);
 	const [now] = await Promise.all([
 		page.waitForEvent('download'),
 		page.getByRole('button', { name: 'Download a backup now' }).click()
 	]);
 	expect(now.suggestedFilename()).toMatch(
-		/^cottage-backup-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}-\d{4}-manual\.zip$/
+		/^cottage-backup-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}-\d{4}-manual(-\d+)?\.zip$/
 	);
 });
 

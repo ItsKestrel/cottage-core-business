@@ -289,6 +289,24 @@ describe('chunked upload', () => {
 		expect(() => appendChunk('../../etc', 0, 1, enc('x'))).toThrow();
 	});
 
+	it('starting an upload removes every other unfinished upload', () => {
+		const enc = (s: string) => new TextEncoder().encode(s);
+		const other = 'bbbbbbbbbbbbbbbb';
+		expect(appendChunk(other, 0, 2, enc('half-'))).toEqual({ done: false });
+		const tmp = join(backupsDir(), '.tmp');
+		const finished = join(tmp, 'upload-cccccccccccccccc.zip');
+		writeFileSync(finished, 'a finished upload waiting to be confirmed');
+		expect(existsSync(join(tmp, `upload-${other}.part`))).toBe(true);
+
+		expect(appendChunk(ID, 0, 2, enc('new-'))).toEqual({ done: false });
+		expect(existsSync(join(tmp, `upload-${other}.part`))).toBe(false);
+		expect(existsSync(join(tmp, `upload-${ID}.part`))).toBe(true);
+		expect(existsSync(finished)).toBe(true);
+		// the dropped upload can't carry on
+		expect(() => appendChunk(other, 1, 2, enc('rest'))).toThrow('Chunk out of order');
+		expect(appendChunk(ID, 1, 2, enc('rest')).done).toBe(true);
+	});
+
 	it('cleanStaleUploads removes old parts only', () => {
 		const tmp = join(backupsDir(), '.tmp');
 		mkdirSync(tmp, { recursive: true });

@@ -28,9 +28,26 @@ describe('backup names', () => {
 				ymd: '2026-11-28',
 				hm: '0300',
 				kind,
+				seq: 1,
 				name
 			});
 		}
+	});
+
+	it('adds a counter for a later backup in the same minute, and reads it back', () => {
+		const at = Date.UTC(2026, 10, 28, 9, 0);
+		expect(backupFileName('ab12cd34', at, TZ, 'before-restore', 1)).toBe(
+			'cottage-backup-ab12cd34-2026-11-28-0300-before-restore.zip'
+		);
+		const name = backupFileName('ab12cd34', at, TZ, 'before-restore', 2);
+		expect(name).toBe('cottage-backup-ab12cd34-2026-11-28-0300-before-restore-2.zip');
+		expect(parseBackupName(name)).toMatchObject({ kind: 'before-restore', seq: 2 });
+		expect(parseBackupName('cottage-backup-ab12cd34-2026-11-28-0300-daily-13.zip')?.seq).toBe(13);
+		for (const bad of ['-0', '-1', '-02', '-x', '-'])
+			expect(
+				parseBackupName(`cottage-backup-ab12cd34-2026-11-28-0300-daily${bad}.zip`),
+				bad
+			).toBeNull();
 	});
 
 	it('returns null for names that do not match exactly', () => {
@@ -66,6 +83,18 @@ describe('filesToPrune', () => {
 		const result = filesToPrune(names, 'ab12cd34', names[0]);
 		expect(result).not.toContain(names[0]);
 		expect(result).toEqual([names[1]]);
+	});
+
+	it('orders same-minute backups by their counter', () => {
+		const at = (seq: number) =>
+			backupFileName('ab12cd34', Date.UTC(2026, 10, 28, 9, 0), TZ, 'before-restore', seq);
+		// by name alone the first (no counter) would look newest and -10 oldest
+		const names = [at(10), at(2), at(1), at(4), at(5), at(3)];
+		expect(filesToPrune(names, 'ab12cd34', at(10))).toEqual([at(1)]);
+		const older = mk('ab12cd34', 'before-restore', 1);
+		expect(filesToPrune([older, ...names], 'ab12cd34', at(10)).sort()).toEqual(
+			[older, at(1)].sort()
+		);
 	});
 
 	it('never removes every backup of this install', () => {
@@ -106,7 +135,13 @@ describe('isSafeEntryPath', () => {
 			'receipts\\x',
 			'C:/x',
 			'other/x',
-			'receipts//x'
+			'receipts//x',
+			'receipts/./x.jpg',
+			'./app.db',
+			'receipts/x.jpg.',
+			'receipts/x.jpg ',
+			'photos/a./b.webp',
+			'photos/a /b.webp'
 		])
 			expect(isSafeEntryPath(p), p).toBe(false);
 	});

@@ -1,35 +1,46 @@
-import { statSync } from 'node:fs';
-import { isDailyDue } from '../../backup-rules';
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDailyDue, newestFirst, parseBackupName, type BackupName } from '../../backup-rules';
 import { getDb } from '../db';
 import { getSettings, hasOwner } from '../settings';
-import { BackupBusyError, createBackup } from './create';
+import { BackupBusyError, createBackup, isBackupRunning } from './create';
 import { isRestoring } from './flags';
-import { listBackups } from './list';
-import { cleanStaleUploads } from './upload';
+import { backupsDir, readState } from './state';
+import { cleanStaleTemp } from './upload';
 
 export type TickResult = 'made' | 'skipped' | 'busy' | 'no-owner' | 'failed';
 
 /**
- * When the newest daily backup was made: its file's modified time (the name only has
- * minutes in business-local time, and a copy-only backup keeps its time too).
+ * When this install's newest local daily backup was made: its file's modified time (the name
+ * only has minutes in business-local time). Only the local folder is read: a NAS share is not
+ * touched every minute, and a daily missing locally is made again.
  */
 function newestDailyAt(): number | null {
-	const newest = listBackups({ allInstalls: false }).find((b) => b.kind === 'daily');
-	if (!newest) return null;
-	try {
-		return statSync(newest.path).mtimeMs;
-	} catch {
-		return null;
+	const install = readState().installId.slice(0, 8);
+	const folder = backupsDir();
+	const dailies = readdirSync(folder)
+		.map(parseBackupName)
+		.filter((b): b is BackupName => b?.install === install && b.kind === 'daily')
+		.sort(newestFirst);
+	for (const b of dailies) {
+		try {
+			const st = statSync(join(folder, b.name));
+			if (st.isFile()) return st.mtimeMs;
+		} catch {
+			// removed meanwhile
+		}
 	}
+	return null;
 }
 
 /** One scheduler pass: make the daily backup if it is due. Never throws. */
 export async function tick(now: number = Date.now()): Promise<TickResult> {
 	// a restore closes the database; getDb() would reopen it mid-swap
 	if (isRestoring()) return 'busy';
-	// unfinished or unrestored uploads go after an hour, whatever else this tick does
+	// unfinished or unrestored uploads, and any other temporary file, go after an hour, whatever
+	// else this tick does; a running backup's own temporary files are left alone
 	try {
-		cleanStaleUploads(now);
+		cleanStaleTemp(now, { all: !isBackupRunning() });
 	} catch {
 		// tried again next minute
 	}

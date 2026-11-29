@@ -30,9 +30,12 @@ import {
 	isRestoring,
 	restoreBackup,
 	restoreSeam,
+	entryTarget,
 	RestoreError,
 	validateBackup
 } from '../../src/lib/server/backup/restore';
+import { parseBackupName } from '../../src/lib/backup-rules';
+import { makePending } from './helpers/make-pending';
 import { backupsDir, readState } from '../../src/lib/server/backup/state';
 
 let dir: string;
@@ -84,7 +87,7 @@ const count = (table: string) =>
 const addItem = (name: string) =>
 	createItem(getDb(), { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
 const backupsOfKind = (kind: string) =>
-	readdirSync(backupsDir()).filter((n) => n.endsWith(`-${kind}.zip`));
+	readdirSync(backupsDir()).filter((n) => parseBackupName(n)?.kind === kind);
 
 /** Re-zip a backup after changing its entries; returns the new zip's path. */
 function rezip(made: Made, change: (entries: Zippable) => void): string {
@@ -93,6 +96,21 @@ function rezip(made: Made, change: (entries: Zippable) => void): string {
 	const path = join(dir, 'edited.zip');
 	writeFileSync(path, zipSync(entries));
 	return path;
+}
+
+/** The offset of an entry's central directory record. */
+function centralEntry(buf: Buffer, name: string): number {
+	for (let p = buf.indexOf('PK\x01\x02'); p >= 0; p = buf.indexOf('PK\x01\x02', p + 4)) {
+		const len = buf.readUInt16LE(p + 28);
+		if (buf.toString('utf8', p + 46, p + 46 + len) === name) return p;
+	}
+	throw new Error(`no ${name}`);
+}
+
+/** Every occurrence of `from` replaced by `to` (the same length). */
+function replaceAll(buf: Buffer, from: string, to: string): Buffer {
+	for (let p = buf.indexOf(from); p >= 0; p = buf.indexOf(from, p + 1)) buf.write(to, p);
+	return buf;
 }
 
 /** Change the backup's app.db with raw SQL. */
@@ -167,7 +185,7 @@ describe('restoreBackup', () => {
 		});
 		await expect(restoreBackup(path, { freshInstall: false })).rejects.toThrow(RestoreError);
 		await expect(restoreBackup(path, { freshInstall: false })).rejects.toThrow(
-			/not a valid backup/
+			'This file is not a valid backup: it contains an unsafe path (../evil.txt).'
 		);
 		expect(existsSync(join(dir, '..', 'evil.txt'))).toBe(false);
 		expect(count('items')).toBe(items);
@@ -272,15 +290,8 @@ describe('restoreBackup', () => {
 
 	it('restoring an older-schema backup takes a before-update backup', async () => {
 		const made = await createBackup('manual');
-		// undo the newest migration (0015 added order_lines.set_aside_qty) so it runs again
-		const path = rezip(made, (e) =>
-			editDb(e, (raw) => {
-				raw.exec('ALTER TABLE order_lines DROP COLUMN set_aside_qty');
-				raw.exec(
-					'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)'
-				);
-			})
-		);
+		// undo the newest migration so it runs again
+		const path = rezip(made, (e) => editDb(e, makePending));
 		setBeforeMigrate((sqlite) => createBackupSync('before-update', { sqlite }));
 		await restoreBackup(path, { freshInstall: false });
 		expect(backupsOfKind('before-update')).toHaveLength(1);
@@ -289,11 +300,105 @@ describe('restoreBackup', () => {
 
 	it('copies a NAS-only backup into the volume first', async () => {
 		const nas = join(dir, 'nas');
+		mkdirSync(nas);
 		process.env.BACKUP_COPY_DIR = nas;
 		const made = await createBackup('manual');
 		rmSync(made.path);
 		await restoreBackup(join(nas, made.name), { freshInstall: false });
 		expect(existsSync(made.path)).toBe(true);
+	});
+
+	it('refuses a zip that lists an entry twice', async () => {
+		const made = await createBackup('manual');
+		const path = rezip(made, (e) => {
+			e['receipts/a.jpg'] = [strToU8('first'), { level: 0 }];
+			e['receipts/b.jpg'] = [strToU8('other'), { level: 0 }];
+		});
+		// rename b.jpg to a.jpg everywhere it is named (local header and central directory)
+		writeFileSync(path, replaceAll(readFileSync(path), 'receipts/b.jpg', 'receipts/a.jpg'));
+		expect(() => validateBackup(path)).toThrow(
+			'This file is not a valid backup: it lists receipts/a.jpg twice.'
+		);
+	});
+
+	it('refuses a zip that says it unpacks to more than 2 GB', async () => {
+		const made = await createBackup('manual');
+		const path = rezip(made, (e) => {
+			e['receipts/big.jpg'] = [strToU8('small'), { level: 0 }];
+		});
+		// forge the uncompressed size the central directory declares (just over 2 GB)
+		const buf = readFileSync(path);
+		buf.writeUInt32LE(2 ** 31 + 1, centralEntry(buf, 'receipts/big.jpg') + 24);
+		writeFileSync(path, buf);
+		const items = count('items');
+		await expect(restoreBackup(path, { freshInstall: false })).rejects.toThrow(
+			'This file is not a valid backup: it unpacks to more than 2 GB.'
+		);
+		expect(count('items')).toBe(items);
+		expect(backupsOfKind('before-restore')).toEqual([]);
+	});
+
+	it('rolls back when the restored database fails to migrate on reopen', async () => {
+		const made = await createBackup('manual');
+		addItem('Flour');
+		writeFileSync(join(dir, 'receipts', 'r2.jpg'), 'second receipt');
+		writeFileSync(join(dir, 'photos', 'p2.webp'), 'second photo');
+		const items = count('items');
+		// forget the newest migration without undoing it: running it again on reopen fails
+		// (it adds a column or table that is already there)
+		const path = rezip(made, (e) =>
+			editDb(e, (raw) =>
+				raw.exec(
+					'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)'
+				)
+			)
+		);
+		setBeforeMigrate(() => {});
+		await expect(restoreBackup(path, { freshInstall: false })).rejects.toThrow(
+			/^Restore failed, nothing was changed: Failed to run the query/
+		);
+		expect(isRestoring()).toBe(false);
+		expect(existsSync(join(backupsDir(), '.previous'))).toBe(false);
+		expect(count('items')).toBe(items);
+		expect(appliedLastWhen(rawClient(getDb()))).toBe(journalLastWhen());
+		expect(readFileSync(join(dir, 'receipts', 'r2.jpg'), 'utf8')).toBe('second receipt');
+		expect(readFileSync(join(dir, 'receipts', 'r1.jpg'), 'utf8')).toBe('receipt-bytes');
+		expect(readFileSync(join(dir, 'photos', 'p2.webp'), 'utf8')).toBe('second photo');
+		addItem('Sugar');
+		expect(count('items')).toBe(items + 1);
+	});
+
+	it('a second restore while one is starting is told a restore is running', async () => {
+		const made = await createBackup('manual');
+		const first = restoreBackup(made.path, { freshInstall: false });
+		// the first is taking its before-restore backup
+		await expect(restoreBackup(made.path, { freshInstall: false })).rejects.toThrow(
+			new RestoreError('Restoring a backup, try again in a moment')
+		);
+		await first;
+		expect(backupsOfKind('before-restore')).toHaveLength(1);
+		// once it ends, another restore may run
+		await restoreBackup(made.path, { freshInstall: false });
+		expect(backupsOfKind('before-restore')).toHaveLength(2);
+	});
+
+	it('two restores in the same minute keep both before-restore backups', async () => {
+		const made = await createBackup('manual', { now: Date.UTC(2026, 10, 28, 15, 0) });
+		await restoreBackup(made.path, { freshInstall: false });
+		await restoreBackup(made.path, { freshInstall: false });
+		const kept = backupsOfKind('before-restore').map((n) => parseBackupName(n)!);
+		expect(kept).toHaveLength(2);
+		// (unless the clock just crossed a minute) the second got a counter instead of replacing
+		if (kept[0].ymd + kept[0].hm === kept[1].ymd + kept[1].hm)
+			expect(kept.map((b) => b.seq).sort()).toEqual([1, 2]);
+	});
+});
+
+describe('entryTarget', () => {
+	it('keeps every unpacked file inside the data folder', () => {
+		expect(entryTarget(dir, 'receipts/a/b.jpg')).toBe(join(dir, 'receipts', 'a', 'b.jpg'));
+		for (const bad of ['../x', 'receipts/../../x', 'receipts/./x', '/etc/x', 'receipts/x.'])
+			expect(() => entryTarget(dir, bad), bad).toThrow(/Unsafe path/);
 	});
 });
 
@@ -301,6 +406,7 @@ describe('listBackups', () => {
 	it("merges local and NAS copies as 'both' and filters by install", async () => {
 		const id = install();
 		const nas = join(dir, 'nas');
+		mkdirSync(nas);
 		process.env.BACKUP_COPY_DIR = nas;
 		const both = await createBackup('manual', { now: Date.UTC(2026, 10, 20, 15, 0) });
 		const nasOnly = `cottage-backup-${id}-2026-11-25-0300-daily.zip`;

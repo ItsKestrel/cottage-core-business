@@ -60,6 +60,7 @@ export function appendChunk(
 
 	const part = partPath(uploadId);
 	if (index === 0) {
+		dropOtherParts(uploadId);
 		writeFileSync(part, bytes);
 		pending.set(uploadId, { next: 1, total, bytes: bytes.length });
 	} else {
@@ -82,8 +83,29 @@ export function appendChunk(
 	return { done: true, path };
 }
 
-/** Removes `.tmp/upload-*` files untouched for an hour, finished or not. */
-export function cleanStaleUploads(now = Date.now()): void {
+/**
+ * A new upload replaces any unfinished one: one restore runs at a time, and this bounds what the
+ * first-run page (reachable without signing in) can leave on disk.
+ */
+function dropOtherParts(uploadId: string): void {
+	const dir = tmpDir();
+	for (const name of readdirSync(dir)) {
+		const id = /^upload-([0-9a-f]+)\.part$/.exec(name)?.[1];
+		if (!id || id === uploadId) continue;
+		try {
+			rmSync(join(dir, name), { force: true });
+			pending.delete(id);
+		} catch {
+			// in use; the hourly sweep gets it
+		}
+	}
+}
+
+/**
+ * Removes `.tmp` entries untouched for an hour: uploads (finished or not) always, and with `all`
+ * every other leftover too (snapshots, validation copies, `.part` files of a cut-short backup).
+ */
+export function cleanStaleTemp(now = Date.now(), opts: { all: boolean } = { all: false }): void {
 	const dir = tmpDir();
 	let names: string[];
 	try {
@@ -92,17 +114,22 @@ export function cleanStaleUploads(now = Date.now()): void {
 		return;
 	}
 	for (const name of names) {
-		if (!name.startsWith('upload-')) continue;
+		if (!opts.all && !name.startsWith('upload-')) continue;
 		const path = join(dir, name);
 		try {
 			if (now - statSync(path).mtimeMs <= STALE_MS) continue;
-			rmSync(path, { force: true });
+			rmSync(path, { recursive: true, force: true });
 			const id = /^upload-([0-9a-f]+)\./.exec(name)?.[1];
 			if (id) pending.delete(id);
 		} catch {
 			// removed meanwhile, or in use; tried again next time
 		}
 	}
+}
+
+/** Removes `.tmp/upload-*` files untouched for an hour, finished or not. */
+export function cleanStaleUploads(now = Date.now()): void {
+	cleanStaleTemp(now, { all: false });
 }
 
 /** A non-negative integer written in digits, or null when missing or anything else. */

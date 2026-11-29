@@ -1,5 +1,14 @@
 import { isRedirect } from '@sveltejs/kit';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeDb, getDb } from '../../src/lib/server/db';
@@ -97,6 +106,25 @@ const post = (query: string, body: Uint8Array) =>
 	}) as Promise<Response>;
 
 describe('restore on a fresh install', () => {
+	it('reads each manifest once, until the zip changes', async () => {
+		const names = async () =>
+			(((await (load as unknown as Fn)({ locals })) as any).rows as any[]).map(
+				(r) => r.businessName
+			);
+		const path = join(nas, onNas.name);
+		const at = 1_790_000_000; // whole seconds, so setting it again gives the same time exactly
+		utimesSync(path, at, at);
+		expect(await names()).toEqual(['Crumb & Co', 'Crumb & Co']);
+		// overwrite the NAS zip with junk of the same size and modified time: a re-read would
+		// find no manifest, so a name still shown came from the first read
+		writeFileSync(path, Buffer.alloc(statSync(path).size, 1));
+		utimesSync(path, at, at);
+		expect(await names()).toEqual(['Crumb & Co', 'Crumb & Co']);
+		// a changed file is read again
+		utimesSync(path, at, at + 5);
+		expect(await names()).toEqual(['', 'Crumb & Co']);
+	});
+
 	it('lists backups from every install in both folders', async () => {
 		expect(hasOwner(getDb())).toBe(false);
 		expect(readState().installId).not.toBe(oldInstall);

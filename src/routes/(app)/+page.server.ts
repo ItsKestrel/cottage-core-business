@@ -20,7 +20,12 @@ import { heldText } from '../../lib/held-stock';
 import { heldByProduct } from '../../lib/server/orders/set-aside';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
-import { copyDir, readState } from '../../lib/server/backup/state';
+import {
+	copyDir,
+	readState,
+	STATE_UNREADABLE,
+	type BackupState
+} from '../../lib/server/backup/state';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale for now so the server renders the exact strings the page shows.
@@ -72,7 +77,12 @@ const BACKUP_STALE_MS = 48 * 3_600_000;
 
 /** Plain-language warnings for the Backups card; empty when backups are healthy. */
 function backupWarnings(db: AppDb, timezone: string): string[] {
-	const state = readState();
+	let state: BackupState;
+	try {
+		state = readState();
+	} catch {
+		return [STATE_UNREADABLE];
+	}
 	const now = Date.now();
 	const out: string[] = [];
 	const owner = db
@@ -90,7 +100,14 @@ function backupWarnings(db: AppDb, timezone: string): string[] {
 	} else if (owner && now - owner.createdAt > BACKUP_STALE_MS) {
 		out.push("Backups haven't run yet");
 	}
-	if (state.lastFailureAt !== null && state.lastFailureAt > (state.lastSuccessAt ?? 0))
+	// a failed before-update backup records the same failure twice; it is told once, below
+	const sameAsBeforeUpdate =
+		state.beforeUpdateFailure !== null && state.lastFailure === state.beforeUpdateFailure;
+	if (
+		state.lastFailureAt !== null &&
+		state.lastFailureAt > (state.lastSuccessAt ?? 0) &&
+		!sameAsBeforeUpdate
+	)
 		out.push(`Last backup failed: ${state.lastFailure ?? 'unknown error'}`);
 	if (copyDir() && state.copyOk === false) out.push("Couldn't copy the backup to your NAS");
 	if (state.beforeUpdateFailure)

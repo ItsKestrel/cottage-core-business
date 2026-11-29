@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
@@ -684,5 +684,25 @@ describe('backup warnings', () => {
 		addOwner(Date.now() - 10 * DAY);
 		writeState({ lastSuccessAt: Date.now(), beforeUpdateFailure: 'disk full' });
 		expect(await warnings()).toEqual(['The backup before the last update failed: disk full']);
+	});
+
+	it('tells a failed before-update backup once, not also as the last backup failing', async () => {
+		addOwner(Date.now() - 10 * DAY);
+		const now = Date.now();
+		writeState({
+			lastSuccessAt: now - 5000,
+			lastFailureAt: now - 1000,
+			lastFailure: 'disk full',
+			beforeUpdateFailure: 'disk full'
+		});
+		expect(await warnings()).toEqual(['The backup before the last update failed: disk full']);
+	});
+
+	it('warns, rather than failing, when the backup state file is unreadable', async () => {
+		addOwner(Date.now() - 10 * DAY);
+		mkdirSync(join(dataDir, 'backups'), { recursive: true });
+		writeFileSync(join(dataDir, 'backups', 'state.json'), '{ not json');
+		expect(await warnings()).toEqual(['Backup state file is unreadable']);
+		expect(readFileSync(join(dataDir, 'backups', 'state.json'), 'utf8')).toBe('{ not json');
 	});
 });
