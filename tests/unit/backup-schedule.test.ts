@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -84,6 +92,50 @@ describe('tick', () => {
 		expect(await tick()).toBe('busy');
 		// an open WAL-mode database leaves its -wal file behind
 		expect(existsSync(join(dir, 'app.db-wal'))).toBe(false);
+	});
+});
+
+describe('tick cleans stale uploads', () => {
+	const HOUR = 60 * 60_000;
+	function uploads() {
+		const tmp = join(backupsDir(), '.tmp');
+		mkdirSync(tmp, { recursive: true });
+		const old = join(tmp, 'upload-1111111111111111.zip');
+		const fresh = join(tmp, 'upload-2222222222222222.part');
+		writeFileSync(old, 'x');
+		writeFileSync(fresh, 'x');
+		const twoHoursAgo = (Date.now() - 2 * HOUR) / 1000;
+		utimesSync(old, twoHoursAgo, twoHoursAgo);
+		return { old, fresh };
+	}
+
+	it('even when there is no owner', async () => {
+		const { old, fresh } = uploads();
+		expect(await tick()).toBe('no-owner');
+		expect(existsSync(old)).toBe(false);
+		expect(existsSync(fresh)).toBe(true);
+	});
+
+	it('even when a backup is running', async () => {
+		await addOwner();
+		const { old } = uploads();
+		const running = createBackup('manual');
+		expect(await tick()).toBe('busy');
+		await running;
+		expect(existsSync(old)).toBe(false);
+	});
+
+	it('but not during a restore', async () => {
+		const { old } = uploads();
+		setRestoring(true);
+		expect(await tick()).toBe('busy');
+		expect(existsSync(old)).toBe(true);
+	});
+
+	it('and a failing cleanup does not change the result', async () => {
+		// a file where the temp folder should be makes the cleanup fail
+		writeFileSync(join(backupsDir(), '.tmp'), 'in the way');
+		expect(await tick()).toBe('no-owner');
 	});
 });
 

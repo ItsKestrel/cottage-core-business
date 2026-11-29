@@ -5,6 +5,7 @@ import { getSettings, hasOwner } from '../settings';
 import { BackupBusyError, createBackup } from './create';
 import { isRestoring } from './flags';
 import { listBackups } from './list';
+import { cleanStaleUploads } from './upload';
 
 export type TickResult = 'made' | 'skipped' | 'busy' | 'no-owner' | 'failed';
 
@@ -26,6 +27,12 @@ function newestDailyAt(): number | null {
 export async function tick(now: number = Date.now()): Promise<TickResult> {
 	// a restore closes the database; getDb() would reopen it mid-swap
 	if (isRestoring()) return 'busy';
+	// unfinished or unrestored uploads go after an hour, whatever else this tick does
+	try {
+		cleanStaleUploads(now);
+	} catch {
+		// tried again next minute
+	}
 	try {
 		const db = getDb();
 		if (!hasOwner(db)) return 'no-owner';

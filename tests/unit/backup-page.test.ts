@@ -202,6 +202,19 @@ describe('Settings → Backup page', () => {
 		}
 	});
 
+	it('download 404s for a listed backup removed before it is sent', async () => {
+		const made = await createBackup('manual');
+		const listed = listBackups({ allInstalls: false });
+		rmSync(made.path); // pruned after it was listed
+		const list = await import('../../src/lib/server/backup/list');
+		const spy = vi.spyOn(list, 'listBackups').mockReturnValueOnce(listed);
+		expect(
+			await httpStatus(() => (download as unknown as Fn)({ params: { name: made.name } }))
+		).toBe(404);
+		expect(spy).toHaveBeenCalledOnce();
+		spy.mockRestore();
+	});
+
 	it('download sends no-store and attachment headers', async () => {
 		const made = await createBackup('manual');
 		const res = (await (download as unknown as Fn)({ params: { name: made.name } })) as Response;
@@ -222,6 +235,23 @@ describe('chunked upload', () => {
 			url: new URL(`http://localhost/settings/backup/upload?${query}`),
 			request: new Request('http://localhost/x', { method: 'POST', body: body as BodyInit })
 		}) as Promise<Response>;
+
+	it('the upload endpoint refuses a missing or non-integer index or total', async () => {
+		// a whole, valid backup, so only the chunk numbers can be the reason for refusing it
+		const zip = new Uint8Array(readFileSync((await createBackup('manual')).path));
+		const id = 'abcdef0123456789abcdef0123456781';
+		for (const q of [
+			`id=${id}&total=1`,
+			`id=${id}&index=0`,
+			`id=${id}&index=&total=1`,
+			`id=${id}&index=0x0&total=1`,
+			`id=${id}&index=0&total=1.0`
+		]) {
+			const res = await post(q, zip);
+			expect(res.status).toBe(400);
+			expect((await res.json()).message).toBe('Bad chunk number');
+		}
+	});
 
 	it('the upload endpoint takes a backup in chunks, then confirm reads it by id', async () => {
 		const made = await createBackup('manual', { now: T3 });

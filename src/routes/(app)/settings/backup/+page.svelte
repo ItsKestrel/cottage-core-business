@@ -43,6 +43,29 @@
 
 	const confirm = $derived(form?.confirm ?? null);
 	let confirmText = $state('');
+	// a different backup to confirm starts with an empty field; a failed try at the same one keeps it
+	let confirmKey = '';
+	$effect(() => {
+		const key = confirm ? `${confirm.name ?? ''}|${confirm.uploadId ?? ''}` : '';
+		if (key !== confirmKey) {
+			confirmKey = key;
+			confirmText = '';
+		}
+	});
+
+	let restoring = $state(false);
+	const restore: SubmitFunction = () => {
+		posting = true;
+		restoring = true;
+		return async ({ update }) => {
+			try {
+				await update({ reset: false });
+			} finally {
+				posting = false;
+				restoring = false;
+			}
+		};
+	};
 
 	// Restore from a file: sent in 8 MB slices, then confirmed like a saved backup.
 	let file = $state<File | null>(null);
@@ -149,7 +172,7 @@
 				so you can undo this from the list. Everyone will be signed out.
 			</p>
 			<p>Phones selling offline will need to sign in again; their waiting sales then sync.</p>
-			<form method="post" action="?/restore" use:enhance={keep}>
+			<form method="post" action="?/restore" use:enhance={restore}>
 				{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
 					></button>{/if}
 				{#if confirm.name}<input type="hidden" name="name" value={confirm.name} />{/if}
@@ -169,7 +192,7 @@
 					<a class="textlink" href="/settings/backup">Cancel</a>
 				</div>
 			</form>
-			{#if posting}<p class="dim" role="status">Restoring… this can take a minute.</p>{/if}
+			{#if restoring}<p class="dim" role="status">Restoring… this can take a minute.</p>{/if}
 		</section>
 	{/if}
 	{#if errorFor('confirm', 'restore')}<p role="alert">{errorFor('confirm', 'restore')}</p>{/if}
