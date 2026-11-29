@@ -25,6 +25,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('simple expense from Home', async ({ page }) => {
+	// Earlier specs left sales this month, so Net is checked as a change of -$25.00.
+	const netOf = async () =>
+		Math.round(
+			Number(
+				(await page
+					.locator('.box', { hasText: 'Net' })
+					.first()
+					.locator('.big')
+					.textContent())!.replace(/[^0-9.-]/g, '')
+			) * 100
+		);
+	const netBefore = await netOf();
 	await page.getByRole('link', { name: 'Add expense' }).first().click();
 	await expect(page).toHaveURL(/\/expenses\/new$/);
 	await page.getByLabel('Amount').fill('25');
@@ -39,7 +51,7 @@ test('simple expense from Home', async ({ page }) => {
 	);
 
 	await page.goto('/');
-	await expect(page.locator('.box', { hasText: 'Net' }).first()).toContainText('-$25.00');
+	expect(await netOf()).toBe(netBefore - 2500);
 });
 
 test('itemized mixed trip with a receipt', async ({ page }) => {

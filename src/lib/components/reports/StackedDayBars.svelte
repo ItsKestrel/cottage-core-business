@@ -175,6 +175,9 @@
 <style>
 	.chart {
 		min-width: 0;
+		/* The screen-reader table is as wide as its text; clip it so it can't make the page scroll sideways. */
+		position: relative;
+		overflow-x: clip;
 	}
 	.legend {
 		display: flex;
@@ -205,6 +208,8 @@
 	}
 	svg {
 		display: block;
+		/* Before it is measured the chart assumes 600px; never let that push a phone sideways. */
+		max-width: 100%;
 		overflow: visible;
 	}
 	svg text {

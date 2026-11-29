@@ -503,3 +503,24 @@ test('phone layout: the month grid fills the screen, and a day opens in the list
 	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Month' }).click();
 	await expect(grid).toBeVisible();
 });
+
+test('phone layout: reports do not scroll sideways and lead with the hero tile', async ({
+	page
+}) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.goto('/reports');
+	await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
+	const hero = page.locator('.tile.hero');
+	await expect(hero).toBeVisible();
+	const tops = await page
+		.locator('.tile')
+		.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+	expect(tops[0], 'hero tile is first').toBe(Math.min(...tops));
+	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+	expect(fits, '/reports scrolls horizontally').toBe(true);
+});
