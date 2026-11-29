@@ -3,6 +3,7 @@ import { isDailyDue } from '../../backup-rules';
 import { getDb } from '../db';
 import { getSettings, hasOwner } from '../settings';
 import { BackupBusyError, createBackup } from './create';
+import { isRestoring } from './flags';
 import { listBackups } from './list';
 
 export type TickResult = 'made' | 'skipped' | 'busy' | 'no-owner' | 'failed';
@@ -23,6 +24,8 @@ function newestDailyAt(): number | null {
 
 /** One scheduler pass: make the daily backup if it is due. Never throws. */
 export async function tick(now: number = Date.now()): Promise<TickResult> {
+	// a restore closes the database; getDb() would reopen it mid-swap
+	if (isRestoring()) return 'busy';
 	try {
 		const db = getDb();
 		if (!hasOwner(db)) return 'no-owner';

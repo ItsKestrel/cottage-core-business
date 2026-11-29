@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,7 @@ describe('tick', () => {
 
 	it('reports busy while a backup is running', async () => {
 		await addOwner();
+		// relies on acquire() being synchronous: the lock is held before createBackup yields
 		const running = createBackup('manual');
 		expect(await tick()).toBe('busy');
 		await running;
@@ -77,8 +78,12 @@ describe('tick', () => {
 
 	it('reports busy during a restore', async () => {
 		await addOwner();
+		closeDb(); // a restore closes the database; a tick must not reopen it
+		expect(existsSync(join(dir, 'app.db-wal'))).toBe(false);
 		setRestoring(true);
 		expect(await tick()).toBe('busy');
+		// an open WAL-mode database leaves its -wal file behind
+		expect(existsSync(join(dir, 'app.db-wal'))).toBe(false);
 	});
 });
 
