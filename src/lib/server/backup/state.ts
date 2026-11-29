@@ -11,8 +11,11 @@ export type BackupState = {
 	copyOk: boolean | null;
 	copyError: string | null;
 	beforeUpdateFailure: string | null;
-	/** True once the NAS folder's sentinel file was written; its absence then means unmounted. */
-	copySentinel: boolean;
+	/**
+	 * The resolved NAS folder whose sentinel file was written. While BACKUP_COPY_DIR still points
+	 * there, a missing sentinel means the share isn't mounted; a different folder starts over.
+	 */
+	copySentinelDir: string | null;
 };
 
 const EMPTY: Omit<BackupState, 'installId'> = {
@@ -23,7 +26,7 @@ const EMPTY: Omit<BackupState, 'installId'> = {
 	copyOk: null,
 	copyError: null,
 	beforeUpdateFailure: null,
-	copySentinel: false
+	copySentinelDir: null
 };
 
 const INSTALL_ID = /^[0-9a-f]{32}$/;

@@ -11,7 +11,7 @@ import {
 	statSync,
 	writeFileSync
 } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { backupFileName, filesToPrune, type BackupKind } from '../../backup-rules';
 import { getDb, rawClient } from '../db';
 import { appliedLastWhen, rawSettings } from '../db/migrations';
@@ -92,7 +92,8 @@ function copyOut(path: string, name: string, bytes: number, install: string): st
 		}
 		if (!isDir) throw new Error('NAS folder not found');
 		const sentinel = join(folder, SENTINEL);
-		const hadSentinel = readState().copySentinel;
+		const here = resolve(folder);
+		const hadSentinel = readState().copySentinelDir === here;
 		if (hadSentinel && !existsSync(sentinel))
 			throw new Error('The NAS folder looks empty — is it mounted?');
 
@@ -106,7 +107,7 @@ function copyOut(path: string, name: string, bytes: number, install: string): st
 
 		if (!existsSync(sentinel))
 			writeFileSync(sentinel, 'Cottage Food backups are copied to this folder.\n');
-		if (!hadSentinel) writeState({ copySentinel: true });
+		if (!hadSentinel) writeState({ copySentinelDir: here });
 		prune(folder, install, name);
 		return '';
 	} catch (e) {

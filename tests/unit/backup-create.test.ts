@@ -12,7 +12,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb, getDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
@@ -193,10 +193,10 @@ describe('createBackup', () => {
 		const copy = join(dir, 'nas');
 		mkdirSync(copy);
 		process.env.BACKUP_COPY_DIR = copy;
-		expect(readState().copySentinel).toBe(false);
+		expect(readState().copySentinelDir).toBeNull();
 		await createBackup('manual', { now: Date.UTC(2026, 10, 28, 15, 0) });
 		expect(existsSync(join(copy, SENTINEL))).toBe(true);
-		expect(readState().copySentinel).toBe(true);
+		expect(readState().copySentinelDir).toBe(resolve(copy));
 
 		// an unmounted share shows as an empty folder at the mount point
 		rmSync(copy, { recursive: true, force: true });
@@ -209,6 +209,25 @@ describe('createBackup', () => {
 		expect(state.copyError).toBe('The NAS folder looks empty — is it mounted?');
 		expect(state.lastSuccessName).toBe(made.name);
 		expect(state.lastFailure).toBeNull();
+	});
+
+	it('pointing the copy at a different, empty folder starts over there instead of failing', async () => {
+		const first = join(dir, 'nas');
+		mkdirSync(first);
+		process.env.BACKUP_COPY_DIR = first;
+		await createBackup('manual', { now: Date.UTC(2026, 10, 28, 15, 0) });
+		expect(readState().copySentinelDir).toBe(resolve(first));
+
+		const second = join(dir, 'nas2');
+		mkdirSync(second);
+		process.env.BACKUP_COPY_DIR = second;
+		const made = await createBackup('manual', { now: Date.UTC(2026, 10, 28, 16, 0) });
+		expect(made.copied).toBe(true);
+		expect(existsSync(join(second, made.name))).toBe(true);
+		expect(existsSync(join(second, SENTINEL))).toBe(true);
+		const state = readState();
+		expect(state).toMatchObject({ copyOk: true, copyError: null });
+		expect(state.copySentinelDir).toBe(resolve(second));
 	});
 
 	it('a copy of the wrong size leaves neither a zip nor a .part in the NAS folder', async () => {
