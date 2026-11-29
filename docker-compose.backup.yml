@@ -1,0 +1,8 @@
+# Copies every backup to a NAS folder too. Set BACKUP_COPY_PATH in .env to the folder on this server
+# where the NAS share is mounted. See "Back up to a NAS" in the README.
+services:
+  app:
+    volumes:
+      - ${BACKUP_COPY_PATH:?Set BACKUP_COPY_PATH in .env}:/backup-copy
+    environment:
+      BACKUP_COPY_DIR: /backup-copy

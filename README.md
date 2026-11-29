@@ -17,17 +17,40 @@ To stop it, run `docker compose down`. Your data is kept. To start it again, run
 
 ## Where your data lives
 
-Everything is stored in a Docker volume named `cottage-data`, mounted at `/data` inside the app. The database is in WAL mode, so stop the app before copying it to get a consistent backup. In this folder, run:
+Everything is stored in a Docker volume named `cottage-data`, mounted at `/data` inside the app. Receipt photos live in the `receipts/` folder of that volume.
 
-```
-docker compose stop
-docker compose cp app:/data ./backup
-docker compose start
-```
-
-Receipt photos live in the `receipts/` folder of that volume and are part of backups.
+The app backs itself up every day at 3 am and keeps the last 14. In the app, open Settings, then Backup, to download a backup, make one now, or restore one.
 
 Never run `docker compose down -v` on a real install. The `-v` deletes your data.
+
+## Back up to a NAS
+
+Backups kept only on the server are lost if the server dies. To also copy every backup to a NAS:
+
+1. Mount the NAS share on the server, for example at `/mnt/nas/cottage-backups`.
+2. Add the folder to your `.env` file (see `.env.example`):
+
+   ```
+   BACKUP_COPY_PATH=/mnt/nas/cottage-backups
+   ```
+
+3. Start the app with:
+
+   ```
+   docker compose -f docker-compose.yml -f docker-compose.backup.yml up -d
+   ```
+
+   If you use Caddy too, add `-f docker-compose.caddy.yml` to that command.
+
+Settings, then Backup, shows whether the last copy reached the NAS.
+
+## Restoring onto a new server
+
+1. Install Docker and the app on the new server, as in "Quick start", and start it.
+2. Mount the same NAS path, and start the app with the NAS command above. Your backups then show up in the list.
+3. On the new server, open <http://localhost:3000>.
+4. Choose "Restore from a backup", pick one (or upload a backup file), and confirm.
+5. Sign in with your old account.
 
 ## Opening the app from other devices
 
