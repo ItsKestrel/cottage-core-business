@@ -22,6 +22,7 @@ export const load: PageServerLoad = ({ url }) => {
 		period,
 		today,
 		backHref: `/reports?${periodQuery(period)}`,
+		exportHref: `/reports/export/orders?${periodQuery(period)}`,
 		prevHref: `/reports/orders?${periodQuery(shiftPeriod(period, -1))}`,
 		nextHref: `/reports/orders?${periodQuery(shiftPeriod(period, 1))}`,
 		orders: pickedUp.map((o) => ({

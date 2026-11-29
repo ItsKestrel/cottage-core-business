@@ -7,7 +7,10 @@
 <svelte:head><title>Inventory value</title></svelte:head>
 
 <div class="page">
-	<a class="back" href={data.backHref}>← Reports</a>
+	<div class="nav">
+		<a class="back" href={data.backHref}>← Reports</a>
+		<a class="csv" href={data.exportHref}>Export CSV</a>
+	</div>
 	<div class="top">
 		<h1>Inventory value</h1>
 		<span class="dim">As of today</span>
@@ -59,7 +62,14 @@
 		gap: 0.75rem;
 		min-width: 0;
 	}
-	.back {
+	.nav {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.back,
+	.csv {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;

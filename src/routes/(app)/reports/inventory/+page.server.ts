@@ -22,6 +22,7 @@ export const load: PageServerLoad = ({ url }) => {
 	return {
 		today,
 		backHref: `/reports?${periodQuery(period)}`,
+		exportHref: '/reports/export',
 		totalText: money(v.totalCents),
 		groups: v.groups.map((g) => ({
 			label: g.label,

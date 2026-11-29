@@ -66,6 +66,18 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/orders/x', 'POST', true, helper, false, forbidden],
 	['/orders/customers', 'GET', true, helper, false, forbidden],
 	['/calendar', 'GET', true, helper, false, forbidden],
+	// reports are owner-only, CSV included
+	['/reports', 'GET', true, helper, false, forbidden],
+	['/reports/events', 'GET', true, helper, false, forbidden],
+	['/reports/orders', 'GET', true, helper, false, forbidden],
+	['/reports/products', 'GET', true, helper, false, forbidden],
+	['/reports/waste', 'GET', true, helper, false, forbidden],
+	['/reports/inventory', 'GET', true, helper, false, forbidden],
+	['/reports/tax', 'GET', true, helper, false, forbidden],
+	['/reports/expenses', 'GET', true, helper, false, forbidden],
+	['/reports/export', 'GET', true, helper, false, forbidden],
+	['/reports/export/sales', 'GET', true, helper, false, forbidden],
+	['/reports/export/sales', 'GET', true, owner, true, redir('/unlock')],
 	// keepalive
 	['/keepalive', 'POST', true, owner, false, allow],
 	['/keepalive', 'POST', true, helper, false, allow],

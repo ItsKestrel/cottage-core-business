@@ -29,6 +29,7 @@ export const load: PageServerLoad = ({ url }) => {
 		period,
 		today,
 		backHref: `/reports?${periodQuery(period)}`,
+		exportHref: `/reports/export/waste?${periodQuery(period)}`,
 		prevHref: hrefFor(shiftPeriod(period, -1)),
 		nextHref: hrefFor(shiftPeriod(period, 1)),
 		givenAway: total(w.givenAway),

@@ -42,6 +42,16 @@ describe('routeOf', () => {
 	});
 });
 
+describe('reports are never cached', () => {
+	it('sends reports and CSV downloads to the network, never a sell cache', () => {
+		for (const path of ['/reports', '/reports/export', '/reports/export/sales', '/reports/tax']) {
+			expect(at(path, 'GET', 'navigate')).toBe('navigate');
+			expect(at(path)).toBe('pass');
+			expect(at(`${path}/__data.json`)).toBe('pass');
+		}
+	});
+});
+
 describe('dataIsCacheable', () => {
 	it('only caches a data response', () => {
 		expect(dataIsCacheable({ type: 'data', nodes: [] })).toBe(true);

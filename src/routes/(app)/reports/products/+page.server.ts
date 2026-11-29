@@ -29,6 +29,7 @@ export const load: PageServerLoad = ({ url }) => {
 		today,
 		sort,
 		backHref: `/reports?${periodQuery(period)}`,
+		exportHref: `/reports/export?${periodQuery(period)}`,
 		prevHref: hrefFor(shiftPeriod(period, -1)),
 		nextHref: hrefFor(shiftPeriod(period, 1)),
 		// The switch and range form add their own period, so only the sort rides along.

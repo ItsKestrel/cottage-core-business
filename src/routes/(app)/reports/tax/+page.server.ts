@@ -24,6 +24,7 @@ export const load: PageServerLoad = ({ url }) => {
 		period,
 		today,
 		backHref: `/reports?${periodQuery(period)}`,
+		exportHref: `/reports/export/tax?${periodQuery(period)}`,
 		prevHref: hrefFor(shiftPeriod(period, -1)),
 		nextHref: hrefFor(shiftPeriod(period, 1)),
 		taxOn: t.taxOn,

@@ -24,14 +24,20 @@ export function rangeWindow(r: Range): { from: number; to: number } {
 	return { from: Date.UTC(fy, fm - 1, fd) - 2 * DAY, to: Date.UTC(ty, tm - 1, td) + 3 * DAY };
 }
 
-/** Live sales whose business date falls in the range. */
-export function salesIn(db: AppDb, r: Range): SaleRow[] {
+/** Live sales whose business date falls in the range; `includeVoided` adds the voided ones (for CSV). */
+export function salesIn(db: AppDb, r: Range, opts: { includeVoided?: boolean } = {}): SaleRow[] {
 	const tz = tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
 	return db
 		.select()
 		.from(sales)
-		.where(and(gte(sales.occurredAt, lo), lt(sales.occurredAt, hi), isNull(sales.voidedAt)))
+		.where(
+			and(
+				gte(sales.occurredAt, lo),
+				lt(sales.occurredAt, hi),
+				opts.includeVoided ? undefined : isNull(sales.voidedAt)
+			)
+		)
 		.orderBy(asc(sales.occurredAt))
 		.all()
 		.filter((s) => {
@@ -58,8 +64,12 @@ export function pickedUpOrdersIn(db: AppDb, r: Range): OrderRow[] {
 		});
 }
 
-/** Live order payments (including refunds) paid on a date in the range. */
-export function paymentsIn(db: AppDb, r: Range): OrderPaymentRow[] {
+/** Live order payments (including refunds) paid on a date in the range; `includeVoided` adds the voided ones. */
+export function paymentsIn(
+	db: AppDb,
+	r: Range,
+	opts: { includeVoided?: boolean } = {}
+): OrderPaymentRow[] {
 	return db
 		.select()
 		.from(orderPayments)
@@ -67,7 +77,7 @@ export function paymentsIn(db: AppDb, r: Range): OrderPaymentRow[] {
 			and(
 				gte(orderPayments.paidOn, r.from),
 				lte(orderPayments.paidOn, r.to),
-				isNull(orderPayments.voidedAt)
+				opts.includeVoided ? undefined : isNull(orderPayments.voidedAt)
 			)
 		)
 		.orderBy(asc(orderPayments.occurredAt), asc(orderPayments.createdAt))

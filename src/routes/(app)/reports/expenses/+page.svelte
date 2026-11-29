@@ -9,7 +9,10 @@
 <svelte:head><title>{data.title}</title></svelte:head>
 
 <div class="page">
-	<a class="back" href={data.backHref}>← Reports</a>
+	<div class="nav">
+		<a class="back" href={data.backHref}>← Reports</a>
+		<a class="csv" href={data.exportHref}>Download CSV</a>
+	</div>
 	<div class="top">
 		<h1>{data.title}</h1>
 		<PeriodBar
@@ -56,7 +59,14 @@
 		gap: 0.75rem;
 		min-width: 0;
 	}
-	.back {
+	.nav {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.back,
+	.csv {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;

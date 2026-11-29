@@ -1,0 +1,304 @@
+import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import {
+	events,
+	expenseCategories,
+	expenseLines,
+	expenses,
+	items,
+	lots,
+	orders,
+	payees,
+	products,
+	saleLines,
+	writeOffs
+} from '../db/schema';
+import { getSettings } from '../settings';
+import { UNITS, fromBase, type UnitId } from '../../units';
+import { csvMoney, csvText } from '../../report-math';
+import { addDays, type Range } from '../../report-period';
+import { orderProfit } from './orders';
+import {
+	orderTaxShareMap,
+	paymentsIn,
+	pickedUpOrdersIn,
+	rangeWindow,
+	salesIn,
+	ymdOf
+} from './rows';
+import { taxSummary } from './tax';
+
+export const CSV_KINDS = [
+	'sales',
+	'order-payments',
+	'orders',
+	'expenses',
+	'purchases',
+	'tax',
+	'waste'
+] as const;
+export type CsvKind = (typeof CSV_KINDS)[number];
+
+type Cell = string | number | null;
+
+const yes = (voided: boolean) => (voided ? 'yes' : '');
+
+/** HH:MM local time in the business time zone. */
+function timeOf(at: number, timeZone: string): string {
+	return new Intl.DateTimeFormat('en-GB', {
+		timeZone,
+		hourCycle: 'h23',
+		hour: '2-digit',
+		minute: '2-digit'
+	}).format(new Date(at));
+}
+
+function eventNames(db: AppDb): Map<string, string> {
+	return new Map(
+		db
+			.select({ id: events.id, name: events.name })
+			.from(events)
+			.all()
+			.map((e) => [e.id, e.name])
+	);
+}
+
+function chunks<T>(list: T[], size = 500): T[][] {
+	const out: T[][] = [];
+	for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+	return out;
+}
+
+function salesRows(db: AppDb, r: Range, tz: string): Cell[][] {
+	const sales = salesIn(db, r, { includeVoided: true });
+	const names = eventNames(db);
+	const byId = new Map(sales.map((s) => [s.id, s]));
+	const lines = chunks([...byId.keys()]).flatMap((ids) =>
+		db
+			.select()
+			.from(saleLines)
+			.where(inArray(saleLines.saleId, ids))
+			.orderBy(asc(saleLines.position))
+			.all()
+	);
+	const linesOf = new Map<string, typeof lines>();
+	for (const l of lines) linesOf.set(l.saleId, [...(linesOf.get(l.saleId) ?? []), l]);
+	return sales.flatMap((s) =>
+		(linesOf.get(s.id) ?? []).map((l) => [
+			ymdOf(s.occurredAt, tz),
+			timeOf(s.occurredAt, tz),
+			s.id,
+			(s.eventId && names.get(s.eventId)) || '',
+			s.paymentLabel,
+			l.description,
+			l.qty,
+			csvMoney(l.listPriceCents),
+			csvMoney(l.discountCents),
+			csvMoney(l.chargedCents),
+			csvMoney(l.taxCents),
+			csvMoney(l.costCents),
+			yes(s.voidedAt !== null)
+		])
+	);
+}
+
+function orderPaymentRows(db: AppDb, r: Range): Cell[][] {
+	const payments = paymentsIn(db, r, { includeVoided: true });
+	const ids = [...new Set(payments.map((p) => p.orderId))];
+	const shares = orderTaxShareMap(db, ids);
+	const byOrder = new Map(
+		ids.length
+			? db
+					.select()
+					.from(orders)
+					.where(inArray(orders.id, ids))
+					.all()
+					.map((o) => [o.id, o])
+			: []
+	);
+	return payments.map((p) => {
+		const voided = p.voidedAt !== null;
+		const o = byOrder.get(p.orderId);
+		return [
+			p.paidOn,
+			o?.number ?? '',
+			o?.customerName ?? '',
+			p.kind,
+			csvMoney(p.amountCents),
+			p.paymentLabel,
+			// A voided payment never counted, so it has no share of the order's tax.
+			voided ? '' : csvMoney(shares.get(p.id) ?? 0),
+			yes(voided)
+		];
+	});
+}
+
+function orderRows(db: AppDb, r: Range, tz: string): Cell[][] {
+	return pickedUpOrdersIn(db, r).map((o) => [
+		ymdOf(o.pickedUpAt!, tz),
+		o.number,
+		o.customerName,
+		csvMoney(o.totalCents),
+		csvMoney(o.taxCents),
+		csvMoney(o.costCents),
+		csvMoney(orderProfit(db, o.id)?.profitCents ?? 0)
+	]);
+}
+
+function expenseRows(db: AppDb, r: Range): Cell[][] {
+	const names = eventNames(db);
+	return db
+		.select({
+			spentOn: expenses.spentOn,
+			payee: payees.name,
+			category: expenseCategories.name,
+			description: expenseLines.description,
+			item: items.name,
+			product: products.name,
+			lineCents: expenseLines.lineCents,
+			allocatedCents: expenseLines.allocatedCents,
+			eventId: expenses.eventId,
+			orderNumber: orders.number,
+			voidedAt: expenses.voidedAt
+		})
+		.from(expenseLines)
+		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
+		.innerJoin(payees, eq(payees.id, expenses.payeeId))
+		.innerJoin(expenseCategories, eq(expenseCategories.id, expenseLines.categoryId))
+		.leftJoin(items, eq(items.id, expenseLines.itemId))
+		.leftJoin(products, eq(products.id, expenseLines.productId))
+		.leftJoin(orders, eq(orders.id, expenses.orderId))
+		.where(and(gte(expenses.spentOn, r.from), lt(expenses.spentOn, addDays(r.to, 1))))
+		.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
+		.all()
+		.map((l) => [
+			l.spentOn,
+			l.payee,
+			l.category,
+			l.description ?? '',
+			l.item ?? l.product ?? '',
+			csvMoney(l.lineCents),
+			csvMoney(l.allocatedCents),
+			l.eventId
+				? `event: ${names.get(l.eventId) ?? 'Unknown event'}`
+				: l.orderNumber !== null
+					? `order: #${l.orderNumber}`
+					: '',
+			yes(l.voidedAt !== null)
+		]);
+}
+
+function purchaseRows(db: AppDb, r: Range): Cell[][] {
+	return db
+		.select({
+			spentOn: expenses.spentOn,
+			payee: payees.name,
+			item: items,
+			qtyBase: expenseLines.qtyBase,
+			cents: expenseLines.allocatedCents,
+			voidedAt: expenses.voidedAt
+		})
+		.from(expenseLines)
+		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
+		.innerJoin(payees, eq(payees.id, expenses.payeeId))
+		.innerJoin(items, eq(items.id, expenseLines.itemId))
+		.where(
+			and(
+				eq(expenseLines.kind, 'stock'),
+				gte(expenses.spentOn, r.from),
+				lt(expenses.spentOn, addDays(r.to, 1))
+			)
+		)
+		.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
+		.all()
+		.filter((l) => l.voidedAt === null)
+		.map((l) => {
+			const unit = l.item.displayUnit as UnitId;
+			const qty = Number(fromBase(l.qtyBase ?? 0, unit, l.item).toFixed(4));
+			return [
+				l.spentOn,
+				l.item.name,
+				qty,
+				UNITS[unit].label,
+				csvMoney(l.cents),
+				qty > 0 ? csvMoney(l.cents / qty) : '',
+				l.payee
+			];
+		});
+}
+
+/** One row per day per source, from the same tax rules the report uses. */
+function taxRows(db: AppDb, r: Range): Cell[][] {
+	const rows: Cell[][] = [];
+	for (let day = r.from; day <= r.to; day = addDays(day, 1))
+		for (const b of taxSummary(db, { from: day, to: day }).bySource)
+			rows.push([day, b.label, csvMoney(b.taxCents), csvMoney(b.salesBeforeTaxCents)]);
+	return rows;
+}
+
+function wasteRows(db: AppDb, r: Range, tz: string): Cell[][] {
+	const { from: lo, to: hi } = rangeWindow(r);
+	const names = eventNames(db);
+	return db
+		.select({
+			w: writeOffs,
+			productName: products.name,
+			lotName: lots.itemName
+		})
+		.from(writeOffs)
+		.leftJoin(products, eq(products.id, writeOffs.productId))
+		.leftJoin(lots, eq(lots.id, writeOffs.lotId))
+		.where(and(gte(writeOffs.occurredAt, lo), lt(writeOffs.occurredAt, hi)))
+		.orderBy(asc(writeOffs.occurredAt), asc(writeOffs.createdAt))
+		.all()
+		.filter(({ w }) => {
+			const d = ymdOf(w.occurredAt, tz);
+			return d >= r.from && d <= r.to;
+		})
+		.map(({ w, productName, lotName }) => [
+			ymdOf(w.occurredAt, tz),
+			w.kind,
+			productName ?? lotName ?? '',
+			w.qty,
+			csvMoney(w.costCents),
+			w.retailCents === null ? '' : csvMoney(w.retailCents),
+			(w.eventId && names.get(w.eventId)) || '',
+			w.reason,
+			yes(w.voidedAt !== null)
+		]);
+}
+
+const HEADERS: Record<CsvKind, string[]> = {
+	sales:
+		'date,time,sale_id,event,payment_type,product,qty,list_price,discount,charged,tax,cost,voided'.split(
+			','
+		),
+	'order-payments': 'date,order_number,customer,kind,amount,payment_type,tax_share,voided'.split(
+		','
+	),
+	orders: 'pickup_date,order_number,customer,total,tax,cost,profit'.split(','),
+	expenses: 'date,payee,category,description,item,amount,business_amount,tagged_to,voided'.split(
+		','
+	),
+	purchases: 'date,item,qty,unit,amount,unit_cost,payee'.split(','),
+	tax: 'date,source,tax,sales_before_tax'.split(','),
+	waste: 'date,kind,product_or_item,qty,cost,retail_value,event,reason,voided'.split(',')
+};
+
+/** A kind's CSV for the range: voided rows are included and marked, totals elsewhere leave them out. */
+export function csvFor(db: AppDb, kind: CsvKind, r: Range): { filename: string; body: string } {
+	const tz = getSettings(db)?.timezone ?? 'UTC';
+	const rows: Record<CsvKind, () => Cell[][]> = {
+		sales: () => salesRows(db, r, tz),
+		'order-payments': () => orderPaymentRows(db, r),
+		orders: () => orderRows(db, r, tz),
+		expenses: () => expenseRows(db, r),
+		purchases: () => purchaseRows(db, r),
+		tax: () => taxRows(db, r),
+		waste: () => wasteRows(db, r, tz)
+	};
+	return {
+		filename: `${kind}-${r.from}-to-${r.to}.csv`,
+		body: csvText(HEADERS[kind], rows[kind]())
+	};
+}

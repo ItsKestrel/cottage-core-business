@@ -31,6 +31,7 @@ export const load: PageServerLoad = ({ url }) => {
 		today,
 		title: `${detail.name} · ${money(detail.totalCents)}`,
 		backHref: `/reports?${q}`,
+		exportHref: `/reports/export/expenses?${q}`,
 		prevHref: hrefFor(shiftPeriod(period, -1)),
 		nextHref: hrefFor(shiftPeriod(period, 1)),
 		// The switch and range form add their own period, so only the category rides along.
