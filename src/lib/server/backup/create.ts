@@ -17,6 +17,7 @@ import { getDb, rawClient } from '../db';
 import { appliedLastWhen, rawSettings } from '../db/migrations';
 import { receiptsDir } from '../expenses/receipts';
 import { photosDir } from '../photos';
+import { isRestoring } from './flags';
 import { backupsDir, copyDir, readState, writeState } from './state';
 
 export type Made = { name: string; path: string; bytes: number; copied: boolean | null };
@@ -36,8 +37,9 @@ export function isBackupRunning(): boolean {
 	return running;
 }
 
-function acquire(): void {
-	if (running) throw new BackupBusyError();
+/** During a restore only the before-update backup (taken by the reopen's migrations) may run. */
+function acquire(kind: BackupKind): void {
+	if (running || (isRestoring() && kind !== 'before-update')) throw new BackupBusyError();
 	running = true;
 }
 
@@ -153,7 +155,7 @@ function run(kind: BackupKind, opts: Opts | undefined): Made {
 
 /** For callers that can't await (the before-update backup inside openDb). */
 export function createBackupSync(kind: BackupKind, opts?: Opts): Made {
-	acquire();
+	acquire(kind);
 	try {
 		return run(kind, opts);
 	} finally {
@@ -162,7 +164,7 @@ export function createBackupSync(kind: BackupKind, opts?: Opts): Made {
 }
 
 export async function createBackup(kind: BackupKind, opts?: Opts): Promise<Made> {
-	acquire();
+	acquire(kind);
 	try {
 		// let the caller's turn finish first; the lock is already held
 		await new Promise((r) => setImmediate(r));

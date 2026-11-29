@@ -23,7 +23,13 @@ export function openDb(
 		}
 	}
 	const db = drizzle(sqlite, { schema });
-	migrate(db, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
+	try {
+		migrate(db, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
+	} catch (e) {
+		// an open handle would keep the file locked on Windows, blocking a restore's rollback
+		sqlite.close();
+		throw e;
+	}
 	return db;
 }
 
