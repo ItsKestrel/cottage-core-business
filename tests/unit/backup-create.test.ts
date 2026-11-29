@@ -21,7 +21,7 @@ import {
 	createBackupSync,
 	isBackupRunning
 } from '../../src/lib/server/backup/create';
-import { backupsDir, readState } from '../../src/lib/server/backup/state';
+import { backupsDir, readState, writeState } from '../../src/lib/server/backup/state';
 
 let dir: string;
 const savedEnv = { DATA_DIR: process.env.DATA_DIR, BACKUP_COPY_DIR: process.env.BACKUP_COPY_DIR };
@@ -60,6 +60,12 @@ afterEach(() => {
 const install = () => readState().installId.slice(0, 8);
 
 describe('createBackup', () => {
+	it('clears an earlier before-update failure on success', async () => {
+		writeState({ beforeUpdateFailure: 'disk full' });
+		await createBackup('manual');
+		expect(readState().beforeUpdateFailure).toBeNull();
+	});
+
 	it('makes a zip with app.db, receipts, photos and manifest', async () => {
 		const made = await createBackup('manual');
 		expect(made.path).toBe(join(backupsDir(), made.name));

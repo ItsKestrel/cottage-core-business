@@ -94,6 +94,17 @@
 			<p class="dim">Nothing to package</p>
 		{/if}
 	</section>
+	{#if data.backupWarnings.length > 0}
+		<section class="box" aria-labelledby="backups-h">
+			<h2 id="backups-h">Backups</h2>
+			<ul class="low">
+				{#each data.backupWarnings as w (w)}
+					<li>{w}</li>
+				{/each}
+			</ul>
+			<a class="more" href="/settings/backup">Open backups</a>
+		</section>
+	{/if}
 	<section class="box" aria-labelledby="low-h">
 		<h2 id="low-h">Running low</h2>
 		{#if data.runningLowCount > 0}

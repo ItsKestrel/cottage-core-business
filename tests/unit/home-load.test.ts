@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { users } from '../../src/lib/server/db/schema';
+import { writeState } from '../../src/lib/server/backup/state';
 import { updateSettings } from '../../src/lib/server/settings';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
@@ -31,7 +33,21 @@ import { load } from '../../src/routes/(app)/+page.server';
 
 const run = async () => (await (load as unknown as () => unknown)()) as Record<string, unknown>;
 
+const savedEnv = { data: process.env.DATA_DIR, copy: process.env.BACKUP_COPY_DIR };
+let dataDir: string;
+
+afterEach(() => {
+	if (savedEnv.data === undefined) delete process.env.DATA_DIR;
+	else process.env.DATA_DIR = savedEnv.data;
+	if (savedEnv.copy === undefined) delete process.env.BACKUP_COPY_DIR;
+	else process.env.BACKUP_COPY_DIR = savedEnv.copy;
+	rmSync(dataDir, { recursive: true, force: true });
+});
+
 beforeEach(() => {
+	dataDir = mkdtempSync(join(tmpdir(), 'home-backup-'));
+	process.env.DATA_DIR = dataDir;
+	delete process.env.BACKUP_COPY_DIR;
 	db = openDb(':memory:');
 	updateSettings(db, {
 		businessName: 'Quinn Bakes',
@@ -603,5 +619,70 @@ describe('orders due and upcoming events', () => {
 		};
 		expect(data.runningLowCount).toBe(1);
 		expect(data.runningLow[0]).toMatchObject({ name: 'Flour', href: '/inventory/shopping' });
+	});
+});
+
+describe('backup warnings', () => {
+	const warnings = async () => ((await run()) as { backupWarnings: string[] }).backupWarnings;
+	const addOwner = (createdAt: number) =>
+		db
+			.insert(users)
+			.values({
+				id: 'u1',
+				username: 'owner',
+				displayName: 'Owner',
+				role: 'owner',
+				passwordHash: 'x',
+				createdAt
+			})
+			.run();
+
+	it('has no warnings after a fresh successful backup', async () => {
+		addOwner(Date.now() - 10 * DAY);
+		writeState({ lastSuccessAt: Date.now() - 1000, lastSuccessName: 'a.zip' });
+		expect(await warnings()).toEqual([]);
+	});
+
+	it('has no warnings before any owner exists', async () => {
+		expect(await warnings()).toEqual([]);
+	});
+
+	it("warns when backups haven't run in over 48 hours", async () => {
+		addOwner(Date.now() - 10 * DAY);
+		writeState({ lastSuccessAt: Date.UTC(2020, 0, 5, 12) });
+		expect(await warnings()).toEqual(["Backups haven't run since Jan 5, 2020"]);
+	});
+
+	it('warns when no backup ever ran and the owner is over 48 hours old', async () => {
+		addOwner(Date.now() - 3 * DAY);
+		expect(await warnings()).toEqual(["Backups haven't run yet"]);
+	});
+
+	it('does not warn about no backup for a brand-new owner', async () => {
+		addOwner(Date.now() - 3_600_000);
+		expect(await warnings()).toEqual([]);
+	});
+
+	it('warns when the last backup failed, until a later one succeeds', async () => {
+		addOwner(Date.now() - 10 * DAY);
+		const now = Date.now();
+		writeState({ lastSuccessAt: now - 5000, lastFailureAt: now - 1000, lastFailure: 'disk full' });
+		expect(await warnings()).toEqual(['Last backup failed: disk full']);
+		writeState({ lastSuccessAt: now });
+		expect(await warnings()).toEqual([]);
+	});
+
+	it('warns when the NAS copy failed, only if a copy folder is set', async () => {
+		addOwner(Date.now() - 10 * DAY);
+		writeState({ lastSuccessAt: Date.now(), copyOk: false, copyError: 'no space' });
+		expect(await warnings()).toEqual([]);
+		process.env.BACKUP_COPY_DIR = join(dataDir, 'nas');
+		expect(await warnings()).toEqual(["Couldn't copy the backup to your NAS"]);
+	});
+
+	it('warns when the backup before the last update failed', async () => {
+		addOwner(Date.now() - 10 * DAY);
+		writeState({ lastSuccessAt: Date.now(), beforeUpdateFailure: 'disk full' });
+		expect(await warnings()).toEqual(['The backup before the last update failed: disk full']);
 	});
 });

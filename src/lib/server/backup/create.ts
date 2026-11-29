@@ -138,7 +138,8 @@ function run(kind: BackupKind, opts: Opts | undefined): Made {
 			lastSuccessAt: now,
 			lastSuccessName: name,
 			copyOk: copied,
-			copyError: copyError || null
+			copyError: copyError || null,
+			beforeUpdateFailure: null
 		});
 		return { name, path, bytes, copied };
 	} catch (e) {

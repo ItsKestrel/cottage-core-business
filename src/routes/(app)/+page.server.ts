@@ -1,9 +1,9 @@
 import { getDb, type AppDb } from '../../lib/server/db';
-import { isNotNull } from 'drizzle-orm';
-import { products, recipes } from '../../lib/server/db/schema';
+import { asc, eq, isNotNull } from 'drizzle-orm';
+import { products, recipes, users } from '../../lib/server/db/schema';
 import { producingStage } from '../../lib/server/recipes/links';
 import { getSettings } from '../../lib/server/settings';
-import { businessDate, monthLabel, todayYmd } from '../../lib/dates';
+import { businessDate, monthLabel, todayYmd, ymdText } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { salesSummary } from '../../lib/server/reports/sales';
 import { cashFlow } from '../../lib/server/reports/cash';
@@ -20,6 +20,7 @@ import { heldText } from '../../lib/held-stock';
 import { heldByProduct } from '../../lib/server/orders/set-aside';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
+import { copyDir, readState } from '../../lib/server/backup/state';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale for now so the server renders the exact strings the page shows.
@@ -65,6 +66,36 @@ function inProgressRows(db: AppDb, finishedIds: Set<string>) {
 		text: `${r.name} - ${r.parts.join(', ')}`,
 		href: r.recipeId ? `/make/${r.recipeId}` : '/make'
 	}));
+}
+
+const BACKUP_STALE_MS = 48 * 3_600_000;
+
+/** Plain-language warnings for the Backups card; empty when backups are healthy. */
+function backupWarnings(db: AppDb, timezone: string): string[] {
+	const state = readState();
+	const now = Date.now();
+	const out: string[] = [];
+	const owner = db
+		.select({ createdAt: users.createdAt })
+		.from(users)
+		.where(eq(users.role, 'owner'))
+		.orderBy(asc(users.createdAt))
+		.get();
+	if (state.lastSuccessAt !== null) {
+		if (now - state.lastSuccessAt > BACKUP_STALE_MS) {
+			const d = businessDate(new Date(state.lastSuccessAt), timezone);
+			const ymd = `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+			out.push(`Backups haven't run since ${ymdText(ymd, LOCALE)}`);
+		}
+	} else if (owner && now - owner.createdAt > BACKUP_STALE_MS) {
+		out.push("Backups haven't run yet");
+	}
+	if (state.lastFailureAt !== null && state.lastFailureAt > (state.lastSuccessAt ?? 0))
+		out.push(`Last backup failed: ${state.lastFailure ?? 'unknown error'}`);
+	if (copyDir() && state.copyOk === false) out.push("Couldn't copy the backup to your NAS");
+	if (state.beforeUpdateFailure)
+		out.push(`The backup before the last update failed: ${state.beforeUpdateFailure}`);
+	return out;
 }
 
 export const load: PageServerLoad = () => {
@@ -156,6 +187,7 @@ export const load: PageServerLoad = () => {
 			text: `${p.name} - ${s!.fresh} fresh${s!.frozen !== 0 ? ` · ${s!.frozen} frozen` : ''}${heldText(held.get(p.id) ?? 0)}`
 		}));
 	return {
+		backupWarnings: backupWarnings(db, timezone),
 		hasItems: listItems(db).length > 0,
 		readyToSell,
 		inProgress: progress.slice(0, LIST_MAX),
