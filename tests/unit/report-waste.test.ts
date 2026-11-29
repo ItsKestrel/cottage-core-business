@@ -126,7 +126,7 @@ describe('wasteSummary', () => {
 		});
 		const s = wasteSummary(db, RANGE);
 		expect(s.lotsTossed).toEqual([
-			{ lotId, itemName: 'Cookie dough', costCents: 800, occurredOn: '2026-11-25' }
+			{ lotId, itemName: 'Cookie dough', kind: 'tossed', costCents: 800, occurredOn: '2026-11-25' }
 		]);
 		expect(s.tossed.costCents).toBe(800);
 		expect(s.byProduct).toEqual([]);

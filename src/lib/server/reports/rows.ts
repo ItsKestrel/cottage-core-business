@@ -18,16 +18,16 @@ export function ymdOf(at: number, timeZone: string): string {
 const tzOf = (db: AppDb) => getSettings(db)?.timezone ?? 'UTC';
 
 /** A range's UTC window, widened so every business date inside it is covered; filter exactly after. */
-function window(r: Range): [number, number] {
+export function rangeWindow(r: Range): { from: number; to: number } {
 	const [fy, fm, fd] = r.from.split('-').map(Number);
 	const [ty, tm, td] = r.to.split('-').map(Number);
-	return [Date.UTC(fy, fm - 1, fd) - 2 * DAY, Date.UTC(ty, tm - 1, td) + 3 * DAY];
+	return { from: Date.UTC(fy, fm - 1, fd) - 2 * DAY, to: Date.UTC(ty, tm - 1, td) + 3 * DAY };
 }
 
 /** Live sales whose business date falls in the range. */
 export function salesIn(db: AppDb, r: Range): SaleRow[] {
 	const tz = tzOf(db);
-	const [lo, hi] = window(r);
+	const { from: lo, to: hi } = rangeWindow(r);
 	return db
 		.select()
 		.from(sales)
@@ -43,7 +43,7 @@ export function salesIn(db: AppDb, r: Range): SaleRow[] {
 /** Picked-up orders whose pickup business date falls in the range. */
 export function pickedUpOrdersIn(db: AppDb, r: Range): OrderRow[] {
 	const tz = tzOf(db);
-	const [lo, hi] = window(r);
+	const { from: lo, to: hi } = rangeWindow(r);
 	return db
 		.select()
 		.from(orders)

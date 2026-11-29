@@ -1,11 +1,11 @@
-import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { events, lots, productMovements, products, stockMovements, writeOffs } from '../db/schema';
 import { avgCostAt } from '../inventory/ledger';
 import { productAvgAt } from '../products/stock';
 import { getSettings } from '../settings';
 import type { Range } from '../../report-period';
-import { ymdOf } from './rows';
+import { rangeWindow, ymdOf } from './rows';
 
 export type WasteSummary = {
 	givenAway: { costCents: number; retailCents: number; qty: number };
@@ -19,18 +19,15 @@ export type WasteSummary = {
 		retailCents: number;
 	}[];
 	byEvent: { eventId: string | null; name: string; costCents: number; retailCents: number }[];
-	lotsTossed: { lotId: string; itemName: string; costCents: number; occurredOn: string }[];
+	lotsTossed: {
+		lotId: string;
+		itemName: string;
+		kind: 'tossed' | 'given_away';
+		costCents: number;
+		occurredOn: string;
+	}[];
 	countAdjustments: { costCents: number; rows: number };
 };
-
-const DAY = 86_400_000;
-
-/** A range's UTC window, widened so every business date inside it is covered; filter exactly after. */
-function window(r: Range): [number, number] {
-	const [fy, fm, fd] = r.from.split('-').map(Number);
-	const [ty, tm, td] = r.to.split('-').map(Number);
-	return [Date.UTC(fy, fm - 1, fd) - 2 * DAY, Date.UTC(ty, tm - 1, td) + 3 * DAY];
-}
 
 /**
  * Giveaways, tossed stock and count adjustments in the range, at cost and at retail value.
@@ -38,7 +35,7 @@ function window(r: Range): [number, number] {
  */
 export function wasteSummary(db: AppDb, r: Range): WasteSummary {
 	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const [lo, hi] = window(r);
+	const { from: lo, to: hi } = rangeWindow(r);
 	const inRange = (at: number) => {
 		const d = ymdOf(at, tz);
 		return d >= r.from && d <= r.to;
@@ -139,10 +136,11 @@ export function wasteSummary(db: AppDb, r: Range): WasteSummary {
 					.map((l) => [l.id, l.name])
 	);
 	const lotsTossed = lotRows
-		.filter(({ w }) => w.kind === 'tossed' && w.lotId)
+		.filter(({ w }) => w.lotId)
 		.map(({ w }) => ({
 			lotId: w.lotId!,
 			itemName: lotNames.get(w.lotId!) ?? 'Unknown lot',
+			kind: w.kind,
 			costCents: w.costCents,
 			occurredOn: ymdOf(w.occurredAt, tz)
 		}));

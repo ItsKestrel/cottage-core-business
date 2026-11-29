@@ -106,14 +106,14 @@
 	</section>
 
 	<section class="card">
-		<h2>Prep kits and batches tossed</h2>
+		<h2>Prep kits and made items</h2>
 		{#if data.lotsTossed.length === 0}
 			<p class="dim">None in this period</p>
 		{:else}
 			<ul>
 				{#each data.lotsTossed as l (l.id)}
 					<li>
-						<span>{l.itemName} <span class="dim">{l.occurredOn}</span></span>
+						<span>{l.itemName} <span class="dim">{l.kindText} {l.occurredOn}</span></span>
 						<span class="n">{l.costText} at cost</span>
 					</li>
 				{/each}

@@ -52,6 +52,7 @@ export const load: PageServerLoad = ({ url }) => {
 		lotsTossed: w.lotsTossed.map((l) => ({
 			id: l.lotId,
 			itemName: l.itemName,
+			kindText: l.kind === 'tossed' ? 'tossed' : 'given away',
 			occurredOn: l.occurredOn,
 			costText: money(l.costCents)
 		})),
