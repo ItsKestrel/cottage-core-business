@@ -1,0 +1,183 @@
+import { eq } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { writeOffs } from '../../src/lib/server/db/schema';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct } from '../../src/lib/server/products/products';
+import {
+	addStockByHand,
+	recordCount as recordProductCount
+} from '../../src/lib/server/products/stock';
+import { recordGiveaway } from '../../src/lib/server/selling/sales';
+import { recordLeftovers, voidWriteOff } from '../../src/lib/server/selling/leftovers';
+import { createEvent } from '../../src/lib/server/events/events';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
+import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
+import { wasteSummary } from '../../src/lib/server/reports/waste';
+
+let db: AppDb;
+const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
+const RANGE = { from: '2026-11-23', to: '2026-11-29' };
+
+beforeEach(() => {
+	db = openDb(':memory:');
+	updateSettings(db, {
+		businessName: 'B',
+		currency: 'USD',
+		timezone: 'UTC',
+		taxMode: 'off',
+		taxRateBps: 0
+	});
+});
+
+function cake() {
+	return createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });
+}
+
+function giveaway(id: string, productId: string, eventId: string | null, day = '2026-11-25') {
+	const [w] = recordGiveaway(db, {
+		id,
+		occurredAt: NOON(day),
+		eventId,
+		lines: [{ productId, qty: 2 }],
+		userId: null
+	});
+	db.update(writeOffs).set({ costCents: 300, retailCents: 2000 }).where(eq(writeOffs.id, w)).run();
+	return w;
+}
+
+function toss(productId: string, eventId: string | null = null) {
+	recordLeftovers(db, {
+		id: crypto.randomUUID(),
+		eventId,
+		occurredAt: NOON('2026-11-25'),
+		userId: null,
+		entries: [{ productId, qty: 1, outcome: 'tossed', reason: 'Stale' }]
+	});
+	const row = db.select().from(writeOffs).where(eq(writeOffs.kind, 'tossed')).all().at(-1)!;
+	db.update(writeOffs)
+		.set({ costCents: 150, retailCents: 1000 })
+		.where(eq(writeOffs.id, row.id))
+		.run();
+	return row.id;
+}
+
+describe('wasteSummary', () => {
+	it('splits giveaways and tossed products with cost and retail', () => {
+		const p = cake();
+		giveaway('g1', p.id, null);
+		toss(p.id);
+		const s = wasteSummary(db, RANGE);
+		expect(s.givenAway).toEqual({ costCents: 300, retailCents: 2000, qty: 2 });
+		expect(s.tossed).toEqual({ costCents: 150, retailCents: 1000, qty: 1 });
+		expect(s.byProduct).toEqual([
+			{
+				productId: p.id,
+				name: 'Cake',
+				givenQty: 2,
+				tossedQty: 1,
+				costCents: 450,
+				retailCents: 3000
+			}
+		]);
+	});
+
+	it('leaves out write-offs outside the range', () => {
+		giveaway('g1', cake().id, null, '2026-11-30');
+		expect(wasteSummary(db, RANGE).givenAway.qty).toBe(0);
+	});
+
+	it('puts a write-off with no event under No event', () => {
+		const p = cake();
+		const ev = createEvent(db, { name: 'Market', date: '2026-11-25', boothFeeCents: null });
+		giveaway('g1', p.id, ev.id);
+		giveaway('g2', p.id, null);
+		const s = wasteSummary(db, RANGE);
+		expect(s.byEvent).toEqual([
+			{ eventId: ev.id, name: 'Market', costCents: 300, retailCents: 2000 },
+			{ eventId: null, name: 'No event', costCents: 300, retailCents: 2000 }
+		]);
+	});
+
+	it('lists a tossed prep kit in lotsTossed', () => {
+		const dough = createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const lotId = createLot(db, {
+			itemId: dough,
+			sessionId: null,
+			madeBase: 2,
+			basePerBatch: 1,
+			unitLabel: 'batch',
+			unitCostCents: 400,
+			location: 'fridge',
+			kit: true,
+			occurredAt: NOON('2026-11-24'),
+			userId: null
+		});
+		writeOffLot(db, lotId, {
+			kind: 'tossed',
+			reason: 'Mouldy',
+			occurredAt: NOON('2026-11-25'),
+			userId: null
+		});
+		const s = wasteSummary(db, RANGE);
+		expect(s.lotsTossed).toEqual([
+			{ lotId, itemName: 'Cookie dough', costCents: 800, occurredOn: '2026-11-25' }
+		]);
+		expect(s.tossed.costCents).toBe(800);
+		expect(s.byProduct).toEqual([]);
+	});
+
+	it('excludes a voided write-off', () => {
+		const p = cake();
+		const id = giveaway('g1', p.id, null);
+		voidWriteOff(db, id, 'Mistake', NOON('2026-11-26'));
+		expect(wasteSummary(db, RANGE).givenAway.qty).toBe(0);
+	});
+
+	it('values an ingredient count down at average cost', () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: flour,
+			qtyBase: 1000,
+			unitCostCents: 1,
+			occurredAt: NOON('2026-11-01'),
+			userId: null
+		});
+		recordCount(db, {
+			occurredAt: NOON('2026-11-25'),
+			userId: null,
+			counts: [{ itemId: flour, actualBase: 900, reason: 'Spilled' }]
+		});
+		expect(wasteSummary(db, RANGE).countAdjustments).toEqual({ costCents: -100, rows: 1 });
+	});
+
+	it('values a product count at its average cost', () => {
+		const p = cake();
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 5,
+			unitCostCents: 200,
+			frozen: false,
+			occurredAt: NOON('2026-11-01'),
+			userId: null
+		});
+		recordProductCount(db, {
+			productId: p.id,
+			fresh: 3,
+			frozen: 0,
+			occurredAt: NOON('2026-11-25'),
+			userId: null
+		});
+		expect(wasteSummary(db, RANGE).countAdjustments).toEqual({ costCents: -400, rows: 1 });
+	});
+});
