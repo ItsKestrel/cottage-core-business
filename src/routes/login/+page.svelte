@@ -15,6 +15,9 @@
 		or ask the person who set it up to set ALLOW_INSECURE_HTTP=true.
 	</p>
 {/if}
+{#if data.restored}
+	<p class="warning" role="status">Restored the backup from {data.restored}. Sign in again.</p>
+{/if}
 {#if data.reason === 'pin'}
 	<p role="alert">Too many wrong PINs. Sign in with your password.</p>
 {/if}

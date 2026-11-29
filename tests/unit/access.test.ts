@@ -52,6 +52,11 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/settings/users', 'POST', true, helper, false, forbidden],
 	['/settings/selling', 'GET', true, helper, false, forbidden],
 	['/settings/selling', 'POST', true, helper, false, forbidden],
+	// backups are owner-only: the page, its downloads and its uploads
+	['/settings/backup', 'GET', true, helper, false, forbidden],
+	['/settings/backup', 'POST', true, helper, false, forbidden],
+	['/settings/backup/download/x', 'GET', true, helper, false, forbidden],
+	['/settings/backup/upload', 'POST', true, helper, false, forbidden],
 	['/sellx', 'GET', true, helper, false, forbidden],
 	['/make', 'GET', true, helper, false, forbidden],
 	['/package', 'GET', true, helper, false, forbidden],

@@ -161,6 +161,7 @@
 	<li><a href="/settings/categories">Expense categories</a></li>
 	<li><a href="/settings/users">Users</a></li>
 	<li><a href="/settings/devices">Devices</a></li>
+	<li><a href="/settings/backup">Backup</a></li>
 	<li><a href="/account/pin">Change my PIN</a></li>
 </ul>
 

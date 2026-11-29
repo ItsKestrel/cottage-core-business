@@ -6,12 +6,29 @@ import { normalizeUsername } from '../../lib/server/auth/password';
 import { loginGuard } from '../../lib/server/auth/rate-limit';
 import { createSession } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
+import { getSettings } from '../../lib/server/settings';
 import { authenticate } from '../../lib/server/users';
 import type { Actions, PageServerLoad } from './$types';
 
+/** The restored backup's date (an ISO time) in the business time zone, or null. */
+function restoredText(value: string | null): string | null {
+	if (!value || !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value)) return null;
+	const at = Date.parse(value);
+	if (Number.isNaN(at)) return null;
+	return new Intl.DateTimeFormat('en-US', {
+		timeZone: getSettings(getDb())?.timezone ?? 'UTC',
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric',
+		hour: 'numeric',
+		minute: '2-digit'
+	}).format(at);
+}
+
 export const load: PageServerLoad = ({ url }) => ({
 	insecureHttp: cookieSecure(url, ALLOW_INSECURE_HTTP) && url.protocol === 'http:',
-	reason: url.searchParams.get('reason')
+	reason: url.searchParams.get('reason'),
+	restored: restoredText(url.searchParams.get('restored'))
 });
 
 const str = (data: FormData, key: string) => {
