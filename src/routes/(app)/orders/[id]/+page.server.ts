@@ -16,6 +16,7 @@ import { orderNeeds } from '../../../../lib/server/orders/needs';
 import { lineStock, setAside } from '../../../../lib/server/orders/set-aside';
 import { madeForOrder, orderProgress } from '../../../../lib/server/orders/status';
 import { pickUpOrder, pickupPreview } from '../../../../lib/server/orders/pickup';
+import { orderProfit } from '../../../../lib/server/reports/orders';
 import { dayText } from '../../../../lib/server/kitchen/dates';
 import { WARNINGS_COOKIE, storedToast } from '../../../../lib/server/kitchen/make-view';
 import { takeOrderFlash } from '../../../../lib/server/products/pack-view';
@@ -62,6 +63,21 @@ function madeText(made: number, batches: number): { madeText: string | null; cov
 function batchesLeft(batches: number, made: number): number {
 	const left = Math.round(Math.max(batches - made, 0) * 100) / 100;
 	return left > 0 ? left : batches;
+}
+
+/** The Profit card's figures as text; null for a cancelled order. */
+function profitView(p: ReturnType<typeof orderProfit>, money: (c: number) => string) {
+	if (!p) return null;
+	return {
+		title: p.kind === 'estimate' ? 'Profit (estimate)' : 'Profit',
+		estimate: p.kind === 'estimate',
+		salesText: money(p.salesCents),
+		refundsText: p.refundsCents !== 0 ? money(p.refundsCents) : null,
+		cogsText: money(Math.round(p.cogsCents)),
+		expensesText: money(p.expensesCents),
+		profitText: money(Math.round(p.profitCents)),
+		costsMissing: p.costsMissing
+	};
 }
 
 export const load: PageServerLoad = ({ params, url, cookies }) => {
@@ -228,6 +244,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			email: c?.email ?? null,
 			about: [`${ordinal(nth)} order`, c?.notes].filter(Boolean).join(' · ')
 		},
+		profit: profitView(orderProfit(db, o.id), money),
 		statuses: HAND_STATUSES.map((v) => ({ value: v, text: STATUS_TEXT[v] }))
 	};
 };

@@ -286,6 +286,27 @@
 				<div>{o.dueText}</div>
 				<div class="dim">{o.daysAway}{o.dueNote ? ` · ${o.dueNote}` : ''}</div>
 			</section>
+			{#if data.profit}
+				<section class="card" aria-labelledby="profit-h">
+					<h2 id="profit-h">{data.profit.title}</h2>
+					<div class="ln"><span>Sales</span><span>{data.profit.salesText}</span></div>
+					{#if data.profit.refundsText}
+						<div class="ln"><span>Refunds</span><span>{data.profit.refundsText}</span></div>
+					{/if}
+					<div class="ln">
+						<span>
+							Cost of goods sold{#if data.profit.costsMissing}*{/if}
+						</span>
+						<span>{data.profit.cogsText}</span>
+					</div>
+					<div class="ln"><span>Expenses</span><span>{data.profit.expensesText}</span></div>
+					<div class="ln"><b>Order profit</b><b>{data.profit.profitText}</b></div>
+					{#if data.profit.estimate}
+						<p class="dim">Uses today's costs. Final once picked up.</p>
+					{/if}
+					{#if data.profit.costsMissing}<p class="dim">* some costs missing</p>{/if}
+				</section>
+			{/if}
 			<section class="card" aria-labelledby="status-h">
 				<h2 id="status-h">Status</h2>
 				<form method="post" action="?/status" use:enhance={send('status')}>
