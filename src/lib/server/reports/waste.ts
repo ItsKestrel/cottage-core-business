@@ -47,6 +47,7 @@ export function wasteSummary(db: AppDb, r: Range): WasteSummary {
 		.where(
 			and(gte(writeOffs.occurredAt, lo), lt(writeOffs.occurredAt, hi), isNull(writeOffs.voidedAt))
 		)
+		.orderBy(asc(writeOffs.occurredAt))
 		.all()
 		.filter((w) => inRange(w.occurredAt));
 

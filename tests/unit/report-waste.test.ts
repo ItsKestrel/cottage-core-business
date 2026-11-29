@@ -132,6 +132,46 @@ describe('wasteSummary', () => {
 		expect(s.byProduct).toEqual([]);
 	});
 
+	it('lists tossed and given-away lots in date order', () => {
+		const dough = createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const lot = () =>
+			createLot(db, {
+				itemId: dough,
+				sessionId: null,
+				madeBase: 1,
+				basePerBatch: 1,
+				unitLabel: 'batch',
+				unitCostCents: 400,
+				location: 'fridge',
+				kit: false,
+				occurredAt: NOON('2026-11-20'),
+				userId: null
+			});
+		const later = lot();
+		const earlier = lot();
+		writeOffLot(db, later, {
+			kind: 'tossed',
+			reason: 'Old',
+			occurredAt: NOON('2026-11-27'),
+			userId: null
+		});
+		writeOffLot(db, earlier, {
+			kind: 'given_away',
+			reason: 'Gift',
+			occurredAt: NOON('2026-11-24'),
+			userId: null
+		});
+		expect(wasteSummary(db, RANGE).lotsTossed.map((l) => [l.lotId, l.kind, l.occurredOn])).toEqual([
+			[earlier, 'given_away', '2026-11-24'],
+			[later, 'tossed', '2026-11-27']
+		]);
+	});
+
 	it('excludes a voided write-off', () => {
 		const p = cake();
 		const id = giveaway('g1', p.id, null);
