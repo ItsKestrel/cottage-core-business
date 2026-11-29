@@ -1,0 +1,94 @@
+import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { items, lots, products } from '../db/schema';
+import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
+import { lotAmountText } from '../../lot-amount';
+
+export type ValueRow = {
+	id: string;
+	name: string;
+	qtyText: string;
+	valueCents: number;
+	href: string;
+	/** A lot with no cost yet: counted as 0. */
+	unpriced?: boolean;
+};
+
+export type ValueGroup = {
+	label: string;
+	totalCents: number;
+	rows: ValueRow[];
+};
+
+const group = (label: string, rows: ValueRow[]): ValueGroup => ({
+	label,
+	rows,
+	totalCents: rows.reduce((sum, r) => sum + r.valueCents, 0)
+});
+
+const byValueThenName = (a: ValueRow, b: ValueRow) =>
+	b.valueCents - a.valueCents || a.name.localeCompare(b.name, 'en');
+
+/** What is on the shelf right now, at cost. Not period based. */
+export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGroup[] } {
+	const stock: ValueRow[] = db
+		.select()
+		.from(items)
+		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0), isNull(items.archivedAt)))
+		.orderBy(asc(items.name))
+		.all()
+		.map((i) => {
+			const unit = i.displayUnit as UnitId;
+			return {
+				id: i.id,
+				name: i.name,
+				qtyText: `${formatQty(fromBase(i.onHandBase, unit, i))} ${UNITS[unit].label}`,
+				valueCents: Math.round(i.onHandBase * i.avgCostCentsPerBase),
+				href: `/inventory/${i.id}`
+			};
+		})
+		.sort(byValueThenName);
+
+	const waiting: ValueRow[] = db
+		.select()
+		.from(lots)
+		.where(and(eq(lots.status, 'open'), isNull(lots.voidedAt), gt(lots.remainingBase, 0)))
+		.orderBy(asc(lots.itemName), asc(lots.occurredAt))
+		.all()
+		.map((l) => ({
+			id: l.id,
+			name: l.itemName,
+			qtyText: lotAmountText(l.remainingBase, l.unitLabel),
+			valueCents: Math.round(l.remainingBase * (l.unitCostCents ?? 0)),
+			href: `/inventory/${l.itemId}`,
+			...(l.unitCostCents === null ? { unpriced: true } : {})
+		}))
+		.sort(byValueThenName);
+
+	const goods = db.select().from(products).orderBy(asc(products.name)).all();
+	const finished = (qty: (p: (typeof goods)[number]) => number): ValueRow[] =>
+		goods
+			.filter((p) => qty(p) > 0)
+			.map((p) => ({
+				id: p.id,
+				name: p.name,
+				qtyText: String(qty(p)),
+				valueCents: Math.round(qty(p) * p.avgCostCents),
+				href: `/products/${p.id}`
+			}))
+			.sort(byValueThenName);
+
+	const groups = [
+		group('Ingredients & packaging', stock),
+		group('Prep kits & made items waiting', waiting),
+		group(
+			'Finished goods: fresh',
+			finished((p) => p.freshQty)
+		),
+		group(
+			'Finished goods: frozen',
+			finished((p) => p.frozenQty)
+		)
+	];
+	return { totalCents: groups.reduce((sum, g) => sum + g.totalCents, 0), groups };
+}
