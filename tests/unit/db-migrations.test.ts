@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makePending } from './helpers/make-pending';
 import { closeDb, getDb, openDb, rawClient } from '../../src/lib/server/db';
 import {
 	appliedLastWhen,
@@ -26,14 +27,6 @@ afterEach(() => {
 function migrated() {
 	rawClient(openDb(file)).close();
 	return new Database(file);
-}
-
-// Undo the newest migration (0015 added order_lines.set_aside_qty) so it can run again.
-function makePending(raw: Database.Database) {
-	raw.exec('ALTER TABLE order_lines DROP COLUMN set_aside_qty');
-	raw.exec(
-		'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)'
-	);
 }
 
 describe('migration awareness', () => {

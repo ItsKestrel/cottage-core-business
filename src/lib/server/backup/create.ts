@@ -173,3 +173,16 @@ export async function createBackup(kind: BackupKind, opts?: Opts): Promise<Made>
 		running = false;
 	}
 }
+
+/** Run by openDb when migrations are pending; a failure is recorded, never thrown. */
+export function beforeUpdateBackup(sqlite: Database.Database): void {
+	try {
+		createBackupSync('before-update', { sqlite });
+	} catch (e) {
+		try {
+			writeState({ beforeUpdateFailure: shortMessage(e) });
+		} catch {
+			// the state file is unwritable too; the upgrade goes on
+		}
+	}
+}

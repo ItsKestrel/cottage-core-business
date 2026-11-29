@@ -3,6 +3,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { accessSync, constants, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { beforeUpdateBackup } from '../backup/create';
 import { hasPendingMigrations } from './migrations';
 import * as schema from './schema';
 
@@ -61,7 +62,7 @@ export function getDb(): AppDb {
 		throw new Error(`DATA_DIR ${dir} is not writable`);
 	}
 	instance = openDb(join(dir, 'app.db'), {
-		beforeMigrate: beforeMigrateHook ?? undefined
+		beforeMigrate: beforeMigrateHook ?? beforeUpdateBackup
 	});
 	return instance;
 }

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { decideAccess, isSyncPost } from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
 import {
@@ -8,12 +8,23 @@ import {
 	isBakingPath,
 	validateSessionToken
 } from './lib/server/auth/session';
+import { isRestoring } from './lib/server/backup/flags';
+import { startScheduler } from './lib/server/backup/schedule';
 import { getDb } from './lib/server/db';
 import { THEME_COOKIE, parseTheme } from './lib/theme';
 import { makeReturnOf, unlockUrl } from './lib/return-to';
 import { getSettings, hasOwner } from './lib/server/settings';
 
+// SvelteKit runs this once when the server starts.
+export const init: ServerInit = () => startScheduler();
+
 export const handle: Handle = async ({ event, resolve }) => {
+	// The database is closed or being swapped during a restore: answer before touching it.
+	if (isRestoring() && event.url.pathname !== '/health')
+		return new Response('Restoring a backup, try again in a moment', {
+			status: 503,
+			headers: { 'Cache-Control': 'no-store', 'Retry-After': '5' }
+		});
 	const db = getDb();
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	const now = Date.now();

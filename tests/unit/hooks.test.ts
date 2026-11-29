@@ -12,6 +12,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { POST as keepalive } from '../../src/routes/keepalive/+server';
 import { POST as makeKeepalive } from '../../src/routes/make/keepalive/+server';
+import { setRestoring } from '../../src/lib/server/backup/flags';
 import { handle } from '../../src/hooks.server';
 
 function call(path: string, token?: string, method = 'GET') {
@@ -368,4 +369,18 @@ it('an idle session syncing is neither locked nor kept awake', async () => {
 	// The next real request finds it idle and locks it.
 	const thrown = await call('/', token).res.catch((e) => e);
 	expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
+});
+
+it('returns 503 while a restore runs, but lets /health through', async () => {
+	setRestoring(true);
+	try {
+		const res = await call('/').res;
+		expect(res.status).toBe(503);
+		expect(await res.text()).toBe('Restoring a backup, try again in a moment');
+		const health = call('/health');
+		expect((await health.res).status).toBe(200);
+		expect(health.resolve).toHaveBeenCalled();
+	} finally {
+		setRestoring(false);
+	}
 });
