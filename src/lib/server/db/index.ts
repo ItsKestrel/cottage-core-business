@@ -3,20 +3,47 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { accessSync, constants, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { hasPendingMigrations } from './migrations';
 import * as schema from './schema';
 
 export type AppDb = BetterSQLite3Database<typeof schema>;
 
-export function openDb(file: string): AppDb {
+export function openDb(
+	file: string,
+	opts?: { beforeMigrate?: (sqlite: Database.Database) => void }
+): AppDb {
 	const sqlite = new Database(file);
 	sqlite.pragma('journal_mode = WAL');
 	sqlite.pragma('foreign_keys = ON');
+	if (opts?.beforeMigrate && hasPendingMigrations(sqlite)) {
+		try {
+			opts.beforeMigrate(sqlite);
+		} catch {
+			// the hook records its own failure; the upgrade goes on
+		}
+	}
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
 	return db;
 }
 
+export function rawClient(db: AppDb): Database.Database {
+	return (db as unknown as { $client: Database.Database }).$client;
+}
+
 let instance: AppDb | undefined;
+let beforeMigrateHook: ((sqlite: Database.Database) => void) | null = null;
+
+export function setBeforeMigrate(fn: ((sqlite: Database.Database) => void) | null): void {
+	beforeMigrateHook = fn;
+}
+
+export function closeDb(): void {
+	if (!instance) return;
+	const db = instance;
+	instance = undefined;
+	rawClient(db).close();
+}
 
 export function getDb(): AppDb {
 	if (instance) return instance;
@@ -27,6 +54,8 @@ export function getDb(): AppDb {
 	} catch {
 		throw new Error(`DATA_DIR ${dir} is not writable`);
 	}
-	instance = openDb(join(dir, 'app.db'));
+	instance = openDb(join(dir, 'app.db'), {
+		beforeMigrate: beforeMigrateHook ?? undefined
+	});
 	return instance;
 }
