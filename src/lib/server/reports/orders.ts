@@ -5,7 +5,7 @@ import { getRecipe } from '../recipes/recipes';
 import { stockByProduct } from '../products/stock';
 import { getSettings } from '../settings';
 import type { Range } from '../../report-period';
-import { orderTaxShareMap, paymentsIn, pickedUpOrdersIn, ymdOf } from './rows';
+import { paymentsIn, pickedUpOrdersIn, refundsAfterPickup, ymdOf } from './rows';
 
 export type OrderProfit = {
 	kind: 'final' | 'estimate';
@@ -29,10 +29,7 @@ function expensesOf(db: AppDb, orderId: string): number {
 
 /** Refunds paid on or after the pickup date, each as negative sales (tax removed). */
 function refundsOf(db: AppDb, o: typeof orders.$inferSelect): number {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const pickedOn = ymdOf(o.pickedUpAt!, tz);
-	const shares = orderTaxShareMap(db, [o.id]);
-	return db
+	const refunds = db
 		.select()
 		.from(orderPayments)
 		.where(
@@ -42,9 +39,8 @@ function refundsOf(db: AppDb, o: typeof orders.$inferSelect): number {
 				isNull(orderPayments.voidedAt)
 			)
 		)
-		.all()
-		.filter((p) => p.paidOn >= pickedOn)
-		.reduce((a, p) => a + p.amountCents - (shares.get(p.id) ?? 0), 0);
+		.all();
+	return refundsAfterPickup(db, refunds).reduce((a, f) => a + f.cents, 0);
 }
 
 /** What the order's items would cost today: stock average for products, recipe cost for custom. */
@@ -116,7 +112,14 @@ export function ordersInRange(
 		customer: o.customerName,
 		pickedUpOn: ymdOf(o.pickedUpAt!, tz)
 	}));
-	const ids = [...new Set(paymentsIn(db, r).map((p) => p.orderId))];
+	// Deposits and payments taken in the period; a refund alone doesn't make an order awaiting pickup.
+	const ids = [
+		...new Set(
+			paymentsIn(db, r)
+				.filter((p) => p.kind !== 'refund')
+				.map((p) => p.orderId)
+		)
+	];
 	if (ids.length === 0) return { pickedUp, awaiting: [] };
 	const open = db
 		.select()

@@ -178,4 +178,26 @@ describe('ordersInRange', () => {
 		expect(r.pickedUp.map((o) => o.id)).toEqual([done.id]);
 		expect(r.pickedUp[0]).toMatchObject({ pickedUpOn: '2026-11-25', kind: 'final' });
 	});
+
+	it('a refund alone in the period does not list an open order as awaiting pickup', () => {
+		const open = order();
+		pay(open.id, 'deposit', 1000, '2026-11-16');
+		pay(open.id, 'refund', 400, '2026-11-24');
+		const r = ordersInRange(db, { from: '2026-11-23', to: '2026-11-29' });
+		expect(r.awaiting).toEqual([]);
+		// A deposit in the period lists it, with the refund netted from paid so far.
+		pay(open.id, 'deposit', 500, '2026-11-25');
+		expect(ordersInRange(db, { from: '2026-11-23', to: '2026-11-29' }).awaiting).toMatchObject([
+			{ id: open.id, paidCents: 1100 }
+		]);
+	});
+
+	it('a refund after pickup counts in order profit, not before pickup', () => {
+		const o = order();
+		pay(o.id, 'payment', 2500, '2026-11-24');
+		pay(o.id, 'refund', 300, '2026-11-24');
+		pickUpOrder(db, o.id, null, NOON('2026-11-25'));
+		pay(o.id, 'refund', 500, '2026-11-27');
+		expect(orderProfit(db, o.id)).toMatchObject({ refundsCents: -500, profitCents: 2000 });
+	});
 });

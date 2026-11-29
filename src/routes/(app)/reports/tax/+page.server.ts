@@ -4,6 +4,7 @@ import { todayYmd } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import { parsePeriod, periodQuery, shiftPeriod, type Period } from '../../../../lib/report-period';
 import { taxSummary } from '../../../../lib/server/reports/tax';
+import { salesSummary } from '../../../../lib/server/reports/sales';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.
@@ -30,6 +31,8 @@ export const load: PageServerLoad = ({ url }) => {
 		taxOn: t.taxOn,
 		taxText: money(t.taxCents),
 		salesText: money(t.salesBeforeTaxCents),
+		// Already taken off the sales above; shown so the period's total discount is visible.
+		discountText: money(salesSummary(db, period).discountCents),
 		// Off with nothing collected: the page shows only the off message.
 		showOnlyOff: !t.taxOn && t.taxCents === 0,
 		bySource: t.bySource.map((b) => ({

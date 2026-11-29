@@ -77,7 +77,10 @@ export const load: PageServerLoad = () => {
 	const todayIso = `${month}-${String(today.day).padStart(2, '0')}`;
 	// The same functions Reports uses, for the month to date.
 	const range = { from: `${month}-01`, to: todayIso };
-	const { salesCents, grossProfitCents } = salesSummary(db, range);
+	const summary = salesSummary(db, range);
+	const salesCents = summary.salesCents;
+	// Costs are real cents: round as Reports does so the two screens agree to the cent.
+	const grossProfitCents = Math.round(summary.grossProfitCents);
 	const { netCents } = cashFlow(db, range);
 	const low = lowStock(db);
 	// Finished items (and anything a product packs) are ready to package. Everything not

@@ -67,6 +67,8 @@
 			{/if}
 		</section>
 	{/if}
+
+	<p class="dim">Discounts given: {data.discountText}</p>
 </div>
 
 <style>

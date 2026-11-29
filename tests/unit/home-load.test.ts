@@ -410,6 +410,34 @@ it("this month's sales exclude tax and voided sales", async () => {
 	});
 });
 
+it('rounds a fractional cost before formatting Gross profit (a pack of 12 for $10)', async () => {
+	const p = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+	addStockByHand(db, {
+		productId: p.id,
+		qty: 12,
+		unitCostCents: 1000 / 12,
+		frozen: false,
+		occurredAt: Date.now() - 1000,
+		userId: null
+	});
+	const card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	recordSale(db, {
+		id: crypto.randomUUID(),
+		occurredAt: Date.now(),
+		eventId: null,
+		paymentTypeId: card,
+		saleDiscount: null,
+		lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }],
+		userId: null
+	});
+	// 300 - 83.333 = 216.667, shown as $2.17 (as on Reports).
+	expect(await run()).toMatchObject({
+		salesCents: 300,
+		grossProfitCents: 217,
+		grossProfitText: '$2.17'
+	});
+});
+
 describe('order money on Home', () => {
 	const todayIso = () => new Date().toISOString().slice(0, 10);
 	const mkOrder = () =>

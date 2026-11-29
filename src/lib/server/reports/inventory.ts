@@ -10,7 +10,7 @@ export type ValueRow = {
 	qtyText: string;
 	valueCents: number;
 	href: string;
-	/** A lot with no cost yet: counted as 0. */
+	/** Stock or a lot with no cost yet: counted as 0. */
 	unpriced?: boolean;
 };
 
@@ -34,7 +34,8 @@ export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGr
 	const stock: ValueRow[] = db
 		.select()
 		.from(items)
-		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0), isNull(items.archivedAt)))
+		// Archived items still on the shelf count, as archived products do.
+		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0)))
 		.orderBy(asc(items.name))
 		.all()
 		.map((i) => {
@@ -44,7 +45,8 @@ export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGr
 				name: i.name,
 				qtyText: `${formatQty(fromBase(i.onHandBase, unit, i))} ${UNITS[unit].label}`,
 				valueCents: Math.round(i.onHandBase * i.avgCostCentsPerBase),
-				href: `/inventory/${i.id}`
+				href: `/inventory/${i.id}`,
+				...(i.avgCostCentsPerBase > 0 ? {} : { unpriced: true })
 			};
 		})
 		.sort(byValueThenName);

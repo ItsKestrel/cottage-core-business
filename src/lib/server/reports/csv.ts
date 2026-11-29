@@ -16,6 +16,7 @@ import {
 import { getSettings } from '../settings';
 import { UNITS, fromBase, type UnitId } from '../../units';
 import { csvMoney, csvText } from '../../report-math';
+import { lotAmountText } from '../../lot-amount';
 import { addDays, type Range } from '../../report-period';
 import { orderProfit } from './orders';
 import {
@@ -94,7 +95,8 @@ function salesRows(db: AppDb, r: Range, tz: string): Cell[][] {
 			l.qty,
 			csvMoney(l.listPriceCents),
 			csvMoney(l.discountCents),
-			csvMoney(l.chargedCents),
+			// Charged before tax in every mode: an included-tax line's charged amount holds its tax.
+			csvMoney(s.taxMode === 'included' ? l.chargedCents - l.taxCents : l.chargedCents),
 			csvMoney(l.taxCents),
 			csvMoney(l.costCents),
 			yes(s.voidedAt !== null)
@@ -189,42 +191,45 @@ function expenseRows(db: AppDb, r: Range): Cell[][] {
 }
 
 function purchaseRows(db: AppDb, r: Range): Cell[][] {
-	return db
-		.select({
-			spentOn: expenses.spentOn,
-			payee: payees.name,
-			item: items,
-			qtyBase: expenseLines.qtyBase,
-			cents: expenseLines.allocatedCents,
-			voidedAt: expenses.voidedAt
-		})
-		.from(expenseLines)
-		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
-		.innerJoin(payees, eq(payees.id, expenses.payeeId))
-		.innerJoin(items, eq(items.id, expenseLines.itemId))
-		.where(
-			and(
-				eq(expenseLines.kind, 'stock'),
-				gte(expenses.spentOn, r.from),
-				lt(expenses.spentOn, addDays(r.to, 1))
+	return (
+		db
+			.select({
+				spentOn: expenses.spentOn,
+				payee: payees.name,
+				item: items,
+				qtyBase: expenseLines.qtyBase,
+				cents: expenseLines.allocatedCents,
+				voidedAt: expenses.voidedAt
+			})
+			.from(expenseLines)
+			.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
+			.innerJoin(payees, eq(payees.id, expenses.payeeId))
+			.innerJoin(items, eq(items.id, expenseLines.itemId))
+			.where(
+				and(
+					eq(expenseLines.kind, 'stock'),
+					gte(expenses.spentOn, r.from),
+					lt(expenses.spentOn, addDays(r.to, 1))
+				)
 			)
-		)
-		.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
-		.all()
-		.filter((l) => l.voidedAt === null)
-		.map((l) => {
-			const unit = l.item.displayUnit as UnitId;
-			const qty = Number(fromBase(l.qtyBase ?? 0, unit, l.item).toFixed(4));
-			return [
-				l.spentOn,
-				l.item.name,
-				qty,
-				UNITS[unit].label,
-				csvMoney(l.cents),
-				qty > 0 ? csvMoney(l.cents / qty) : '',
-				l.payee
-			];
-		});
+			.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
+			.all()
+			// No voided column here: a voided purchase shows in the expenses CSV, marked voided.
+			.filter((l) => l.voidedAt === null)
+			.map((l) => {
+				const unit = l.item.displayUnit as UnitId;
+				const qty = Number(fromBase(l.qtyBase ?? 0, unit, l.item).toFixed(4));
+				return [
+					l.spentOn,
+					l.item.name,
+					qty,
+					UNITS[unit].label,
+					csvMoney(l.cents),
+					qty > 0 ? csvMoney(l.cents / qty) : '',
+					l.payee
+				];
+			})
+	);
 }
 
 /** One row per day per source, from the same tax rules the report uses. */
@@ -243,7 +248,8 @@ function wasteRows(db: AppDb, r: Range, tz: string): Cell[][] {
 		.select({
 			w: writeOffs,
 			productName: products.name,
-			lotName: lots.itemName
+			lotName: lots.itemName,
+			lotUnit: lots.unitLabel
 		})
 		.from(writeOffs)
 		.leftJoin(products, eq(products.id, writeOffs.productId))
@@ -255,11 +261,12 @@ function wasteRows(db: AppDb, r: Range, tz: string): Cell[][] {
 			const d = ymdOf(w.occurredAt, tz);
 			return d >= r.from && d <= r.to;
 		})
-		.map(({ w, productName, lotName }) => [
+		.map(({ w, productName, lotName, lotUnit }) => [
 			ymdOf(w.occurredAt, tz),
 			w.kind,
 			productName ?? lotName ?? '',
-			w.qty,
+			// A lot's amount is in base units, so write it with its unit; products are plain counts.
+			w.subject === 'lot' && lotUnit !== null ? lotAmountText(w.qty, lotUnit) : w.qty,
 			csvMoney(w.costCents),
 			w.retailCents === null ? '' : csvMoney(w.retailCents),
 			(w.eventId && names.get(w.eventId)) || '',

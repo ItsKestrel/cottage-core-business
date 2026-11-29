@@ -33,6 +33,7 @@
 						<tr>
 							<th>Order</th>
 							<th class="n">Sales</th>
+							<th class="n">Refunds</th>
 							<th class="n">Cost of goods sold</th>
 							<th class="n">Expenses</th>
 							<th class="n">Order profit</th>
@@ -46,6 +47,7 @@
 									<span class="dim">{o.date}</span>
 								</td>
 								<td class="n">{o.salesText}</td>
+								<td class="n">{o.refundsText}</td>
 								<td class="n">
 									{o.costText}{#if o.costsMissing}*{/if}
 								</td>
@@ -59,6 +61,12 @@
 		{/if}
 		{#if data.orders.some((o) => o.costsMissing)}
 			<p class="dim note">* some costs missing</p>
+		{/if}
+		{#if data.orders.length > 0}
+			<p class="dim note">
+				Order profit counts refunds after pickup whenever they were paid, so it can differ from the
+				Orders figure on Reports.
+			</p>
 		{/if}
 	</section>
 

@@ -30,7 +30,9 @@ export const load: PageServerLoad = ({ url }) => {
 			href: `/orders/${o.id}`,
 			title: `Order #${o.number} · ${o.customer}`,
 			date: ymdText(o.pickedUpOn),
-			salesText: money(o.salesCents + o.refundsCents),
+			// Sales before refunds, as on the order page: Sales + Refunds − Cost − Expenses = Order profit.
+			salesText: money(o.salesCents),
+			refundsText: money(o.refundsCents),
 			costText: money(o.cogsCents),
 			expensesText: money(o.expensesCents),
 			profitText: money(o.profitCents),

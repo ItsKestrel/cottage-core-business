@@ -5,7 +5,7 @@ import type { OrderRow } from '../orders/orders';
 import { getSettings } from '../settings';
 import { marginPct } from '../../report-math';
 import type { Range } from '../../report-period';
-import { orderTaxShareMap, paymentsIn, pickedUpOrdersIn, salesIn, ymdOf } from './rows';
+import { paymentsIn, pickedUpOrdersIn, refundsAfterPickup, salesIn, ymdOf } from './rows';
 
 export type SalesSummary = {
 	salesCents: number;
@@ -33,27 +33,7 @@ export type DayRow = {
 
 /** Refunds on picked-up orders, dated by when they were paid; each is negative sales (tax removed). */
 function refundsIn(db: AppDb, r: Range): { orderId: string; paidOn: string; cents: number }[] {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const refunds = paymentsIn(db, r).filter((p) => p.kind === 'refund');
-	if (refunds.length === 0) return [];
-	const ids = [...new Set(refunds.map((p) => p.orderId))];
-	const orderById = new Map(
-		db
-			.select()
-			.from(orders)
-			.where(inArray(orders.id, ids))
-			.all()
-			.map((o) => [o.id, o])
-	);
-	const shares = orderTaxShareMap(db, ids);
-	const out: { orderId: string; paidOn: string; cents: number }[] = [];
-	for (const p of refunds) {
-		const o = orderById.get(p.orderId);
-		if (!o || o.status !== 'picked_up' || o.pickedUpAt === null) continue;
-		if (p.paidOn < ymdOf(o.pickedUpAt, tz)) continue;
-		out.push({ orderId: o.id, paidOn: p.paidOn, cents: p.amountCents - (shares.get(p.id) ?? 0) });
-	}
-	return out;
+	return refundsAfterPickup(db, paymentsIn(db, r));
 }
 
 export function salesSummary(db: AppDb, r: Range): SalesSummary {

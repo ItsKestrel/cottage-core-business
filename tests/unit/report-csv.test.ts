@@ -16,6 +16,7 @@ import { listExpenseCategories } from '../../src/lib/server/expenses/categories'
 import { recordExpense, type ExpenseInput } from '../../src/lib/server/expenses/expenses';
 import { addPackage, createItem } from '../../src/lib/server/inventory/items';
 import { CSV_KINDS, csvFor } from '../../src/lib/server/reports/csv';
+import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -150,6 +151,32 @@ describe('sales csv', () => {
 	});
 });
 
+describe('sales csv charged', () => {
+	it('is before tax when tax is included in the price', () => {
+		updateSettings(db, {
+			businessName: 'B',
+			currency: 'USD',
+			timezone: 'UTC',
+			taxMode: 'included',
+			taxRateBps: 700
+		});
+		const p = createProduct(db, { name: 'Pie', priceCents: 535, taxable: true, forSale: true });
+		sell('s1', p.id);
+		// 2 x $5.35 = $10.70 paid, of which $0.70 is tax: charged before tax is $10.00.
+		expect(lines(csvFor(db, 'sales', week).body).slice(1)).toEqual([
+			'2026-11-24,14:30,s1,,Card,Pie,2,5.35,0.00,10.00,0.70,0.00,'
+		]);
+	});
+
+	it('is the charged amount when tax is added on top', () => {
+		const p = createProduct(db, { name: 'Pie', priceCents: 500, taxable: true, forSale: true });
+		sell('s1', p.id);
+		expect(lines(csvFor(db, 'sales', week).body).slice(1)).toEqual([
+			'2026-11-24,14:30,s1,,Card,Pie,2,5.00,0.00,10.00,0.70,0.00,'
+		]);
+	});
+});
+
 describe('quoting', () => {
 	it('quotes a reason with a comma and a newline', () => {
 		const p = cookie();
@@ -215,6 +242,38 @@ describe('orders, tax and waste csv', () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatch(/^2026-11-25,given_away,Cookie,3,/);
 		expect(rows[0].endsWith(',')).toBe(true);
+	});
+});
+
+describe('waste csv lot amounts', () => {
+	it('writes a lot write-off amount with its unit', () => {
+		const dough = createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const lotId = createLot(db, {
+			itemId: dough,
+			sessionId: null,
+			madeBase: 1.5,
+			basePerBatch: 1,
+			unitLabel: 'batch',
+			unitCostCents: 400,
+			location: 'fridge',
+			kit: false,
+			occurredAt: NOON('2026-11-24'),
+			userId: null
+		});
+		writeOffLot(db, lotId, {
+			kind: 'tossed',
+			reason: 'Mouldy',
+			occurredAt: NOON('2026-11-25'),
+			userId: null
+		});
+		expect(lines(csvFor(db, 'waste', week).body).slice(1)).toEqual([
+			'2026-11-25,tossed,Cookie dough,1 1/2 batches,6.00,,,Mouldy,'
+		]);
 	});
 });
 

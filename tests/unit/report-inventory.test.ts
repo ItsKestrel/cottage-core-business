@@ -2,7 +2,7 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand } from '../../src/lib/server/products/stock';
-import { createItem } from '../../src/lib/server/inventory/items';
+import { archiveItem, createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
 import { inventoryValue } from '../../src/lib/server/reports/inventory';
@@ -120,5 +120,41 @@ describe('inventoryValue', () => {
 			qtyText: '2 batches'
 		});
 		expect(g.rows.filter((r) => r.unpriced)).toHaveLength(1);
+	});
+
+	it('counts an archived item still on hand and flags stock with no cost', () => {
+		const sugar = createItem(db, {
+			name: 'Sugar',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: sugar,
+			qtyBase: 200,
+			unitCostCents: 1,
+			occurredAt: NOON('2026-11-01'),
+			userId: null
+		});
+		archiveItem(db, sugar);
+		const boxes = createItem(db, {
+			name: 'Boxes',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each'
+		}).id;
+		recordOpening(db, {
+			itemId: boxes,
+			qtyBase: 10,
+			unitCostCents: 0,
+			occurredAt: NOON('2026-11-01'),
+			userId: null
+		});
+		const g = inventoryValue(db).groups[0];
+		expect(g.totalCents).toBe(200);
+		const rowFor = (id: string) => g.rows.find((r) => r.id === id)!;
+		expect(rowFor(sugar)).toMatchObject({ valueCents: 200 });
+		expect(rowFor(sugar).unpriced).toBeUndefined();
+		expect(rowFor(boxes)).toMatchObject({ valueCents: 0, unpriced: true });
 	});
 });

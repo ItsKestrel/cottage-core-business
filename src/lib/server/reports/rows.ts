@@ -101,3 +101,34 @@ export function orderTaxShareMap(db: AppDb, orderIds: string[]): Map<string, num
 	}
 	return shares;
 }
+
+/**
+ * The refunds that count as negative sales: live refunds on picked-up orders paid on or after the
+ * pickup business date, each less its share of tax. A refund before pickup only lowers Income.
+ */
+export function refundsAfterPickup(
+	db: AppDb,
+	payments: OrderPaymentRow[]
+): { orderId: string; paidOn: string; cents: number }[] {
+	const refunds = payments.filter((p) => p.kind === 'refund' && p.voidedAt === null);
+	if (refunds.length === 0) return [];
+	const tz = tzOf(db);
+	const ids = [...new Set(refunds.map((p) => p.orderId))];
+	const orderById = new Map(
+		db
+			.select()
+			.from(orders)
+			.where(inArray(orders.id, ids))
+			.all()
+			.map((o) => [o.id, o])
+	);
+	const shares = orderTaxShareMap(db, ids);
+	const out: { orderId: string; paidOn: string; cents: number }[] = [];
+	for (const p of refunds) {
+		const o = orderById.get(p.orderId);
+		if (!o || o.status !== 'picked_up' || o.pickedUpAt === null) continue;
+		if (p.paidOn < ymdOf(o.pickedUpAt, tz)) continue;
+		out.push({ orderId: o.id, paidOn: p.paidOn, cents: p.amountCents - (shares.get(p.id) ?? 0) });
+	}
+	return out;
+}

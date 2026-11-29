@@ -11,7 +11,7 @@
 <div class="page">
 	<div class="nav">
 		<a class="back" href={data.backHref}>← Reports</a>
-		<a class="csv" href={data.exportHref}>Download CSV</a>
+		<a class="csv" href={data.exportHref}>Download all expenses CSV</a>
 	</div>
 	<div class="top">
 		<h1>{data.title}</h1>
