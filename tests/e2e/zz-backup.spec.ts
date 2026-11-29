@@ -80,7 +80,20 @@ test('restore needs RESTORE and signs out', async ({ page }) => {
 	await expect(restore).toBeDisabled();
 
 	await field.fill('RESTORE');
+	// hold the restore POST so the in-progress message can be seen
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(
+		(url) => url.search.includes('/restore'),
+		async (route) => {
+			if (route.request().method() !== 'POST') return route.continue();
+			await held;
+			await route.continue();
+		}
+	);
 	await restore.click();
+	await expect(page.getByText('Restoring… this can take a minute.')).toBeVisible();
+	release();
 	await expect(page).toHaveURL(/\/login/, { timeout: 90_000 });
 	await expect(page.getByText(/Restored the backup from/)).toBeVisible();
 
