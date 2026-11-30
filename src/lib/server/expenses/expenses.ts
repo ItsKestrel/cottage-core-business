@@ -27,6 +27,7 @@ import {
 	createItem,
 	getItem,
 	nameKey,
+	setPackageSize,
 	type BoughtKind
 } from '../inventory/items';
 import { recordPurchase, voidPurchases } from '../inventory/ledger';
@@ -153,6 +154,8 @@ type PlannedLine = {
 		newItem: { name: string; kind: BoughtKind; unit: UnitId } | null;
 		packageId: string | null;
 		newPackage: { size: number; unit: UnitId } | null;
+		/** The size to give a chosen package that lost its size in a measure switch. */
+		resize: { size: number; unit: UnitId } | null;
 		sizeBase: number;
 		count: number;
 		priceEachCents: number;
@@ -216,16 +219,36 @@ function planStockLine(
 	let packageId: string | null = null;
 	let newPackage: { size: number; unit: UnitId } | null = null;
 	let sizeBase = 0;
+	let resize: { size: number; unit: UnitId } | null = null;
 	if (line.packageId) {
 		const pkg = line.itemId
 			? db
-					.select({ sizeBase: packages.sizeBase })
+					.select({ sizeBase: packages.sizeBase, needsSize: packages.needsSize })
 					.from(packages)
 					.where(and(eq(packages.id, line.packageId), eq(packages.itemId, line.itemId)))
 					.get()
 			: undefined;
 		if (!pkg) errors[key('package')] = 'Choose a package for this item';
-		else {
+		else if (pkg.needsSize) {
+			// Its stored size is stale, so the purchase must say what size it bought.
+			const given = line.newPackage;
+			if (!given) errors[key('package')] = "Enter this package's size";
+			else if (!(isNum(given.size) && given.size > 0))
+				errors[key('package')] = 'Size must be greater than 0';
+			else if (!Object.hasOwn(UNITS, given.unit)) errors[key('package')] = 'Choose a unit';
+			else {
+				packageId = line.packageId;
+				resize = { size: given.size, unit: given.unit };
+				if (units) {
+					try {
+						sizeBase = toBase(given.size, given.unit, units);
+					} catch (e) {
+						if (!(e instanceof UnitConversionError)) throw e;
+						errors[key('package')] = e.message;
+					}
+				}
+			}
+		} else {
 			packageId = line.packageId;
 			sizeBase = pkg.sizeBase;
 		}
@@ -258,7 +281,13 @@ function planStockLine(
 					? db
 							.select({ id: packages.id, sizeBase: packages.sizeBase })
 							.from(packages)
-							.where(and(eq(packages.itemId, line.itemId), isNull(packages.archivedAt)))
+							.where(
+								and(
+									eq(packages.itemId, line.itemId),
+									isNull(packages.archivedAt),
+									eq(packages.needsSize, false)
+								)
+							)
 							.all()
 							.find((p) => Math.abs(p.sizeBase - sizeBase) <= SAME_SIZE)
 					: undefined;
@@ -308,6 +337,7 @@ function planStockLine(
 			newItem,
 			packageId,
 			newPackage,
+			resize,
 			sizeBase,
 			count: line.count,
 			priceEachCents: line.priceEachCents,
@@ -568,6 +598,9 @@ export function recordExpense(
 			if (s.newPackage) {
 				const pkg = s.newPackage;
 				packageId = rekey(`lines.${i}.package`, () => addPackage(t, itemId!, pkg).id);
+			} else if (s.resize) {
+				const size = s.resize;
+				rekey(`lines.${i}.package`, () => setPackageSize(t, packageId!, size));
 			}
 			for (const code of s.barcodes)
 				rekey(`lines.${i}.barcode`, () => attachBarcode(t, packageId!, code));

@@ -37,6 +37,7 @@ import {
 	getItem,
 	listPackages
 } from '../../src/lib/server/inventory/items';
+import { changeMeasure } from '../../src/lib/server/inventory/measure';
 import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
 import { listMovements, recordCount, voidMovement } from '../../src/lib/server/inventory/ledger';
 import { BAD_BARCODE } from '../../src/lib/barcodes';
@@ -597,6 +598,65 @@ describe('reading', () => {
 		expect(sources.size).toBe(1);
 		expect(purchaseSources(db, []).size).toBe(0);
 		expect(getExpense(db, 'missing')).toBeNull();
+	});
+});
+
+describe('packages that need a size', () => {
+	function switched() {
+		const item = createItem(db, {
+			name: 'Rosewater',
+			kind: 'ingredient',
+			dimension: 'volume',
+			displayUnit: 'cup'
+		});
+		const pkg = addPackage(db, item.id, { size: 1, unit: 'cup' }).id;
+		changeMeasure(db, item.id, { dimension: 'mass' }, null, NOW - 3_600_000);
+		return { id: item.id, pkg };
+	}
+
+	it('asks for the size when none comes with the package', () => {
+		const r = switched();
+		expect(fieldsOf(() => record({ lines: [stock(r, 1, 300)] }))['lines.0.package']).toBe(
+			"Enter this package's size"
+		);
+	});
+
+	it('sets the size, clears the flag and stocks count times the size', () => {
+		const r = switched();
+		record({
+			lines: [{ ...stock(r, 2, 300), newPackage: { size: 500, unit: 'g' } }]
+		});
+		const pkg = listPackages(db, r.id).find((p) => p.id === r.pkg)!;
+		expect(pkg.sizeBase).toBe(500);
+		expect(pkg.needsSize).toBe(false);
+		expect(pkg.label).toBe('500 g');
+		expect(getItem(db, r.id)!.onHandBase).toBe(1000);
+	});
+
+	it('does not match a same-size package that still needs a size', () => {
+		// 500 ml is the stale size; a new 500 g must not be taken for it.
+		const item = createItem(db, {
+			name: 'Vanilla',
+			kind: 'ingredient',
+			dimension: 'volume',
+			displayUnit: 'ml'
+		});
+		const stale = addPackage(db, item.id, { size: 500, unit: 'ml' });
+		changeMeasure(db, item.id, { dimension: 'mass' }, null, NOW - 3_600_000);
+		const { id } = record({
+			lines: [
+				{
+					kind: 'stock',
+					itemId: item.id,
+					newPackage: { size: 500, unit: 'g' },
+					count: 1,
+					priceEachCents: 100
+				}
+			]
+		});
+		const line = getExpense(db, id)!.lines[0];
+		expect(line.packageId).not.toBe(stale.id);
+		expect(listPackages(db, item.id).find((p) => p.id === stale.id)!.needsSize).toBe(true);
 	});
 });
 

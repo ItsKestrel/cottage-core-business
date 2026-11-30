@@ -191,7 +191,12 @@ export const load: PageServerLoad = ({ url }) => {
 			}))
 		})),
 		packages: items.flatMap((i) =>
-			listPackages(db, i.id).map((p) => ({ id: p.id, itemId: p.itemId, label: p.label }))
+			listPackages(db, i.id).map((p) => ({
+				id: p.id,
+				itemId: p.itemId,
+				label: p.label,
+				needsSize: p.needsSize
+			}))
 		),
 		// Products you only buy and resell: the ones with no content lines.
 		// A correction keeps the products its lines bought, even one archived since.

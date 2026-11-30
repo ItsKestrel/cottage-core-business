@@ -278,3 +278,55 @@ test('Scan items opens itemized entry and the camera', async ({ page, browserNam
 	expect(states.length).toBeGreaterThanOrEqual(2);
 	expect(states.every((s) => s === 'ended')).toBe(true);
 });
+
+test('scanning a package that lost its size asks for it', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name').fill('Orange blossom water');
+	await page.getByLabel('Measured by').selectOption('volume');
+	await page.getByLabel('Unit').selectOption('cup');
+	await page.getByLabel(/^On hand now/).fill('1');
+	await page.getByLabel(/^Cost per/).fill('3');
+	await page.getByRole('button', { name: 'Add item' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+
+	const addForm = page.locator('form[action="?/addPackage"]');
+	await addForm.getByLabel('Size').fill('1');
+	await addForm.getByLabel('Barcode (optional)').fill('012345678905');
+	await addForm.getByRole('button', { name: 'Add package' }).click();
+	await expect(page.getByText('Barcode 012345678905')).toBeVisible();
+
+	await page
+		.getByRole('group', { name: 'Measured by' })
+		.getByRole('button', { name: 'Weight' })
+		.click();
+	await page
+		.getByRole('dialog', { name: 'Measure Orange blossom water by weight?' })
+		.getByRole('button', { name: 'Switch anyway' })
+		.click();
+	await expect(page.getByText('Size needed').first()).toBeVisible();
+
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('6.00');
+	await page.getByLabel('Paid to').fill('Scan Mart');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	const scan = page.getByLabel('Scan or type a barcode');
+	await scan.fill('012345678905');
+	await scan.press('Enter');
+	const line = stockLines(page).first();
+	await expect(line.getByText('Size needed')).toBeVisible();
+
+	await line.getByLabel('Price each').fill('6.00');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(line.getByRole('alert')).toHaveText("Enter this package's size");
+
+	await line.getByLabel('Size', { exact: true }).fill('500');
+	await line.getByLabel('Unit').selectOption('g');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Orange blossom water' }).click();
+	await expect(page.getByText('Size needed')).toHaveCount(0);
+	await expect(page.getByText('500 g').first()).toBeVisible();
+});

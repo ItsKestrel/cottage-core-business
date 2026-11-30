@@ -320,7 +320,9 @@ describe('add expense load', () => {
 			}
 		]);
 		expect(data.items[0].units[0].id).toBe('lb');
-		expect(data.packages).toEqual([{ id: flour.pkg, itemId: flour.id, label: '25 lb' }]);
+		expect(data.packages).toEqual([
+			{ id: flour.pkg, itemId: flour.id, label: '25 lb', needsSize: false }
+		]);
 	});
 
 	it('remembers payees, payment methods and prices', async () => {

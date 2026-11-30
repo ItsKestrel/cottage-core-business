@@ -70,7 +70,7 @@
 			itemId: d.newItem ? NEW : (d.itemId ?? ''),
 			newName: d.newItem?.name ?? '',
 			newKind: kind,
-			packageId: d.newPackage ? NEW : (d.packageId ?? ''),
+			packageId: d.packageId ?? (d.newPackage ? NEW : ''),
 			newSize: d.newPackage?.size ?? '',
 			newUnit: d.newPackage?.unit ?? defaultUnit(kind),
 			count: d.count,
@@ -182,7 +182,11 @@
 			...(l.packageId === NEW
 				? { newPackage: { size: l.newSize, unit: l.newUnit } }
 				: l.packageId
-					? { packageId: l.packageId }
+					? {
+							packageId: l.packageId,
+							// A package that lost its size is sent with the size bought; others ignore it.
+							...(l.newSize !== '' ? { newPackage: { size: l.newSize, unit: l.newUnit } } : {})
+						}
 					: {}),
 			count: l.count,
 			price: l.price,
@@ -209,7 +213,7 @@
 		/** Products with no content lines, bought to resell. */
 		products?: { id: string; name: string }[];
 		items: { id: string; name: string; kind: ItemKind; units: { id: string; label: string }[] }[];
-		packages: { id: string; itemId: string; label: string }[];
+		packages: { id: string; itemId: string; label: string; needsSize: boolean }[];
 		categories: { id: string; name: string }[];
 		prices: { packageId: string; payeeId: string | null; priceEachCents: number }[];
 		/** Package barcodes the app knows, by canonical code. */
@@ -254,6 +258,8 @@
 	const priceMap = $derived(
 		new Map(prices.map((p) => [`${p.packageId}|${p.payeeId ?? ''}`, p.priceEachCents]))
 	);
+	const sizeNeeded = (l: StockLine) =>
+		l.packageId !== NEW && packages.some((p) => p.id === l.packageId && p.needsSize);
 	const packagesFor = (itemId: string) => packages.filter((p) => p.itemId === itemId);
 	const unitsFor = (l: StockLine) =>
 		l.itemId === NEW ? allUnits : (items.find((i) => i.id === l.itemId)?.units ?? allUnits);
@@ -303,6 +309,9 @@
 		if (packageId === NEW) {
 			l.newUnit = unitsFor(l)[0]?.id ?? 'each';
 		} else if (packageId) {
+			// A size typed for another choice doesn't carry over.
+			l.newSize = '';
+			l.newUnit = unitsFor(l)[0]?.id ?? 'each';
 			const j = lines.findIndex(
 				(o, k) =>
 					k !== i && o.kind === 'stock' && o.itemId === l.itemId && o.packageId === packageId
@@ -413,6 +422,15 @@
 	}
 
 	// Re-fill untyped prices when the payee settles (it changes on blur).
+	// A scanned package that needs a size starts on its item's own unit, not the default.
+	$effect(() => {
+		for (const l of lines) {
+			if (l.kind !== 'stock' || !sizeNeeded(l)) continue;
+			const options = unitsFor(l);
+			if (options.length && !options.some((u) => u.id === l.newUnit)) l.newUnit = options[0].id;
+		}
+	});
+
 	$effect(() => {
 		void payeeId;
 		untrack(() => {
@@ -541,7 +559,8 @@
 						</select>
 					</label>
 				{/if}
-				{#if l.packageId === NEW}
+				{#if l.packageId === NEW || sizeNeeded(l)}
+					{#if sizeNeeded(l)}<p><strong>Size needed</strong></p>{/if}
 					<div class="pair">
 						<label>
 							Size
