@@ -142,6 +142,16 @@ test('switch an item from volume to weight, converting its stock', async ({ page
 	);
 	await expect(summary).toContainText('480 g');
 	await expect(page.getByText('Recount this item')).toHaveCount(0);
+
+	// The sheet is done and the edit form follows the new measure.
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(
+		page.getByRole('group', { name: 'Measured by' }).getByRole('button', { name: 'Weight' })
+	).toHaveAttribute('aria-pressed', 'true');
+	await page.getByLabel(/^Minimum to keep \(g\)/).fill('100');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(summary).toContainText('Minimum: 100 g');
+	await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('switch without a weight, then recount', async ({ page }) => {

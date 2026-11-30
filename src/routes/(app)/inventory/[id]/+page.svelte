@@ -93,6 +93,19 @@
 
 	// svelte-ignore state_referenced_locally
 	let costUnit = $state<string>(data.item.displayUnit);
+
+	// A measure change reloads the same page, so the form follows the item's new measure.
+	const measureKey = $derived(`${data.edit.dimension}|${data.edit.displayUnit}`);
+	// svelte-ignore state_referenced_locally
+	let seenMeasure = measureKey;
+	$effect(() => {
+		if (measureKey === seenMeasure) return;
+		seenMeasure = measureKey;
+		editDimension = data.edit.dimension;
+		editUnit = data.edit.displayUnit;
+		stockUnit = data.edit.displayUnit;
+		costUnit = data.item.displayUnit;
+	});
 	const costShown = $derived(
 		data.costPerUnit.find((c) => c.unit === costUnit)?.text ?? data.item.costText
 	);

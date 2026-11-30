@@ -91,7 +91,9 @@
 			action="?/changeMeasure"
 			use:enhance={() => {
 				busy = true;
-				return async ({ update }) => {
+				return async ({ result, update }) => {
+					// The switch went through: the sheet is done, then the page reloads.
+					if (result.type === 'redirect') onclose();
 					await update();
 					busy = false;
 				};
