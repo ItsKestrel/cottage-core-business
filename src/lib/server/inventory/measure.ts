@@ -12,7 +12,7 @@ import {
 } from '../db/schema';
 import { ValidationError } from '../errors';
 import { cascadeCosts } from '../kitchen/cascade';
-import { latestUnconvertedChange, recomputeItem } from './ledger';
+import { latestUnconvertedChange, measureDateText, recomputeItem } from './ledger';
 import { UNITS, formatQty, fromBase, unitsFor, type Dimension, type UnitId } from '../../units';
 import type { ItemKind } from './items';
 
@@ -148,6 +148,26 @@ export function changeMeasure(
 		if (input.dimension === item.dimension)
 			return { converted: true, packagesNeedingSize: livePackagesNeedingSize(t, itemId) };
 		const factor = measureFactor(item.dimension, input.dimension, f);
+		if (factor === null) {
+			// Stock dated after the zero count would land on top of it in the old unit.
+			const future = t
+				.select({ at: stockMovements.occurredAt })
+				.from(stockMovements)
+				.where(
+					and(
+						eq(stockMovements.itemId, itemId),
+						isNull(stockMovements.voidedAt),
+						gt(stockMovements.occurredAt, now)
+					)
+				)
+				.orderBy(desc(stockMovements.occurredAt))
+				.limit(1)
+				.get();
+			if (future)
+				throw new ValidationError({
+					dimension: `${item.name} has stock dated ${measureDateText(t, future.at)}. Enter the weight to convert it, or switch after that date.`
+				});
+		}
 		t.insert(itemMeasureChanges)
 			.values({
 				id: crypto.randomUUID(),
@@ -242,7 +262,7 @@ export function changeMeasure(
 			})
 			.where(eq(items.id, itemId))
 			.run();
-		cascadeCosts(t, [itemId], since ?? 0);
+		// Every cents amount is unchanged, so nothing downstream needs re-costing.
 		return { converted: true, packagesNeedingSize: livePackagesNeedingSize(t, itemId) };
 	});
 }

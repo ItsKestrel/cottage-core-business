@@ -9,6 +9,7 @@ import {
 	itemMeasureChanges,
 	items,
 	makeSessionLines,
+	makeSessions,
 	packLines,
 	packages,
 	packs,
@@ -424,6 +425,78 @@ describe('changeMeasure', () => {
 		const late = at(T0 + 1);
 		for (const write of [late.opening, late.purchase, late.override, late.count, late.derived])
 			expect(write).not.toThrow();
+	});
+
+	it('a converted switch leaves past make costs alone after the cost window changed', () => {
+		const milk = milkWithOpening();
+		recordPurchase(db, {
+			itemId: milk,
+			qtyBase: 250,
+			totalCents: 750,
+			occurredAt: T0 - 5 * DAY,
+			userId: null,
+			expenseLineId: 'x1'
+		});
+		const recipeId = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Custard',
+				yieldCount: '4',
+				stages: [stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cup' })],
+				lines: [ingDraft(milk, { amount: '25', unit: 'ml', stage: 'bake' })]
+			})
+		);
+		const bake = getRecipe(db, recipeId)!.stages.find((s) => s.name === 'Bake')!;
+		const { sessionId } = saveSession(db, {
+			recipeId,
+			stopStageId: bake.id,
+			from: { kind: 'scratch', batches: 1 },
+			count: 4,
+			location: 'pantry',
+			links: {},
+			occurredAt: T0 - 2 * DAY,
+			userId: null
+		} as SaveInput);
+		const session = () =>
+			db.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get()!;
+		const lines = () =>
+			db.select().from(makeSessionLines).where(eq(makeSessionLines.sessionId, sessionId)).all();
+		const sessionBefore = session();
+		const linesBefore = lines();
+		expect(sessionBefore.costCents).toBeGreaterThan(0);
+
+		// A narrower window would now cost that past session differently.
+		updateItem(db, milk, { ...milkInput, costWindow: 1 });
+		const milkLine = linesBefore.find((l) => l.itemId === milk)!;
+		expect(Math.abs(avgCostAt(db, milk, T0 - 2 * DAY) - milkLine.unitCostCents!)).toBeGreaterThan(
+			1e-6
+		);
+
+		changeMeasure(db, milk, { dimension: 'mass', gramsPerMl: 0.88 }, null, T0);
+		expect(session().costCents).toBe(sessionBefore.costCents);
+		const after = new Map(lines().map((l) => [l.id, l]));
+		for (const l of linesBefore) expect(after.get(l.id)!.costCents).toBe(l.costCents);
+	});
+
+	it('a switch without a weight refuses while stock is dated after it', () => {
+		const milk = createItem(db, milkInput).id;
+		recordOpening(db, {
+			itemId: milk,
+			qtyBase: 500,
+			unitCostCents: 2,
+			occurredAt: T0 + 3 * DAY,
+			userId: null
+		});
+		expect(fieldsOf(() => changeMeasure(db, milk, { dimension: 'mass' }, null, T0))).toEqual({
+			dimension:
+				'Milk has stock dated Nov 23, 2026. Enter the weight to convert it, or switch after that date.'
+		});
+		expect(changes(milk)).toHaveLength(0);
+		expect(movements(milk)).toHaveLength(1);
+		expect(item(milk).dimension).toBe('volume');
+		expect(changeMeasure(db, milk, { dimension: 'mass', gramsPerMl: 1 }, null, T0).converted).toBe(
+			true
+		);
 	});
 
 	it('a converted switch after an unconverted one converts only rows on or after it', () => {
