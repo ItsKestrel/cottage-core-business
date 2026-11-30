@@ -3,19 +3,31 @@
 	import { page } from '$app/state';
 	import SignOutForm from './SignOutForm.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
-	import { topItems, kitchenItems, businessItems, settingsItem, tabItems } from '../nav';
+	import { topItems, kitchenItems, businessItems, settingsItem, tabItems, countText } from '../nav';
+	import type { NavItem } from '../nav';
 
 	let {
 		businessName,
 		displayName,
+		openOrders,
 		children
-	}: { businessName: string; displayName: string; children: Snippet } = $props();
+	}: { businessName: string; displayName: string; openOrders: number; children: Snippet } =
+		$props();
 
 	// Checkout enters Selling mode, so it is never preloaded: see src/routes/sell/+layout.server.ts.
 	const preload = (href: string) => (href === '/sell' ? 'off' : undefined);
+	// Read aloud as "Orders, 3 open"; the badge itself is decoration.
+	const ariaLabel = (item: NavItem) =>
+		item.href === '/orders' && openOrders > 0 ? `${item.label}, ${openOrders} open` : undefined;
 	const active = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 </script>
+
+{#snippet badge(href: string)}
+	{#if href === '/orders' && openOrders > 0}
+		<span class="count" aria-hidden="true">{countText(openOrders)}</span>
+	{/if}
+{/snippet}
 
 <div class="shell">
 	<header class="topbar">{businessName}</header>
@@ -26,9 +38,11 @@
 				<a
 					href={item.href}
 					class:on={active(item.href)}
+					aria-label={ariaLabel(item)}
 					data-sveltekit-preload-data={preload(item.href)}
 				>
 					{item.label}
+					{@render badge(item.href)}
 				</a>
 			{/each}
 			<div class="grp">Kitchen</div>
@@ -56,9 +70,11 @@
 			<a
 				href={item.href}
 				class:on={active(item.href)}
+				aria-label={ariaLabel(item)}
 				data-sveltekit-preload-data={preload(item.href)}
 			>
 				{item.label}
+				{@render badge(item.href)}
 			</a>
 		{/each}
 	</nav>
@@ -100,8 +116,31 @@
 		font-size: 0.9rem;
 	}
 	.tabbar a.on {
-		background: var(--accent-soft);
+		background: var(--accent);
+		color: var(--accent-text);
 		font-weight: 700;
+	}
+	.tabbar .count {
+		margin-left: 0.25rem;
+	}
+	.count {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+		min-width: 16px;
+		height: 16px;
+		padding: 0 4px;
+		border-radius: 8px;
+		background: var(--accent);
+		color: var(--accent-text);
+		font-size: 0.7rem;
+		font-weight: 700;
+		line-height: 1;
+	}
+	a.on .count {
+		background: var(--accent-text);
+		color: var(--accent);
 	}
 	@media (min-width: 900px) {
 		.shell {
@@ -151,8 +190,12 @@
 			text-decoration: none;
 		}
 		.sidebar a.on {
-			background: var(--accent-soft);
-			font-weight: 600;
+			background: var(--accent);
+			color: var(--accent-text);
+			font-weight: 700;
+		}
+		.sidebar .count {
+			margin-left: auto;
 		}
 		.grp {
 			font-size: 0.7rem;

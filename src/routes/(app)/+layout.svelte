@@ -6,7 +6,11 @@
 	let { children, data }: LayoutProps = $props();
 </script>
 
-<AppShell businessName={data.businessName} displayName={data.displayName}>
+<AppShell
+	businessName={data.businessName}
+	displayName={data.displayName}
+	openOrders={data.openOrders}
+>
 	{@render children()}
 </AppShell>
 <Toast />

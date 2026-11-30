@@ -162,6 +162,38 @@ test('owner takes a custom order', async ({ page }) => {
 	await expect(page).toHaveURL(/\/orders$/);
 });
 
+test('the menu shows the current page and the open-orders count', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/orders');
+
+	// Wide: the sidebar says "Orders, N open" and the current page stands out.
+	await page.setViewportSize({ width: 1200, height: 800 });
+	const side = page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: /Orders, \d+ open/ });
+	await expect(side).toBeVisible();
+	await expect(side).toHaveClass(/on/);
+
+	// Narrow: the tab bar shows the count beside the label, never over it.
+	await page.setViewportSize({ width: 400, height: 800 });
+	const tab = page
+		.getByRole('navigation', { name: 'Tabs' })
+		.getByRole('link', { name: /Orders, \d+ open/ });
+	const count = tab.locator('.count');
+	await expect(count).toBeVisible();
+	await expect(count).toHaveText(/^\d+\+?$/);
+	const countBox = (await count.boundingBox())!;
+	const labelBox = await tab.evaluate((a) => {
+		const text = [...a.childNodes].find((n) => n.nodeType === 3 && n.textContent?.trim());
+		const r = document.createRange();
+		r.selectNodeContents(text!);
+		const b = r.getBoundingClientRect();
+		return { x: b.x, y: b.y, width: b.width, height: b.height };
+	});
+	expect(labelBox.width).toBeGreaterThan(0);
+	expect(countBox.x).toBeGreaterThanOrEqual(labelBox.x + labelBox.width - 0.5);
+});
+
 test('an order with no items saves with a warning', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/orders/new');

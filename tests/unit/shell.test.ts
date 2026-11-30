@@ -1,0 +1,70 @@
+import { eq } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { orders } from '../../src/lib/server/db/schema';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct } from '../../src/lib/server/products/products';
+import { createOrder } from '../../src/lib/server/orders/orders';
+import { openOrderCount, shellData } from '../../src/lib/server/shell';
+import { countText } from '../../src/lib/nav';
+
+const NOW = Date.UTC(2026, 10, 27, 12);
+let db: AppDb;
+beforeEach(() => {
+	db = openDb(':memory:');
+	updateSettings(db, {
+		businessName: 'Bakes',
+		currency: 'USD',
+		timezone: 'UTC',
+		taxMode: 'off',
+		taxRateBps: 0
+	});
+});
+
+function orderIn(status: string, n: number) {
+	const p = createProduct(db, {
+		name: `Cookie ${n}`,
+		priceCents: 300,
+		taxable: false,
+		forSale: true
+	});
+	const o = createOrder(
+		db,
+		{
+			customer: { name: 'Jane Doe' },
+			dueDate: '2026-12-01',
+			fulfilment: 'pickup',
+			discount: null,
+			taxRateOverrideBps: null,
+			lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }]
+		},
+		null,
+		NOW
+	);
+	db.update(orders)
+		.set({ status: status as 'new' })
+		.where(eq(orders.id, o.id))
+		.run();
+}
+
+describe('openOrderCount', () => {
+	it('counts new, confirmed, prepping and ready only', () => {
+		['new', 'confirmed', 'prepping', 'ready', 'picked_up', 'cancelled'].forEach((s, i) =>
+			orderIn(s, i)
+		);
+		expect(openOrderCount(db)).toBe(4);
+		expect(shellData(db, 'Owner')).toEqual({
+			businessName: 'Bakes',
+			displayName: 'Owner',
+			openOrders: 4
+		});
+	});
+});
+
+describe('countText', () => {
+	it('hides 0 and caps above 99', () => {
+		expect(countText(0)).toBe('');
+		expect(countText(4)).toBe('4');
+		expect(countText(99)).toBe('99');
+		expect(countText(100)).toBe('99+');
+	});
+});

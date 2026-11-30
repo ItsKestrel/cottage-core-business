@@ -27,3 +27,9 @@ export const tabItems: NavItem[] = [
 	{ href: '/orders', label: 'Orders' },
 	{ href: '/more', label: 'More' }
 ];
+
+/** The open-orders badge text: nothing at 0, "99+" above 99. */
+export function countText(n: number): string {
+	if (n <= 0) return '';
+	return n > 99 ? '99+' : String(n);
+}
