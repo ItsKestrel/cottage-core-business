@@ -71,6 +71,19 @@ describe('replayLedger', () => {
 		expect(replayLedger([a, o, open(1, 0.5)], 3).avgCostCentsPerBase).toBeCloseTo(0.95 / 3);
 	});
 
+	it('skips cost-basis rows dated before basisFrom, keeping on hand', () => {
+		const a = open(500, 2, { occurredAt: 10 });
+		const zero = entry({ type: 'adjustment', countedBase: 0, occurredAt: 20 });
+		const b = open(100, 3, { occurredAt: 30 });
+		expect(replayLedger([a, zero, b], 3).avgCostCentsPerBase).toBeCloseTo(2.5);
+		const s = replayLedger([a, zero, b], 3, 20);
+		expect(s.avgCostCentsPerBase).toBe(3);
+		expect(s.onHandBase).toBe(100);
+		expect(s.costBasis).toEqual([b]);
+		// Only the zeroing count resets on hand; the cut alone doesn't.
+		expect(replayLedger([a, b], 3, 20).onHandBase).toBe(600);
+	});
+
 	it('gives 0 with no purchases', () => {
 		const s = replayLedger([adj(5)], 3);
 		expect(s.avgCostCentsPerBase).toBe(0);

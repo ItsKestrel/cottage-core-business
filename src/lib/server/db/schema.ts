@@ -60,9 +60,29 @@ export const items = sqliteTable('items', {
 	costWindow: integer('cost_window'),
 	onHandBase: real('on_hand_base').notNull().default(0),
 	avgCostCentsPerBase: real('avg_cost_cents_per_base').notNull().default(0),
+	/** Set when the measure changed without a conversion: stock needs counting again since then. */
+	needsCountAt: integer('needs_count_at'),
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });
+
+/** Each change to how an item is measured. A null factor means its amounts weren't converted. */
+export const itemMeasureChanges = sqliteTable(
+	'item_measure_changes',
+	{
+		id: text('id').primaryKey(),
+		itemId: text('item_id')
+			.notNull()
+			.references(() => items.id),
+		at: integer('at').notNull(),
+		fromDimension: text('from_dimension', { enum: ['mass', 'volume', 'count', 'batch'] }).notNull(),
+		fromDisplayUnit: text('from_display_unit').notNull(),
+		toDimension: text('to_dimension', { enum: ['mass', 'volume', 'count', 'batch'] }).notNull(),
+		factor: real('factor'),
+		createdBy: text('created_by')
+	},
+	(t) => [index('item_measure_changes_item_at').on(t.itemId, t.at)]
+);
 
 export const packages = sqliteTable('packages', {
 	id: text('id').primaryKey(),
@@ -71,6 +91,8 @@ export const packages = sqliteTable('packages', {
 		.references(() => items.id),
 	label: text('label').notNull(),
 	sizeBase: real('size_base').notNull(),
+	/** Set when the item's measure changed without a conversion: the size must be entered again. */
+	needsSize: integer('needs_size', { mode: 'boolean' }).notNull().default(false),
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });

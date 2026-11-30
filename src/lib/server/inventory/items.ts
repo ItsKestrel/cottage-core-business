@@ -3,6 +3,7 @@ import type { AppDb } from '../db';
 import { items, packages, recipeStages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
+import { canChangeMeasure } from './measure';
 import { nameKey } from '../../name-key';
 import {
 	UNITS,
@@ -229,10 +230,23 @@ export function createItem(db: AppDb, input: ItemInput): Item {
 	return getItem(db, id)!;
 }
 
-const DIMENSION_LOCKED = "Measured-by can't change once stock or packages are recorded";
+const USE_CHANGE_MEASURE = 'Use Change measure to switch how this item is measured.';
 
-/** Ledger rows and package sizes are stored in the base unit, so the dimension is fixed once either exists. */
+/** Made items and batches never change how they're measured; other items switch with Change measure. */
 export function isDimensionLocked(db: AppDb, id: string): boolean {
+	const item = db
+		.select({ kind: items.kind, dimension: items.dimension })
+		.from(items)
+		.where(eq(items.id, id))
+		.get();
+	return !!item && !canChangeMeasure(item);
+}
+
+/**
+ * Ledger rows and package sizes are stored in the base unit, so once either exists a switch has
+ * to convert them (Change measure); before that, Save can change the dimension.
+ */
+export function hasStockOrPackages(db: AppDb, id: string): boolean {
 	const moved = db
 		.select({ id: stockMovements.id })
 		.from(stockMovements)
@@ -250,8 +264,9 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 	const current = db.select().from(items).where(eq(items.id, id)).get();
 	if (!current) throw new ValidationError({ item: 'Item not found' });
 	const values = prepare(db, input, id);
-	if (values.dimension !== current.dimension && isDimensionLocked(db, id))
-		throw new ValidationError({ dimension: DIMENSION_LOCKED });
+	// Also guards a stale form from another tab undoing a switch made since it loaded.
+	if (values.dimension !== current.dimension && hasStockOrPackages(db, id))
+		throw new ValidationError({ dimension: USE_CHANGE_MEASURE });
 	db.transaction((tx) => {
 		tx.update(items).set(values).where(eq(items.id, id)).run();
 		if (values.costWindow !== current.costWindow) recomputeItem(tx as unknown as AppDb, id);

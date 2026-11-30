@@ -159,7 +159,7 @@ describe('item detail', () => {
 		expect(d.movements).toHaveLength(2);
 		expect(d.movements[0].type).toBe('Cost set by hand');
 		expect(d.movements[1].type).toBe('Opening stock');
-		expect(d.dimensionLocked).toBe(true);
+		expect(d.dimensionLocked).toBe(false);
 		expect(d.costBasis).toHaveLength(2);
 	});
 
@@ -230,13 +230,13 @@ describe('item detail', () => {
 		expect(r.data.fields).toHaveProperty('dimension');
 	});
 
-	it('locks the dimension in the form once a package exists', async () => {
+	it('Save refuses a dimension switch once a package exists (Change measure does it)', async () => {
 		expect((await page()).dimensionLocked).toBe(false);
 		await act('addPackage', { size: '5', unit: 'lb' });
-		expect((await page()).dimensionLocked).toBe(true);
+		expect((await page()).dimensionLocked).toBe(false);
 		const r = await act('save', saveValues({ dimension: 'count', displayUnit: 'each' }));
 		expect(r.status).toBe(400);
-		expect(r.data.fields).toHaveProperty('dimension');
+		expect(r.data.fields.dimension).toBe('Use Change measure to switch how this item is measured.');
 	});
 
 	it('rejects an opening date in the future', async () => {

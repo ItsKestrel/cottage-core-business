@@ -1,8 +1,17 @@
-import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, max } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, lots, makeSessionLines, packLines, settings, stockMovements } from '../db/schema';
+import {
+	itemMeasureChanges,
+	items,
+	lots,
+	makeSessionLines,
+	packLines,
+	settings,
+	stockMovements
+} from '../db/schema';
 import { ValidationError } from '../errors';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
+import type { Dimension } from '../../units';
 
 export type MovementType =
 	| 'opening'
@@ -69,8 +78,16 @@ function compareEntries(a: LedgerEntry, b: LedgerEntry): number {
 	);
 }
 
-/** Pure: replays entries in date order and derives on-hand and average cost. */
-export function replayLedger(entries: LedgerEntry[], window: number): StockState {
+/**
+ * Pure: replays entries in date order and derives on-hand and average cost. Cost-basis entries
+ * dated before `basisFrom` (an unconverted measure change) are in an older unit and are skipped;
+ * on hand needs no cut, since that change wrote a count of 0.
+ */
+export function replayLedger(
+	entries: LedgerEntry[],
+	window: number,
+	basisFrom?: number
+): StockState {
 	const sorted = [...entries].sort(compareEntries);
 	let onHandBase = 0;
 	const purchases: LedgerEntry[] = [];
@@ -82,6 +99,7 @@ export function replayLedger(entries: LedgerEntry[], window: number): StockState
 		}
 		onHandBase += e.qtyBase;
 		if (!COST_BASIS_TYPES.includes(e.type)) continue;
+		if (basisFrom !== undefined && e.occurredAt < basisFrom) continue;
 		if (e.type === 'cost_override' || (e.qtyBase > 0 && e.unitCostCents !== null)) {
 			purchases.push(e);
 		}
@@ -170,19 +188,73 @@ function liveEntries(db: AppDb, itemId: string): LedgerEntry[] {
 	});
 }
 
+/**
+ * The item's latest measure change that didn't convert its amounts (at or before `at`, when
+ * given). Rows dated before it are in the old unit.
+ */
+export function latestUnconvertedChange(
+	db: AppDb,
+	itemId: string,
+	at?: number
+): { at: number; toDimension: Dimension } | null {
+	const conds = [eq(itemMeasureChanges.itemId, itemId), isNull(itemMeasureChanges.factor)];
+	if (at !== undefined) conds.push(lte(itemMeasureChanges.at, at));
+	return (
+		db
+			.select({ at: itemMeasureChanges.at, toDimension: itemMeasureChanges.toDimension })
+			.from(itemMeasureChanges)
+			.where(and(...conds))
+			.orderBy(desc(itemMeasureChanges.at))
+			.limit(1)
+			.get() ?? null
+	);
+}
+
+const DIMENSION_WORDS: Record<Dimension, string> = {
+	mass: 'weight',
+	volume: 'volume',
+	count: 'count',
+	batch: 'batch'
+};
+
+/** A row dated before an unconverted measure change would mix units, so it's refused. */
+export function assertAfterMeasureChange(db: AppDb, itemId: string, occurredAt: number): void {
+	const change = latestUnconvertedChange(db, itemId);
+	if (!change || occurredAt >= change.at) return;
+	const name = db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get()?.name;
+	const timeZone = db.select({ tz: settings.timezone }).from(settings).get()?.tz ?? 'UTC';
+	const date = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric'
+	}).format(new Date(change.at));
+	throw new ValidationError({
+		occurredAt: `${name} was switched to ${DIMENSION_WORDS[change.toDimension]} on ${date}. Use a later date.`
+	});
+}
+
 /** Replays the item's live ledger without writing anything. */
 export function costState(db: AppDb, itemId: string): StockState {
-	return replayLedger(liveEntries(db, itemId), effectiveWindow(db, itemId));
+	return replayLedger(
+		liveEntries(db, itemId),
+		effectiveWindow(db, itemId),
+		latestUnconvertedChange(db, itemId)?.at
+	);
 }
 
 /** The item's average cost as it stood at a date, from its live rows up to then. */
 export function avgCostAt(db: AppDb, itemId: string, at: number): number {
 	const rows = liveEntries(db, itemId).filter((r) => r.occurredAt <= at);
-	return replayLedger(rows, effectiveWindow(db, itemId)).avgCostCentsPerBase;
+	return replayLedger(
+		rows,
+		effectiveWindow(db, itemId),
+		latestUnconvertedChange(db, itemId, at)?.at
+	).avgCostCentsPerBase;
 }
 
 export function recomputeItem(db: AppDb, itemId: string): StockState {
-	const state = replayLedger(liveEntries(db, itemId), effectiveWindow(db, itemId));
+	const state = costState(db, itemId);
 	db.update(items)
 		.set({ onHandBase: state.onHandBase, avgCostCentsPerBase: state.avgCostCentsPerBase })
 		.where(eq(items.id, itemId))
@@ -289,6 +361,7 @@ export function recordDerivedMovement(
 				: row.qtyBase !== 0;
 	if (!ok) throw new Error(`A ${row.type} movement ${SIGN_MESSAGE[rule]}`);
 	requireItem(db, row.itemId);
+	assertAfterMeasureChange(db, row.itemId, row.occurredAt);
 	return insertMovement(db, row);
 }
 
@@ -312,6 +385,7 @@ export function recordOpening(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		requireItem(t, input.itemId);
+		assertAfterMeasureChange(t, input.itemId, input.occurredAt);
 		return withCascade(t, {
 			itemId: input.itemId,
 			type: 'opening',
@@ -359,6 +433,7 @@ export function recordPurchase(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		requireItem(t, input.itemId);
+		assertAfterMeasureChange(t, input.itemId, input.occurredAt);
 		if (opts.cascade === false) return { ...insertMovement(t, row), cascade: NO_CHANGE };
 		return withCascade(t, row);
 	});
@@ -382,6 +457,7 @@ export function overrideAverageCost(
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
 		requireItem(t, input.itemId);
+		assertAfterMeasureChange(t, input.itemId, input.occurredAt);
 		return withCascade(t, {
 			itemId: input.itemId,
 			type: 'cost_override',
@@ -409,6 +485,9 @@ export function recordCount(
 		for (const c of input.counts) {
 			if (!isNum(c.actualBase)) throw new ValidationError({ actual: 'Enter a valid number' });
 			requireItem(t, c.itemId);
+			assertAfterMeasureChange(t, c.itemId, input.occurredAt);
+			// Counting clears the recount note an unconverted measure change left.
+			t.update(items).set({ needsCountAt: null }).where(eq(items.id, c.itemId)).run();
 			const asOf = t
 				.select()
 				.from(stockMovements)

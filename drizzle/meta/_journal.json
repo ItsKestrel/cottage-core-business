@@ -113,6 +113,13 @@
       "when": 1795896807863,
       "tag": "0015_handy_vin_gonzales",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796012320856,
+      "tag": "0016_fair_living_lightning",
+      "breakpoints": true
     }
   ]
 }

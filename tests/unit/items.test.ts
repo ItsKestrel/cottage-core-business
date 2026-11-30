@@ -97,7 +97,7 @@ it('locks dimension once a ledger row exists', () => {
 		})
 		.run();
 	const f = fieldsOf(() => updateItem(d, a.id, flour));
-	expect(f.dimension).toBe("Measured-by can't change once stock or packages are recorded");
+	expect(f.dimension).toBe('Use Change measure to switch how this item is measured.');
 	expect(updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' }).id).toBe(a.id);
 });
 
@@ -108,7 +108,7 @@ it('locks dimension once the item has a package, even an archived one', () => {
 	const f = fieldsOf(() =>
 		updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })
 	);
-	expect(f.dimension).toBe("Measured-by can't change once stock or packages are recorded");
+	expect(f.dimension).toBe('Use Change measure to switch how this item is measured.');
 	archivePackage(d, p.id);
 	const f2 = fieldsOf(() =>
 		updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })
