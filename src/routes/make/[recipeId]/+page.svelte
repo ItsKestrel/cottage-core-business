@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
+	import { withBack } from '../../../lib/back-link';
 	import { parseAmount } from '../../../lib/amount';
 	import { amountNumber, shownText, typedBase, unitPlural } from '../../../lib/lot-amount';
 	import { toast } from '../../../lib/toast.svelte';
@@ -102,20 +103,23 @@
 		picked = lots.length ? { stageId: picked.stageId, lots } : null;
 	}
 
+	const keepBack = (url: string) => (data.back ? withBack(url, data.back) : url);
 	const sessionUrl = $derived(
 		picked
-			? `/make/${data.recipe.id}/session?` +
-					new URLSearchParams([
-						['from', picked.stageId],
-						...picked.lots.map((p) => ['lot', `${p.lot.id}:${p.qtyBase}`])
-					]).toString()
+			? keepBack(
+					`/make/${data.recipe.id}/session?` +
+						new URLSearchParams([
+							['from', picked.stageId],
+							...picked.lots.map((p) => ['lot', `${p.lot.id}:${p.qtyBase}`])
+						]).toString()
+				)
 			: null
 	);
 
 	function startScratch() {
 		const n = parseAmount(amount);
 		if (n === null || !(n > 0)) return (amountError = 'Enter how many batches');
-		void goto(`/make/${data.recipe.id}/session?from=scratch&batches=${n}`);
+		void goto(keepBack(`/make/${data.recipe.id}/session?from=scratch&batches=${n}`));
 	}
 
 	function onSheetKey(e: KeyboardEvent) {
@@ -159,7 +163,9 @@
 
 <div class="start" data-hydrated={hydrated ? 'true' : undefined}>
 	<div class="top">
-		<a class="back" href="/make"><span aria-hidden="true">&larr;&nbsp;</span>Recipes</a>
+		<a class="back" href={data.backHref}>
+			<span aria-hidden="true">&larr;&nbsp;</span>{data.backText}
+		</a>
 		<a class="back" href="/sessions">History</a>
 	</div>
 	<h1>{data.recipe.name}</h1>

@@ -1,3 +1,4 @@
+import { withBack } from '../../lib/back-link';
 import { getDb, type AppDb } from '../../lib/server/db';
 import { asc, eq, isNotNull } from 'drizzle-orm';
 import { products, recipes, users } from '../../lib/server/db/schema';
@@ -69,7 +70,7 @@ function inProgressRows(db: AppDb, finishedIds: Set<string>) {
 	return [...rows].map(([key, r]) => ({
 		id: r.recipeId ?? key,
 		text: `${r.name} - ${r.parts.join(', ')}`,
-		href: r.recipeId ? `/make/${r.recipeId}` : '/make'
+		href: r.recipeId ? withBack(`/make/${r.recipeId}`, '/') : '/make'
 	}));
 }
 
@@ -223,7 +224,7 @@ export const load: PageServerLoad = () => {
 			const href =
 				l.action === 'make'
 					? l.recipeId
-						? `/make/${l.recipeId}`
+						? withBack(`/make/${l.recipeId}`, '/')
 						: '/make'
 					: '/inventory/shopping';
 			return {

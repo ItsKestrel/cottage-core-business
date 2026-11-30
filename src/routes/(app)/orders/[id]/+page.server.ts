@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { and, count, eq, lte } from 'drizzle-orm';
+import { withBack } from '../../../../lib/back-link';
 import { getDb } from '../../../../lib/server/db';
 import { customers, orderPayments, orders } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
@@ -167,8 +168,11 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 				// Make opens the recipe for this order at the batches still to make.
 				makeHref:
 					r.batches > 0
-						? `/make/${r.recipeId}/session?from=scratch&batches=${batchesLeft(r.batches, made.get(r.recipeId) ?? 0)}&order=${o.id}`
-						: `/make/${r.recipeId}`
+						? withBack(
+								`/make/${r.recipeId}/session?from=scratch&batches=${batchesLeft(r.batches, made.get(r.recipeId) ?? 0)}&order=${o.id}`,
+								`/orders/${o.id}`
+							)
+						: withBack(`/make/${r.recipeId}`, `/orders/${o.id}`)
 			})),
 			made: madeForOrder(db, o.id).map((m) => ({
 				id: m.id,

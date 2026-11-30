@@ -161,7 +161,7 @@ test('make the dough to Bulk dough; Home shows it in progress', async ({ page })
 	const progress = card(page, 'In progress').getByRole('link', {
 		name: 'Sugar cookie dough - 1 batch Bulk dough (Fridge)'
 	});
-	await expect(progress).toHaveAttribute('href', `/make/${ids.dough}`);
+	await expect(progress).toHaveAttribute('href', `/make/${ids.dough}?back=%2F`);
 });
 
 test('continue Cutouts from the dough to Finish; Home shows it ready to package', async ({

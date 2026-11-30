@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import AppShell from '../../lib/components/AppShell.svelte';
 	import IdleLock from '../../lib/components/IdleLock.svelte';
 	import Toast from '../../lib/components/Toast.svelte';
 	import type { LayoutProps } from './$types';
@@ -43,13 +44,24 @@
 
 <!-- No link preloading: a preload of an app page is an app-area request, and once the main
      auto-lock time has passed it would lock the session under a baker who never left. -->
-<main class="make" data-sveltekit-preload-data="off">
-	{@render children()}
-</main>
+<div class="nopreload" data-sveltekit-preload-data="off">
+	<AppShell
+		businessName={data.businessName}
+		displayName={data.displayName}
+		openOrders={data.openOrders}
+	>
+		<main class="make">
+			{@render children()}
+		</main>
+	</AppShell>
+</div>
 
 <Toast />
 
 <style>
+	.nopreload {
+		display: contents;
+	}
 	.make {
 		max-width: 40rem;
 		margin: 0 auto;

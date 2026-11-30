@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
+import { safeBack, withBack } from '../../../../lib/back-link';
 import { getDb, type AppDb } from '../../../../lib/server/db';
 import { orders, recipes } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
@@ -49,6 +50,12 @@ function startOf(recipeId: string, url: URL): SessionStart {
 	});
 	return { recipeId, from: { kind: 'lots', stageId: from, lots } };
 }
+
+/** Keeps the page the baker came from on the starting screen's URL. */
+const withBackOf = (href: string, url: URL) => {
+	const back = safeBack(url.searchParams.get('back'));
+	return back ? withBack(href, back) : href;
+};
 
 const firstMessage = (e: ValidationError) => Object.values(e.fields)[0] ?? e.message;
 
@@ -252,7 +259,7 @@ export const actions: Actions = {
 			303,
 			orderId
 				? `/orders/${orderId}?tab=kitchen&made=${made}`
-				: `/make/${params.recipeId}?made=${made}`
+				: withBackOf(`/make/${params.recipeId}?made=${made}`, url)
 		);
 	}
 };

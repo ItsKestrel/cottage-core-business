@@ -1,4 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
+import { safeBack } from '../../../lib/back-link';
+import { backLabel } from '../../../lib/server/back-label';
 import { getDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
 import { countLot, getLot, moveLot, openLots, writeOffLot } from '../../../lib/server/kitchen/lots';
@@ -47,7 +49,12 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 	if (cookies.get(WARNINGS_COOKIE) !== undefined)
 		cookies.delete(WARNINGS_COOKIE, { path: '/make' });
 
+	const back = safeBack(url.searchParams.get('back'));
+
 	return {
+		back,
+		backHref: back ?? '/make',
+		backText: backLabel(db, back ?? '/make'),
 		recipe: {
 			id: points.recipe.id,
 			name: points.recipe.name,

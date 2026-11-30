@@ -875,7 +875,7 @@ test('Make link opens the Make starting screen', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await openRecipe(page, 'Shortbread bites');
 	await sidePanel(page).getByRole('link', { name: 'Make', exact: true }).click();
-	await expect(page).toHaveURL(/\/make\/[0-9a-f-]{36}$/);
+	await expect(page).toHaveURL(/\/make\/[0-9a-f-]{36}\?back=/);
 });
 
 test('a link in a later stage sits inside it and takes no stage number', async ({ page }) => {

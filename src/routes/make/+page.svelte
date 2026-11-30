@@ -6,7 +6,6 @@
 
 <svelte:head><title>Make</title></svelte:head>
 
-<a class="back" href="/"><span aria-hidden="true">&larr;&nbsp;</span>Home</a>
 <h1>Make</h1>
 <p class="meta">Pick a recipe to make.</p>
 

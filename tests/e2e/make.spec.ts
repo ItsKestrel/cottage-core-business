@@ -355,14 +355,14 @@ test('Make pages request no app-area data', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 1, name: 'Mk cookies' })).toBeVisible();
 	expect(await page.locator('body').innerText()).not.toMatch(/\$\d|cost|price|margin/i);
 	// Only Make pages' own idle lock: the app's would ping app activity.
-	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
-	await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
+	await expect(page.locator('form[action="/lock"][hidden]')).toHaveCount(1);
+	await expect(page.locator('div[data-sveltekit-preload-data="off"]')).toHaveCount(1);
 
 	await startScratch(page, '2');
 	await expect(page.getByRole('checkbox', { name: '1000 g Mk flour' })).toBeVisible();
 	await page.getByRole('button', { name: 'Finish - store Mk cookies' }).click();
 	expect(await page.locator('body').innerText()).not.toMatch(/\$\d|cost|price|margin/i);
-	await expect(page.locator('form[action="/lock"]')).toHaveCount(1);
+	await expect(page.locator('form[action="/lock"][hidden]')).toHaveCount(1);
 	await sheet(page).getByRole('button', { name: 'Cancel' }).click();
 	await page.getByRole('link', { name: 'Back' }).click();
 	await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}$`));
@@ -458,7 +458,7 @@ test('Make pages outlast the main auto-lock, and leaving them asks for the PIN',
 
 	try {
 		await openStart(page, 'Mk cookies');
-		await expect(page.locator('main[data-sveltekit-preload-data="off"]')).toHaveCount(1);
+		await expect(page.locator('div[data-sveltekit-preload-data="off"]')).toHaveCount(1);
 
 		const appData: string[] = [];
 		page.on('request', (r) => {
@@ -482,7 +482,7 @@ test('Make pages outlast the main auto-lock, and leaving them asks for the PIN',
 		await expect(page.getByRole('button', { name: 'Start from scratch' })).toBeVisible();
 
 		// Moving around Make pages stays in the baking area; leaving checks the main auto-lock.
-		await page.getByRole('link', { name: 'Recipes' }).click();
+		await page.locator('main').getByRole('link', { name: /Make/ }).first().click();
 		await expect(page).toHaveURL(/\/make$/);
 		await page.getByRole('link', { name: 'Home' }).click();
 		await expect(page).toHaveURL(/\/unlock$/);
@@ -515,4 +515,20 @@ test('Make pages outlast the main auto-lock, and leaving them asks for the PIN',
 			await fresh.close();
 		}
 	}
+});
+
+test('Make keeps the menu and Back returns to where you came from', async ({ page }) => {
+	await signIn(page);
+	await page.setViewportSize({ width: 1200, height: 800 });
+	await page.goto(`/recipes/${recipeIds.cookies}`);
+	await page.getByRole('link', { name: 'Make', exact: true }).last().click();
+	await expect(page).toHaveURL(new RegExp(`/make/${recipeIds.cookies}\\?back=`));
+	await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
+	const back = page.locator('main a.back').first();
+	await expect(back).toHaveText('← Mk cookies');
+	await back.click();
+	await expect(page).toHaveURL(new RegExp(`/recipes/${recipeIds.cookies}$`));
+
+	await page.goto(`/make/${recipeIds.cookies}?back=https://evil.example`);
+	await expect(page.locator('main a.back').first()).toHaveText('← Make');
 });

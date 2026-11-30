@@ -268,7 +268,7 @@ describe('order page actions', () => {
 					unknownSize: false,
 					madeText: '0 of 2 made',
 					covered: false,
-					makeHref: `/make/${recipe}/session?from=scratch&batches=2&order=${o.id}`
+					makeHref: `/make/${recipe}/session?from=scratch&batches=2&order=${o.id}&back=${encodeURIComponent(`/orders/${o.id}`)}`
 				}
 			],
 			made: [],
@@ -374,7 +374,7 @@ describe('order page actions', () => {
 		// 1 of 2 made used 500 g; the other batch needs 500 g of the 300 g left.
 		const k = await kitchen();
 		expect(k.recipes[0].makeHref).toBe(
-			`/make/${recipe}/session?from=scratch&batches=1&order=${o.id}`
+			`/make/${recipe}/session?from=scratch&batches=1&order=${o.id}&back=${encodeURIComponent(`/orders/${o.id}`)}`
 		);
 		expect(k.ingredients).toEqual([
 			{

@@ -7,6 +7,7 @@
 	import PhotoField from '../../../../lib/components/PhotoField.svelte';
 	import RecipeSidePanel from '../../../../lib/components/RecipeSidePanel.svelte';
 	import StageBlock from '../../../../lib/components/StageBlock.svelte';
+	import { withBack } from '../../../../lib/back-link';
 	import { toast } from '../../../../lib/toast.svelte';
 	import type { PageProps } from './$types';
 
@@ -90,7 +91,9 @@
 		costIncomplete={data.costIncompleteText}
 		{warnings}
 	>
-		<a class="btn make" href="/make/{data.recipe.id}">Make</a>
+		<a class="btn make" href={withBack(`/make/${data.recipe.id}`, `/recipes/${data.recipe.id}`)}>
+			Make
+		</a>
 
 		<div class="actions">
 			<a class="btn" href="/recipes/{data.recipe.id}/edit">Edit</a>

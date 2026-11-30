@@ -186,10 +186,11 @@ describe('Make pages', () => {
 		const picker = (pickerLoad as unknown as Fn)({});
 		expect(JSON.stringify(picker)).not.toMatch(MONEY);
 		expect(picker.recipes).toEqual([{ id, name: 'Chocolate chip' }]);
-		const layout = (layoutLoad as unknown as Fn)({});
-		expect(layout).toEqual({ lockMinutes: 60 });
+		const layout = (layoutLoad as unknown as Fn)({ locals: {} });
+		expect(layout).toMatchObject({ lockMinutes: 60, displayName: '', openOrders: 0 });
+		expect(JSON.stringify(layout)).not.toMatch(MONEY);
 		db.update(settings).set({ bakingLockMinutes: 0 }).run();
-		expect((layoutLoad as unknown as Fn)({})).toEqual({ lockMinutes: 0 });
+		expect((layoutLoad as unknown as Fn)({ locals: {} })).toMatchObject({ lockMinutes: 0 });
 		expect(status(() => start('nope'))).toBe(404);
 	});
 

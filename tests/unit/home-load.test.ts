@@ -275,11 +275,15 @@ describe('kitchen cards', () => {
 		};
 		// The recipe with the oldest lot first; lots oldest first within a row.
 		expect(data.inProgress).toEqual([
-			{ id: other, text: 'Brownies - 1 batch Bulk dough (Freezer)', href: `/make/${other}` },
+			{
+				id: other,
+				text: 'Brownies - 1 batch Bulk dough (Freezer)',
+				href: `/make/${other}?back=%2F`
+			},
 			{
 				id: recipe,
 				text: 'Sugar cookie dough - 1 1/2 batches Bulk dough (Fridge), 1 batch Bulk dough (Pantry)',
-				href: `/make/${recipe}`
+				href: `/make/${recipe}?back=%2F`
 			}
 		]);
 		expect(data.inProgressMore).toBe(0);
@@ -352,7 +356,7 @@ describe('kitchen cards', () => {
 		};
 		expect(data.runningLowCount).toBe(2);
 		expect(data.runningLow).toMatchObject([
-			{ name: 'Sugar cookie dough - Bulk dough', action: 'make', href: `/make/${recipe}` },
+			{ name: 'Sugar cookie dough - Bulk dough', action: 'make', href: `/make/${recipe}?back=%2F` },
 			{ name: 'Butter', action: 'buy', href: '/inventory/shopping' }
 		]);
 	});

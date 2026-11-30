@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
+	import { safeBack, withBack } from '../../../../lib/back-link';
 	import DayField from '../../../../lib/components/DayField.svelte';
 	import { parseAmount } from '../../../../lib/amount';
 	import { amountNumber, shownText, typedBase, unitPlural } from '../../../../lib/lot-amount';
@@ -10,6 +11,13 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// Back goes to the starting screen, which remembers where that was reached from.
+	const backHref = $derived.by(() => {
+		const back = safeBack(page.url.searchParams.get('back'));
+		const start = `/make/${data.recipe.id}`;
+		return back ? withBack(start, back) : start;
+	});
 
 	type Stage = PageProps['data']['stages'][number];
 	type Link = Stage['links'][number];
@@ -327,7 +335,7 @@
 {/snippet}
 
 <div class="making" data-hydrated={hydrated ? 'true' : undefined}>
-	<a class="back" href="/make/{data.recipe.id}"><span aria-hidden="true">&larr;&nbsp;</span>Back</a>
+	<a class="back" href={backHref}><span aria-hidden="true">&larr;&nbsp;</span>Back</a>
 	<h1>{data.recipe.name}</h1>
 	<p class="meta">{data.metaText}</p>
 	{#if data.order}
