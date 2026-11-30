@@ -129,3 +129,37 @@ test('helper is forbidden', async ({ page }) => {
 	const res = await page.goto('/reports');
 	expect(res?.status()).toBe(403);
 });
+
+test('sidebar switches reports and keeps the period', async ({ page }) => {
+	await signIn(page);
+	await page.setViewportSize({ width: 1200, height: 900 });
+	await page.goto('/reports/products?p=month&d=2026-05-10');
+	const side = page.getByRole('complementary', { name: 'Sidebar' });
+	const tax = side.getByRole('link', { name: 'Tax', exact: true });
+	await expect(tax).toHaveAttribute('href', /p=month/);
+	await expect(side.getByRole('link', { name: 'Products', exact: true }).last()).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await tax.click();
+	await expect(page).toHaveURL(/\/reports\/tax\?.*p=month/);
+	await expect(page).toHaveURL(/d=2026-05-10/);
+});
+
+test('no nested report links outside reports', async ({ page }) => {
+	await signIn(page);
+	await page.setViewportSize({ width: 1200, height: 900 });
+	await page.goto('/orders');
+	const side = page.getByRole('complementary', { name: 'Sidebar' });
+	await expect(side.getByRole('link', { name: 'Reports', exact: true })).toBeVisible();
+	await expect(side.getByRole('link', { name: 'Tax', exact: true })).toHaveCount(0);
+});
+
+test('phone dropdown switches reports and keeps the period', async ({ page }) => {
+	await signIn(page);
+	await page.setViewportSize({ width: 400, height: 800 });
+	await page.goto('/reports/products?p=month&d=2026-05-10');
+	await page.getByLabel('Report', { exact: true }).selectOption({ label: 'Tax' });
+	await expect(page).toHaveURL(/\/reports\/tax\?.*p=month/);
+	await expect(page).toHaveURL(/d=2026-05-10/);
+});

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PeriodBar from '../PeriodBar.svelte';
+	import ReportSwitch from '../ReportSwitch.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -10,7 +11,10 @@
 <div class="page">
 	<div class="nav">
 		<a class="back" href={data.backHref}>← Reports</a>
-		<a class="csv" href={data.exportHref}>Export CSV</a>
+		<span class="end">
+			<ReportSwitch />
+			<a class="csv" href={data.exportHref}>Export CSV</a>
+		</span>
 	</div>
 	<div class="top">
 		<h1>Products</h1>
@@ -78,6 +82,11 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.end {
+		display: flex;
+		align-items: center;
 		gap: 0.5rem;
 	}
 	.back,

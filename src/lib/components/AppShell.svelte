@@ -5,6 +5,7 @@
 	import ThemeToggle from './ThemeToggle.svelte';
 	import { topItems, kitchenItems, businessItems, settingsItem, tabItems, countText } from '../nav';
 	import type { NavItem } from '../nav';
+	import { REPORTS, currentReport, reportHref } from '../report-links';
 
 	let {
 		businessName,
@@ -21,6 +22,11 @@
 		item.href === '/orders' && openOrders > 0 ? `${item.label}, ${openOrders} open` : undefined;
 	const active = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+	// The nested report list only shows on report pages; the Make layout shares this shell.
+	const inReports = $derived(
+		page.url.pathname === '/reports' || page.url.pathname.startsWith('/reports/')
+	);
+	const reportNow = $derived(currentReport(page.url.pathname));
 </script>
 
 {#snippet badge(href: string)}
@@ -51,7 +57,26 @@
 			{/each}
 			<div class="grp">Business</div>
 			{#each businessItems as item (item.href)}
-				<a href={item.href} class:on={active(item.href)}>{item.label}</a>
+				<a
+					href={item.href}
+					class:on={active(item.href) && !(item.href === '/reports' && inReports)}
+					class:parent={item.href === '/reports' && inReports}
+				>
+					{item.label}
+				</a>
+				{#if item.href === '/reports' && inReports}
+					<div class="sub" role="group" aria-label="Reports">
+						{#each REPORTS as r (r.path)}
+							<a
+								href={reportHref(r.path, page.url.searchParams)}
+								class:on={r.path === reportNow}
+								aria-current={r.path === reportNow ? 'page' : undefined}
+							>
+								{r.label}
+							</a>
+						{/each}
+					</div>
+				{/if}
 			{/each}
 		</nav>
 		<div class="bottom">
@@ -188,6 +213,23 @@
 			border-radius: 6px;
 			color: var(--text);
 			text-decoration: none;
+		}
+		.sidebar a.parent {
+			font-weight: 700;
+		}
+		.sub {
+			display: flex;
+			flex-direction: column;
+			margin-left: 0.6rem;
+		}
+		.sidebar .sub a {
+			min-height: 36px;
+			border-left: 2px solid var(--border);
+			border-radius: 0 6px 6px 0;
+			font-size: 0.9rem;
+		}
+		.sidebar .sub a.on {
+			border-left-color: var(--accent);
 		}
 		.sidebar a.on {
 			background: var(--accent);

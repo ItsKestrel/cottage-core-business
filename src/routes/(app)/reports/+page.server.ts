@@ -166,15 +166,6 @@ export const load: PageServerLoad = ({ url }) => {
 				grossProfitText: money(p.grossProfitCents),
 				costsMissing: p.costsMissing
 			})),
-		allProductsHref: `/reports/products?${q}`,
-		links: [
-			['Events', 'events'],
-			['Orders', 'orders'],
-			['Products', 'products'],
-			['Giveaways & waste', 'waste'],
-			['Inventory value', 'inventory'],
-			['Tax', 'tax'],
-			['Export CSV', 'export']
-		].map(([label, path]) => ({ label, href: `/reports/${path}?${q}` }))
+		allProductsHref: `/reports/products?${q}`
 	};
 };

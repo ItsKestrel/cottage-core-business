@@ -3,6 +3,7 @@
 	import CategoryBars from '../../../lib/components/reports/CategoryBars.svelte';
 	import { formatMoney } from '../../../lib/money';
 	import PeriodBar from './PeriodBar.svelte';
+	import ReportSwitch from './ReportSwitch.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -18,6 +19,7 @@
 <div class="reports">
 	<div class="top">
 		<h1>Reports</h1>
+		<ReportSwitch />
 		<PeriodBar
 			period={data.period}
 			prevHref={data.prevHref}
@@ -131,12 +133,6 @@
 			<a class="foot" href={data.allProductsHref}>Ranked by gross profit · all products →</a>
 		</section>
 	</div>
-
-	<nav class="links" aria-label="More reports">
-		{#each data.links as l (l.href)}
-			<a href={l.href}>{l.label}</a>
-		{/each}
-	</nav>
 </div>
 
 <style>
@@ -302,23 +298,6 @@
 		min-height: 44px;
 		font-size: 0.85rem;
 		color: var(--text-dim);
-		text-decoration: none;
-	}
-	.links {
-		display: flex;
-		gap: 0.4rem;
-		flex-wrap: wrap;
-	}
-	.links a {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		border: 1px solid var(--border);
-		background: var(--accent-soft);
-		border-radius: 999px;
-		padding: 0 0.9rem;
-		font-size: 0.85rem;
-		color: var(--text);
 		text-decoration: none;
 	}
 	@media (max-width: 640px) {
