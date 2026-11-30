@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
+	import MeasureSheet from './MeasureSheet.svelte';
 	import { toast } from '../../../../lib/toast.svelte';
 	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
 	import type { PageProps } from './$types';
@@ -8,9 +9,9 @@
 	let { data, form }: PageProps = $props();
 
 	const dimensions: { id: Dimension; label: string }[] = [
+		{ id: 'count', label: 'Count' },
 		{ id: 'mass', label: 'Weight' },
-		{ id: 'volume', label: 'Volume' },
-		{ id: 'count', label: 'Count' }
+		{ id: 'volume', label: 'Volume' }
 	];
 	const unitsByDimension = (d: Dimension) =>
 		(Object.keys(UNITS) as UnitId[]).filter((u) => UNITS[u].dimension === d);
@@ -20,6 +21,24 @@
 		if (form && 'recosted' in form && typeof form.recosted === 'string')
 			toast.show({ message: form.recosted, tone: 'info' });
 	});
+
+	// After a measure change the server leaves its note in a cookie; say it once.
+	$effect(() => {
+		if (data.measureFlash) toast.show({ message: data.measureFlash, tone: 'info' });
+	});
+
+	// The dimension the switch sheet is asking about, while it is open.
+	let sheetTo = $state<Dimension | null>(null);
+	function pickMeasure(d: Dimension) {
+		if (d === data.edit.dimension) return;
+		if (data.measureSheet) {
+			sheetTo = d;
+			return;
+		}
+		// Nothing recorded yet, so the normal Save switches it.
+		editDimension = d;
+		editUnit = unitsByDimension(d)[0];
+	}
 
 	// Errors show only next to the form that produced them.
 	const errs = (action: string) =>
@@ -66,10 +85,6 @@
 	let editDimension = $state<Dimension>(data.edit.dimension);
 	// svelte-ignore state_referenced_locally
 	let editUnit = $state<string>(data.edit.displayUnit);
-	function pickDimension(e: Event) {
-		editDimension = (e.currentTarget as HTMLSelectElement).value as Dimension;
-		editUnit = unitsByDimension(editDimension)[0];
-	}
 	const unitLabel = $derived(UNITS[editUnit as UnitId]?.label ?? 'unit');
 
 	// svelte-ignore state_referenced_locally
@@ -96,6 +111,7 @@
 		{#if data.item.isLow}<span class="badge">Low</span>{/if}
 		{#if data.item.archived}<span class="badge">Archived</span>{/if}
 	</p>
+	{#if data.item.needsCount}<p class="recount">Recount this item</p>{/if}
 	<p>Minimum: {data.item.minimumText ?? 'none'}</p>
 	<p>Cost: {data.costExplanation}</p>
 	<label>
@@ -286,7 +302,27 @@
 			<ul>
 				{#each data.packages as p (p.id)}
 					<li>
-						{p.label} ({p.sizeText})
+						{p.label}
+						{#if p.needsSize}
+							<strong>Size needed</strong>
+						{:else}
+							({p.sizeText})
+						{/if}
+						{#if p.needsSize}
+							<form method="post" action="?/packageSize" use:enhance class="inline">
+								<input type="hidden" name="packageId" value={p.id} />
+								<label>
+									Size ({data.item.unitLabel})
+									<input name="size" inputmode="decimal" autocomplete="off" required />
+								</label>
+								{#if errs('packageSize').size && form && 'values' in form && (form.values as Record<string, string>).packageId === p.id}<p
+										role="alert"
+									>
+										{errs('packageSize').size}
+									</p>{/if}
+								<button type="submit">Save size</button>
+							</form>
+						{/if}
 						<form method="post" action="?/archivePackage" use:enhance class="inline">
 							<input type="hidden" name="id" value={p.id} />
 							<button type="submit">Archive</button>
@@ -399,23 +435,27 @@
 				</select>
 			</label>
 
-			<label>
-				Measured by
-				<select
-					name={data.dimensionLocked ? undefined : 'dimension'}
-					value={editDimension}
-					onchange={pickDimension}
-					disabled={data.dimensionLocked}
-				>
-					{#each dimensions as d (d.id)}
-						<option value={d.id}>{d.label}</option>
-					{/each}
-				</select>
-				{#if data.dimensionLocked}
+			<div class="measure" role="group" aria-labelledby="measured-by">
+				<span id="measured-by">Measured by</span>
+				{#if data.canChangeMeasure}
+					<div class="seg">
+						{#each dimensions as d (d.id)}
+							<button
+								type="button"
+								aria-pressed={editDimension === d.id}
+								onclick={() => pickMeasure(d.id)}
+							>
+								{d.label}
+							</button>
+						{/each}
+					</div>
+					<input type="hidden" name="dimension" value={editDimension} />
+				{:else}
 					<input type="hidden" name="dimension" value={data.edit.dimension} />
-					<small>Can't change once stock or packages are recorded</small>
+					<strong>{dimensions.find((d) => d.id === data.edit.dimension)?.label ?? 'Batch'}</strong>
+					<small>Made items are measured the way their recipe stage stores them.</small>
 				{/if}
-			</label>
+			</div>
 			{#if errs('save').dimension}<p role="alert">{errs('save').dimension}</p>{/if}
 
 			<label>
@@ -525,6 +565,17 @@
 	{/if}
 </section>
 
+{#if sheetTo}
+	<MeasureSheet
+		name={data.item.name}
+		from={data.edit.dimension}
+		to={sheetTo}
+		gramsPerCup={data.edit.gramsPerCup}
+		gramsPerEach={data.edit.gramsPerEach}
+		onclose={() => (sheetTo = null)}
+	/>
+{/if}
+
 <section aria-labelledby="archive">
 	<h2 id="archive">Archive</h2>
 	{#if data.item.archived}
@@ -537,3 +588,33 @@
 		</form>
 	{/if}
 </section>
+
+<style>
+	.measure {
+		margin: 0.75rem 0;
+	}
+	.seg {
+		display: flex;
+		gap: 0.25rem;
+		margin: 0.25rem 0;
+	}
+	.seg button {
+		flex: 1;
+		min-height: 44px;
+		background: var(--surface-alt);
+		color: var(--text);
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		font-weight: 600;
+	}
+	.seg button[aria-pressed='true'] {
+		background: var(--accent);
+		color: var(--accent-text);
+		border-color: var(--accent);
+	}
+	.recount {
+		margin: 0;
+		color: var(--warn);
+		font-weight: 600;
+	}
+</style>

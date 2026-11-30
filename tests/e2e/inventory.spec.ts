@@ -110,3 +110,69 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await opening.getByRole('button', { name: 'Add stock' }).click();
 	await expect(page.getByRole('alert').first()).toContainText('1 cup weighs');
 });
+
+async function addVolumeItem(page: Page, name: string, onHand: string, cost: string) {
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name').fill(name);
+	await page.getByLabel('Measured by').selectOption('volume');
+	await page.getByLabel('Unit').selectOption('cup');
+	await page.getByLabel(/^On hand now/).fill(onHand);
+	await page.getByLabel(/^Cost per/).fill(cost);
+	await page.getByRole('button', { name: 'Add item' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+}
+
+test('switch an item from volume to weight, converting its stock', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Rosewater', '2', '4');
+	const summary = page.getByRole('region', { name: 'Summary' });
+	await expect(summary).toContainText('2 cup');
+
+	await page
+		.getByRole('group', { name: 'Measured by' })
+		.getByRole('button', { name: 'Weight' })
+		.click();
+	const sheet = page.getByRole('dialog', { name: 'Measure Rosewater by weight?' });
+	await sheet.getByLabel(/^1 cup of Rosewater weighs/).fill('240');
+	await expect(sheet).toContainText('Converts 2 cup on hand to 480 g');
+	await sheet.getByRole('button', { name: 'Switch to weight' }).click();
+
+	await expect(page.getByRole('status').filter({ hasText: 'is now measured' })).toContainText(
+		'Rosewater is now measured by weight'
+	);
+	await expect(summary).toContainText('480 g');
+	await expect(page.getByText('Recount this item')).toHaveCount(0);
+});
+
+test('switch without a weight, then recount', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Cardamom', '1', '3');
+
+	await page
+		.getByRole('group', { name: 'Measured by' })
+		.getByRole('button', { name: 'Weight' })
+		.click();
+	const sheet = page.getByRole('dialog', { name: 'Measure Cardamom by weight?' });
+	await expect(sheet).toContainText("Without a weight, the 1 cup on hand can't be converted");
+	await sheet.getByRole('button', { name: 'Switch anyway' }).click();
+
+	const summary = page.getByRole('region', { name: 'Summary' });
+	await expect(page.getByRole('status').filter({ hasText: 'is now measured' })).toContainText(
+		'Recount it when you can.'
+	);
+	await expect(summary.getByText('Recount this item')).toBeVisible();
+	await expect(summary).toContainText('0 g');
+
+	await page.goto('/inventory');
+	await expect(page.locator('ul.items > li', { hasText: 'Cardamom' })).toContainText('Recount');
+
+	await page.goto('/inventory/count');
+	await page.getByLabel(/Cardamom/).fill('50');
+	await page.getByRole('button', { name: 'Save count' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Cardamom' }).click();
+	await expect(page.getByText('Recount this item')).toHaveCount(0);
+	await expect(page.getByRole('region', { name: 'Summary' })).toContainText('50 g');
+});

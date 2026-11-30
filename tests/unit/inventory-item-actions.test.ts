@@ -58,16 +58,26 @@ beforeEach(async () => {
 	}).id;
 });
 
+/** A stand-in for the request's cookies: what an action sets, the next load reads. */
+const jar = new Map<string, string>();
+const cookies = {
+	get: (n: string) => jar.get(n),
+	set: (n: string, v: string) => void jar.set(n, v),
+	delete: (n: string) => void jar.delete(n)
+};
 const act = (name: string, values: Record<string, string>, id = itemId) =>
 	(actions[name] as unknown as Fn)({
 		request: form(values),
 		params: { id },
-		locals: { user: { id: ownerId } }
+		locals: { user: { id: ownerId } },
+		cookies,
+		url: new URL('http://localhost/inventory/' + id)
 	});
 const page = async (query = '', id = itemId) =>
 	(load as unknown as Fn)({
 		params: { id },
-		url: new URL('http://localhost/inventory/' + id + query)
+		url: new URL('http://localhost/inventory/' + id + query),
+		cookies
 	});
 /** Purchases ordered by time need distinct millisecond timestamps. */
 const tick = () => new Promise((r) => setTimeout(r, 3));
@@ -572,5 +582,116 @@ describe('made item page', () => {
 		const lotId = lotOf(m);
 		const d = await page('', m.itemId);
 		expect(d.movements.some((x: { lotId: string | null }) => x.lotId === lotId)).toBe(true);
+	});
+});
+
+describe('change measure', () => {
+	let vanilla: string;
+	beforeEach(() => {
+		jar.clear();
+		vanilla = createItem(db, {
+			name: 'Vanilla',
+			kind: 'ingredient',
+			dimension: 'volume',
+			displayUnit: 'ml'
+		}).id;
+	});
+	const stock = () => act('opening', { qty: '250', unit: 'ml', cost: '0.05' }, vanilla);
+	const redirected = async (values: Record<string, string>, id = vanilla) => {
+		try {
+			await act('changeMeasure', values, id);
+		} catch (e) {
+			return e as { status: number; location: string };
+		}
+		throw new Error('expected a redirect');
+	};
+
+	it('with a weight, converts and says so', async () => {
+		await stock();
+		const r = await redirected({ dimension: 'mass', gramsPerCup: '208', gramsPerEach: '' });
+		expect(r).toMatchObject({ status: 303, location: `/inventory/${vanilla}` });
+		expect(getItem(db, vanilla)).toMatchObject({ dimension: 'mass', displayUnit: 'g' });
+		expect(getItem(db, vanilla)!.needsCountAt).toBeNull();
+		expect((await page('', vanilla)).measureFlash).toBe('Vanilla is now measured by weight');
+		expect((await page('', vanilla)).measureFlash).toBeNull();
+	});
+
+	it('without a weight, asks for a recount', async () => {
+		await stock();
+		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
+		const d = await page('', vanilla);
+		expect(d.measureFlash).toBe('Vanilla is now measured by weight. Recount it when you can.');
+		expect(d.item.needsCount).toBe(true);
+		expect(d.item.onHandText).toBe('0 g');
+	});
+
+	it('refuses made items', async () => {
+		const made = createItem(db, {
+			name: 'Dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		const r = await act(
+			'changeMeasure',
+			{ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' },
+			made
+		);
+		expect(r.status).toBe(400);
+		expect(getItem(db, made)!.dimension).toBe('batch');
+	});
+
+	it('previews what a switch does, and refuses an unchanged dimension', async () => {
+		await stock();
+		const r = await act(
+			'measurePreview',
+			{ dimension: 'mass', gramsPerCup: '208', gramsPerEach: '' },
+			vanilla
+		);
+		expect(r.preview.converted).toBe(true);
+		expect(r.preview.text).toMatch(/^Converts 250 ml on hand to /);
+		const blank = await act(
+			'measurePreview',
+			{ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' },
+			vanilla
+		);
+		expect(blank.preview.converted).toBe(false);
+		const same = await act(
+			'measurePreview',
+			{ dimension: 'volume', gramsPerCup: '', gramsPerEach: '' },
+			vanilla
+		);
+		expect(same.status).toBe(400);
+	});
+
+	it('reads older history rows in their old unit after an unconverted switch', async () => {
+		await stock();
+		await tick();
+		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
+		const d = await page('', vanilla);
+		expect(d.movements.map((m: any) => m.qtyText)).toContain('+250 ml');
+	});
+
+	it('lists packages that need a size, and saves the size to clear the flag', async () => {
+		await stock();
+		addPackage(db, vanilla, { size: 100, unit: 'ml' });
+		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
+		const pkg = (await page('', vanilla)).packages[0];
+		expect(pkg).toMatchObject({ needsSize: true, sizeText: null });
+		const bad = await act('packageSize', { packageId: pkg.id, size: '0' }, vanilla);
+		expect(bad.status).toBe(400);
+		await act('packageSize', { packageId: pkg.id, size: '90' }, vanilla);
+		expect((await page('', vanilla)).packages[0]).toMatchObject({
+			needsSize: false,
+			sizeText: '90 g'
+		});
+	});
+
+	it('goes through the sheet only once there is stock or packages', async () => {
+		expect((await page('', vanilla)).measureSheet).toBe(false);
+		await stock();
+		const d = await page('', vanilla);
+		expect(d.measureSheet).toBe(true);
+		expect(d.canChangeMeasure).toBe(true);
 	});
 });

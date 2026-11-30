@@ -80,6 +80,7 @@
 				<div class="top">
 					<a class="name" href="/inventory/{item.id}">{item.name}</a>
 					{#if item.isLow}<span class="badge low">Low</span>{/if}
+					{#if item.needsCount}<span class="badge low">Recount</span>{/if}
 					{#if item.isNegative}<span class="badge neg">Below zero</span>{/if}
 					{#if item.archived}<span class="badge">Archived</span>{/if}
 				</div>

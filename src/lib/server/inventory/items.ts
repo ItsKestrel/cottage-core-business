@@ -42,6 +42,8 @@ export type Item = {
 	archived: boolean;
 	/** Per-item cost window (1 to 10), or null to use the business setting. */
 	costWindow: number | null;
+	/** Set when the measure changed without a conversion and stock hasn't been counted since. */
+	needsCountAt: number | null;
 };
 
 export type ItemInput = {
@@ -64,6 +66,8 @@ export type Package = {
 	label: string;
 	sizeBase: number;
 	archived: boolean;
+	/** The measure changed without a conversion, so this package's size must be entered again. */
+	needsSize: boolean;
 };
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
@@ -115,7 +119,8 @@ function toItem(r: Row, producing: Map<string, string>): Item {
 		avgCostCentsPerBase: r.avgCostCentsPerBase,
 		isLow: isBelowMinimum(r.onHandBase, r.minimumBase),
 		archived: r.archivedAt !== null,
-		costWindow: r.costWindow
+		costWindow: r.costWindow,
+		needsCountAt: r.needsCountAt
 	};
 }
 
@@ -320,8 +325,31 @@ function toPackage(r: typeof packages.$inferSelect): Package {
 		itemId: r.itemId,
 		label: r.label,
 		sizeBase: r.sizeBase,
-		archived: r.archivedAt !== null
+		archived: r.archivedAt !== null,
+		needsSize: r.needsSize
 	};
+}
+
+/** Saves the size of a package that needed re-entering after a measure change, and clears the flag. */
+export function setPackageSize(
+	db: AppDb,
+	packageId: string,
+	input: { size: number; unit: UnitId }
+): void {
+	const pkg = db.select().from(packages).where(eq(packages.id, packageId)).get();
+	if (!pkg) throw new ValidationError({ id: 'Not found' });
+	const item = db.select().from(items).where(eq(items.id, pkg.itemId)).get()!;
+	if (!(typeof input.size === 'number' && Number.isFinite(input.size) && input.size > 0))
+		throw new ValidationError({ size: 'Size must be greater than 0' });
+	if (!Object.hasOwn(UNITS, input.unit)) throw new ValidationError({ unit: 'Choose a unit' });
+	let sizeBase: number;
+	try {
+		sizeBase = toBase(input.size, input.unit, item);
+	} catch (e) {
+		if (!(e instanceof UnitConversionError)) throw e;
+		throw new ValidationError({ unit: e.message });
+	}
+	db.update(packages).set({ sizeBase, needsSize: false }).where(eq(packages.id, packageId)).run();
 }
 
 export function addPackage(

@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
@@ -9,10 +9,12 @@ import {
 	archiveItem,
 	archivePackage,
 	getItem,
+	hasStockOrPackages,
 	isDimensionLocked,
 	listCategories,
 	listPackages,
 	restoreItem,
+	setPackageSize,
 	updateItem,
 	type Item,
 	type ItemInput,
@@ -27,6 +29,14 @@ import {
 	voidMovement,
 	type MovementType
 } from '../../../../lib/server/inventory/ledger';
+import {
+	canChangeMeasure,
+	changeMeasure,
+	measurePreview,
+	unitForRowAt,
+	type MeasureInput
+} from '../../../../lib/server/inventory/measure';
+import { setFlashCookie } from '../../../../lib/server/auth/cookies';
 import { purchaseSources } from '../../../../lib/server/expenses/expenses';
 import { itemView } from '../../../../lib/server/inventory/present';
 import {
@@ -65,7 +75,17 @@ import {
 } from '../../../../lib/server/kitchen/lots';
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { parseAmount } from '../../../../lib/amount';
+import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
+
+/** Carries the toast of a measure change to the item page it redirects to. */
+const MEASURE_FLASH = 'measure-flash';
+
+const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
+	mass: 'weight',
+	volume: 'volume',
+	count: 'count'
+};
 
 const LOCALE = 'en-US';
 const TYPE_LABELS: Record<MovementType, string> = {
@@ -121,7 +141,7 @@ function lotRow(l: LotView, timezone: string) {
 	};
 }
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url, cookies }) => {
 	const db = getDb();
 	const item = getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
@@ -133,6 +153,21 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const showVoided = url?.searchParams.get('voided') === '1';
 	const unit = item.displayUnit;
 	const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
+	// A row recorded before an unconverted switch reads in the unit it was recorded in.
+	const rowUnits = (at: number) => {
+		const u = unitForRowAt(db, item.id, at);
+		return { unit: u.displayUnit, ref: { ...item, dimension: u.dimension } };
+	};
+	const rowQty = (base: number, at: number) => {
+		const { unit: u, ref } = rowUnits(at);
+		return `${formatQty(fromBase(base, u, ref))} ${UNITS[u].label}`;
+	};
+	const rowCost = (cents: number, at: number) => {
+		const { unit: u, ref } = rowUnits(at);
+		return perUnitText(cents, u, ref, currency);
+	};
+	const flashRaw = cookies.get(MEASURE_FLASH);
+	if (flashRaw !== undefined) cookies.delete(MEASURE_FLASH, { path: '/inventory' });
 
 	const movementList = listMovements(db, item.id, { includeVoided: showVoided });
 	const sources = purchaseSources(db, [
@@ -202,12 +237,13 @@ export const load: PageServerLoad = ({ params, url }) => {
 			type: TYPE_LABELS[e.type],
 			store: sources.get(e.id)?.payeeName ?? null,
 			expenseId: sources.get(e.id)?.expenseId ?? null,
-			text: perUnitText(e.unitCostCents ?? 0, unit, item, currency)
+			text: rowCost(e.unitCostCents ?? 0, e.occurredAt)
 		})),
 		packages: packageList.map((p) => ({
 			id: p.id,
 			label: p.label,
-			sizeText: qty(p.sizeBase),
+			sizeText: p.needsSize ? null : qty(p.sizeBase),
+			needsSize: p.needsSize,
 			barcodes: (codes.get(p.id) ?? []).map((code) => ({ code, text: displayBarcode(code) }))
 		})),
 		movements: movementList.map((m) => ({
@@ -219,21 +255,31 @@ export const load: PageServerLoad = ({ params, url }) => {
 			lotId: m.lotId,
 			date: dateText(m.occurredAt, timezone),
 			type: TYPE_LABELS[m.type],
-			qtyText: m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${qty(m.qtyBase)}`,
-			costText:
-				m.unitCostCents === null ? null : perUnitText(m.unitCostCents, unit, item, currency),
+			qtyText:
+				m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${rowQty(m.qtyBase, m.occurredAt)}`,
+			costText: m.unitCostCents === null ? null : rowCost(m.unitCostCents, m.occurredAt),
 			note: m.note,
 			voided: m.voided,
 			voidReason: m.voidReason
 		})),
 		showVoided,
-		dimensionLocked
+		dimensionLocked,
+		canChangeMeasure: canChangeMeasure(item),
+		// With stock or packages the switch has to convert them, so it goes through the sheet.
+		measureSheet: hasStockOrPackages(db, item.id),
+		measureFlash: flashRaw ?? null
 	};
 };
 
 const MADE_BY_LOT = 'Made items are counted by lot';
 
-type Ctx = { request: Request; params: { id: string }; locals: App.Locals };
+type Ctx = {
+	request: Request;
+	params: { id: string };
+	locals: App.Locals;
+	cookies: Cookies;
+	url: URL;
+};
 
 /** Wraps an action: validation and unit errors become fail(400, { action, fields, values }). */
 function handler(
@@ -300,6 +346,19 @@ function centsPerBase(costText: string, unit: UnitId, item: Item, field = 'cost'
 	return (cost * 100) / toBase(1, unit, item);
 }
 
+/** The switch a measure form asks for: the dimension and the weights typed with it. */
+function measureInput(data: FormData): MeasureInput {
+	const gramsPerCup = num(str(data, 'gramsPerCup'));
+	return {
+		dimension: str(data, 'dimension') as MeasureInput['dimension'],
+		gramsPerMl:
+			gramsPerCup !== null && Number.isFinite(gramsPerCup) && gramsPerCup > 0
+				? densityFromCupGrams(gramsPerCup)
+				: null,
+		gramsPerEach: num(str(data, 'gramsPerEach'))
+	};
+}
+
 export const actions: Actions = {
 	save: handler('save', ({ params }, data, item) => {
 		const gramsPerCup = num(str(data, 'gramsPerCup'));
@@ -331,6 +390,39 @@ export const actions: Actions = {
 		// Fail before writing anything when the form-level checks found problems.
 		if (Object.keys(errors).length) throw new ValidationError(errors);
 		updateItem(getDb(), params.id, input);
+	}),
+
+	measurePreview: handler('measurePreview', (_ctx, data, item) => {
+		const input = measureInput(data);
+		if (input.dimension === item.dimension)
+			throw new ValidationError({ dimension: 'Choose a different way to measure it' });
+		return { action: 'measurePreview', preview: measurePreview(getDb(), item.id, input) };
+	}),
+
+	changeMeasure: handler('changeMeasure', ({ params, locals, cookies, url }, data, item) => {
+		const input = measureInput(data);
+		const { converted } = changeMeasure(
+			getDb(),
+			params.id,
+			input,
+			locals.user?.id ?? null,
+			Date.now()
+		);
+		const now = `${item.name} is now measured by ${DIMENSION_WORDS[input.dimension]}`;
+		setFlashCookie(
+			cookies,
+			url,
+			MEASURE_FLASH,
+			converted ? now : `${now}. Recount it when you can.`,
+			'/inventory'
+		);
+		redirect(303, `/inventory/${params.id}`);
+	}),
+
+	packageSize: handler('packageSize', ({ params }, data, item) => {
+		const id = ownPackage(params.id, str(data, 'packageId'));
+		const size = num(str(data, 'size'));
+		setPackageSize(getDb(), id, { size: size ?? NaN, unit: item.displayUnit });
 	}),
 
 	archive: handler('archive', ({ params }) => {
