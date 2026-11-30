@@ -23,7 +23,7 @@ const KIND_ORDER: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 // Guards against float noise (e.g. 10 / 5 = 2.0000000001) inflating the count.
 const EPS = 1e-9;
 
-/** The package (and how many) that covers `neededBase` with the least left over, or null with no packages. */
+/** The package (and how many) that covers `neededBase` with the least left over, or null with no sized packages. */
 export function suggestPackage(
 	db: AppDb,
 	itemId: string,
@@ -31,7 +31,8 @@ export function suggestPackage(
 ): ShoppingLine['suggestion'] {
 	let best: { label: string; count: number; total: number } | null = null;
 	for (const p of listPackages(db, itemId)) {
-		if (!(p.sizeBase > 0)) continue;
+		// A size waiting for re-entry is in the old measure.
+		if (p.needsSize || !(p.sizeBase > 0)) continue;
 		const count = Math.max(1, Math.ceil(neededBase / p.sizeBase - EPS));
 		const total = count * p.sizeBase;
 		if (

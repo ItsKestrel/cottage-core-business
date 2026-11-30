@@ -1097,7 +1097,11 @@
 						<button
 							type="button"
 							aria-pressed={buy === v}
-							onclick={() => (l.buyAs = v as 'count' | 'mass' | 'volume')}
+							onclick={() => {
+								// A weight typed for the old choice would weigh the wrong thing.
+								if (l.buyAs !== v) l.grams = '';
+								l.buyAs = v as 'count' | 'mass' | 'volume';
+							}}
 						>
 							{text}
 						</button>

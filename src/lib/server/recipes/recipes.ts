@@ -430,13 +430,16 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 								: null;
 					let factor = { gramsPerMl: null as number | null, gramsPerEach: null as number | null };
 					const gramsText = clean(line.newItem.grams ?? '');
-					if (unitOk && buyAs && buyAs !== recipeDim && gramsText) {
+					// A weight is asked only across weight and not-weight, as the editor asks it.
+					const weighs = !!buyAs && (recipeDim === 'mass') !== (buyAs === 'mass');
+					if (unitOk && weighs && gramsText) {
 						const g = parseAmount(gramsText);
 						if (g === null || !(g > 0)) errors[key('grams')] = 'Must be greater than 0';
 						else factor = newItemFactor(line.unit as UnitId, buyAs, g);
 					}
 					// A unit that is not a real one is reported on the unit field instead.
-					if (unitOk && !buyAs) errors[key('unit')] = 'Choose a unit';
+					if (unitOk && !buyAs)
+						errors[key('unit')] = 'Pick a weight, volume or count unit for a new item';
 					if (buyAs) newItem = { name: n, unit: line.unit as UnitId, dimension: buyAs, ...factor };
 				}
 			}

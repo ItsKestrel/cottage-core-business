@@ -330,7 +330,11 @@ export function applyImport(
 				updated++;
 			}
 			const sizeBase = toBase(l.packageSize, l.unit, item);
-			if (!listPackages(t, item.id).some((p) => Math.abs(p.sizeBase - sizeBase) < 1e-6))
+			if (
+				!listPackages(t, item.id).some(
+					(p) => !p.needsSize && Math.abs(p.sizeBase - sizeBase) < 1e-6
+				)
+			)
 				addPackage(t, item.id, { size: l.packageSize, unit: l.unit });
 			const unitCostCents = l.costCents / sizeBase;
 			const note = 'CSV import';

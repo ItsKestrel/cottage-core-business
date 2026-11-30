@@ -50,9 +50,9 @@
 		displayName={data.displayName}
 		openOrders={data.openOrders}
 	>
-		<main class="make">
+		<div class="make">
 			{@render children()}
-		</main>
+		</div>
 	</AppShell>
 </div>
 

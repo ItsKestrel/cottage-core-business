@@ -357,6 +357,32 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 		}
 	});
 
+	it('a weight the editor never asked for is ignored: tsp bought each', () => {
+		const db = openDb(':memory:');
+		saveRecipe(db, recipeDraft({ lines: [line({ name: 'Cloves', buyAs: 'count', grams: '0' })] }));
+		expect(findItemByName(db, 'Cloves')).toMatchObject({
+			dimension: 'count',
+			gramsPerMl: null,
+			gramsPerEach: null
+		});
+	});
+
+	it('a batch unit for a new item asks for a real unit', () => {
+		const db = openDb(':memory:');
+		try {
+			saveRecipe(
+				db,
+				recipeDraft({ lines: [ingDraft('', { newItem: { name: 'Glaze' }, unit: 'batch' })] })
+			);
+			expect.unreachable();
+		} catch (e) {
+			expect(e).toBeInstanceOf(ValidationError);
+			expect((e as ValidationError).fields['lines.0.unit']).toBe(
+				'Pick a weight, volume or count unit for a new item'
+			);
+		}
+	});
+
 	it('with no buyAs the recipe unit decides, as before', () => {
 		const db = openDb(':memory:');
 		saveRecipe(db, recipeDraft({ lines: [line({ name: 'Vanilla' })] }));

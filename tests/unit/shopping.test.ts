@@ -16,6 +16,7 @@ import {
 	shoppingWithOrders,
 	suggestPackage
 } from '../../src/lib/server/inventory/shopping';
+import { changeMeasure } from '../../src/lib/server/inventory/measure';
 import { toBase } from '../../src/lib/units';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createProduct } from '../../src/lib/server/products/products';
@@ -50,6 +51,20 @@ it('computes need and picks the package that minimises overbuying', () => {
 	expect(lines).toHaveLength(1);
 	expect(lines[0].neededBase / LB).toBeCloseTo(7, 5);
 	expect(lines[0].suggestion).toEqual({ packageLabel: '5 lb', count: 2 });
+});
+
+it('never suggests a package still waiting for its size after a measure change', () => {
+	const v = createItem(db, {
+		name: 'Vanilla',
+		kind: 'ingredient',
+		dimension: 'volume',
+		displayUnit: 'ml'
+	});
+	addPackage(db, v.id, { size: 500, unit: 'ml' });
+	changeMeasure(db, v.id, { dimension: 'mass' }, null, Date.now());
+	expect(suggestPackage(db, v.id, 400)).toBeNull();
+	addPackage(db, v.id, { size: 250, unit: 'g' });
+	expect(suggestPackage(db, v.id, 400)).toEqual({ packageLabel: '250 g', count: 2 });
 });
 
 it('excludes items at or above minimum, without minimum, and archived', () => {
