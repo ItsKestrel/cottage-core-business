@@ -109,6 +109,16 @@ The same address works at home and at a market.
 - Keep the app and Caddy up to date: run `docker compose -f docker-compose.yml -f docker-compose.caddy.yml pull`, then the start command above again.
 - If a phone is lost, sign it out in Settings, then Devices.
 
+### Using other ports
+
+Most people never need this. The defaults are 80 for http and 443 for https.
+
+- To change them, set `APP_PORT` (the app without Caddy), `HTTP_PORT` and `HTTPS_PORT` in `.env`. They are listed in `.env.example` under "Optional: other ports".
+- Let's Encrypt can only issue your certificate if outside port 80 or 443 reaches Caddy. Forwarding outside 443 to a different port on the server works. Opening only a custom outside port means getting the certificate some other way, which is up to you.
+- Set `PUBLIC_PORT` whenever the address you open includes a port, for example `https://yourbakery.duckdns.org:3131`. Leave it blank otherwise.
+
+A custom port means fewer bots knocking. It is not a security layer, so keep a long owner password either way.
+
 ### Can't forward ports?
 
 A Cloudflare Tunnel can reach your server without opening any ports, but Cloudflare can see the traffic that passes through it. It is not set up for you here.

@@ -2,11 +2,11 @@ services:
   app:
     build: .
     ports:
-      - '3000:3000'
+      - '${APP_PORT:-3000}:3000'
     volumes:
       - cottage-data:/data
     environment:
-      ORIGIN: ${ORIGIN:-http://localhost:3000}
+      ORIGIN: ${ORIGIN:-http://localhost:${APP_PORT:-3000}}
       ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
       BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-12M}
     restart: unless-stopped

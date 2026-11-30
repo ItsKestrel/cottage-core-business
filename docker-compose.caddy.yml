@@ -5,9 +5,9 @@ services:
   caddy:
     image: caddy:2.10.2
     ports:
-      - '80:80'
-      - '443:443'
-      - '443:443/udp'
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
@@ -24,7 +24,7 @@ services:
     # `!reset` needs Docker Compose 2.24 or newer.
     ports: !reset []
     environment:
-      ORIGIN: https://${DOMAIN}
+      ORIGIN: https://${DOMAIN}${PUBLIC_PORT:+:${PUBLIC_PORT}}
       # Caddy adds the visitor's real address; the app uses it for login and PIN rate limits.
       ADDRESS_HEADER: X-Forwarded-For
       XFF_DEPTH: '1'
