@@ -217,21 +217,29 @@ const DIMENSION_WORDS: Record<Dimension, string> = {
 	batch: 'batch'
 };
 
-/** A row dated before an unconverted measure change would mix units, so it's refused. */
-export function assertAfterMeasureChange(db: AppDb, itemId: string, occurredAt: number): void {
-	const change = latestUnconvertedChange(db, itemId);
-	if (!change || occurredAt >= change.at) return;
-	const name = db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get()?.name;
+/** A date as measure messages give it, "Nov 20, 2026", in the business's time zone. */
+export function measureDateText(db: AppDb, at: number): string {
 	const timeZone = db.select({ tz: settings.timezone }).from(settings).get()?.tz ?? 'UTC';
-	const date = new Intl.DateTimeFormat('en-US', {
+	return new Intl.DateTimeFormat('en-US', {
 		timeZone,
 		month: 'short',
 		day: 'numeric',
 		year: 'numeric'
-	}).format(new Date(change.at));
-	throw new ValidationError({
-		occurredAt: `${name} was switched to ${DIMENSION_WORDS[change.toDimension]} on ${date}. Use a later date.`
-	});
+	}).format(new Date(at));
+}
+
+/** "Milk was switched to weight on Nov 20, 2026", for a row dated before that change; else null. */
+export function switchedBefore(db: AppDb, itemId: string, occurredAt: number): string | null {
+	const change = latestUnconvertedChange(db, itemId);
+	if (!change || occurredAt >= change.at) return null;
+	const name = db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get()?.name;
+	return `${name} was switched to ${DIMENSION_WORDS[change.toDimension]} on ${measureDateText(db, change.at)}`;
+}
+
+/** A row dated before an unconverted measure change would mix units, so it's refused. */
+export function assertAfterMeasureChange(db: AppDb, itemId: string, occurredAt: number): void {
+	const switched = switchedBefore(db, itemId, occurredAt);
+	if (switched) throw new ValidationError({ occurredAt: `${switched}. Use a later date.` });
 }
 
 /** Replays the item's live ledger without writing anything. */

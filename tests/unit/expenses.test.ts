@@ -633,6 +633,40 @@ describe('packages that need a size', () => {
 		expect(getItem(db, r.id)!.onHandBase).toBe(1000);
 	});
 
+	it('a correction to a line from before the switch says it cannot change', () => {
+		const item = createItem(db, {
+			name: 'Rosewater',
+			kind: 'ingredient',
+			dimension: 'volume',
+			displayUnit: 'ml'
+		});
+		const pkg = addPackage(db, item.id, { size: 500, unit: 'ml' }).id;
+		const { id } = record({
+			spentOn: '2026-11-18',
+			lines: [stock({ id: item.id, pkg }, 1, 300)]
+		});
+		changeMeasure(db, item.id, { dimension: 'mass' }, null, NOW - 3_600_000);
+		const line = {
+			...stock({ id: item.id, pkg }, 1, 300),
+			newPackage: { size: 500, unit: 'g' as const }
+		};
+		const before = snapshot();
+		expect(
+			fieldsOf(() =>
+				record({ spentOn: '2026-11-18', lines: [line], replaces: { id, reason: 'Typo' } })
+			)
+		).toEqual({
+			spentOn:
+				"Rosewater was switched to weight on Nov 20, 2026, so lines for it dated before then can't change."
+		});
+		expect(snapshot()).toEqual(before);
+		expect(getExpense(db, id)!.voided).toBe(false);
+		// A new expense dated before the switch keeps the standard advice.
+		expect(fieldsOf(() => record({ spentOn: '2026-11-18', lines: [line] }))).toEqual({
+			occurredAt: 'Rosewater was switched to weight on Nov 20, 2026. Use a later date.'
+		});
+	});
+
 	it('does not match a same-size package that still needs a size', () => {
 		// 500 ml is the stale size; a new 500 g must not be taken for it.
 		const item = createItem(db, {

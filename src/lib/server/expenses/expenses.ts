@@ -30,7 +30,7 @@ import {
 	setPackageSize,
 	type BoughtKind
 } from '../inventory/items';
-import { recordPurchase, voidPurchases } from '../inventory/ledger';
+import { recordPurchase, switchedBefore, voidPurchases } from '../inventory/ledger';
 import { flagIfShort, recordPurchaseStock, voidProductMovementsFor } from '../products/stock';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 import { categoryForKind } from './categories';
@@ -565,11 +565,14 @@ export function recordExpense(
 		const costed = new Set<string>();
 		let costedFrom = occurredAt;
 		const resold: { productId: string; at: number }[] = [];
+		// Items the expense being corrected already had lines for.
+		const resaved = new Set<string>();
 		// Void the original first, so its purchase rows are gone before the new ones go in.
 		if (input.replaces) {
 			const voided = voidIn(t, input.replaces.id, replaceReason, now);
 			if (!voided) throw new ValidationError({ replaces: 'This expense was already voided' });
 			for (const itemId of voided.itemIds) costed.add(itemId);
+			for (const itemId of voided.itemIds) resaved.add(itemId);
 			for (const productId of voided.productIds) resold.push({ productId, at: voided.occurredAt });
 			if (voided.itemIds.length) costedFrom = Math.min(costedFrom, voided.occurredAt);
 		}
@@ -668,6 +671,12 @@ export function recordExpense(
 				});
 			}
 			if (line.stock && itemId && qtyBase !== null) {
+				// A later date can't help a line that was already there before the switch.
+				const switched = resaved.has(itemId) ? switchedBefore(t, itemId, occurredAt) : null;
+				if (switched)
+					throw new ValidationError({
+						spentOn: `${switched}, so lines for it dated before then can't change.`
+					});
 				recordPurchase(
 					t,
 					{
