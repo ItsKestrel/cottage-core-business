@@ -1361,7 +1361,7 @@
 						aria-label="Add container"
 						onclick={() => addContainer()}
 					>
-						+ add container
+						+ Add container
 					</button>
 				</div>
 				{#each containers as c, i (c.key)}
@@ -1641,7 +1641,7 @@
 		}
 		.ctr-name {
 			width: auto;
-			min-width: 0;
+			min-width: 4ch;
 		}
 	}
 	.head-error {
@@ -1662,8 +1662,6 @@
 	/* A long name wraps or shrinks inside the chip; its remove control stays on the row. */
 	.chip .ctr-name {
 		flex: 1 1 auto;
-		min-width: 0;
-		overflow-wrap: anywhere;
 	}
 	.chip .chip-rm {
 		flex-shrink: 0;
@@ -1673,9 +1671,9 @@
 		min-height: 28px;
 		padding: 2px 4px;
 		background: transparent;
-		color: var(--text-dim);
+		color: var(--accent);
 		font: inherit;
-		font-weight: 400;
+		font-weight: 600;
 	}
 	.ctr-add:hover,
 	.ctr-add:focus-visible {

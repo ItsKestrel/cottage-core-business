@@ -1278,7 +1278,22 @@ test('a container with a very long name still fits its header at phone width', a
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/recipes/new');
 	await page.getByRole('button', { name: 'Add container' }).click();
-	await page.getByLabel('Container 1 name').fill('Q'.repeat(60));
+	const nameInput = page.getByLabel('Container 1 name');
+	expect((await nameInput.boundingBox())!.width).toBeGreaterThanOrEqual(30);
+	const addButton = page.getByRole('button', { name: 'Add container' });
+	const [buttonColor, accent] = await Promise.all([
+		addButton.evaluate((el) => getComputedStyle(el).color),
+		page.evaluate(() => {
+			const probe = document.createElement('span');
+			probe.style.color = 'var(--accent)';
+			document.body.append(probe);
+			const c = getComputedStyle(probe).color;
+			probe.remove();
+			return c;
+		})
+	]);
+	expect(buttonColor).toBe(accent);
+	await nameInput.fill('Q'.repeat(60));
 
 	const header = page.locator('.rc-ctrs');
 	const fits = await header.evaluate((el) => el.scrollWidth <= el.clientWidth);
