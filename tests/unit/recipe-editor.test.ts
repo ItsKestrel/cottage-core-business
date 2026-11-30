@@ -1,3 +1,9 @@
+import { openDb } from '../../src/lib/server/db';
+import { ValidationError } from '../../src/lib/server/errors';
+import { findItemByName } from '../../src/lib/server/inventory/items';
+import { getRecipe, newItemFactor, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { densityFromCupGrams } from '../../src/lib/units';
+import { ingDraft, recipeDraft } from './recipe-fixtures';
 import {
 	containerOptions,
 	errorsByKey,
@@ -282,5 +288,81 @@ describe('recipe stages: steps, units and the grouped preview', () => {
 		expect(out[0].links[0]).toMatchObject({ qty: 100, amountText: '100' });
 		expect(out[0].links[0].batches).toBeCloseTo(1 / 6, 9);
 		expect(out[0].links[0].stages[0].lines[0]).toMatchObject({ qty: 150, amountText: '150' });
+	});
+});
+
+describe('newItemFactor', () => {
+	it('a volume unit bought by weight: grams per unit becomes grams per ml', () => {
+		expect(newItemFactor('tsp', 'mass', 2).gramsPerMl).toBeCloseTo(0.40576, 4);
+	});
+	it('a mass unit bought by volume: grams are per cup', () => {
+		expect(newItemFactor('g', 'volume', 120).gramsPerMl).toBe(densityFromCupGrams(120));
+	});
+	it('a count unit bought by weight: grams per unit becomes grams per each', () => {
+		expect(newItemFactor('dozen', 'mass', 600).gramsPerEach).toBe(50);
+	});
+	it('a mass unit bought by count: grams are per each', () => {
+		expect(newItemFactor('g', 'count', 40).gramsPerEach).toBe(40);
+	});
+	it('count and volume, or the same dimension, need no factor', () => {
+		const none = { gramsPerMl: null, gramsPerEach: null };
+		expect(newItemFactor('each', 'volume', 5)).toEqual(none);
+		expect(newItemFactor('tsp', 'volume', 5)).toEqual(none);
+		expect(newItemFactor('tsp', 'mass', null)).toEqual(none);
+	});
+});
+
+describe('saving a recipe with a new ingredient and how it is bought', () => {
+	const line = (newItem: { name: string; buyAs?: 'count' | 'mass' | 'volume'; grams?: string }) =>
+		ingDraft('', { newItem, amount: '2', unit: 'tsp' });
+
+	it('buys by weight with a weight per tsp: the item is mass and the line converts', () => {
+		const db = openDb(':memory:');
+		const id = saveRecipe(
+			db,
+			recipeDraft({ lines: [line({ name: 'Cardamom', buyAs: 'mass', grams: '2' })] })
+		);
+		const item = findItemByName(db, 'Cardamom')!;
+		expect(item).toMatchObject({ dimension: 'mass', displayUnit: 'g' });
+		expect(item.gramsPerMl).toBeCloseTo(0.40576, 4);
+		const l = getRecipe(db, id)!.lines[0];
+		if (l.kind === 'extra') throw new Error('expected an item line');
+		expect(l.qtyBase).toBeCloseTo(4, 3);
+		expect(l.warning).toBeNull();
+	});
+
+	it('with no weight the item is still mass and the line saves', () => {
+		const db = openDb(':memory:');
+		const id = saveRecipe(
+			db,
+			recipeDraft({ lines: [line({ name: 'Cardamom', buyAs: 'mass', grams: '' })] })
+		);
+		expect(findItemByName(db, 'Cardamom')).toMatchObject({ dimension: 'mass', gramsPerMl: null });
+		const l = getRecipe(db, id)!.lines[0];
+		if (l.kind === 'extra') throw new Error('expected an item line');
+		expect(l.qtyBase).toBeNull();
+	});
+
+	it('a weight that is not above 0 is an error on the line', () => {
+		const db = openDb(':memory:');
+		try {
+			saveRecipe(
+				db,
+				recipeDraft({ lines: [line({ name: 'Cardamom', buyAs: 'mass', grams: '-1' })] })
+			);
+			expect.unreachable();
+		} catch (e) {
+			expect(e).toBeInstanceOf(ValidationError);
+			expect((e as ValidationError).fields['lines.0.grams']).toBe('Must be greater than 0');
+		}
+	});
+
+	it('with no buyAs the recipe unit decides, as before', () => {
+		const db = openDb(':memory:');
+		saveRecipe(db, recipeDraft({ lines: [line({ name: 'Vanilla' })] }));
+		expect(findItemByName(db, 'Vanilla')).toMatchObject({
+			dimension: 'volume',
+			displayUnit: 'tsp'
+		});
 	});
 });

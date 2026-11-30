@@ -1058,6 +1058,31 @@ test('a recipe can use an ingredient you have not bought yet', async ({ page }) 
 	await expect(page.getByRole('link', { name: 'Almond extract', exact: true })).toBeVisible();
 });
 
+test('a new ingredient asks how it is bought and keeps the weight of a teaspoon', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await page.getByLabel('Name', { exact: true }).fill('Mahlab cookies');
+	await page.getByLabel('Makes how many (yield)').fill('12');
+	const line = ingredient(page, 1);
+	await itemCell(line).fill('Mahlab');
+	await line.getByRole('option', { name: "Add 'Mahlab' as a new item" }).click();
+	await line.getByLabel('Amount').fill('2');
+	await line.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	await expect(line.getByText('How do you buy Mahlab?')).toBeVisible();
+	await line.getByRole('button', { name: 'By weight (g)' }).click();
+	await line.getByLabel('1 tsp weighs').fill('2');
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}/);
+
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Mahlab', exact: true }).click();
+	await expect(
+		page.getByRole('group', { name: 'Measured by' }).getByRole('button', { name: 'Weight' })
+	).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('opening a saved recipe URL directly shows the toast once and drops saved', async ({
 	page
 }) => {

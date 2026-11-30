@@ -34,7 +34,8 @@ export type RecipeLineDraft =
 			key: string;
 			kind: 'ingredient';
 			itemId: string; // '' = none; ignored when newItem is set
-			newItem?: { name: string };
+			/** buyAs: how the new item is bought; grams: what one recipe unit weighs (optional). */
+			newItem?: { name: string; buyAs?: 'count' | 'mass' | 'volume'; grams?: string };
 			amount: string;
 			unit: string;
 			/** A stage key. A line in a container takes the container's stage. */

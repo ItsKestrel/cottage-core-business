@@ -121,7 +121,10 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 const isObj = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPer = (v: unknown) => v === 'batch' || v === 'item';
-const isNewItem = (v: unknown) => v === undefined || (isObj(v) && isStr(v.name));
+const isBuyAs = (v: unknown) => v === undefined || v === 'count' || v === 'mass' || v === 'volume';
+const isNewItem = (v: unknown) =>
+	v === undefined ||
+	(isObj(v) && isStr(v.name) && isBuyAs(v.buyAs) && (v.grams === undefined || isStr(v.grams)));
 const isUnitKind = (v: unknown) => v === 'batch' || v === 'count' || v === 'mass' || v === 'volume';
 
 function isLine(v: unknown): boolean {

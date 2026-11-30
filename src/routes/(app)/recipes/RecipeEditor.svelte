@@ -5,7 +5,7 @@
 		type RecipeLineDraft,
 		type StageDraft
 	} from '../../../lib/recipe-draft';
-	import type { ItemUnits, UnitId } from '../../../lib/units';
+	import { UNITS, type ItemUnits, type UnitId } from '../../../lib/units';
 	// One definition of "add a new one", shared by the item cell and the badges.
 	import { NEW } from '../../../lib/components/ItemCombobox.svelte';
 
@@ -30,6 +30,10 @@
 		/** '' (none yet), an item id, or NEW. */
 		itemId: string;
 		newName: string;
+		/** A new item: how it is bought. '' follows the recipe unit's dimension. */
+		buyAs: '' | 'count' | 'mass' | 'volume';
+		/** A new item: grams that one recipe unit (or cup, or each) weighs. */
+		grams: string;
 		amount: string;
 		unit: string;
 		/** '' = no container, else a container key. */
@@ -67,11 +71,35 @@
 			kind: 'ingredient',
 			itemId: d.newItem ? NEW : d.itemId,
 			newName: d.newItem?.name ?? '',
+			buyAs: d.newItem?.buyAs ?? '',
+			grams: d.newItem?.grams ?? '',
 			amount: d.amount,
 			unit: d.unit,
 			container: d.container ?? '',
 			stage: d.stage
 		};
+	}
+
+	/** The dimension a recipe unit measures, when a new item can be bought that way. */
+	export function recipeDimension(unit: string): 'count' | 'mass' | 'volume' | '' {
+		if (!Object.hasOwn(UNITS, unit)) return '';
+		const d = UNITS[unit as UnitId].dimension;
+		return d === 'count' || d === 'mass' || d === 'volume' ? d : '';
+	}
+
+	/**
+	 * What to ask about weight for a new item bought differently from how the recipe measures it:
+	 * "1 {subject} weighs", or null when no weight is needed (the same dimension, or count and volume).
+	 */
+	export function weighsSubject(
+		unit: string,
+		buyAs: '' | 'count' | 'mass' | 'volume'
+	): string | null {
+		const recipe = recipeDimension(unit);
+		const buy = buyAs || recipe;
+		if (!recipe || !buy || recipe === buy || (recipe === 'mass') === (buy === 'mass')) return null;
+		if (recipe !== 'mass') return UNITS[unit as UnitId].label;
+		return buy === 'volume' ? 'cup' : 'each';
 	}
 
 	/** A line as the draft sends it. */
@@ -80,8 +108,17 @@
 			const { key, description, cost, per, stage } = l;
 			return { key, kind: 'extra', description, cost, per, stage };
 		}
+		const buyAs = l.buyAs || recipeDimension(l.unit);
 		const item =
-			l.itemId === NEW ? { itemId: '', newItem: { name: l.newName } } : { itemId: l.itemId };
+			l.itemId === NEW
+				? {
+						itemId: '',
+						newItem: {
+							name: l.newName,
+							...(buyAs ? { buyAs, grams: l.grams } : {})
+						}
+					}
+				: { itemId: l.itemId };
 		return {
 			key: l.key,
 			kind: 'ingredient',
@@ -190,7 +227,7 @@
 	} from '../../../lib/recipe-cost';
 	import { parseAmount } from '../../../lib/amount';
 	import { formatMoney, parseMoney } from '../../../lib/money';
-	import { formatQty, UNITS } from '../../../lib/units';
+	import { formatQty } from '../../../lib/units';
 	import { gridKeys } from '../../../lib/grid-keys';
 	import type { MatchOption } from '../../../lib/item-match';
 	import {
@@ -264,6 +301,8 @@
 		kind: 'ingredient',
 		itemId: '',
 		newName: '',
+		buyAs: '',
+		grams: '',
 		amount: '',
 		unit: 'g',
 		container: '',
@@ -1046,6 +1085,43 @@
 		{/if}
 	{/snippet}
 
+	{#snippet buyRow(l: ItemLine)}
+		{#if l.itemId === NEW && l.newName.trim()}
+			{@const buy = l.buyAs || recipeDimension(l.unit)}
+			{@const subject = weighsSubject(l.unit, l.buyAs)}
+			{@const name = l.newName.trim()}
+			<div class="buy-row">
+				<span class="buy-q" id="buy-{l.key}">How do you buy {name}?</span>
+				<span class="buy-seg" role="group" aria-labelledby="buy-{l.key}">
+					{#each [['count', 'Each'], ['mass', 'By weight (g)'], ['volume', 'By volume (ml)']] as [v, text] (v)}
+						<button
+							type="button"
+							aria-pressed={buy === v}
+							onclick={() => (l.buyAs = v as 'count' | 'mass' | 'volume')}
+						>
+							{text}
+						</button>
+					{/each}
+				</span>
+				{#if subject}
+					<label class="buy-grams">
+						<span>1 {subject} weighs</span>
+						<input
+							id="line-{l.key}-grams"
+							inputmode="decimal"
+							autocomplete="off"
+							aria-invalid={!!err(l.key, 'grams') || undefined}
+							aria-describedby={describedBy(l.key, 'grams')}
+							bind:value={l.grams}
+						/>
+						<span>g</span>
+						<span class="dim">(optional; needed for costs)</span>
+					</label>
+				{/if}
+			</div>
+		{/if}
+	{/snippet}
+
 	{#snippet amountUnit(l: ItemLine)}
 		{@const g = unitGroups(l)}
 		<div class="c amt">
@@ -1318,6 +1394,7 @@
 								n,
 								'add-ingredient'
 							)}
+							{@render buyRow(l)}
 							{@render rowErrors(l.key)}
 						</div>
 					{/each}
@@ -1771,6 +1848,50 @@
 	.chip-rm {
 		width: 28px;
 		min-height: 28px;
+	}
+	.buy-row {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem 0.75rem;
+		padding: 0.3rem 0.4rem 0.4rem;
+		font-family: system-ui, sans-serif;
+		font-size: 0.9rem;
+	}
+	.buy-seg {
+		display: inline-flex;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		overflow: hidden;
+	}
+	.buy-seg button {
+		min-height: 32px;
+		padding: 0 0.7rem;
+		border: 0;
+		background: var(--surface);
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.buy-seg button + button {
+		border-left: 1px solid var(--border);
+	}
+	.buy-seg button[aria-pressed='true'] {
+		background: var(--accent);
+		color: var(--accent-text);
+	}
+	.buy-grams {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+	.buy-grams input {
+		width: 5rem;
+		min-height: 32px;
+	}
+	.dim {
+		opacity: 0.7;
 	}
 	.row-errors {
 		grid-area: err;

@@ -25,6 +25,7 @@ import {
 import {
 	UNITS,
 	UnitConversionError,
+	densityFromCupGrams,
 	formatQty,
 	toBase,
 	type Dimension,
@@ -153,13 +154,44 @@ type PlannedLine =
 			kind: 'ingredient';
 			stage: string;
 			itemId: string | null;
-			newItem: { name: string; unit: UnitId } | null;
+			newItem: {
+				name: string;
+				unit: UnitId;
+				dimension: BuyAs;
+				gramsPerMl: number | null;
+				gramsPerEach: number | null;
+			} | null;
 			qty: number;
 			unit: UnitId;
 			containerKey: string | null;
 			at: number;
 	  }
 	| { kind: 'extra'; stage: string; description: string; costCents: number; per: 'batch' | 'item' };
+
+export type BuyAs = 'count' | 'mass' | 'volume';
+
+/**
+ * The weight factor a new item gets from "how do you buy it?". `grams` is what one recipe
+ * unit weighs (per cup when a mass unit is bought by volume, per each when bought by count).
+ * Null when the pair needs no factor, or no weight was given.
+ */
+export function newItemFactor(
+	unit: UnitId,
+	buyAs: BuyAs,
+	grams: number | null
+): { gramsPerMl: number | null; gramsPerEach: number | null } {
+	const none = { gramsPerMl: null, gramsPerEach: null };
+	if (grams === null || !(grams > 0)) return none;
+	const d = UNITS[unit].dimension;
+	if (d === 'volume' && buyAs === 'mass')
+		return { gramsPerMl: grams / UNITS[unit].toBase, gramsPerEach: null };
+	if (d === 'mass' && buyAs === 'volume')
+		return { gramsPerMl: densityFromCupGrams(grams), gramsPerEach: null };
+	if (d === 'count' && buyAs === 'mass')
+		return { gramsPerMl: null, gramsPerEach: grams / UNITS[unit].toBase };
+	if (d === 'mass' && buyAs === 'count') return { gramsPerMl: null, gramsPerEach: grams };
+	return none;
+}
 
 function lineIsEmpty(line: RecipeLineDraft): boolean {
 	if (line.kind === 'extra') return !clean(line.description) && !clean(line.cost);
@@ -374,7 +406,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		// An ingredient line may use a made item: that links the recipe that stores it.
 		const allowed = ['ingredient', 'made'];
 		let itemId: string | null = null;
-		let newItem: { name: string; unit: UnitId } | null = null;
+		let newItem: Extract<PlannedLine, { kind: 'ingredient' }>['newItem'] = null;
 		if (line.newItem) {
 			const n = clean(line.newItem.name);
 			const k = nameKey(n);
@@ -388,7 +420,24 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 					else itemId = existing.id;
 				} else {
 					newNames.add(k);
-					newItem = { name: n, unit: line.unit as UnitId };
+					const recipeDim = unitOk ? UNITS[line.unit as UnitId].dimension : null;
+					const asked = line.newItem.buyAs;
+					const buyAs: BuyAs | null =
+						asked === 'count' || asked === 'mass' || asked === 'volume'
+							? asked
+							: recipeDim === 'count' || recipeDim === 'mass' || recipeDim === 'volume'
+								? recipeDim
+								: null;
+					let factor = { gramsPerMl: null as number | null, gramsPerEach: null as number | null };
+					const gramsText = clean(line.newItem.grams ?? '');
+					if (unitOk && buyAs && buyAs !== recipeDim && gramsText) {
+						const g = parseAmount(gramsText);
+						if (g === null || !(g > 0)) errors[key('grams')] = 'Must be greater than 0';
+						else factor = newItemFactor(line.unit as UnitId, buyAs, g);
+					}
+					// A unit that is not a real one is reported on the unit field instead.
+					if (unitOk && !buyAs) errors[key('unit')] = 'Choose a unit';
+					if (buyAs) newItem = { name: n, unit: line.unit as UnitId, dimension: buyAs, ...factor };
 				}
 			}
 		} else {
@@ -440,14 +489,26 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			const k = nameKey(p.newItem.name);
 			let itemId = created.get(k);
 			if (!itemId) {
-				const { name: itemName, unit } = p.newItem;
-				const dimension = UNITS[unit].dimension;
+				const { name: itemName, unit, dimension, gramsPerMl, gramsPerEach } = p.newItem;
+				// Bought the way the recipe measures it: keep the recipe's own unit.
+				const displayUnit: UnitId =
+					UNITS[unit].dimension === dimension
+						? dimension === 'count'
+							? 'each'
+							: unit
+						: dimension === 'mass'
+							? 'g'
+							: dimension === 'volume'
+								? 'ml'
+								: 'each';
 				itemId = rekey(`lines.${p.at}.item`, () =>
 					createItem(t, {
 						name: itemName,
 						kind: 'ingredient',
 						dimension,
-						displayUnit: dimension === 'count' ? 'each' : unit,
+						displayUnit,
+						gramsPerMl,
+						gramsPerEach,
 						category: null
 					})
 				).id;
