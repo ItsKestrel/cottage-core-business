@@ -105,7 +105,7 @@ The same address works at home and at a market.
 
 - The login page can be reached from anywhere. Use a long owner password, and give helpers their own accounts with PINs.
 - Logins and PINs are rate-limited, so guessing is slow.
-- Only ports 80 and 443 are open. The app's own port stays private.
+- By default, only ports 80 and 443 are open. The app's own port stays private.
 - Keep the app and Caddy up to date: run `docker compose -f docker-compose.yml -f docker-compose.caddy.yml pull`, then the start command above again.
 - If a phone is lost, sign it out in Settings, then Devices.
 
@@ -113,9 +113,10 @@ The same address works at home and at a market.
 
 Most people never need this. The defaults are 80 for http and 443 for https.
 
-- To change them, set `APP_PORT` (the app without Caddy), `HTTP_PORT` and `HTTPS_PORT` in `.env`. They are listed in `.env.example` under "Optional: other ports".
+- To change them, set `APP_PORT` (the app without Caddy; also change the `ORIGIN=` line in `.env` to match, for example `http://localhost:3131`), `HTTP_PORT` and `HTTPS_PORT` in `.env`. They are listed in `.env.example` under "Optional: other ports".
 - Let's Encrypt can only issue your certificate if outside port 80 or 443 reaches Caddy. Forwarding outside 443 to a different port on the server works. Opening only a custom outside port means getting the certificate some other way, which is up to you.
 - Set `PUBLIC_PORT` whenever the address you open includes a port, for example `https://yourbakery.duckdns.org:3131`. Leave it blank otherwise.
+- Caddy's automatic http to https redirect sends visitors to the standard https port. With a custom outside port, open the `https://` address with its port directly, or bookmark it.
 
 A custom port means fewer bots knocking. It is not a security layer, so keep a long owner password either way.
 
