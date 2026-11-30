@@ -267,6 +267,7 @@ test('phone layout: Home quick actions wrap, and More lists the kitchen', async 
 	expect(small, 'Home links under 44px').toEqual([]);
 
 	await page.getByRole('navigation', { name: 'Tabs' }).getByRole('link', { name: 'More' }).click();
+	await expect(page).toHaveURL(/\/more/);
 	const kitchen = page.getByRole('heading', { name: 'Kitchen' }).locator('+ ul');
 	expect(await kitchen.getByRole('link').allTextContents()).toEqual([
 		'Recipes',
