@@ -671,11 +671,13 @@ export function recordExpense(
 				});
 			}
 			if (line.stock && itemId && qtyBase !== null) {
-				// A later date can't help a line that was already there before the switch.
-				const switched = resaved.has(itemId) ? switchedBefore(t, itemId, occurredAt) : null;
+				// Shown on the date field; a later date can't help a line already there before the switch.
+				const switched = switchedBefore(t, itemId, occurredAt);
 				if (switched)
 					throw new ValidationError({
-						spentOn: `${switched}, so lines for it dated before then can't change.`
+						spentOn: resaved.has(itemId)
+							? `${switched}, so lines for it dated before then can't change.`
+							: `${switched}. Use a later date.`
 					});
 				recordPurchase(
 					t,

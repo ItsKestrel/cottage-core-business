@@ -661,10 +661,16 @@ describe('packages that need a size', () => {
 		});
 		expect(snapshot()).toEqual(before);
 		expect(getExpense(db, id)!.voided).toBe(false);
-		// A new expense dated before the switch keeps the standard advice.
+	});
+
+	it('a new expense dated before the switch shows the standard advice on its date', () => {
+		const r = switched();
+		const line = { ...stock(r, 1, 300), newPackage: { size: 500, unit: 'g' as const } };
+		const before = snapshot();
 		expect(fieldsOf(() => record({ spentOn: '2026-11-18', lines: [line] }))).toEqual({
-			occurredAt: 'Rosewater was switched to weight on Nov 20, 2026. Use a later date.'
+			spentOn: 'Rosewater was switched to weight on Nov 20, 2026. Use a later date.'
 		});
+		expect(snapshot()).toEqual(before);
 	});
 
 	it('does not match a same-size package that still needs a size', () => {
