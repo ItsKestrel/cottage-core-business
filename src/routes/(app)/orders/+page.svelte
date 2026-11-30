@@ -23,13 +23,13 @@
 		{#each data.orders as o (o.id)}
 			<li>
 				<a href="/orders/{o.id}">
-					<span class="what">
+					<span class="l1">
 						<strong>{o.title}</strong>
-						<span class="dim">{o.dueText}</span>
-					</span>
-					<span class="tags">
 						{#if o.overdue}<span class="overdue">Overdue</span>{/if}
 						<span class="status {o.status}">{o.statusText}</span>
+					</span>
+					<span class="l2">
+						<span class="dim">{o.dueText}</span>
 						{#if o.balanceText}<span class="bal">{o.balanceText}</span>{/if}
 					</span>
 				</a>
@@ -69,26 +69,35 @@
 	}
 	.list a {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.25rem 0.75rem;
+		flex-direction: column;
+		justify-content: center;
+		gap: 0.2rem;
 		min-height: 56px;
 		padding: 0.4rem 0;
 		border-bottom: 1px solid var(--border);
 		text-decoration: none;
 		color: var(--text);
 	}
-	.what {
+	.l1 {
 		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-	.tags {
-		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.4rem;
+		min-width: 0;
+	}
+	.l1 strong {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.l1 > :not(strong) {
+		flex: none;
+	}
+	.l2 {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.75rem;
 	}
 	.bal {
 		font-weight: 700;

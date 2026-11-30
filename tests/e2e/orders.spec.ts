@@ -194,6 +194,23 @@ test('the menu shows the current page and the open-orders count', async ({ page 
 	expect(countBox.x).toBeGreaterThanOrEqual(labelBox.x + labelBox.width - 0.5);
 });
 
+test('order rows keep pickup and amount on the second line', async ({ page }) => {
+	await signIn(page);
+	for (const width of [400, 1200]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto('/orders?show=all');
+		const rows = page.locator('ul.list li a');
+		const n = await rows.count();
+		expect(n).toBeGreaterThan(0);
+		for (let i = 0; i < n; i++) {
+			const row = rows.nth(i);
+			const pill = (await row.locator('.status').boundingBox())!;
+			const due = (await row.locator('.l2 .dim').boundingBox())!;
+			expect(due.y).toBeGreaterThan(pill.y + pill.height);
+		}
+	}
+});
+
 test('an order with no items saves with a warning', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/orders/new');
