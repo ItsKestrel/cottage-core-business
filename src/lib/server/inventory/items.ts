@@ -330,6 +330,12 @@ function toPackage(r: typeof packages.$inferSelect): Package {
 	};
 }
 
+/** A label addPackage made from the size ("250 ml"), as opposed to one the owner typed. */
+export function isAutoLabel(label: string): boolean {
+	const m = /^\d[\d,]*(?:\.\d+)? (.+)$/.exec(label);
+	return !!m && Object.values(UNITS).some((u) => u.label === m[1]);
+}
+
 /** Saves the size of a package that needed re-entering after a measure change, and clears the flag. */
 export function setPackageSize(
 	db: AppDb,
@@ -338,6 +344,8 @@ export function setPackageSize(
 ): void {
 	const pkg = db.select().from(packages).where(eq(packages.id, packageId)).get();
 	if (!pkg) throw new ValidationError({ id: 'Not found' });
+	if (!pkg.needsSize)
+		throw new ValidationError({ id: "This package's size doesn't need entering" });
 	const item = db.select().from(items).where(eq(items.id, pkg.itemId)).get()!;
 	if (!(typeof input.size === 'number' && Number.isFinite(input.size) && input.size > 0))
 		throw new ValidationError({ size: 'Size must be greater than 0' });
@@ -349,7 +357,14 @@ export function setPackageSize(
 		if (!(e instanceof UnitConversionError)) throw e;
 		throw new ValidationError({ unit: e.message });
 	}
-	db.update(packages).set({ sizeBase, needsSize: false }).where(eq(packages.id, packageId)).run();
+	// A label made from the old size would contradict the new one; typed labels stay.
+	const label = isAutoLabel(pkg.label)
+		? `${formatQty(input.size)} ${UNITS[input.unit].label}`
+		: pkg.label;
+	db.update(packages)
+		.set({ sizeBase, label, needsSize: false })
+		.where(eq(packages.id, packageId))
+		.run();
 }
 
 export function addPackage(

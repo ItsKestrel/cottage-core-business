@@ -10,6 +10,7 @@ import {
 	archivePackage,
 	getItem,
 	hasStockOrPackages,
+	isAutoLabel,
 	isDimensionLocked,
 	listCategories,
 	listPackages,
@@ -241,7 +242,8 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 		})),
 		packages: packageList.map((p) => ({
 			id: p.id,
-			label: p.label,
+			// An automatic label spells out the old size, which is stale until re-entered.
+			label: p.needsSize && isAutoLabel(p.label) ? 'Package' : p.label,
 			sizeText: p.needsSize ? null : qty(p.sizeBase),
 			needsSize: p.needsSize,
 			barcodes: (codes.get(p.id) ?? []).map((code) => ({ code, text: displayBarcode(code) }))

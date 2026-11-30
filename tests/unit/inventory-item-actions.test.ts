@@ -687,6 +687,26 @@ describe('change measure', () => {
 		});
 	});
 
+	it('rewrites an automatic label with the new size, and keeps a typed one', async () => {
+		await stock();
+		addPackage(db, vanilla, { size: 250, unit: 'ml' });
+		addPackage(db, vanilla, { size: 500, unit: 'ml', label: 'Big bottle' });
+		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
+		const before = (await page('', vanilla)).packages;
+		expect(before.map((p: any) => p.label).sort()).toEqual(['Big bottle', 'Package']);
+		for (const p of before) await act('packageSize', { packageId: p.id, size: '90' }, vanilla);
+		const after = (await page('', vanilla)).packages;
+		expect(after.map((p: any) => p.label).sort()).toEqual(['90 g', 'Big bottle']);
+	});
+
+	it('only sets the size of a package that needs one', async () => {
+		addPackage(db, vanilla, { size: 250, unit: 'ml' });
+		const pkg = (await page('', vanilla)).packages[0];
+		const r = await act('packageSize', { packageId: pkg.id, size: '999' }, vanilla);
+		expect(r.status).toBe(400);
+		expect((await page('', vanilla)).packages[0].sizeText).toBe('250 ml');
+	});
+
 	it('goes through the sheet only once there is stock or packages', async () => {
 		expect((await page('', vanilla)).measureSheet).toBe(false);
 		await stock();
