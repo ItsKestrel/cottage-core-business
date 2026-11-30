@@ -1272,3 +1272,17 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 		'Cello bag'
 	);
 });
+
+test('a container with a very long name still fits its header at phone width', async ({ page }) => {
+	await page.setViewportSize({ width: 400, height: 800 });
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/recipes/new');
+	await page.getByRole('button', { name: 'Add container' }).click();
+	await page.getByLabel('Container 1 name').fill('Q'.repeat(60));
+
+	const header = page.locator('.rc-ctrs');
+	const fits = await header.evaluate((el) => el.scrollWidth <= el.clientWidth);
+	expect(fits).toBe(true);
+	await expect(page.getByRole('button', { name: 'Remove container 1' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Add container' })).toBeVisible();
+});

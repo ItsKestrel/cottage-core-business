@@ -1641,7 +1641,7 @@
 		}
 		.ctr-name {
 			width: auto;
-			min-width: 4ch;
+			min-width: 0;
 		}
 	}
 	.head-error {
@@ -1659,9 +1659,19 @@
 		max-width: 100%;
 		min-width: 0;
 	}
+	/* A long name wraps or shrinks inside the chip; its remove control stays on the row. */
+	.chip .ctr-name {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.chip .chip-rm {
+		flex-shrink: 0;
+	}
+	/* The same look and contrast as the stage bar's add button. */
 	.ctr-add {
 		min-height: 28px;
-		padding: 0 0.2em;
+		padding: 2px 4px;
 		background: transparent;
 		color: var(--text-dim);
 		font: inherit;
