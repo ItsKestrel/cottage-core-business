@@ -133,6 +133,7 @@
 	);
 
 	function addProduct(p: (typeof data.products)[number]) {
+		clearRemoved();
 		const at = lines.findIndex((l) => l.kind === 'product' && l.productId === p.id);
 		if (at >= 0) {
 			const l = lines[at];
@@ -159,9 +160,33 @@
 		lineKey = null;
 	}
 
+	// ---- a swiped-away line, with Undo for 5 s or until the next cart change ----
+	let lastRemoved = $state<{ line: Line; index: number } | null>(null);
+	let removedTimer: ReturnType<typeof setTimeout> | undefined;
+	function clearRemoved() {
+		clearTimeout(removedTimer);
+		lastRemoved = null;
+	}
+	function swipeRemove(key: string) {
+		const index = lines.findIndex((l) => l.key === key);
+		if (index < 0) return;
+		clearTimeout(removedTimer);
+		lastRemoved = { line: lines[index], index };
+		lines.splice(index, 1);
+		removedTimer = setTimeout(() => (lastRemoved = null), 5000);
+	}
+	function undoRemove() {
+		if (!lastRemoved) return;
+		const { line, index } = lastRemoved;
+		clearRemoved();
+		lines.splice(Math.min(index, lines.length), 0, line);
+	}
+	$effect(() => () => clearTimeout(removedTimer));
+
 	// ---- discounts: one sheet for the sale, one for the open line ----
 	let discountFor = $state<'sale' | 'line' | null>(null);
 	function applyDiscount(d: DiscountValue | null) {
+		clearRemoved();
 		if (discountFor === 'sale') saleDiscount = d;
 		else if (openLine) openLine.discount = d;
 		discountFor = null;
@@ -178,6 +203,7 @@
 
 	function pay(p: PayButton) {
 		if (saving || lines.length === 0) return;
+		clearRemoved();
 		if (p.isCash) cashFor = p;
 		else void send(p, null);
 	}
@@ -241,6 +267,7 @@
 
 	async function give() {
 		if (saving || lines.length === 0) return;
+		clearRemoved();
 		const products = lines.filter((l) => l.kind === 'product');
 		if (products.length < lines.length)
 			show({ text: 'Other amounts are not given away - they were left out', tone: 'warning' });
@@ -396,7 +423,13 @@
 			onpay={pay}
 			ongive={give}
 			ondiscount={() => (discountFor = 'sale')}
-			online={(key) => (lineKey = key)}
+			online={(key) => {
+				clearRemoved();
+				lineKey = key;
+			}}
+			onremove={swipeRemove}
+			removedText={lastRemoved ? `Removed ${summaryOf([lastRemoved.line])}` : null}
+			onundo={undoRemove}
 		/>
 	</div>
 </div>
@@ -464,6 +497,7 @@
 		taxOn={tax.mode !== 'off'}
 		onclose={() => (otherOpen = false)}
 		onadd={(o) => {
+			clearRemoved();
 			lines.push({ key: `l${++lineSeq}`, kind: 'other', discount: null, ...o });
 			otherOpen = false;
 		}}

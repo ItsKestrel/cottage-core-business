@@ -10,6 +10,8 @@
 </script>
 
 <script lang="ts">
+	import { swipeOutcome } from './swipe';
+
 	let {
 		rows,
 		itemCount,
@@ -22,7 +24,10 @@
 		onpay,
 		ongive,
 		ondiscount,
-		online
+		online,
+		onremove,
+		removedText,
+		onundo
 	}: {
 		rows: CartRow[];
 		itemCount: number;
@@ -39,11 +44,66 @@
 		ongive: () => void;
 		ondiscount: () => void;
 		online: (key: string) => void;
+		/** A line swiped away. */
+		onremove: (key: string) => void;
+		/** `Removed 1 Brownie` while its Undo lasts, or null. */
+		removedText: string | null;
+		onundo: () => void;
 	} = $props();
 
 	/** Phones only: the bottom bar shows the lines and every payment type when open. */
 	let open = $state(false);
 	const empty = $derived(rows.length === 0);
+
+	// ---- swiping a line left removes it; the line sheet's Remove stays the accessible path ----
+	type Swipe = { key: string; pointer: number; x0: number; y0: number; dx: number; on: boolean };
+	let swipe = $state<Swipe | null>(null);
+	const dragging = $derived(swipe?.on ?? false);
+	/** A drag ends with a click on the same line: that click must not open the sheet. */
+	let skipClick = false;
+
+	function down(e: PointerEvent, key: string) {
+		if (!e.isPrimary || e.button !== 0) return;
+		swipe = { key, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, on: false };
+	}
+	function move(e: PointerEvent) {
+		if (!swipe || e.pointerId !== swipe.pointer) return;
+		const dx = e.clientX - swipe.x0;
+		const dy = e.clientY - swipe.y0;
+		if (!swipe.on) {
+			const el = e.currentTarget as HTMLElement;
+			if (swipeOutcome(dx, dy, el.offsetWidth) === 'none') {
+				// A scroll or a right swipe: this gesture is not a swipe.
+				if (Math.abs(dy) >= 10 || dx >= 10) swipe = null;
+				return;
+			}
+			swipe.on = true;
+			el.setPointerCapture(e.pointerId);
+		}
+		swipe.dx = Math.min(0, dx);
+	}
+	function up(e: PointerEvent) {
+		if (!swipe || e.pointerId !== swipe.pointer) return;
+		const s = swipe;
+		swipe = null;
+		if (!s.on) return;
+		// The click follows in this same task; after it, taps work again.
+		skipClick = true;
+		setTimeout(() => (skipClick = false));
+		const el = e.currentTarget as HTMLElement;
+		if (swipeOutcome(e.clientX - s.x0, e.clientY - s.y0, el.offsetWidth) === 'remove')
+			onremove(s.key);
+	}
+	function cancel(e: PointerEvent) {
+		if (swipe && e.pointerId === swipe.pointer) swipe = null;
+	}
+	function tap(key: string) {
+		if (skipClick) {
+			skipClick = false;
+			return;
+		}
+		online(key);
+	}
 </script>
 
 <section class="cart" class:open aria-label={samples ? 'Samples' : 'This sale'}>
@@ -59,8 +119,20 @@
 		{:else}
 			<ul>
 				{#each rows as r (r.key)}
-					<li>
-						<button type="button" class="ln" onclick={() => online(r.key)}>
+					{@const sliding = swipe?.on && swipe.key === r.key}
+					<li class="swipe">
+						{#if sliding}<span class="under" aria-hidden="true">Remove</span>{/if}
+						<button
+							type="button"
+							class="ln"
+							class:sliding
+							style:transform={sliding ? `translateX(${swipe?.dx ?? 0}px)` : undefined}
+							onpointerdown={(e) => down(e, r.key)}
+							onpointermove={move}
+							onpointerup={up}
+							onpointercancel={cancel}
+							onclick={() => tap(r.key)}
+						>
 							<span>{r.text}</span>
 							{#if !samples}
 								<span class="amt">
@@ -83,9 +155,22 @@
 		{/if}
 	</div>
 	<div class="grow"></div>
+	<div class="undo-slot" role="status">
+		{#if removedText}
+			<div class="undo">
+				<span>{removedText}</span>
+				<button type="button" onclick={onundo}>Undo</button>
+			</div>
+		{/if}
+	</div>
 	{#if samples}
 		<div class="pay">
-			<button type="button" class="pb give" disabled={posting || empty} onclick={ongive}>
+			<button
+				type="button"
+				class="pb give"
+				disabled={posting || empty || dragging}
+				onclick={ongive}
+			>
 				Give away
 			</button>
 		</div>
@@ -101,7 +186,7 @@
 					class="pb"
 					class:alt={i >= 2}
 					class:extra={i >= 2}
-					disabled={posting || empty}
+					disabled={posting || empty || dragging}
 					onclick={() => onpay(p)}
 				>
 					{p.label}
@@ -147,6 +232,57 @@
 		color: var(--text);
 		font-weight: 400;
 		text-align: left;
+	}
+	/* The line is the face; a left drag slides it over the red Remove underneath. */
+	.swipe {
+		position: relative;
+		overflow: hidden;
+	}
+	.swipe .ln {
+		position: relative;
+		touch-action: pan-y;
+		background: var(--surface-alt);
+		transition: transform 0.2s ease-out;
+	}
+	.swipe .ln.sliding {
+		transition: none;
+	}
+	.under {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		padding-right: 0.75rem;
+		background: var(--danger);
+		color: var(--bg);
+		font-weight: 700;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.swipe .ln {
+			transition: none;
+		}
+	}
+	.undo {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin: 0.5rem 0 0.25rem;
+		padding: 0 0.25rem 0 0.75rem;
+		border-radius: 8px;
+		background: var(--text);
+		color: var(--bg);
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.undo button {
+		flex-shrink: 0;
+		min-height: 44px;
+		background: transparent;
+		color: inherit;
+		font-weight: 700;
+		text-transform: uppercase;
 	}
 	.amt s {
 		color: var(--text-dim);
