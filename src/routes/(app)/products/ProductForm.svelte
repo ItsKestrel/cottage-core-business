@@ -35,8 +35,7 @@
 		cancelHref = undefined,
 		stockAvgCents,
 		photoSrc,
-		currency = 'USD',
-		removePhotoAction = undefined
+		currency = 'USD'
 	}: {
 		start: Start;
 		colors: { id: string; label: string; hex: string }[];
@@ -50,8 +49,6 @@
 		stockAvgCents: number | null;
 		photoSrc: string | null;
 		currency?: string;
-		/** When set, a "Remove photo" button posts here (Edit only). */
-		removePhotoAction?: string;
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
@@ -132,12 +129,10 @@
 	method="post"
 	{action}
 	enctype="multipart/form-data"
-	use:enhance={async ({ formData, cancel, submitter }) => {
+	use:enhance={async ({ formData, cancel }) => {
 		photoError = null;
 		const file = formData.get('photo');
-		// Removing a photo posts no new one.
-		if (submitter?.hasAttribute('formaction')) formData.delete('photo');
-		else if (file instanceof File && file.size > 0) {
+		if (file instanceof File && file.size > 0) {
 			const photo = await downscaleImage(file);
 			if (photo.size > MAX_PHOTO_BYTES) {
 				photoError = 'Photo must be 10 MB or less';
@@ -204,11 +199,6 @@
 				</label>
 				{#if fileName}<small class="dim">{fileName}</small>{/if}
 				{#if photoError}<p role="alert">{photoError}</p>{/if}
-				{#if removePhotoAction && photoSrc}
-					<button type="submit" class="alt" formaction={removePhotoAction} formnovalidate>
-						Remove photo
-					</button>
-				{/if}
 			</section>
 		</div>
 
@@ -423,11 +413,6 @@
 	}
 	.filebtn input {
 		min-height: 44px;
-	}
-	.alt {
-		background: var(--accent-soft);
-		color: var(--text);
-		margin-top: 0.5rem;
 	}
 	.more {
 		margin: 1rem 0;

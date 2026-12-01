@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
@@ -119,5 +122,39 @@ describe('edit product page', () => {
 			post(actions.save, { name: 'Cookie', price: '3.00', lines: JSON.stringify(lines) }, p.id)
 		);
 		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
+	});
+});
+
+describe('edit product photo', () => {
+	const jpeg = () =>
+		new File([readFileSync('tests/e2e/fixtures/receipt.jpg')], 'p.jpg', { type: 'image/jpeg' });
+	const saveWith = (id: string, file: File) => {
+		const fd = new FormData();
+		fd.set('name', 'Cookie');
+		fd.set('price', '3.00');
+		fd.set('photo', file);
+		return (actions.save as unknown as Fn)({
+			request: new Request('http://localhost/x', { method: 'POST', body: fd }),
+			params: { id }
+		});
+	};
+	beforeEach(() => {
+		process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'edit-photo-'));
+	});
+
+	it('save with a valid photo saves it, and removePhoto clears it', async () => {
+		const p = make();
+		expect((await redirectOf(saveWith(p.id, jpeg()))).location).toBe(`/products/${p.id}`);
+		expect(getProduct(db, p.id)!.photo).not.toBeNull();
+		await post(actions.removePhoto, {}, p.id);
+		expect(getProduct(db, p.id)!.photo).toBeNull();
+	});
+
+	it('save with a refused photo still saves the product and flags it', async () => {
+		const p = make();
+		const bad = new File(['not a photo'], 'p.jpg', { type: 'image/jpeg' });
+		const r = await redirectOf(saveWith(p.id, bad));
+		expect(r).toEqual({ status: 303, location: `/products/${p.id}?photoError=1` });
+		expect(getProduct(db, p.id)!.photo).toBeNull();
 	});
 });

@@ -280,3 +280,17 @@ test('edit page keeps typed values when save fails', async ({ page }) => {
 	await expect(page.getByLabel('Sort order')).toHaveValue('7');
 	await expect(page.locator('details.more')).toHaveAttribute('open', '');
 });
+
+test('Enter on Edit saves and keeps the photo', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/products/${productId}/edit`);
+	await page.getByLabel('Add photo').setInputFiles('tests/e2e/fixtures/receipt.jpg');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page).toHaveURL(`/products/${productId}`);
+	await page.goto(`/products/${productId}/edit`);
+	await expect(page.getByRole('button', { name: 'Remove photo' })).toBeVisible();
+	await page.getByLabel('Price').press('Enter');
+	await expect(page).toHaveURL(`/products/${productId}`);
+	const res = await page.request.get(`/products/${productId}/photo`);
+	expect(res.status()).toBe(200);
+});

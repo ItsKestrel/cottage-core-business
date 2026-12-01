@@ -32,9 +32,13 @@
 	stockAvgCents={data.stockAvgCents}
 	photoSrc={data.product.hasPhoto ? `/products/${data.product.id}/photo` : null}
 	currency={data.currency}
-	removePhotoAction="?/removePhoto"
 />
 
+{#if data.product.hasPhoto}
+	<form method="post" action="?/removePhoto" use:enhance>
+		<button type="submit" class="alt">Remove photo</button>
+	</form>
+{/if}
 <hr />
 {#if data.product.archived}
 	<form method="post" action="?/restore" use:enhance>
