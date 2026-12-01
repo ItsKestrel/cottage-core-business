@@ -125,7 +125,12 @@ export type ExpenseRow = {
 	payeeName: string;
 	amountCents: number;
 	businessCents: number;
+	/** One name, or "N categories". */
 	categoryText: string;
+	/** Number of lines. */
+	itemCount: number;
+	/** With a category filter: the allocatedCents of the lines in that category; otherwise null. */
+	matchCents: number | null;
 	hasReceipt: boolean;
 	voided: boolean;
 };
@@ -839,50 +844,74 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 
 export function listExpenses(
 	db: AppDb,
-	opts: { month: string; includeVoided?: boolean }
+	opts: { from: string; to: string; q?: string; categoryId?: string; includeVoided?: boolean }
 ): ExpenseRow[] {
-	const inMonth = and(
-		gte(expenses.spentOn, `${opts.month}-01`),
-		lte(expenses.spentOn, `${opts.month}-31`)
-	);
+	const inRange = and(gte(expenses.spentOn, opts.from), lte(expenses.spentOn, opts.to));
 	const rows = db
 		.select({ e: expenses, payeeName: payees.name })
 		.from(expenses)
 		.innerJoin(payees, eq(payees.id, expenses.payeeId))
-		.where(opts.includeVoided ? inMonth : and(inMonth, isNull(expenses.voidedAt)))
+		.where(opts.includeVoided ? inRange : and(inRange, isNull(expenses.voidedAt)))
 		.orderBy(desc(expenses.spentOn), desc(expenses.createdAt))
 		.all();
 	if (rows.length === 0) return [];
-	const lineCats = db
-		.selectDistinct({
+	const lines = db
+		.select({
 			expenseId: expenseLines.expenseId,
 			categoryId: expenseLines.categoryId,
-			name: expenseCategories.name
+			categoryName: expenseCategories.name,
+			description: expenseLines.description,
+			allocatedCents: expenseLines.allocatedCents,
+			itemName: items.name,
+			productName: products.name
 		})
 		.from(expenseLines)
 		.innerJoin(expenseCategories, eq(expenseCategories.id, expenseLines.categoryId))
+		.leftJoin(items, eq(items.id, expenseLines.itemId))
+		.leftJoin(products, eq(products.id, expenseLines.productId))
 		.where(
 			inArray(
 				expenseLines.expenseId,
 				rows.map((r) => r.e.id)
 			)
 		)
+		.orderBy(asc(expenseLines.position))
 		.all();
-	const names = new Map<string, string[]>();
-	for (const l of lineCats) names.set(l.expenseId, [...(names.get(l.expenseId) ?? []), l.name]);
-	return rows.map(({ e, payeeName }) => {
-		const cats = names.get(e.id) ?? [];
-		return {
+	const byExpense = new Map<string, typeof lines>();
+	for (const l of lines) byExpense.set(l.expenseId, [...(byExpense.get(l.expenseId) ?? []), l]);
+	const needle = opts.q?.trim().toLowerCase() ?? '';
+	const out: ExpenseRow[] = [];
+	for (const { e, payeeName } of rows) {
+		const ls = byExpense.get(e.id) ?? [];
+		if (needle) {
+			const hay = [
+				payeeName,
+				e.note,
+				...ls.flatMap((l) => [l.itemName, l.productName, l.description])
+			];
+			if (!hay.some((t) => t && t.toLowerCase().includes(needle))) continue;
+		}
+		let matchCents: number | null = null;
+		if (opts.categoryId) {
+			const hit = ls.filter((l) => l.categoryId === opts.categoryId);
+			if (hit.length === 0) continue;
+			matchCents = hit.reduce((n, l) => n + l.allocatedCents, 0);
+		}
+		const cats = [...new Set(ls.map((l) => l.categoryName))];
+		out.push({
 			id: e.id,
 			spentOn: e.spentOn,
 			payeeName,
 			amountCents: e.amountCents,
 			businessCents: e.businessCents,
 			categoryText: cats.length === 1 ? cats[0] : `${cats.length} categories`,
+			itemCount: ls.length,
+			matchCents,
 			hasReceipt: e.receiptFile !== null,
 			voided: e.voidedAt !== null
-		};
-	});
+		});
+	}
+	return out;
 }
 
 /** Business totals for non-voided expenses dated from..to (inclusive). */

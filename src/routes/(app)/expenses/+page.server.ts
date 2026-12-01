@@ -44,7 +44,7 @@ export const load: PageServerLoad = ({ url }) => {
 			name: c.name,
 			text: money(c.cents)
 		})),
-		rows: listExpenses(db, { month }).map((r) => ({
+		rows: listExpenses(db, { from: `${month}-01`, to: `${month}-31` }).map((r) => ({
 			id: r.id,
 			date: ymdText(r.spentOn),
 			payeeName: r.payeeName,

@@ -581,7 +581,7 @@ describe('reading', () => {
 		record({ spentOn: '2026-10-30', categoryId: cat('Other') });
 		voidExpense(db, c.id, 'oops', NOW);
 
-		const rows = listExpenses(db, { month: '2026-11' });
+		const rows = listExpenses(db, { from: '2026-11-01', to: '2026-11-30' });
 		expect(rows.map((r) => r.id)).toEqual([b.id, a.id]);
 		expect(rows[0]).toMatchObject({
 			spentOn: '2026-11-05',
@@ -593,9 +593,70 @@ describe('reading', () => {
 			voided: false
 		});
 		expect(rows[1]).toMatchObject({ categoryText: 'Other', hasReceipt: true });
-		const all = listExpenses(db, { month: '2026-11', includeVoided: true });
+		const all = listExpenses(db, { from: '2026-11-01', to: '2026-11-30', includeVoided: true });
 		expect(all.map((r) => r.id)).toEqual([c.id, b.id, a.id]);
 		expect(all[0].voided).toBe(true);
+	});
+
+	it('lists expenses between two dates', () => {
+		const a = record({ spentOn: '2026-10-30', categoryId: cat('Other') });
+		const b = record({ spentOn: '2026-11-05', categoryId: cat('Other') });
+		record({ spentOn: '2026-11-19', categoryId: cat('Other') });
+		const rows = listExpenses(db, { from: '2026-10-30', to: '2026-11-10' });
+		expect(rows.map((r) => r.id)).toEqual([b.id, a.id]);
+		expect(rows[0]).toMatchObject({ itemCount: 1, matchCents: null });
+	});
+
+	it('searches payee, item, product, description and note', () => {
+		const mugs = createProduct(db, {
+			name: 'Zebramug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
+		const byPayee = record({ payee: 'Quuxmart', categoryId: cat('Other') });
+		const byItem = record({ amountCents: 500, lines: [stock(flour, 1, 500)] });
+		const byProduct = record({
+			amountCents: 200,
+			lines: [{ kind: 'resale', productId: mugs.id, count: 1, priceEachCents: 200 }]
+		});
+		const byDesc = record({
+			amountCents: 300,
+			lines: [
+				{
+					kind: 'other',
+					description: 'Flamingo flyers',
+					categoryId: cat('Marketing'),
+					amountCents: 300
+				}
+			]
+		});
+		const byNote = record({ note: 'for the Gnomefest', categoryId: cat('Other') });
+		const range = { from: '2026-11-01', to: '2026-11-30' };
+		const ids = (q: string) => listExpenses(db, { ...range, q }).map((r) => r.id);
+		expect(ids('QUUX')).toEqual([byPayee.id]);
+		expect(ids('flour')).toEqual([byItem.id]);
+		expect(ids('zebra')).toEqual([byProduct.id]);
+		expect(ids('flamingo')).toEqual([byDesc.id]);
+		expect(ids('gnomefest')).toEqual([byNote.id]);
+		expect(ids('nothing here')).toEqual([]);
+	});
+
+	it('filters by category and gives the matching lines’ amount', () => {
+		const e = record({
+			amountCents: 3000,
+			lines: [
+				stock(flour, 1, 2000),
+				{ kind: 'other', description: 'Boxes', categoryId: cat('Packaging'), amountCents: 1000 }
+			]
+		});
+		record({ categoryId: cat('Marketing') });
+		const range = { from: '2026-11-01', to: '2026-11-30' };
+		const rows = listExpenses(db, { ...range, categoryId: cat('Ingredients') });
+		expect(rows.map((r) => r.id)).toEqual([e.id]);
+		expect(rows[0]).toMatchObject({ matchCents: 2000, businessCents: 3000, itemCount: 2 });
+		const total = expenseTotals(db, range).byCategory.find((c) => c.name === 'Ingredients')!.cents;
+		expect(rows.reduce((n, r) => n + (r.matchCents ?? 0), 0)).toBe(total);
 	});
 
 	it('links purchase rows to their expense', () => {
