@@ -2,6 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import type { SyncOp } from '../../src/lib/sync-ops';
 import { addStockByHand, expectStock } from './stock';
 
+/** Today's date as the browser's local YYYY-MM-DD, for Booth sales' day view. */
+function today(): string {
+	const d = new Date();
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 // Runs after selling2-flow.spec.ts (alphabetical, one worker): Owner has PIN 1234. A whole offline
 // selling session in one browser context, so the service worker, its caches and the device queue
 // carry from step to step. The "So" products are this spec's own, so other specs' stock is untouched.
@@ -44,10 +50,10 @@ async function product(page: Page, name: string, price: string, stock: number) {
 	await expectStock(page, stock, 0);
 }
 
-/** Today's sales cards on /sales that list this product. */
+/** Today's rows on Booth sales that list this product. */
 async function salesOf(page: Page, name: string) {
-	await page.goto('/sales');
-	return page.locator('a.card').filter({ hasText: name });
+	await page.goto(`/reports/sales/booth?p=day&d=${today()}`);
+	return page.locator('a.sale').filter({ hasText: name });
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -134,10 +140,10 @@ test('offline: sell, reload, undo, the offline page, then sync exactly once', as
 	await expect(page).toHaveURL(/\/$/);
 	const cookies = await salesOf(page, 'So cookie');
 	await expect(cookies).toHaveCount(1);
-	await expect(page.locator('a.card').filter({ hasText: 'So brownie' })).toHaveCount(0);
+	await expect(page.locator('a.sale').filter({ hasText: 'So brownie' })).toHaveCount(0);
 	await cookies.click();
-	await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}$/);
-	const saleId = page.url().split('/').pop()!;
+	await expect(page).toHaveURL(/\/reports\/sales\/booth\/[0-9a-f-]{36}(\?.*)?$/);
+	const saleId = new URL(page.url()).pathname.split('/').pop()!;
 	const sales = posted.filter((op) => op.kind === 'sale');
 	expect(sales.map((op) => op.id)).toEqual([saleId]);
 	await page.goto(`/products/${ids['So cookie']}?tab=stock`);
@@ -311,7 +317,10 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 		await page.getByLabel('PIN').fill('1234');
 		await page.getByRole('button', { name: 'Leave' }).click();
 		await expect(page).toHaveURL(/\/$/);
-		const card = (await salesOf(page, 'So cookie')).filter({ hasText: 'Pop-up' });
+		await page.goto(`/reports/sales/booth?p=day&d=${today()}`);
+		await page.getByLabel('Event').selectOption({ label: 'Pop-up' });
+		await expect(page).toHaveURL(/event=/);
+		const card = page.locator('a.sale').filter({ hasText: 'So cookie' });
 		await expect(card).toHaveCount(1);
 	} finally {
 		// Archive it, even if the test failed, so later specs are not tagged with it.

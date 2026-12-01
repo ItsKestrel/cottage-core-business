@@ -672,3 +672,58 @@ test('phone layout: the Sales report fits 360px with four-figure sales and 44px 
 		expect(small, `${url} controls under 44px`).toEqual([]);
 	}
 });
+
+test('phone layout: sales reports and the sale page fit 360px with 44px controls', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (label: string) => {
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${label} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[...document.querySelectorAll<HTMLElement>('main a, main button, main select, main input')]
+				.filter((el) => el.getClientRects().length > 0)
+				.filter((el) => !el.closest('svg') && !el.closest('.sr-only'))
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		);
+		expect(small, `${label} controls under 44px`).toEqual([]);
+	};
+
+	await page.goto('/reports/sales?p=year');
+	await expect(page.getByRole('heading', { level: 1, name: 'Sales' })).toBeVisible();
+	await check('/reports/sales');
+	await page.goto('/reports/sales/booth?p=year');
+	await expect(page.getByRole('heading', { level: 1, name: 'Booth sales' })).toBeVisible();
+	await check('/reports/sales/booth');
+
+	// The sale page, from the four-figure "Ph big" sale the Sales report test above made.
+	await page.locator('a.sale').filter({ hasText: 'Ph big' }).first().click();
+	await expect(page.getByRole('heading', { level: 1, name: /^Sale · / })).toBeVisible();
+	await expect(page.locator('main').getByRole('button', { name: 'Void' })).toBeVisible();
+	await check('the sale page');
+
+	// Its Void sheet fits too.
+	const sheet = page.getByRole('dialog', { name: 'Void this sale?' });
+	// The button works once the page has hydrated; tap until the sheet opens.
+	await expect(async () => {
+		await page.locator('main').getByRole('button', { name: 'Void' }).click();
+		await expect(sheet).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	const sheetFits = await page.evaluate(
+		() => document.documentElement.scrollWidth <= window.innerWidth
+	);
+	expect(sheetFits, 'the Void sheet scrolls horizontally').toBe(true);
+	for (const b of await sheet.getByRole('button').all()) {
+		expect((await b.boundingBox())!.height, await b.innerText()).toBeGreaterThanOrEqual(44);
+	}
+});

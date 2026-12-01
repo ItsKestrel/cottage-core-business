@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addStockByHand, expectStock } from './stock';
 
+/** Today's date as the browser's local YYYY-MM-DD, for Booth sales' day view. */
+function today(): string {
+	const d = new Date();
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 // Runs after selling.spec.ts and foundation.spec.ts (alphabetical, one worker): Owner has PIN 1234 and
 // the saved discount "Regulars 10%". The whole day at a market, end to end. The "Sf" products are this
 // spec's own, so other specs' stock and counts are untouched. Tax and the event are put back at the end.
@@ -163,8 +169,11 @@ test('Sales shows the market sale at 6.5% tax and the voided one; Home counts th
 	page
 }) => {
 	await signIn(page);
-	await page.goto('/sales');
-	const market = page.locator('a.card').filter({ hasText: 'Holiday Market' });
+	const boothToday = `/reports/sales/booth?p=day&d=${today()}`;
+	await page.goto(boothToday);
+	await page.getByLabel('Event').selectOption({ label: 'Holiday Market' });
+	await expect(page).toHaveURL(/event=/);
+	const market = page.locator('a.sale');
 	await expect(market).toHaveCount(2);
 	const live = market.filter({ hasNot: page.getByText('Voided') });
 	const voided = market.filter({ has: page.getByText('Voided') });
@@ -182,7 +191,9 @@ test('Sales shows the market sale at 6.5% tax and the voided one; Home counts th
 		money(tax)
 	);
 
-	await page.goto('/sales');
+	await page.goto(boothToday);
+	await page.getByLabel('Event').selectOption({ label: 'Holiday Market' });
+	await expect(page).toHaveURL(/event=/);
 	await voided.click();
 	await expect(page.getByText('Voided: Undone')).toBeVisible();
 

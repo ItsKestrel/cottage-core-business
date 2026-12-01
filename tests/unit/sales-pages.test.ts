@@ -13,7 +13,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import * as list from '../../src/routes/(app)/sales/+page.server';
-import * as detail from '../../src/routes/(app)/sales/[id]/+page.server';
+import * as old from '../../src/routes/(app)/sales/[id]/+page.server';
+import * as detail from '../../src/routes/(app)/reports/sales/booth/[id]/+page.server';
 
 type Fn = (e: unknown) => Promise<any> | any;
 let cookie: string;
@@ -46,56 +47,163 @@ function sell(qty: number, eventId: string | null = null) {
 	});
 }
 
-const load = (url = 'http://localhost/sales') =>
-	(list.load as unknown as Fn)({ url: new URL(url) });
-const loadOne = (id: string) => (detail.load as unknown as Fn)({ params: { id } });
+const loadOne = (id: string, url = `http://localhost/reports/sales/booth/${id}`) =>
+	(detail.load as unknown as Fn)({ params: { id }, url: new URL(url) });
+/** The status and target of the redirect a loader throws. */
+const redirectOf = (fn: () => unknown) => {
+	try {
+		fn();
+	} catch (e) {
+		return e as { status: number; location: string };
+	}
+	throw new Error('no redirect');
+};
 const act = (name: 'void' | 'event', id: string, fields: Record<string, string>) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 	return (detail.actions as Record<string, Fn>)[name]({
-		request: new Request(`http://localhost/sales/${id}`, { method: 'POST', body: fd }),
+		request: new Request(`http://localhost/reports/sales/booth/${id}`, {
+			method: 'POST',
+			body: fd
+		}),
 		params: { id }
 	});
 };
 
 describe('sales pages', () => {
-	it("lists today's sales with a day total", async () => {
-		sell(1);
-		sell(2);
-		const data = await load();
-		expect(data.rows).toHaveLength(2);
-		expect(data.rows[0]).toMatchObject({ payment: 'Card' });
-		expect(data.rows.map((r: { items: string }) => r.items).sort()).toEqual([
-			'1 x Cookie',
-			'2 x Cookie'
-		]);
-		expect(data.dayTotalText).toBe('$9.00');
-		expect(data.count).toBe(2);
-		// Tax off: one plain total, the same basis as Home.
-		expect(data.dayTax).toBeNull();
+	it('the old Sales list redirects to Booth sales, keeping a date', () => {
+		const go = (url: string) =>
+			redirectOf(() => (list.load as unknown as Fn)({ url: new URL(url) }));
+		expect(go('http://localhost/sales')).toMatchObject({
+			status: 308,
+			location: '/reports/sales/booth'
+		});
+		expect(go('http://localhost/sales?date=2026-11-28')).toMatchObject({
+			status: 308,
+			location: '/reports/sales/booth?p=day&d=2026-11-28'
+		});
+		expect(go('http://localhost/sales?date=nonsense')).toMatchObject({
+			location: '/reports/sales/booth'
+		});
 	});
 
-	it('with tax on, the day total says so and shows the tax and the before-tax total', async () => {
-		updateSettings(db, { taxMode: 'added', taxRateBps: 1000 });
-		const taxed = createProduct(db, {
-			name: 'Pie',
-			priceCents: 1000,
-			taxable: true,
-			forSale: true
+	it('the old sale page redirects to the new one', () => {
+		expect(redirectOf(() => (old.load as unknown as Fn)({ params: { id: 'abc' } }))).toMatchObject({
+			status: 308,
+			location: '/reports/sales/booth/abc'
 		});
-		recordSale(db, {
+	});
+
+	it('backHref passes the period through, or goes to the sale day', async () => {
+		const s = sell(1);
+		const day = new Date().toISOString().slice(0, 10);
+		expect((await loadOne(s.id)).backHref).toBe(`/reports/sales/booth?p=day&d=${day}`);
+		const base = `http://localhost/reports/sales/booth/${s.id}`;
+		expect((await loadOne(s.id, `${base}?p=month&d=2026-11-01`)).backHref).toBe(
+			'/reports/sales/booth?p=month&d=2026-11-01'
+		);
+		expect((await loadOne(s.id, `${base}?p=range&from=2026-11-01&to=2026-11-20`)).backHref).toBe(
+			'/reports/sales/booth?p=range&from=2026-11-01&to=2026-11-20'
+		);
+	});
+
+	describe('subtitle', () => {
+		afterEach(() => vi.useRealTimers());
+		const soldAt = Date.UTC(2026, 10, 28, 10, 42);
+		function sellAt(eventId: string | null) {
+			return recordSale(db, {
+				id: crypto.randomUUID(),
+				occurredAt: soldAt,
+				eventId,
+				paymentTypeId: card,
+				saleDiscount: null,
+				lines: [{ kind: 'product', productId: cookie, qty: 1, discount: null }],
+				userId: null
+			});
+		}
+		it('has the time, event and payment, and no year in the current year', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1, 12) });
+			const ev = createEvent(db, { name: 'Farmers Market', date: '2026-11-28' });
+			expect((await loadOne(sellAt(ev.id).id)).subtitle).toBe(
+				'Sat Nov 28, 10:42 AM · Farmers Market · Card'
+			);
+			expect((await loadOne(sellAt(null).id)).subtitle).toBe('Sat Nov 28, 10:42 AM · Card');
+		});
+		it('adds the year when it is not the current year', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 5, 12) });
+			expect((await loadOne(sellAt(null).id)).subtitle).toBe('Sat Nov 28, 2026, 10:42 AM · Card');
+		});
+	});
+
+	it('shows tiles for a taxed sale', async () => {
+		updateSettings(db, { taxMode: 'added', taxRateBps: 1000 });
+		const pie = createProduct(db, { name: 'Pie', priceCents: 1000, taxable: true, forSale: true });
+		addStockByHand(db, {
+			productId: pie.id,
+			qty: 5,
+			unitCostCents: 400,
+			frozen: false,
+			occurredAt: Date.now() - 60_000,
+			userId: null
+		});
+		const s = recordSale(db, {
 			id: crypto.randomUUID(),
 			occurredAt: Date.now(),
 			eventId: null,
 			paymentTypeId: card,
 			saleDiscount: null,
-			lines: [{ kind: 'product', productId: taxed.id, qty: 1, discount: null }],
+			lines: [{ kind: 'product', productId: pie.id, qty: 1, discount: null }],
 			userId: null
 		});
-		sell(1);
-		const data = await load();
-		expect(data.dayTotalText).toBe('$14.00');
-		expect(data.dayTax).toEqual({ taxText: '$1.00', beforeTaxText: '$13.00' });
+		const d = await loadOne(s.id);
+		expect(d.tiles).toEqual([
+			{ label: 'Total', value: '$11.00', sub: 'incl. $1.00 tax', pill: null },
+			{ label: 'Items', value: '1', sub: '1 product', pill: null },
+			{ label: 'Gross profit', value: '$6.00', sub: 'cost $4.00', pill: null }
+		]);
+		expect(d.lines[0]).toEqual({
+			id: expect.any(String),
+			description: 'Pie',
+			qty: 1,
+			priceText: '$10.00',
+			discountText: '—',
+			chargedText: '$10.00',
+			costText: '$4.00'
+		});
+		expect(d.taxText).toBe('$1.00');
+		expect(d.discountText).toBeNull();
+	});
+
+	it('shows the Cost incomplete pill and no profit when a cost is missing', async () => {
+		const free = createProduct(db, {
+			name: 'Free',
+			priceCents: 200,
+			taxable: false,
+			forSale: true
+		});
+		const s = recordSale(db, {
+			id: crypto.randomUUID(),
+			occurredAt: Date.now(),
+			eventId: null,
+			paymentTypeId: card,
+			saleDiscount: null,
+			lines: [{ kind: 'product', productId: free.id, qty: 2, discount: null }],
+			userId: null
+		});
+		const d = await loadOne(s.id);
+		expect(d.tiles[0]).toEqual({ label: 'Total', value: '$4.00', sub: null, pill: null });
+		expect(d.tiles[2]).toMatchObject({
+			label: 'Gross profit',
+			value: '—',
+			pill: 'Cost incomplete'
+		});
+	});
+
+	it('marks a voided sale', async () => {
+		const s = sell(1);
+		expect((await loadOne(s.id)).voided).toBe(false);
+		await act('void', s.id, { reason: 'Oops' });
+		expect(await loadOne(s.id)).toMatchObject({ voided: true, voidReason: 'Oops' });
 	});
 
 	it("changes a sale's event", async () => {
@@ -116,16 +224,13 @@ describe('sales pages', () => {
 		await act('void', s.id, { reason: 'Rang up twice' });
 		expect(getSale(db, s.id)).toMatchObject({ voidReason: 'Rang up twice' });
 		expect(getSale(db, s.id)!.voidedAt).not.toBeNull();
-		const data = await load();
-		expect(data.dayTotalText).toBe('$0.00');
-		expect(data.rows[0].voided).toBe(true);
 	});
 
 	it('shows costs on the detail page', async () => {
 		const s = sell(2);
 		const d = await loadOne(s.id);
 		expect(d.lines[0]).toMatchObject({
-			listText: '$3.00',
+			priceText: '$3.00',
 			chargedText: '$6.00',
 			costText: '$2.40'
 		});

@@ -39,9 +39,15 @@ test('a helper cannot open Make pages or their keepalive', async ({ page }) => {
 	expect(photo.status()).toBe(403);
 });
 
-test('a helper gets 403 on /sales and /events', async ({ page }) => {
+test('a helper gets 403 on /sales, /reports/sales and /events', async ({ page }) => {
 	await signIn(page, 'helper1', 'helper pass');
-	for (const path of ['/sales', '/events', '/sales/__data.json', '/events/__data.json']) {
+	for (const path of [
+		'/sales',
+		'/reports/sales',
+		'/events',
+		'/sales/__data.json',
+		'/events/__data.json'
+	]) {
 		const res = await page.request.get(path, { maxRedirects: 0 });
 		expect(res.status(), path).toBe(403);
 	}

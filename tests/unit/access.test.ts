@@ -71,6 +71,9 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	['/sessions', 'GET', true, helper, false, forbidden],
 	['/sales', 'GET', true, helper, false, forbidden],
 	['/sales/abc', 'POST', true, helper, false, forbidden],
+	['/reports/sales', 'GET', true, helper, false, forbidden],
+	['/reports/sales/booth', 'GET', true, helper, false, forbidden],
+	['/reports/sales/booth/abc', 'POST', true, helper, false, forbidden],
 	// helpers never see orders or the calendar
 	['/orders', 'GET', true, helper, false, forbidden],
 	['/orders/new', 'GET', true, helper, false, forbidden],

@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addStockByHand, expectStock } from './stock';
 
+/** Today's date as the browser's local YYYY-MM-DD, for Booth sales' day view. */
+function today(): string {
+	const d = new Date();
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 // Runs after foundation.spec.ts (alphabetical, one worker), which creates Owner with PIN 1234.
 // Earlier specs leave other products on the grid; these use their own "Sl" products.
 test.describe.configure({ mode: 'serial' });
@@ -208,9 +214,9 @@ test('a sale shows its toast at once and reaches Sales', async ({ page }) => {
 	await page.getByLabel('PIN').fill('1234');
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).not.toHaveURL(/\/sell/);
-	await page.goto('/sales');
+	await page.goto(`/reports/sales/booth?p=day&d=${today()}`);
 	await expect(
-		page.locator('a.card:not(.voided)').filter({ hasText: '3 x Sl brownie' }).first()
+		page.locator('a.sale:not(.void)').filter({ hasText: '3 Sl brownie' }).first()
 	).toContainText('$9.00');
 });
 
@@ -532,10 +538,10 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		await page.getByLabel('PIN').fill('1234');
 		await page.getByRole('button', { name: 'Leave' }).click();
 		await expect(page).not.toHaveURL(/\/sell/);
-		await page.goto('/sales');
-		await expect(
-			page.locator('a.card').filter({ hasText: 'Sl Evening fair' }).first()
-		).toContainText('Sl scone');
+		await page.goto(`/reports/sales/booth?p=day&d=${today()}`);
+		await page.getByLabel('Event').selectOption({ label: 'Sl Evening fair' });
+		await expect(page).toHaveURL(/event=/);
+		await expect(page.locator('a.sale').first()).toContainText('Sl scone');
 	} finally {
 		// Archive both, even if the test failed, so later specs are not tagged with them.
 		for (const url of urls) {
