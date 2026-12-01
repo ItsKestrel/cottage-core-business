@@ -109,15 +109,46 @@ test('amount paid is only a check when there are items', async ({ page }) => {
 	await addSupply(2, '4.00');
 	await addSupply(3, '6.00');
 	await expect(page.getByText('Items come to $10.00. The receipt says $8.00.')).toBeVisible();
+	await page.getByLabel('Amount paid').fill('10.00');
+	await expect(page.getByText('Matches the receipt')).toBeVisible();
+	await page.getByLabel('Amount paid').fill('8.00');
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 
 	await page.goto('/expenses/new');
 	await page.getByLabel('Paid to').fill('Check store');
+	// Nothing priced yet: no check line at all.
+	await expect(page.getByText('Matches the receipt')).toHaveCount(0);
+	await expect(page.getByText(/Items come to/)).toHaveCount(0);
 	await addSupply(2, '4.00');
 	await expect(page.getByText(/The receipt says/)).toHaveCount(0);
+	// A blank Amount paid is saved as the total, so it matches.
+	await expect(page.getByText('Matches the receipt')).toBeVisible();
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+});
+
+test('Enter in a line sheet is Done for the line, not Save for the expense', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Enter store');
+	const sheet = await pickInAddRow(page, 'Enter nuts', 'New item "Enter nuts"');
+	await sheet.getByLabel('Size', { exact: true }).fill('1');
+	await sheet.getByRole('combobox', { name: /^Unit/ }).selectOption('lb');
+	await sheet.getByLabel('How many').fill('1');
+	await sheet.getByLabel('Price each').fill('3.00');
+	await sheet.getByLabel('Price each').press('Enter');
+	await expect(lineSheet(page)).toHaveCount(0);
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(itemRows(page).first()).toContainText('Enter nuts');
+	await expect(page).toHaveURL(/\/expenses\/new$/);
+
+	// An other line too: Enter in its Description closes the sheet without saving.
+	await page.getByRole('button', { name: '+ Other line' }).click();
+	await lineSheet(page).getByLabel('Description').fill('Enter tape');
+	await lineSheet(page).getByLabel('Description').press('Enter');
+	await expect(lineSheet(page)).toHaveCount(0);
+	await expect(itemRows(page)).toHaveCount(2);
+	await expect(page).toHaveURL(/\/expenses\/new$/);
 });
 
 test('the receipt preview can be replaced and removed', async ({ page }) => {
@@ -389,10 +420,12 @@ test('expenses screen: period, trends, search and category filter', async ({ pag
 	await page.goto('/expenses');
 	await expect(page.getByRole('heading', { level: 1, name: 'Expenses' })).toBeVisible();
 
-	// Year holds every expense the earlier tests made, whatever day of the month it is.
-	await page.locator('summary', { hasText: 'More' }).click();
-	await page.getByRole('link', { name: 'Year', exact: true }).click();
-	await expect(page).toHaveURL(/p=year/);
+	// A range across the last ten days holds every expense the earlier tests made, whatever day
+	// of the month or year it is (a Year would miss costcoDate on Jan 1-3).
+	const day = (back: number) =>
+		new Date(Date.now() - back * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+	await page.goto(`/expenses?p=range&from=${day(10)}&to=${day(-1)}`);
+	await expect(page).toHaveURL(/p=range/);
 	const tile = page.locator('.tile');
 	await expect(tile).toContainText('Expenses');
 	await expect(tile).toContainText(/\$\d/);

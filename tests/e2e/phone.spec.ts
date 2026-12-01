@@ -133,13 +133,13 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	// An expense page, with its receipt below the lines, at 360px.
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/expenses/new');
-	await page.getByLabel('Amount').fill('7.00');
+	await page.getByLabel('Amount').fill('1234.56');
 	await page.getByLabel('Paid to').fill('A long named phone supply store');
 	await page.getByLabel('Paid to').blur();
 	await addOther(page, {
 		description: 'A rather long description for a phone',
 		category: 'Supplies',
-		amount: '7.00'
+		amount: '1234.56'
 	});
 	await page
 		.getByLabel(/^Receipt photo/)
@@ -148,6 +148,14 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
 	await check('the expense page');
+	// A four-figure Total stays on one line in its tile.
+	const total = page.locator('.tile:has(.l:text-is("Total")) .v');
+	await expect(total).toHaveText('$1,234.56');
+	expect(
+		await total.evaluate(
+			(el) => el.getBoundingClientRect().height < 1.8 * parseFloat(getComputedStyle(el).fontSize)
+		)
+	).toBe(true);
 	await page.getByRole('button', { name: 'Void', exact: true }).click();
 	await expect(page.getByRole('dialog', { name: 'Void this expense?' })).toBeVisible();
 	await check('the expense page void sheet');

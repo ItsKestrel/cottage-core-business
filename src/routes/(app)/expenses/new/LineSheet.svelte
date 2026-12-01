@@ -56,9 +56,19 @@
 	const allUnits = (Object.keys(UNITS) as UnitId[]).map((u) => ({ id: u, label: UNITS[u].label }));
 	const unitsFor = (itemId: string) =>
 		itemId === NEW ? allUnits : (items.find((i) => i.id === itemId)?.units ?? allUnits);
+
+	// The sheet sits inside the Add expense form, so Enter in a field would save the whole
+	// expense. It means Done for this line instead.
+	function enterIsDone(e: KeyboardEvent) {
+		if (e.key !== 'Enter' || e.isComposing) return;
+		if (!(e.target instanceof HTMLInputElement)) return;
+		e.preventDefault();
+		ondone();
+	}
 </script>
 
-<div class="fields">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="fields" onkeydown={enterIsDone}>
 	{#if line.kind === 'stock'}
 		{#if line.barcodes.length && line.itemId === ''}
 			<p class="hint">

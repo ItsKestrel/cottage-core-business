@@ -61,6 +61,8 @@ export const load: PageServerLoad = async ({ url }) => {
 	let changeText: string | null = null;
 	if (cmp && period.kind !== 'range') {
 		const before = expenseTotals(db, cmp.previous).businessCents;
+		// The same stretch of the period so far as of the previous one, as the reports compare.
+		const sofar = expenseTotals(db, cmp.current).businessCents;
 		const vs =
 			period.kind === 'month'
 				? fmt(shiftPeriod(period, -1).from, { month: 'short' })
@@ -68,7 +70,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		if (before === 0) {
 			changeText = `Nothing spent ${period.kind === 'month' ? 'in ' : ''}${vs}`;
 		} else {
-			const c = change(totals.businessCents, before);
+			const c = change(sofar, before);
 			const pct = Math.round((100 * Math.abs(c.cents)) / before);
 			changeText =
 				c.dir === 'same' ? `no change vs ${vs}` : `${c.dir === 'up' ? '▲' : '▼'} ${pct}% vs ${vs}`;

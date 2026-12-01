@@ -6,6 +6,7 @@ import { ValidationError } from '../../../../lib/server/errors';
 import { getEvent } from '../../../../lib/server/events/events';
 import { orderTitle } from '../../../../lib/server/orders/orders';
 import { dayText } from '../../../../lib/order-text';
+import { todayYmd } from '../../../../lib/dates';
 import { getExpense, voidExpense } from '../../../../lib/server/expenses/expenses';
 import { str } from '../../../../lib/server/inventory/form';
 import { getSettings } from '../../../../lib/server/settings';
@@ -48,11 +49,19 @@ function tagOf(
 	return null;
 }
 
+/** "Fri Nov 28" this year, "Fri Nov 28, 2025" otherwise. */
+function spentText(ymd: string, thisYear: string): string {
+	const day = dayText(ymd).replace(',', '');
+	return ymd.slice(0, 4) === thisYear ? day : `${day}, ${ymd.slice(0, 4)}`;
+}
+
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
 	const e = getExpense(db, params.id);
 	if (!e) error(404, 'Expense not found');
-	const currency = getSettings(db)?.currency ?? 'USD';
+	const settings = getSettings(db);
+	const currency = settings?.currency ?? 'USD';
+	const thisYear = todayYmd(settings?.timezone ?? 'UTC').slice(0, 4);
 	const money = (c: number) => formatMoney(c, currency, LOCALE);
 	return {
 		id: e.id,
@@ -63,8 +72,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 			sales: count(url, 'sales'),
 			orders: count(url, 'orders')
 		}),
-		// "Fri Nov 28 · Visa"
-		subtitle: [dayText(e.spentOn).replace(',', ''), e.paymentMethod].filter(Boolean).join(' · '),
+		// "Fri Nov 28 · Visa", with the year when it isn't this year: "Fri Nov 28, 2025 · Visa"
+		subtitle: [spentText(e.spentOn, thisYear), e.paymentMethod].filter(Boolean).join(' · '),
 		payeeName: e.payee.name,
 		note: e.note,
 		totalText: money(e.businessCents),

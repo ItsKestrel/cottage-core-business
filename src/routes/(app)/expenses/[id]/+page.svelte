@@ -195,7 +195,7 @@
 	}
 	.tiles {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
 		gap: 0.6rem;
 		margin: 0.75rem 0;
 	}

@@ -145,6 +145,21 @@ describe('expenses list', () => {
 		expect(r.categories[0].note).toBeUndefined();
 	});
 
+	it('compares the period so far with the same stretch of the last one, as the reports do', async () => {
+		add('2026-10-02', 1000, 'Equipment', 'Target');
+		add('2026-10-28', 5000, 'Equipment', 'Target'); // past the elapsed stretch
+		add('2026-11-03', 1100, 'Equipment', 'Target');
+		add('2026-11-25', 9000, 'Equipment', 'Target'); // after "today": in the total only
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-10T12:00:00Z') });
+		try {
+			const data = await list('?p=month&d=2026-11-01');
+			expect(data.totalText).toBe('$101.00');
+			expect(data.changeText).toBe('▲ 10% vs Oct');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('shows the previous amount when there was nothing before', async () => {
 		add('2026-11-02', 1000, 'Equipment', 'Target');
 		const data = await list('?p=month&d=2026-11-01');
@@ -302,6 +317,18 @@ describe('expense detail', () => {
 		const same = await detail(trip(1000));
 		expect(same).toMatchObject({ totalText: '$10.00', receiptTotalText: null });
 		expect(same.subtitle).toBe('Sat Nov 28 · Visa');
+	});
+
+	it('shows the year only when the expense is from another year', async () => {
+		const thisYear = new Date().getFullYear();
+		const old = await detail(add(`${thisYear - 1}-11-28`, 1000, 'Equipment', 'Target'));
+		expect(old.subtitle).toMatch(new RegExp(`^[A-Z][a-z]{2} Nov 28, ${thisYear - 1}$`));
+		const now = await detail(add(`${thisYear}-01-05`, 1000, 'Equipment', 'Target'));
+		expect(now.subtitle).toMatch(/^[A-Z][a-z]{2} Jan 5$/);
+		const withCard = await detail(trip(1000));
+		expect(withCard.subtitle).toMatch(
+			new RegExp(thisYear === 2026 ? '^Sat Nov 28 · Visa$' : ', 2026 · Visa$')
+		);
 	});
 
 	it('has no business or personal text', async () => {

@@ -30,7 +30,6 @@
 	const check = $derived(
 		summary.total === undefined ? null : receiptCheck(summary.total, amount, currency)
 	);
-	const typedAmount = $derived(amount.trim() !== '');
 </script>
 
 <section class="totals" aria-label="Totals">
@@ -52,7 +51,7 @@
 		{/if}
 	</dl>
 	{#if summary.error}<p role="alert">{summary.error}</p>{/if}
-	{#if check && typedAmount}
+	{#if check && summary.subtotal > 0}
 		{#if check.match}
 			<p class="check"><span class="pill ok">Matches the receipt</span></p>
 		{:else}

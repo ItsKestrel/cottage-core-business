@@ -80,6 +80,7 @@ export function priceWatch(db: AppDb, range: Range): PriceRise[] {
 		.select({
 			item: items,
 			payeeName: payees.name,
+			expenseId: expenses.id,
 			spentOn: expenses.spentOn,
 			lineCents: expenseLines.lineCents,
 			qtyBase: expenseLines.qtyBase
@@ -108,7 +109,9 @@ export function priceWatch(db: AppDb, range: Range): PriceRise[] {
 		if (list.length < 2) continue;
 		const latest = list[list.length - 1];
 		if (latest.spentOn < range.from) continue;
-		const before = list[list.length - 2];
+		// The previous purchase is from an earlier expense, never another line of the same receipt.
+		const before = list.findLast((r) => r.expenseId !== latest.expenseId);
+		if (!before) continue;
 		const unit = latest.item.displayUnit as UnitId;
 		const perUnit = (r: (typeof rows)[number]) =>
 			r.lineCents / r.qtyBase! / fromBase(1, unit, r.item);

@@ -151,6 +151,18 @@ describe('priceWatch', () => {
 		expect(r[0]).toMatchObject({ payeeName: 'Sams', centsPerUnit: 140, previousCentsPerUnit: 110 });
 	});
 
+	it('does not count a second line on the same receipt as a rise', () => {
+		record({
+			spentOn: '2026-11-10',
+			amountCents: 1500,
+			lines: [
+				{ kind: 'stock', itemId: flour.id, packageId: flour.lb25, count: 1, priceEachCents: 1000 },
+				{ kind: 'stock', itemId: flour.id, packageId: flour.lb5, count: 1, priceEachCents: 500 }
+			]
+		});
+		expect(priceWatch(db, range)).toEqual([]);
+	});
+
 	it('ignores voided expenses and price drops', () => {
 		buy('2026-10-01', flour.lb5, 500);
 		const spike = buy('2026-11-05', flour.lb5, 900);
