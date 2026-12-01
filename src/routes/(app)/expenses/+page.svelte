@@ -8,8 +8,7 @@
 
 	let { data }: PageProps = $props();
 
-	const TOP = 5;
-	let allRises = $state(false);
+	let showAll = $state(false);
 	const filtered = $derived(data.q !== '' || data.cat !== '');
 	const periodParams = $derived([...new URLSearchParams(periodQuery(data.period))]);
 	const countText = $derived(`${data.count} ${data.count === 1 ? 'expense' : 'expenses'}`);
@@ -65,14 +64,14 @@
 	<section class="card">
 		<h2>
 			<span>Price watch</span>
-			{#if data.rises.length > TOP}
-				<button type="button" class="more" onclick={() => (allRises = true)}>All items →</button>
+			{#if data.allRises.length > data.rises.length}
+				<button type="button" class="more" onclick={() => (showAll = true)}>All items →</button>
 			{/if}
 		</h2>
 		{#if data.rises.length === 0}
 			<p class="dim">No price rises this period</p>
 		{:else}
-			{@render riseRows(data.rises.slice(0, TOP))}
+			{@render riseRows(data.rises)}
 		{/if}
 	</section>
 
@@ -132,9 +131,9 @@
 	{/if}
 </div>
 
-<Sheet title="Price watch" open={allRises} onclose={() => (allRises = false)} autofocus={false}>
-	{@render riseRows(data.rises)}
-	<button type="button" onclick={() => (allRises = false)}>Close</button>
+<Sheet title="Price watch" open={showAll} onclose={() => (showAll = false)} autofocus={false}>
+	{@render riseRows(data.allRises)}
+	<button type="button" onclick={() => (showAll = false)}>Close</button>
 </Sheet>
 
 {#snippet riseRows(list: typeof data.rises)}

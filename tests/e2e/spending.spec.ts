@@ -261,6 +261,14 @@ test('expenses screen: period, trends, search and category filter', async ({ pag
 	await expect(tile).toContainText(/\$\d/);
 	await expect(tile).toContainText(/\d+ expenses?/);
 
+	// Price watch shows rises or says there are none; the shared DB decides which.
+	await expect(
+		page
+			.locator('section.card', { hasText: 'Price watch' })
+			.getByText(/No price rises this period|▲ \d+%/)
+			.first()
+	).toBeVisible();
+
 	const rows = page.locator('a.row');
 	await expect(rows.filter({ hasText: 'Farmers market' })).toHaveCount(1);
 	await expect(rows.filter({ hasText: 'Costco' }).first()).toBeVisible();

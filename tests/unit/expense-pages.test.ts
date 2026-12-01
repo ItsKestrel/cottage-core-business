@@ -148,7 +148,7 @@ describe('expenses list', () => {
 	it('shows the previous amount when there was nothing before', async () => {
 		add('2026-11-02', 1000, 'Equipment', 'Target');
 		const data = await list('?p=month&d=2026-11-01');
-		expect(data.changeText).toBe('▲ from $0.00 in Oct');
+		expect(data.changeText).toBe('Nothing spent in Oct');
 	});
 
 	it('groups rows by day and filters by search and category', async () => {
@@ -185,6 +185,79 @@ describe('expenses list', () => {
 		]);
 		const none = await list(`${base}&q=zzz`);
 		expect(none.days).toEqual([]);
+	});
+
+	it('shows the matching amount and "of" the total for a filtered multi-category expense', async () => {
+		recordExpense(
+			db,
+			{
+				spentOn: '2026-11-10',
+				amountCents: 1550,
+				categoryId: null,
+				payee: 'Mixed',
+				lines: [
+					{ kind: 'other', description: 'Pan', categoryId: cat('Equipment'), amountCents: 1000 },
+					{ kind: 'other', description: 'Flyer', categoryId: cat('Marketing'), amountCents: 550 }
+				],
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		);
+		const base = '?p=month&d=2026-11-01';
+		const plain = (await list(base)).days[0].rows[0];
+		expect(plain).toMatchObject({
+			categoryText: '2 categories',
+			amountText: '$15.50',
+			ofText: null
+		});
+		const row = (await list(`${base}&cat=${cat('Marketing')}`)).days[0].rows[0];
+		expect(row).toMatchObject({ amountText: '$5.50', ofText: 'of $15.50' });
+	});
+
+	it('lists price rises biggest first, with the top 5 on the card and all in the sheet', async () => {
+		const rise = (n: number) => {
+			const item = createItem(db, {
+				name: `Item ${n}`,
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'lb'
+			}).id;
+			const pkg = addPackage(db, item, { size: 5, unit: 'lb' }).id;
+			const buy = (spentOn: string, priceEachCents: number) =>
+				recordExpense(
+					db,
+					{
+						spentOn,
+						amountCents: null,
+						categoryId: null,
+						payee: 'Costco',
+						lines: [{ kind: 'stock', itemId: item, packageId: pkg, count: 1, priceEachCents }],
+						userId: null
+					},
+					{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+				);
+			buy('2026-10-05', 500); // $1.00 per lb
+			buy('2026-11-05', 500 + n * 50); // 10% more per step
+		};
+		for (const n of [1, 2, 3, 4, 5, 6]) rise(n);
+		const data = await list('?p=month&d=2026-11-01');
+		expect(data.allRises).toHaveLength(6);
+		expect(data.rises).toHaveLength(5);
+		expect(data.rises[0]).toMatchObject({
+			itemName: 'Item 6',
+			payeeName: 'Costco',
+			nowText: '$1.60/lb',
+			wasText: 'was $1.00',
+			pctText: '▲ 60%'
+		});
+		expect(data.rises.map((r: any) => r.itemName)).toEqual([
+			'Item 6',
+			'Item 5',
+			'Item 4',
+			'Item 3',
+			'Item 2'
+		]);
+		expect(data.allRises[5].itemName).toBe('Item 1');
 	});
 });
 

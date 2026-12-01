@@ -18,6 +18,7 @@ import type { PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
+const TOP_RISES = 5;
 const OLD_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const VS: Record<Exclude<Period['kind'], 'range'>, string> = {
 	day: 'the day before',
@@ -65,7 +66,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				? fmt(shiftPeriod(period, -1).from, { month: 'short' })
 				: VS[period.kind];
 		if (before === 0) {
-			changeText = `${totals.businessCents > 0 ? '▲ ' : ''}from ${money(0)} ${period.kind === 'month' ? 'in ' : ''}${vs}`;
+			changeText = `Nothing spent ${period.kind === 'month' ? 'in ' : ''}${vs}`;
 		} else {
 			const c = change(totals.businessCents, before);
 			const pct = Math.round((100 * Math.abs(c.cents)) / before);
@@ -107,12 +108,13 @@ export const load: PageServerLoad = async ({ url }) => {
 							}
 		}));
 
-	const rises = priceWatch(db, period).map((r) => ({
+	const allRises = priceWatch(db, period).map((r) => ({
 		...r,
 		nowText: `${money(r.centsPerUnit)}/${r.unit}`,
 		wasText: `was ${money(r.previousCentsPerUnit)}`,
 		pctText: `▲ ${r.pct}%`
 	}));
+	const rises = allRises.slice(0, TOP_RISES);
 
 	// The list: search and category change only this.
 	const text = (url.searchParams.get('q') ?? '').trim();
@@ -169,6 +171,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		months,
 		categories,
 		rises,
+		allRises,
 		days,
 		categoryOptions: listExpenseCategories(db, { includeArchived: true }).map((c) => ({
 			id: c.id,
