@@ -560,6 +560,7 @@
 		onother={() => add('other')}
 		onresale={() => add('resale')}
 		onscan={openCamera}
+		onbarcode={(code) => onscan(code).message}
 	/>
 
 	<Sheet

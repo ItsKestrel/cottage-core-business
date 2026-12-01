@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { itemRows, itemsSection, lineSheet, sheetDone } from './expense-lines';
+import { addRow, itemRows, itemsSection, lineSheet, sheetDone } from './expense-lines';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -332,4 +332,48 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 	await page.getByRole('link', { name: 'Orange blossom water' }).click();
 	await expect(page.getByText('Size needed')).toHaveCount(0);
 	await expect(page.getByText('500 g').first()).toBeVisible();
+});
+
+test('a barcode typed into the add row lands on its row, like a scan', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Scan Mart');
+	const add = addRow(page);
+
+	// A wedge scanner types the digits, then Enter. A barcode is never offered as a new item.
+	await add.fill('036000291452');
+	await expect(page.getByRole('option', { name: /^New item/ })).toHaveCount(0);
+	await add.press('Enter');
+	await expect(add).toHaveValue('');
+	await expect(itemsSection(page)).toContainText('Added Flour, all-purpose, 5 lb');
+	await expect(lineSheet(page)).toHaveCount(0);
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(itemRows(page).first().getByRole('button')).toHaveText('Flour, all-purpose');
+	await expect(bought(page)).toHaveText('1 × 5 lb');
+
+	await add.fill('036000291452');
+	await add.press('Enter');
+	await expect(itemsSection(page)).toContainText('Flour, all-purpose - now 2');
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(bought(page)).toHaveText('2 × 5 lb');
+
+	// A misread code is refused and adds nothing.
+	await add.fill('036000291453');
+	await add.press('Enter');
+	await expect(itemsSection(page)).toContainText("That barcode didn't read right - try again");
+	await expect(itemRows(page)).toHaveCount(1);
+
+	// An unknown code gets a row, and its sheet asks which item, as a scan does.
+	await add.fill('5901234123457');
+	await add.press('Enter');
+	await expect(itemRows(page)).toHaveCount(2);
+	await expect(itemRows(page).nth(1)).toContainText('New item');
+	const sheet = lineSheet(page);
+	await expect(
+		sheet.getByText('New barcode 5901234123457 - which item, and what size package?')
+	).toBeVisible();
+	await expect(sheet.getByLabel('Item')).toBeFocused();
+	await sheetDone(page);
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await expect(page).toHaveURL(/\/$/);
 });

@@ -4,7 +4,8 @@
 </script>
 
 <script lang="ts">
-	import { addMatches } from './lines';
+	import { BAD_BARCODE } from '../../../../lib/barcodes';
+	import { addMatches, barcodeInQuery } from './lines';
 
 	type Props = {
 		items: { id: string; name: string }[];
@@ -13,19 +14,26 @@
 		onother: () => void;
 		onresale: () => void;
 		onscan: () => void;
+		/** A barcode typed or sent by a wedge scanner, then Enter; returns what to say. */
+		onbarcode: (code: string) => string;
 	};
 
-	let { items, products, onpick, onother, onresale, onscan }: Props = $props();
+	let { items, products, onpick, onother, onresale, onscan, onbarcode }: Props = $props();
 
 	let query = $state('');
 	let active = $state(0);
 	let input = $state<HTMLInputElement>();
+	/** What the last barcode sent from here did, or why it was refused. */
+	let message = $state('');
+	let refused = $state(false);
 	const listId = `add-row-${Math.random().toString(36).slice(2, 8)}`;
 
 	const options = $derived.by((): AddPick[] => {
 		const typed = query.trim();
 		if (!typed) return [];
 		const found: AddPick[] = addMatches(typed, items, products);
+		// A barcode goes to the scan on Enter, so it is never offered as a new item name.
+		if (barcodeInQuery(typed)) return found;
 		// Nothing matches: one "New item" choice. Matches that aren't this exact name still
 		// leave a way to add it as new, last.
 		const exact = items.some((i) => i.name.trim().toLowerCase() === typed.toLowerCase());
@@ -49,6 +57,14 @@
 		} else if (e.key === 'Enter') {
 			// Never submits the expense from here.
 			e.preventDefault();
+			const scanned = barcodeInQuery(query);
+			if (scanned) {
+				refused = scanned.code === null;
+				message = scanned.code === null ? BAD_BARCODE : onbarcode(scanned.code);
+				query = '';
+				active = 0;
+				return;
+			}
 			const o = options[active];
 			if (o) pick(o);
 		} else if (e.key === 'Escape' && query) {
@@ -69,7 +85,10 @@
 		<input
 			bind:this={input}
 			bind:value={query}
-			oninput={() => (active = 0)}
+			oninput={() => {
+				active = 0;
+				message = '';
+			}}
 			{onkeydown}
 			role="combobox"
 			aria-label="Add an item"
@@ -82,6 +101,7 @@
 			autocapitalize="off"
 			enterkeyhint="enter"
 		/>
+		{#if message}<p class="said" aria-live="polite" class:refused>{message}</p>{/if}
 		<ul id={listId} role="listbox" aria-label="Matching items" hidden={!options.length}>
 			{#each options as o, i (o.kind === 'new' ? 'new' : `${o.kind}:${o.id}`)}
 				<!-- Mouse and touch pick here; the keyboard picks through the input. -->
@@ -128,6 +148,12 @@
 		border: 1px solid var(--border);
 		border-radius: 6px;
 		background: var(--bg);
+	}
+	.said {
+		margin: 0.25rem 0 0;
+	}
+	.said.refused {
+		color: var(--danger);
 	}
 	ul[hidden] {
 		display: none;

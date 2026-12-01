@@ -1,6 +1,7 @@
 // Shared by the page and its server: the shape of one line in the hidden linesJson field.
 // Money and other typed numbers stay as the text the person typed; the server parses them.
 
+import { normalizeBarcode } from '../../../../lib/barcodes';
 import { formatMoney, parseMoney } from '../../../../lib/money';
 import { UNITS, type UnitId } from '../../../../lib/units';
 
@@ -260,4 +261,18 @@ export function addMatches(
 			.filter((p) => hit(p.name))
 			.map((p) => ({ kind: 'resale' as const, id: p.id, name: p.name }))
 	].slice(0, 8);
+}
+
+/** Digit counts of the product barcodes the app reads (UPC-E, EAN-8, UPC-A, EAN-13, GTIN-14). */
+const BARCODE_LENGTHS = new Set([6, 7, 8, 12, 13, 14]);
+
+/**
+ * A query typed (or sent by a wedge scanner) into the add row that is shaped like a product
+ * barcode: its canonical code, or `code: null` when the check digit is wrong. Null for anything
+ * else, which stays an item search.
+ */
+export function barcodeInQuery(query: string): { code: string | null } | null {
+	const digits = query.replace(/[\s-]/g, '');
+	if (!/^\d+$/.test(digits) || !BARCODE_LENGTHS.has(digits.length)) return null;
+	return { code: normalizeBarcode(digits) };
 }

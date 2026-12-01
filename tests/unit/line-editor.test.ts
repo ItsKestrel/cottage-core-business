@@ -8,7 +8,12 @@ import {
 	suggestionFor,
 	toDraft
 } from '../../src/routes/(app)/expenses/new/LineEditor.svelte';
-import { addMatches, perUnitText, rowSummary } from '../../src/routes/(app)/expenses/new/lines';
+import {
+	addMatches,
+	barcodeInQuery,
+	perUnitText,
+	rowSummary
+} from '../../src/routes/(app)/expenses/new/lines';
 
 describe('isBlankLine', () => {
 	it('is true only for an untouched stock line', () => {
@@ -241,5 +246,23 @@ describe('addMatches', () => {
 		expect(addMatches('  ', items, products)).toEqual([]);
 		const many = Array.from({ length: 12 }, (_, i) => ({ id: `i${i}`, name: `Sugar ${i}` }));
 		expect(addMatches('sugar', many, [{ id: 'p', name: 'Sugar cubes' }])).toHaveLength(8);
+	});
+});
+
+describe('barcodeInQuery', () => {
+	it('reads a run of digits shaped like a product barcode as its canonical code', () => {
+		expect(barcodeInQuery('036000291452')).toEqual({ code: '0036000291452' });
+		expect(barcodeInQuery(' 0036000291452 ')).toEqual({ code: '0036000291452' });
+		expect(barcodeInQuery('96385074')).toEqual({ code: '96385074' });
+	});
+	it('marks a barcode-shaped run with a bad check digit as unreadable', () => {
+		expect(barcodeInQuery('036000291453')).toEqual({ code: null });
+	});
+	it('leaves names and other numbers to the item search', () => {
+		expect(barcodeInQuery('Flour')).toBeNull();
+		expect(barcodeInQuery('7up')).toBeNull();
+		expect(barcodeInQuery('12')).toBeNull();
+		expect(barcodeInQuery('1234567890')).toBeNull();
+		expect(barcodeInQuery('')).toBeNull();
 	});
 });
