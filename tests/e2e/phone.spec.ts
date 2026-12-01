@@ -99,6 +99,9 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await page.goto('/expenses');
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	await check('/expenses');
+	await page.goto('/expenses?p=year&d=2026-01-01');
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	await check('/expenses?p=year');
 
 	await page.goto('/settings/categories');
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

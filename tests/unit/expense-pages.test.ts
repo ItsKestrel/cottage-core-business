@@ -93,33 +93,98 @@ afterEach(() => {
 });
 
 describe('expenses list', () => {
-	it('lists the month newest first with totals by category, leaving out voided', async () => {
-		add('2026-03-02', 1000, 'Equipment', 'Target');
-		add('2026-03-09', 550, 'Marketing', 'Printer');
-		const gone = add('2026-03-05', 9999, 'Marketing', 'Oops');
-		await act('void', gone, { reason: 'dup' });
-		const data = await list('?month=2026-03');
-		expect(data.month).toBe('2026-03');
-		expect(data.rows.map((r: any) => r.payeeName)).toEqual(['Printer', 'Target']);
-		expect(data.rows[0]).toMatchObject({
-			date: 'Mar 9, 2026',
-			businessText: '$5.50',
-			paidText: null
-		});
-		expect(data.businessText).toBe('$15.50');
-		expect(data.categories.map((c: any) => [c.name, c.text])).toEqual([
-			['Equipment', '$10.00'],
-			['Marketing', '$5.50']
-		]);
-		expect(data.prevMonth).toBe('2026-02');
-		expect(data.nextMonth).toBe('2026-04');
+	it('opens the current month by default', async () => {
+		const data = await list();
+		const m = thisMonth();
+		expect(data.period).toMatchObject({ kind: 'month', from: `${m}-01` });
+		expect(data.count).toBe(0);
+		expect(data.months).toHaveLength(12);
+		expect(data.months[11]).toMatchObject({ month: m, current: true });
+		expect(data.days).toEqual([]);
 	});
 
-	it('falls back to the current month for a bad month and has no next month there', async () => {
+	it('redirects an old month link', async () => {
+		await expect(list('?month=2026-10')).rejects.toMatchObject({
+			status: 303,
+			location: '/expenses?p=month&d=2026-10-01'
+		});
+	});
+
+	it('ignores a bad month link', async () => {
 		const data = await list('?month=2026-13');
-		expect(data.month).toBe(thisMonth());
-		expect(data.nextMonth).toBeNull();
-		expect(data.rows).toEqual([]);
+		expect(data.period.kind).toBe('month');
+	});
+
+	it('totals and compares with the previous period', async () => {
+		add('2026-11-02', 1000, 'Equipment', 'Target');
+		add('2026-11-09', 550, 'Marketing', 'Printer');
+		add('2026-10-09', 1000, 'Marketing', 'Printer');
+		const gone = add('2026-11-05', 9999, 'Marketing', 'Oops');
+		await act('void', gone, { reason: 'dup' });
+		const data = await list('?p=month&d=2026-11-01');
+		expect(data.totalText).toBe('$15.50');
+		expect(data.count).toBe(2);
+		expect(data.changeText).toBe('▲ 55% vs Oct');
+		expect(data.prevHref).toBe('/expenses?p=month&d=2026-10-01');
+		expect(data.months[11]).toMatchObject({
+			month: '2026-11',
+			label: 'Nov 2026',
+			text: '$15.50',
+			current: true
+		});
+		expect(data.months[10]).toMatchObject({ month: '2026-10', text: '$10.00', current: false });
+		const cats = Object.fromEntries(data.categories.map((c: any) => [c.label, c]));
+		expect(cats.Marketing.note).toEqual({ text: '▼45%', trend: 'down' });
+		expect(cats.Equipment.note).toEqual({ text: 'new', trend: 'new' });
+		expect(cats.Equipment.href).toBe(`/expenses?p=month&d=2026-11-01&cat=${cat('Equipment')}`);
+		expect(data.reportHref).toBe('/reports?p=month&d=2026-11-01');
+		expect(data.rises).toEqual([]);
+		// Only a custom range has nothing to compare with.
+		const r = await list('?p=range&from=2026-11-01&to=2026-11-30');
+		expect(r.changeText).toBeNull();
+		expect(r.categories[0].note).toBeUndefined();
+	});
+
+	it('shows the previous amount when there was nothing before', async () => {
+		add('2026-11-02', 1000, 'Equipment', 'Target');
+		const data = await list('?p=month&d=2026-11-01');
+		expect(data.changeText).toBe('▲ from $0.00 in Oct');
+	});
+
+	it('groups rows by day and filters by search and category', async () => {
+		add('2026-11-28', 1000, 'Equipment', 'Target', true);
+		add('2026-11-28', 550, 'Marketing', 'Printer');
+		add('2026-11-25', 700, 'Marketing', 'Target');
+		const base = '?p=month&d=2026-11-01';
+		const all = await list(base);
+		expect(all.days.map((d: any) => [d.label, d.rows.length])).toEqual([
+			['Sat Nov 28', 2],
+			['Wed Nov 25', 1]
+		]);
+		const row = all.days[0].rows.find((r: any) => r.payeeName === 'Target');
+		expect(row).toMatchObject({
+			amountText: '$10.00',
+			ofText: null,
+			hasReceipt: true,
+			categoryText: 'Equipment',
+			itemCount: '1 item'
+		});
+		const found = await list(`${base}&q=target`);
+		expect(found.q).toBe('target');
+		expect(found.days.flatMap((d: any) => d.rows).map((r: any) => r.payeeName)).toEqual([
+			'Target',
+			'Target'
+		]);
+		// The tile and cards stay whole-period.
+		expect(found.totalText).toBe('$22.50');
+		const filtered = await list(`${base}&cat=${cat('Marketing')}`);
+		expect(filtered.cat).toBe(cat('Marketing'));
+		expect(filtered.days.flatMap((d: any) => d.rows.map((r: any) => r.payeeName))).toEqual([
+			'Printer',
+			'Target'
+		]);
+		const none = await list(`${base}&q=zzz`);
+		expect(none.days).toEqual([]);
 	});
 });
 

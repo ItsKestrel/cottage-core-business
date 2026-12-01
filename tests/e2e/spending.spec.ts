@@ -247,3 +247,44 @@ test('correcting an expense replaces it and keeps stock right', async ({ page })
 	await page.getByRole('link', { name: 'Pecans' }).click();
 	await expect(page.getByText('On hand:')).toContainText('2 lb');
 });
+
+test('expenses screen: period, trends, search and category filter', async ({ page }) => {
+	await page.goto('/expenses');
+	await expect(page.getByRole('heading', { level: 1, name: 'Expenses' })).toBeVisible();
+
+	// Year holds every expense the earlier tests made, whatever day of the month it is.
+	await page.locator('summary', { hasText: 'More' }).click();
+	await page.getByRole('link', { name: 'Year', exact: true }).click();
+	await expect(page).toHaveURL(/p=year/);
+	const tile = page.locator('.tile');
+	await expect(tile).toContainText('Expenses');
+	await expect(tile).toContainText(/\$\d/);
+	await expect(tile).toContainText(/\d+ expenses?/);
+
+	const rows = page.locator('a.row');
+	await expect(rows.filter({ hasText: 'Farmers market' })).toHaveCount(1);
+	await expect(rows.filter({ hasText: 'Costco' }).first()).toBeVisible();
+
+	// Tapping a category bar keeps only that category's rows.
+	await page
+		.getByRole('link', { name: /Booth & event fees/ })
+		.first()
+		.click();
+	await expect(page).toHaveURL(/cat=/);
+	await expect(rows.filter({ hasText: 'Farmers market' })).toHaveCount(1);
+	await expect(rows.filter({ hasText: 'Costco' })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Clear' }).click();
+	await expect(rows.filter({ hasText: 'Costco' }).first()).toBeVisible();
+
+	// Search by payee, then clear.
+	await page.getByLabel('Search').fill('farmers');
+	await page.getByLabel('Search').press('Enter');
+	await expect(page).toHaveURL(/q=farmers/);
+	await expect(rows.filter({ hasText: 'Farmers market' })).toHaveCount(1);
+	await expect(rows.filter({ hasText: 'Costco' })).toHaveCount(0);
+	await page.getByLabel('Search').fill('zzzz');
+	await page.getByLabel('Search').press('Enter');
+	await expect(page.getByText('No expenses match')).toBeVisible();
+	await page.getByRole('link', { name: 'Clear' }).click();
+	await expect(rows.filter({ hasText: 'Costco' }).first()).toBeVisible();
+});
