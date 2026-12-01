@@ -590,12 +590,20 @@ test('product page tabs, For sale switch and void from History', async ({ page }
 
 	const forSale = page.getByRole('switch', { name: 'For sale' });
 	await expect(forSale).toBeChecked();
+	const off = page.waitForResponse(
+		(r) => r.url().includes('forSale') && r.request().method() === 'POST'
+	);
 	await forSale.click();
 	await expect(forSale).not.toBeChecked();
+	await off;
 	await page.reload();
 	await expect(page.getByRole('switch', { name: 'For sale' })).not.toBeChecked();
+	const on = page.waitForResponse(
+		(r) => r.url().includes('forSale') && r.request().method() === 'POST'
+	);
 	await page.getByRole('switch', { name: 'For sale' }).click();
 	await expect(page.getByRole('switch', { name: 'For sale' })).toBeChecked();
+	await on;
 	await page.reload();
 	await expect(page.getByRole('switch', { name: 'For sale' })).toBeChecked();
 

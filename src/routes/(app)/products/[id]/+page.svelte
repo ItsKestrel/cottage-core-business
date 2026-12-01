@@ -197,8 +197,6 @@
 		</section>
 	</div>
 {:else if data.tab === 'history'}
-	{#if errs('voidMove').reason}<p role="alert">{errs('voidMove').reason}</p>{/if}
-	{#if errs('voidMove').movement}<p role="alert">{errs('voidMove').movement}</p>{/if}
 	{#if saved('voidMove')}<p role="status">Entry voided.</p>{/if}
 	{#if data.stock.history.length === 0}
 		<p class="dim">Nothing yet.</p>
@@ -225,6 +223,8 @@
 				Reason
 				<input name="reason" required autocomplete="off" />
 			</label>
+			{#if errs('voidMove').reason}<p role="alert">{errs('voidMove').reason}</p>{/if}
+			{#if errs('voidMove').movement}<p role="alert">{errs('voidMove').movement}</p>{/if}
 			<button type="submit" disabled={pending !== null}>Void entry</button>
 			<button type="button" class="alt" onclick={() => (voidId = null)}>Cancel</button>
 		</form>
