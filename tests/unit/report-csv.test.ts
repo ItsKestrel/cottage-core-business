@@ -15,6 +15,7 @@ import { createEvent } from '../../src/lib/server/events/events';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense, type ExpenseInput } from '../../src/lib/server/expenses/expenses';
 import { addPackage, createItem } from '../../src/lib/server/inventory/items';
+import { channelSummary } from '../../src/lib/server/reports/channels';
 import { CSV_KINDS, csvFor } from '../../src/lib/server/reports/csv';
 import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
 
@@ -49,6 +50,8 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const HEADERS: Record<(typeof CSV_KINDS)[number], string> = {
 	sales:
 		'date,time,sale_id,event,payment_type,product,qty,list_price,discount,charged,tax,cost,voided',
+	'all-sales':
+		'date,time,channel,reference,event_or_customer,payment_type,product,qty,list_price,discount,charged,tax,cost,voided',
 	'order-payments': 'date,order_number,customer,kind,amount,payment_type,tax_share,voided',
 	orders: 'pickup_date,order_number,customer,total,tax,cost,profit',
 	expenses: 'date,payee,category,description,item,amount,business_amount,tagged_to,voided',
@@ -73,7 +76,7 @@ const sell = (id: string, productId: string, eventId: string | null = null, at =
 		userId: null
 	});
 
-const order = (cents: number) =>
+const order = (cents: number, taxable = true) =>
 	createOrder(
 		db,
 		{
@@ -89,7 +92,7 @@ const order = (cents: number) =>
 					qty: 1,
 					priceCents: cents,
 					recipeId: null,
-					taxable: true,
+					taxable,
 					discount: null
 				}
 			],
@@ -148,6 +151,38 @@ describe('sales csv', () => {
 			'2026-11-24,14:30,s1,"Market, Sat",Card,Cookie,2,5.00,0.00,10.00,0.00,0.00,',
 			'2026-11-24,14:30,s2,,Card,Cookie,2,5.00,0.00,10.00,0.00,0.00,yes'
 		]);
+	});
+});
+
+describe('all-sales csv', () => {
+	it('adds up to the Sales report', () => {
+		const p = cookie();
+		const ev = createEvent(db, { name: 'Market, Sat', date: '2026-11-24', boothFeeCents: null });
+		sell('s1', p.id, ev.id);
+		sell('s2', p.id);
+		voidSale(db, 's2', 'Oops', NOON('2026-11-25'));
+		const o = order(10000, false);
+		pickUpOrder(db, o.id, null, NOON('2026-11-25'));
+		pay(o.id, 'refund', 500, '2026-11-26');
+		const rows = lines(csvFor(db, 'all-sales', week).body);
+		expect(rows[0]).toBe(HEADERS['all-sales']);
+		const cells = rows.slice(1).map((l) => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/));
+		expect(rows).toContain(
+			'2026-11-24,14:30,booth,s1,"Market, Sat",Card,Cookie,2,5.00,0.00,10.00,0.00,0.00,'
+		);
+		expect(rows).toContain(
+			'2026-11-24,14:30,booth,s2,,Card,Cookie,2,5.00,0.00,10.00,0.00,0.00,yes'
+		);
+		expect(rows).toContain(
+			`2026-11-25,12:00,order,${o.number},Jane Doe,,Cake,1,100.00,0.00,100.00,0.00,0.00,`
+		);
+		expect(rows).toContain(`2026-11-26,,order refund,${o.number},Jane Doe,,,,,,-5.00,,,`);
+		expect(cells.map((c) => c[0])).toEqual([...cells.map((c) => c[0])].sort());
+		const live = cells.filter((c) => c[13] !== 'yes');
+		const sum = (col: number) => live.reduce((n, c) => n + Number(c[col] || 0), 0);
+		const total = channelSummary(db, week).total;
+		expect(sum(10)).toBeCloseTo(total.salesCents / 100, 2);
+		expect(sum(12)).toBeCloseTo(total.cogsCents / 100, 2);
 	});
 });
 

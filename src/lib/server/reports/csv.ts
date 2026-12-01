@@ -7,6 +7,7 @@ import {
 	expenses,
 	items,
 	lots,
+	orderLines,
 	orders,
 	payees,
 	products,
@@ -24,6 +25,7 @@ import {
 	paymentsIn,
 	pickedUpOrdersIn,
 	rangeWindow,
+	refundsAfterPickup,
 	salesIn,
 	ymdOf
 } from './rows';
@@ -31,6 +33,7 @@ import { taxSummary } from './tax';
 
 export const CSV_KINDS = [
 	'sales',
+	'all-sales',
 	'order-payments',
 	'orders',
 	'expenses',
@@ -101,6 +104,82 @@ function salesRows(db: AppDb, r: Range, tz: string): Cell[][] {
 			csvMoney(l.costCents),
 			yes(s.voidedAt !== null)
 		])
+	);
+}
+
+/** Booth sales, picked-up orders and refunds after pickup in one list, before tax, sorted by date then time. */
+function allSalesRows(db: AppDb, r: Range, tz: string): Cell[][] {
+	const rows: Cell[][] = salesRows(db, r, tz).map(([date, time, id, event, payment, ...rest]) => [
+		date,
+		time,
+		'booth',
+		id,
+		event,
+		payment,
+		...rest
+	]);
+	const picked = pickedUpOrdersIn(db, r);
+	const linesOf = new Map<string, (typeof orderLines.$inferSelect)[]>();
+	for (const ids of chunks(picked.map((o) => o.id)))
+		for (const l of db
+			.select()
+			.from(orderLines)
+			.where(inArray(orderLines.orderId, ids))
+			.orderBy(asc(orderLines.position))
+			.all())
+			linesOf.set(l.orderId, [...(linesOf.get(l.orderId) ?? []), l]);
+	for (const o of picked)
+		for (const l of linesOf.get(o.id) ?? [])
+			rows.push([
+				ymdOf(o.pickedUpAt!, tz),
+				timeOf(o.pickedUpAt!, tz),
+				'order',
+				o.number,
+				o.customerName,
+				'',
+				l.description,
+				l.qty,
+				csvMoney(l.listPriceCents),
+				csvMoney(l.discountCents),
+				// Charged before tax in every mode: an included-tax line's charged amount holds its tax.
+				csvMoney(o.taxMode === 'included' ? l.chargedCents - l.taxCents : l.chargedCents),
+				csvMoney(l.taxCents),
+				csvMoney(l.costCents),
+				''
+			]);
+	const refunds = refundsAfterPickup(db, paymentsIn(db, r));
+	const refundOrders = new Map(
+		refunds.length
+			? db
+					.select()
+					.from(orders)
+					.where(inArray(orders.id, [...new Set(refunds.map((f) => f.orderId))]))
+					.all()
+					.map((o) => [o.id, o])
+			: []
+	);
+	for (const f of refunds) {
+		const o = refundOrders.get(f.orderId);
+		rows.push([
+			f.paidOn,
+			'',
+			'order refund',
+			o?.number ?? '',
+			o?.customerName ?? '',
+			'',
+			'',
+			'',
+			'',
+			'',
+			csvMoney(f.cents),
+			'',
+			'',
+			''
+		]);
+	}
+	// A stable sort keeps each sale's and order's lines in order; a blank time sorts first in its date.
+	return rows.sort(
+		(a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[1]).localeCompare(String(b[1]))
 	);
 }
 
@@ -280,6 +359,10 @@ const HEADERS: Record<CsvKind, string[]> = {
 		'date,time,sale_id,event,payment_type,product,qty,list_price,discount,charged,tax,cost,voided'.split(
 			','
 		),
+	'all-sales':
+		'date,time,channel,reference,event_or_customer,payment_type,product,qty,list_price,discount,charged,tax,cost,voided'.split(
+			','
+		),
 	'order-payments': 'date,order_number,customer,kind,amount,payment_type,tax_share,voided'.split(
 		','
 	),
@@ -297,6 +380,7 @@ export function csvFor(db: AppDb, kind: CsvKind, r: Range): { filename: string; 
 	const tz = getSettings(db)?.timezone ?? 'UTC';
 	const rows: Record<CsvKind, () => Cell[][]> = {
 		sales: () => salesRows(db, r, tz),
+		'all-sales': () => allSalesRows(db, r, tz),
 		'order-payments': () => orderPaymentRows(db, r),
 		orders: () => orderRows(db, r, tz),
 		expenses: () => expenseRows(db, r),

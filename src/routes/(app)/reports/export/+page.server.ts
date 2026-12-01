@@ -6,6 +6,7 @@ import type { PageServerLoad } from './$types';
 
 const KINDS = [
 	['sales', 'Sales'],
+	['all-sales', 'All sales (booth and orders)'],
 	['order-payments', 'Order payments'],
 	['orders', 'Orders picked up'],
 	['expenses', 'Expenses'],
