@@ -38,11 +38,11 @@
 				<a class="missing" href={data.costsMissingHref}>Some costs missing</a>
 			{/if}
 		</div>
-		<div class="tile">
+		<a class="tile link" href={data.salesHref}>
 			<div class="l">Sales</div>
 			<div class="v">{data.salesText}</div>
 			{#if data.channelText}<div class="s">{data.channelText}</div>{/if}
-		</div>
+		</a>
 		<div class="tile">
 			<div class="l">Cost of goods sold</div>
 			<div class="v">{data.cogsText}</div>
@@ -174,6 +174,14 @@
 		font-size: 1.4rem;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
+	}
+	a.tile.link {
+		display: block;
+		color: inherit;
+		text-decoration: none;
+	}
+	a.tile.link:focus-visible {
+		outline: 2px solid var(--accent);
 	}
 	.tile.hero {
 		background: var(--accent-soft);

@@ -133,3 +133,8 @@ it('costsMissing is true when a sale has no cost', async () => {
 	sellCookies(1);
 	expect((await run()).costsMissing).toBe(true);
 });
+
+it('links the Sales tile to the Sales report with the period', async () => {
+	const data = (await run('?p=week&d=2026-11-25')) as Data & { salesHref: string };
+	expect(data.salesHref).toBe('/reports/sales?p=week&d=2026-11-23');
+});

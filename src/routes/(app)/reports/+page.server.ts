@@ -122,6 +122,7 @@ export const load: PageServerLoad = ({ url }) => {
 		costsMissing:
 			summary.costsMissing.saleIds.length > 0 || summary.costsMissing.orderIds.length > 0,
 		costsMissingHref: `/reports/products?${q}`,
+		salesHref: `/reports/sales?${q}`,
 		bars: bars.map(({ key, label, href, costCents, profitCents, readout }) => ({
 			key,
 			label,

@@ -5,6 +5,10 @@ describe('currentReport', () => {
 	it('maps each report to itself', () => {
 		for (const r of REPORTS) expect(currentReport(r.path)).toBe(r.path);
 	});
+	it('picks the longest matching path', () => {
+		expect(currentReport('/reports/sales')).toBe('/reports/sales');
+		expect(currentReport('/reports/sales/booth/abc')).toBe('/reports/sales/booth');
+	});
 	it('maps expenses to Overview and export kinds to Export CSV', () => {
 		expect(currentReport('/reports/expenses')).toBe('/reports');
 		expect(currentReport('/reports/export/sales')).toBe('/reports/export');
