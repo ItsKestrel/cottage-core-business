@@ -10,7 +10,6 @@ import { getExpense, voidExpense } from '../../../../lib/server/expenses/expense
 import { str } from '../../../../lib/server/inventory/form';
 import { getSettings } from '../../../../lib/server/settings';
 import { cascadeMessage } from '../../../../lib/cascade-message';
-import { ymdText } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -64,13 +63,15 @@ export const load: PageServerLoad = ({ params, url }) => {
 			sales: count(url, 'sales'),
 			orders: count(url, 'orders')
 		}),
-		date: ymdText(e.spentOn),
+		// "Fri Nov 28 · Visa"
+		subtitle: [dayText(e.spentOn).replace(',', ''), e.paymentMethod].filter(Boolean).join(' · '),
 		payeeName: e.payee.name,
-		paymentMethod: e.paymentMethod,
 		note: e.note,
-		amountText: money(e.amountCents),
+		totalText: money(e.businessCents),
+		// What the receipt says, shown only when it isn't the total.
+		receiptTotalText: e.amountCents === e.businessCents ? null : money(e.amountCents),
+		itemCount: e.lines.length,
 		adjustmentText: e.adjustmentCents === 0 ? null : money(e.adjustmentCents),
-		businessText: money(e.businessCents),
 		voided: e.voided,
 		voidReason: e.voidReason,
 		tag: tagOf(db, e.eventId, e.orderId),

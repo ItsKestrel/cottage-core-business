@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { editorReady } from './editor';
 import { addOther, itemRows, lineSheet } from './expense-lines';
@@ -127,6 +128,29 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await expect(lineSheet(page)).toBeVisible();
 	expect(await page.locator('main input, main select, main button').count()).toBeGreaterThan(10);
 	await check('/expenses/new');
+	await page.setViewportSize(phoneSize);
+
+	// An expense page, with its receipt below the lines, at 360px.
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('7.00');
+	await page.getByLabel('Paid to').fill('A long named phone supply store');
+	await page.getByLabel('Paid to').blur();
+	await addOther(page, {
+		description: 'A rather long description for a phone',
+		category: 'Supplies',
+		amount: '7.00'
+	});
+	await page
+		.getByLabel(/^Receipt photo/)
+		.setInputFiles(path.join(import.meta.dirname, 'fixtures', 'receipt.jpg'));
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
+	await check('the expense page');
+	await page.getByRole('button', { name: 'Void', exact: true }).click();
+	await expect(page.getByRole('dialog', { name: 'Void this expense?' })).toBeVisible();
+	await check('the expense page void sheet');
 	await page.setViewportSize(phoneSize);
 
 	// An item page has a barcode scanner per package.

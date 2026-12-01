@@ -654,10 +654,8 @@ test('Record booth fee makes one expense, and Add expense can be for an order', 
 	await recorded.click();
 	await expect(page).toHaveURL(/\/expenses\/[0-9a-f-]{36}$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Or Booth Fair');
-	await expect(page.locator('dt', { hasText: 'Paid' }).locator('+ dd')).toHaveText('$40.00');
-	await expect(page.locator('dt', { hasText: 'For' }).locator('+ dd')).toContainText(
-		'Or Booth Fair'
-	);
+	await expect(page.locator('.tile:has(.l:text-is("Total")) .v')).toHaveText('$40.00');
+	await expect(page.locator('.tile:has(.l:text-is("For")) .v')).toContainText('Or Booth Fair');
 
 	// Add expense's For list offers the open order.
 	await page.goto('/expenses/new');

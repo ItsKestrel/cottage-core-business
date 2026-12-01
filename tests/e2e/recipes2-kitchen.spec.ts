@@ -216,7 +216,7 @@ test('pack 2 of a 2-pack product, then see it ready to sell', async ({ page }) =
 test('correct the flour purchase and see the cascade message', async ({ page }) => {
 	await signIn(page);
 	await page.goto(ids.expense);
-	await page.getByRole('link', { name: 'Correct this expense' }).click();
+	await page.getByRole('link', { name: 'Correct', exact: true }).click();
 	await expect(page).toHaveURL(/\/expenses\/new\?from=[^&]+&replace=1$/);
 	await page.getByLabel('Amount paid', { exact: true }).fill('9.00');
 	await itemRows(page).first().getByRole('button').click();

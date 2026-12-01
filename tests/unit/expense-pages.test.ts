@@ -272,9 +272,42 @@ describe('expense detail', () => {
 		expect(data).toMatchObject({
 			saved: true,
 			payeeName: 'Target',
-			businessText: '$12.50',
+			totalText: '$12.50',
+			receiptTotalText: null,
+			itemCount: 1,
 			receipt: null
 		});
+	});
+
+	const trip = (amountCents: number | null) =>
+		recordExpense(
+			db,
+			{
+				spentOn: '2026-11-28',
+				amountCents,
+				categoryId: null,
+				payee: 'Costco',
+				paymentMethod: 'Visa',
+				lines: [
+					{ kind: 'other', description: 'Tape', categoryId: cat('Supplies'), amountCents: 1000 }
+				],
+				userId: null
+			},
+			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		).id;
+
+	it('shows the receipt total only when it differs', async () => {
+		const differs = await detail(trip(800));
+		expect(differs).toMatchObject({ totalText: '$10.00', receiptTotalText: '$8.00', itemCount: 1 });
+		const same = await detail(trip(1000));
+		expect(same).toMatchObject({ totalText: '$10.00', receiptTotalText: null });
+		expect(same.subtitle).toBe('Sat Nov 28 · Visa');
+	});
+
+	it('has no business or personal text', async () => {
+		const data = await detail(trip(800));
+		expect(Object.keys(data).filter((k) => /personal|business/i.test(k))).toEqual([]);
+		expect(Object.keys(data)).not.toContain('amountText');
 	});
 
 	it('void needs a reason', async () => {

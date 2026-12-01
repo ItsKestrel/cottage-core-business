@@ -22,6 +22,9 @@ async function signIn(page: Page, username: string, password: string) {
 	await expect(page).not.toHaveURL(/\/login/);
 }
 
+/** The Total tile's figure on the expense page. */
+const totalTile = (page: Page) => page.locator('.tile:has(.l:text-is("Total")) .v');
+
 let costcoUrl = '';
 // A few days back, so a correction keeping the original date is visible.
 const costcoDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -52,7 +55,7 @@ test('simple expense from Home', async ({ page }) => {
 
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	await expect(page.getByRole('status')).toContainText('Saved.');
-	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$25.00');
+	await expect(totalTile(page)).toHaveText('$25.00');
 
 	await page.goto('/');
 	expect(await netOf()).toBe(netBefore - 2500);
@@ -79,7 +82,7 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	costcoUrl = new URL(page.url()).pathname;
 	await expect(page.getByRole('status')).toContainText('Saved.');
-	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$26.00');
+	await expect(totalTile(page)).toHaveText('$26.00');
 
 	const img = page.getByRole('img', { name: 'Paper receipt' });
 	await expect(img).toBeVisible();
@@ -249,7 +252,7 @@ test('a failed save brings the rows back and opens the bad one', async ({ page }
 	await sheet.getByRole('button', { name: 'Remove' }).click();
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
-	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$2.00');
+	await expect(totalTile(page)).toHaveText('$2.00');
 	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
 });
 
@@ -305,8 +308,8 @@ test('an opened but unused stock line does not block saving', async ({ page }) =
 	await page.getByRole('button', { name: 'Save expense' }).click();
 
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
-	await expect(page.locator('.lines li')).toHaveCount(1);
-	await expect(page.locator('.lines li')).toContainText('Tape');
+	await expect(page.locator('.lines tbody tr')).toHaveCount(1);
+	await expect(page.locator('.lines tbody tr')).toContainText('Tape');
 });
 
 test('a line error stays with its line', async ({ page }) => {
@@ -332,23 +335,23 @@ test('a line error stays with its line', async ({ page }) => {
 
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
-	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$3.00');
+	await expect(totalTile(page)).toHaveText('$3.00');
 });
 
 test('cancelling a correction leaves the expense alone', async ({ page }) => {
 	expect(costcoUrl).toMatch(/^\/expenses\//);
 	await page.goto(costcoUrl);
-	await page.getByRole('link', { name: 'Correct this expense' }).click();
+	await page.getByRole('link', { name: 'Correct', exact: true }).click();
 	await expect(page).toHaveURL(/\/expenses\/new\?from=[^&]+&replace=1$/);
 	await page.getByRole('link', { name: 'Cancel' }).click();
 	await expect(page).toHaveURL(new RegExp(`${costcoUrl}$`));
 	await expect(page.getByText(/^Voided/)).toHaveCount(0);
-	await expect(page.getByRole('link', { name: 'Correct this expense' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Correct', exact: true })).toBeVisible();
 });
 
 test('correcting an expense replaces it and keeps stock right', async ({ page }) => {
 	await page.goto(costcoUrl);
-	await page.getByRole('link', { name: 'Correct this expense' }).click();
+	await page.getByRole('link', { name: 'Correct', exact: true }).click();
 
 	await expect(page.getByText('Correcting the expense from')).toContainText(
 		'at Costco. Saving replaces it.'
@@ -369,12 +372,12 @@ test('correcting an expense replaces it and keeps stock right', async ({ page })
 
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	expect(new URL(page.url()).pathname).not.toBe(costcoUrl);
-	await expect(page.locator('dt', { hasText: 'Paid' }).locator('+ dd')).toHaveText('$35.00');
+	await expect(page.locator('.tile', { hasText: 'Receipt total $35.00' })).toBeVisible();
 	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
 
 	await page.goto(costcoUrl);
 	await expect(page.getByText('Voided: Wrong amount')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Correct this expense' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Correct', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Copy to a new expense' })).toBeVisible();
 
 	await page.goto('/inventory');
@@ -476,4 +479,44 @@ test('expenses screen: price watch shows the biggest rises, all of them in a she
 		page.locator('section.card', { hasText: 'Price watch' }).getByText('No price rises this period')
 	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'All items →' })).toHaveCount(0);
+});
+
+test('expense page: tiles, lines, receipt, and void from a sheet', async ({ page }) => {
+	// Items $10.00 but only $8.00 paid: the Total is the items, the receipt total sits under it.
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('8.00');
+	await page.getByLabel('Paid to').fill('Page store');
+	await page.getByLabel('Paid to').blur();
+	await addOther(page, { description: 'Ribbon', category: 'Supplies', amount: '10.00' });
+	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('receipt.jpg'));
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+
+	await expect(page.getByRole('heading', { level: 1, name: 'Page store' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Add another' })).toBeVisible();
+	await expect(totalTile(page)).toHaveText('$10.00');
+	await expect(page.locator('.tile', { hasText: 'Receipt total $8.00' })).toBeVisible();
+	await expect(page.locator('.tile:has(.l:text-is("Items")) .v')).toHaveText('1');
+	await expect(page.locator('.tile:has(.l:text-is("For"))')).toHaveCount(0);
+	await expect(page.locator('.lines tbody tr')).toHaveCount(1);
+	await expect(page.locator('.lines tbody tr')).toContainText('Ribbon');
+	await expect(page.getByText('Personal')).toHaveCount(0);
+
+	// The receipt opens full size in a sheet.
+	await page.getByRole('button', { name: 'Paper receipt' }).click();
+	const receipt = page.getByRole('dialog', { name: 'Receipt' });
+	await expect(receipt.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(receipt).toHaveCount(0);
+
+	// A blank reason shows its error inside the sheet.
+	await page.getByRole('button', { name: 'Void', exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: 'Void this expense?' });
+	await sheet.getByRole('button', { name: 'Void expense' }).click();
+	await expect(sheet.getByRole('alert')).toBeVisible();
+	await sheet.getByLabel('Why is it being voided?').fill('Entered twice');
+	await sheet.getByRole('button', { name: 'Void expense' }).click();
+	await expect(page.getByText('Voided: Entered twice')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Copy to a new expense' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Void', exact: true })).toHaveCount(0);
 });
