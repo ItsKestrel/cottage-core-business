@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { addStockByHand, expectStock } from './stock';
 
 // Runs after make.spec.ts (alphabetical, one worker), on the same data. It adds its own "Or"
 // product, not for sale, so the selling specs' grids are unchanged; the order it saves stays
@@ -34,11 +35,8 @@ test('owner takes a custom order', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	await page.goto(page.url().split('?')[0] + '?tab=stock');
-	const form = page.locator('form[action="?tab=stock&/addStock"]');
-	await form.getByLabel('Quantity').fill('5');
-	await form.getByLabel('Cost each').fill('4.00');
-	await form.getByRole('button', { name: 'Add stock' }).click();
-	await expect(page.getByText('Fresh 5 · Frozen 0')).toBeVisible();
+	await addStockByHand(page, '5', '4.00');
+	await expectStock(page, 5, 0);
 
 	await page.goto('/');
 	await page.getByRole('main').getByRole('link', { name: 'New order', exact: true }).click();
@@ -487,11 +485,8 @@ test('set aside part of a line, then all of it', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	await page.goto(page.url().split('?')[0] + '?tab=stock');
-	const form = page.locator('form[action="?tab=stock&/addStock"]');
-	await form.getByLabel('Quantity').fill('1');
-	await form.getByLabel('Cost each').fill('3.00');
-	await form.getByRole('button', { name: 'Add stock' }).click();
-	await expect(page.getByText('Fresh 1 · Frozen 0')).toBeVisible();
+	await addStockByHand(page, '1', '3.00');
+	await expectStock(page, 1, 0);
 	await orderOf(page, 'Or Aside', 'Or brownie box', 2);
 	const brownies = page.getByRole('region', { name: 'Items' }).locator('.item', {
 		hasText: '2 × Or brownie box'

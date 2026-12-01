@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { addStockByHand, expectStock } from './stock';
 
 // Runs after foundation.spec.ts (alphabetical, one worker), which creates Owner with PIN 1234.
 // Earlier specs leave other products on the grid; these use their own "Sl" products.
@@ -40,11 +41,8 @@ async function product(page: Page, name: string, price: string, stock: number) {
 	ids[name] = page.url().split('/').pop()!;
 	if (stock > 0) {
 		await page.goto(page.url().split('?')[0] + '?tab=stock');
-		const form = page.locator('form[action="?tab=stock&/addStock"]');
-		await form.getByLabel('Quantity').fill(String(stock));
-		await form.getByLabel('Cost each').fill('0.80');
-		await form.getByRole('button', { name: 'Add stock' }).click();
-		await expect(page.getByText(`Fresh ${stock} · Frozen 0`)).toBeVisible();
+		await addStockByHand(page, stock, '0.80');
+		await expectStock(page, stock, 0);
 	}
 }
 
@@ -128,7 +126,7 @@ test('a sold-out product still sells and shows Needs a count on its product page
 	await expect(page).toHaveURL(/\/$/);
 	await page.goto(`/products/${ids['Sl lemon bar']}?tab=stock`);
 	await expect(page.getByText('Needs a count')).toBeVisible();
-	await expect(page.getByText('Fresh -1 · Frozen 0')).toBeVisible();
+	await expectStock(page, -1, 0);
 });
 
 test('held stock shows on the tile and selling still works', async ({ page }) => {
@@ -336,7 +334,7 @@ test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await page.goto(`/products/${ids['Sl scone']}?tab=stock`);
-	await expect(page.getByText('Fresh 6 · Frozen 3')).toBeVisible();
+	await expectStock(page, 6, 3);
 
 	// A wrong End of day is repaired from the product page: the toss is voided with a reason.
 	await page.goto(`/products/${ids['Sl scone']}?tab=history`);
@@ -347,7 +345,7 @@ test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
 	await sheet.getByRole('button', { name: 'Void entry' }).click();
 	await expect(page.getByText('Entry voided.')).toBeVisible();
 	await page.goto(`/products/${ids['Sl scone']}?tab=stock`);
-	await expect(page.getByText('Fresh 7 · Frozen 3')).toBeVisible();
+	await expectStock(page, 7, 3);
 	await page.goto(`/products/${ids['Sl scone']}?tab=history`);
 	await expect(page.locator('.history li').filter({ hasText: 'Tossed' })).toHaveCount(0);
 });
@@ -368,13 +366,15 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 
 	await page.goto(`/products/${ids['Sl count tart']}?tab=stock`);
 	await expect(page.getByText('Needs a count')).toBeVisible();
-	const count = page.locator('form[action="?tab=stock&/counted"]');
+	await page.getByRole('button', { name: 'Count', exact: true }).click();
+	const count = page.getByRole('dialog', { name: 'Count' });
 	await expect(count.getByLabel('Fresh')).toHaveValue('-1');
 	await expect(count.getByLabel('Frozen')).toHaveValue('0');
 	await count.getByLabel('Fresh').fill('0');
 	await count.getByLabel('Frozen').fill('2');
 	await count.getByRole('button', { name: 'Counted' }).click();
-	await expect(page.getByText('Fresh 0 · Frozen 2 · Average cost $0.80')).toBeVisible();
+	await expect(page.getByText('Counted.')).toBeVisible();
+	await expectStock(page, 0, 2);
 	await expect(page.getByText('Needs a count')).toHaveCount(0);
 	await page.goto(`/products/${ids['Sl count tart']}?tab=history`);
 	await expect(page.locator('.history li').first()).toContainText('Counted: +1 fresh, +2 frozen');
@@ -392,6 +392,57 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 	await page.goto(`/products/${ids['Sl count tart']}/edit`);
 	await page.getByRole('button', { name: 'Archive' }).click();
 	await expect(page.getByText('Archived')).toBeVisible();
+});
+
+test('stock sheets freeze, thaw, count and add, and keep typed values on error', async ({
+	page
+}) => {
+	await signIn(page);
+	await product(page, 'Sl sheet bun', '3.00', 5);
+	const sheetOf = (name: string) => page.getByRole('dialog', { name, exact: true });
+
+	await page.getByRole('button', { name: 'Freeze', exact: true }).click();
+	await sheetOf('Freeze').getByLabel('How many?').fill('1');
+	await expect(sheetOf('Freeze')).toContainText('5 fresh → 4 fresh, 0 frozen → 1 frozen');
+	await sheetOf('Freeze').getByRole('button', { name: 'Freeze 1' }).click();
+	await expect(page.getByText('Frozen.')).toBeVisible();
+	await expect(sheetOf('Freeze')).toHaveCount(0);
+	await expectStock(page, 4, 1);
+
+	await page.getByRole('button', { name: 'Thaw', exact: true }).click();
+	await sheetOf('Thaw').getByLabel('How many?').fill('1');
+	await sheetOf('Thaw').getByRole('button', { name: 'Thaw 1' }).click();
+	await expect(page.getByText('Thawed.')).toBeVisible();
+	await expectStock(page, 5, 0);
+
+	await page.getByRole('button', { name: 'Add by hand' }).click();
+	const add = sheetOf('Add stock by hand');
+	await add.getByLabel('Quantity').fill('2');
+	await add.getByRole('button', { name: 'Add stock' }).click();
+	await expect(add.getByRole('alert')).toBeVisible();
+	await expect(add.getByLabel('Quantity')).toHaveValue('2');
+	await add.getByLabel('Cost each').fill('1.50');
+	await add.getByRole('button', { name: 'Add stock' }).click();
+	await expect(page.getByText('Stock added.')).toBeVisible();
+	await expectStock(page, 7, 0);
+
+	await page.getByRole('button', { name: 'Count', exact: true }).click();
+	await expect(sheetOf('Count').getByLabel('Fresh')).toHaveValue('7');
+	await expect(sheetOf('Count').getByLabel('Frozen')).toHaveValue('0');
+	await sheetOf('Count').getByRole('button', { name: 'Counted' }).click();
+	await expect(page.getByText('Counted.')).toBeVisible();
+
+	await page.goto(`/products/${ids['Sl sheet bun']}?tab=stock&sheet=count`);
+	await expect(sheetOf('Count')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(sheetOf('Count')).toHaveCount(0);
+
+	// Escape closes a sheet and hands focus back to the button that opened it.
+	await page.getByRole('button', { name: 'Thaw', exact: true }).click();
+	await expect(sheetOf('Thaw')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(sheetOf('Thaw')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Thaw', exact: true })).toBeFocused();
 });
 
 test('hovering Checkout or New sale does not enter Selling mode; a click does', async ({

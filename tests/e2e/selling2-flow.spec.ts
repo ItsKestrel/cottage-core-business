@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { addStockByHand, expectStock } from './stock';
 
 // Runs after selling.spec.ts and foundation.spec.ts (alphabetical, one worker): Owner has PIN 1234 and
 // the saved discount "Regulars 10%". The whole day at a market, end to end. The "Sf" products are this
@@ -49,11 +50,8 @@ test.beforeAll(async ({ browser }) => {
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	await page.goto(page.url().split('?')[0] + '?tab=stock');
-	const form = page.locator('form[action="?tab=stock&/addStock"]');
-	await form.getByLabel('Quantity').fill('20');
-	await form.getByLabel('Cost each').fill('0.80');
-	await form.getByRole('button', { name: 'Add stock' }).click();
-	await expect(page.getByText('Fresh 20 · Frozen 0')).toBeVisible();
+	await addStockByHand(page, '20', '0.80');
+	await expectStock(page, 20, 0);
 	await page.close();
 });
 

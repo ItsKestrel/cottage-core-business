@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { SyncOp } from '../../src/lib/sync-ops';
+import { addStockByHand, expectStock } from './stock';
 
 // Runs after selling2-flow.spec.ts (alphabetical, one worker): Owner has PIN 1234. A whole offline
 // selling session in one browser context, so the service worker, its caches and the device queue
@@ -39,11 +40,8 @@ async function product(page: Page, name: string, price: string, stock: number) {
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	ids[name] = page.url().split('/').pop()!;
 	await page.goto(page.url().split('?')[0] + '?tab=stock');
-	const form = page.locator('form[action="?tab=stock&/addStock"]');
-	await form.getByLabel('Quantity').fill(String(stock));
-	await form.getByLabel('Cost each').fill('0.80');
-	await form.getByRole('button', { name: 'Add stock' }).click();
-	await expect(page.getByText(`Fresh ${stock} · Frozen 0`)).toBeVisible();
+	await addStockByHand(page, String(stock), '0.80');
+	await expectStock(page, stock, 0);
 }
 
 /** Today's sales cards on /sales that list this product. */
@@ -143,8 +141,7 @@ test('offline: sell, reload, undo, the offline page, then sync exactly once', as
 	const sales = posted.filter((op) => op.kind === 'sale');
 	expect(sales.map((op) => op.id)).toEqual([saleId]);
 	await page.goto(`/products/${ids['So cookie']}?tab=stock`);
-	const stock = `Fresh ${cookieLeft - 1} · Frozen 0`;
-	await expect(page.getByText(stock)).toBeVisible();
+	await expectStock(page, cookieLeft - 1, 0);
 
 	// 9. Idempotency: the same op posted again is ok and changes nothing.
 	const op = sales[0];
@@ -160,7 +157,7 @@ test('offline: sell, reload, undo, the offline page, then sync exactly once', as
 	expect((await res.json()).results).toMatchObject([{ id: saleId, status: 'ok' }]);
 	await expect(await salesOf(page, 'So cookie')).toHaveCount(1);
 	await page.goto(`/products/${ids['So cookie']}?tab=stock`);
-	await expect(page.getByText(stock)).toBeVisible();
+	await expectStock(page, cookieLeft - 1, 0);
 
 	// 10. Signing out clears the cached selling screen: offline, /sell is the offline page.
 	await page.goto('/');
@@ -241,7 +238,7 @@ test('End of day: sales still waiting come off the counts, and a lost save keeps
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await page.goto(`/products/${ids['So scone']}?tab=stock`);
-	await expect(page.getByText('Fresh 1 · Frozen 3')).toBeVisible();
+	await expectStock(page, 1, 3);
 });
 
 test('offline: start an event on the selling screen, sell in it, and both sync', async ({

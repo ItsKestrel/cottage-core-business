@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { onMount, untrack } from 'svelte';
 	import type { PageProps } from './$types';
 	import Sheet from './Sheet.svelte';
 
@@ -55,6 +56,47 @@
 	let countFresh = $state(data.count.fresh);
 	// svelte-ignore state_referenced_locally
 	let countFrozen = $state(data.count.frozen);
+	/** A quantity typed so far, or 0 while it is blank or not a whole number. */
+	const qtyOf = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : 0);
+	const freezeN = $derived(qtyOf(freezeQty));
+	const thawN = $derived(qtyOf(thawQty));
+
+	type StockSheet = 'freeze' | 'thaw' | 'count' | 'add';
+	const SHEET_ACTION = {
+		freeze: 'freeze',
+		thaw: 'thaw',
+		count: 'counted',
+		add: 'addStock'
+	} as const;
+	const asSheet = (v: string | null) =>
+		v === 'freeze' || v === 'thaw' || v === 'count' || v === 'add' ? v : null;
+	/** A post that failed validation keeps its sheet open, even before the page has hydrated. */
+	const sheetWithErrors = () =>
+		(Object.keys(SHEET_ACTION) as StockSheet[]).find(
+			(k) => Object.keys(errs(SHEET_ACTION[k])).length > 0
+		) ?? null;
+	let stockSheet = $state<StockSheet | null>(null);
+	// svelte-ignore state_referenced_locally
+	stockSheet =
+		data.tab === 'stock'
+			? (sheetWithErrors() ?? asSheet(page.url.searchParams.get('sheet')))
+			: null;
+	const openSheet = (which: StockSheet) => {
+		if (which === 'count') {
+			countFresh = data.count.fresh;
+			countFrozen = data.count.frozen;
+		}
+		stockSheet = which;
+	};
+	// A link to ?sheet=... opens that sheet, and a failed post reopens its own.
+	$effect(() => {
+		const wanted = asSheet(page.url.searchParams.get('sheet'));
+		if (data.tab === 'stock' && wanted) untrack(() => openSheet(wanted));
+	});
+	$effect(() => {
+		const failed = sheetWithErrors();
+		if (failed) untrack(() => (stockSheet = failed));
+	});
 	/** The stock form whose post is in flight; its buttons are disabled so a double tap posts once. */
 	let pending = $state<string | null>(null);
 	const track =
@@ -230,69 +272,120 @@
 		</form>
 	</Sheet>
 {:else}
-	<section aria-labelledby="stock-h">
-		<h2 id="stock-h">Stock</h2>
-		<p class="summary">
-			{data.stock.summary}{#if data.needsCount}
-				<span class="badge">Needs a count</span>{/if}
-		</p>
-		{#if data.needsCount}
-			<form
-				method="post"
-				action="?tab=stock&/counted"
-				use:enhance={track('counted', () => {
-					countFresh = data.count.fresh;
-					countFrozen = data.count.frozen;
-				})}
-			>
-				<p class="dim">Stock went below zero. Count what you have and enter it here.</p>
-				<div class="pair">
-					<label>
-						Fresh
-						<input name="fresh" inputmode="numeric" required bind:value={countFresh} />
-					</label>
-					<label>
-						Frozen
-						<input name="frozen" inputmode="numeric" required bind:value={countFrozen} />
-					</label>
-				</div>
-				{#if errs('counted').fresh}<p role="alert">{errs('counted').fresh}</p>{/if}
-				{#if errs('counted').frozen}<p role="alert">{errs('counted').frozen}</p>{/if}
-				<button type="submit" disabled={pending !== null}>Counted</button>
-			</form>
-		{/if}
-
-		<div class="pair">
-			<form
-				method="post"
-				action="?tab=stock&/freeze"
-				use:enhance={track('freeze', () => (freezeQty = ''))}
-			>
-				<h3>Freeze</h3>
-				<label>
-					Quantity
-					<input name="qty" inputmode="numeric" required bind:value={freezeQty} />
-				</label>
-				{#if errs('freeze').qty}<p role="alert">{errs('freeze').qty}</p>{/if}
-				<button type="submit" disabled={pending !== null}>Freeze</button>
-				{#if saved('freeze')}<span role="status">Frozen.</span>{/if}
-			</form>
-			<form
-				method="post"
-				action="?tab=stock&/thaw"
-				use:enhance={track('thaw', () => (thawQty = ''))}
-			>
-				<h3>Thaw</h3>
-				<label>
-					Quantity
-					<input name="qty" inputmode="numeric" required bind:value={thawQty} />
-				</label>
-				{#if errs('thaw').qty}<p role="alert">{errs('thaw').qty}</p>{/if}
-				<button type="submit" disabled={pending !== null}>Thaw</button>
-				{#if saved('thaw')}<span role="status">Thawed.</span>{/if}
-			</form>
+	<div class="tiles stock-tiles">
+		<div class="tile">
+			<div class="l">Fresh</div>
+			<div class="v">{data.fresh}</div>
 		</div>
+		<div class="tile">
+			<div class="l">Frozen</div>
+			<div class="v">{data.frozen}</div>
+		</div>
+		{#if data.held > 0}
+			<div class="tile">
+				<div class="l">Held</div>
+				<div class="v">{data.held}</div>
+			</div>
+		{/if}
+	</div>
+	{#if data.needsCount}
+		<p class="warning"><span class="badge">Needs a count</span> Stock went below zero.</p>
+	{/if}
+	{#if saved('freeze')}<p role="status">Frozen.</p>{/if}
+	{#if saved('thaw')}<p role="status">Thawed.</p>{/if}
+	{#if saved('addStock')}<p role="status">Stock added.</p>{/if}
+	{#if saved('counted')}<p role="status">Counted.</p>{/if}
+	<div class="actions">
+		{#if data.firstContentItemId}
+			<a class="button" href="/package?item={data.firstContentItemId}&product={p.id}">Pack more</a>
+		{/if}
+		<button type="button" onclick={() => openSheet('freeze')}>Freeze</button>
+		<button type="button" onclick={() => openSheet('thaw')}>Thaw</button>
+		<button type="button" onclick={() => openSheet('count')}>Count</button>
+		<button type="button" onclick={() => openSheet('add')}>Add by hand</button>
+	</div>
 
+	<Sheet title="Freeze" open={stockSheet === 'freeze'} onclose={() => (stockSheet = null)}>
+		<form
+			method="post"
+			action="?tab=stock&/freeze"
+			use:enhance={track('freeze', () => {
+				freezeQty = '';
+				stockSheet = null;
+			})}
+		>
+			<label>
+				How many?
+				<input name="qty" inputmode="numeric" required autocomplete="off" bind:value={freezeQty} />
+			</label>
+			{#if errs('freeze').qty}<p role="alert">{errs('freeze').qty}</p>{/if}
+			<p class="dim">
+				{data.fresh} fresh &rarr; {data.fresh - freezeN} fresh, {data.frozen} frozen &rarr; {data.frozen +
+					freezeN} frozen
+			</p>
+			<button type="submit" disabled={pending !== null}>
+				{freezeN ? `Freeze ${freezeN}` : 'Freeze'}
+			</button>
+			<button type="button" class="alt" onclick={() => (stockSheet = null)}>Cancel</button>
+		</form>
+	</Sheet>
+
+	<Sheet title="Thaw" open={stockSheet === 'thaw'} onclose={() => (stockSheet = null)}>
+		<form
+			method="post"
+			action="?tab=stock&/thaw"
+			use:enhance={track('thaw', () => {
+				thawQty = '';
+				stockSheet = null;
+			})}
+		>
+			<label>
+				How many?
+				<input name="qty" inputmode="numeric" required autocomplete="off" bind:value={thawQty} />
+			</label>
+			{#if errs('thaw').qty}<p role="alert">{errs('thaw').qty}</p>{/if}
+			<p class="dim">
+				{data.fresh} fresh &rarr; {data.fresh + thawN} fresh, {data.frozen} frozen &rarr; {data.frozen -
+					thawN} frozen
+			</p>
+			<button type="submit" disabled={pending !== null}>
+				{thawN ? `Thaw ${thawN}` : 'Thaw'}
+			</button>
+			<button type="button" class="alt" onclick={() => (stockSheet = null)}>Cancel</button>
+		</form>
+	</Sheet>
+
+	<Sheet title="Count" open={stockSheet === 'count'} onclose={() => (stockSheet = null)}>
+		<form
+			method="post"
+			action="?tab=stock&/counted"
+			use:enhance={track('counted', () => {
+				countFresh = data.count.fresh;
+				countFrozen = data.count.frozen;
+				stockSheet = null;
+			})}
+		>
+			{#if data.needsCount}
+				<p class="warning">Stock went below zero. Count what you have.</p>
+			{/if}
+			<div class="pair">
+				<label>
+					Fresh
+					<input name="fresh" inputmode="numeric" required bind:value={countFresh} />
+				</label>
+				<label>
+					Frozen
+					<input name="frozen" inputmode="numeric" required bind:value={countFrozen} />
+				</label>
+			</div>
+			{#if errs('counted').fresh}<p role="alert">{errs('counted').fresh}</p>{/if}
+			{#if errs('counted').frozen}<p role="alert">{errs('counted').frozen}</p>{/if}
+			<button type="submit" disabled={pending !== null}>Counted</button>
+			<button type="button" class="alt" onclick={() => (stockSheet = null)}>Cancel</button>
+		</form>
+	</Sheet>
+
+	<Sheet title="Add stock by hand" open={stockSheet === 'add'} onclose={() => (stockSheet = null)}>
 		<form
 			method="post"
 			action="?tab=stock&/addStock"
@@ -301,9 +394,9 @@
 				addCost = '';
 				addFrozen = false;
 				addDate = '';
+				stockSheet = null;
 			})}
 		>
-			<h3>Add stock by hand</h3>
 			<label>
 				Quantity
 				<input name="qty" inputmode="numeric" required bind:value={addQty} />
@@ -311,7 +404,7 @@
 			{#if errs('addStock').qty}<p role="alert">{errs('addStock').qty}</p>{/if}
 			<label>
 				Cost each
-				<input name="cost" inputmode="decimal" required bind:value={addCost} />
+				<input name="cost" inputmode="decimal" bind:value={addCost} />
 			</label>
 			{#if errs('addStock').unitCost}<p role="alert">{errs('addStock').unitCost}</p>{/if}
 			<label class="check">
@@ -325,14 +418,20 @@
 			{#if errs('addStock').occurredAt}<p role="alert">{errs('addStock').occurredAt}</p>{/if}
 			{#if errs('addStock').product}<p role="alert">{errs('addStock').product}</p>{/if}
 			<button type="submit" disabled={pending !== null}>Add stock</button>
-			{#if saved('addStock')}<span role="status">Stock added.</span>{/if}
+			<button type="button" class="alt" onclick={() => (stockSheet = null)}>Cancel</button>
 		</form>
-	</section>
+	</Sheet>
 {/if}
 
 <style>
-	.summary {
-		font-weight: 700;
+	.stock-tiles {
+		grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 0.75rem 0;
 	}
 	.pair {
 		display: grid;

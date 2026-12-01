@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { editorReady } from './editor';
+import { addStockByHand, expectStock } from './stock';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1167,17 +1168,14 @@ test('products get stock by hand, freeze and thaw', async ({ page }) => {
 	).toBeVisible();
 
 	await page.goto(page.url().split('?')[0] + '?tab=stock');
-	const add = page.locator('form[action="?tab=stock&/addStock"]');
-	await add.getByLabel('Quantity').fill('12');
-	await add.getByLabel('Cost each').fill('0.50');
-	await add.getByRole('button', { name: 'Add stock' }).click();
-	await expect(page.getByText('Stock added.')).toBeVisible();
-	await expect(page.getByText(/^Fresh 12 · Frozen 0/)).toBeVisible();
+	await addStockByHand(page, 12, '0.50');
+	await expectStock(page, 12, 0);
 
-	const frz = page.locator('form[action="?tab=stock&/freeze"]');
-	await frz.getByLabel('Quantity').fill('4');
-	await frz.getByRole('button', { name: 'Freeze' }).click();
-	await expect(page.getByText(/^Fresh 8 · Frozen 4/)).toBeVisible();
+	await page.getByRole('button', { name: 'Freeze', exact: true }).click();
+	const frz = page.getByRole('dialog', { name: 'Freeze' });
+	await frz.getByLabel('How many?').fill('4');
+	await frz.getByRole('button', { name: 'Freeze 4' }).click();
+	await expectStock(page, 8, 4);
 
 	await page.goto('/');
 	const ready = page.getByRole('region', { name: 'Ready to sell' });

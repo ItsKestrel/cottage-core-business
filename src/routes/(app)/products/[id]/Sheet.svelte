@@ -12,19 +12,23 @@
 	const titleId = `sheet-${Math.random().toString(36).slice(2, 8)}`;
 
 	// A sheet that opens puts the cursor in its first field.
+	// While open, Escape closes it wherever focus is, and closing hands focus back to what opened it.
 	$effect(() => {
 		if (!open) return;
+		const opener = document.activeElement as HTMLElement | null;
+		const onkey = (e: KeyboardEvent) => e.key === 'Escape' && onclose();
+		window.addEventListener('keydown', onkey);
 		tick().then(() => sheet?.querySelector<HTMLElement>('input, select, textarea')?.focus());
+		return () => {
+			window.removeEventListener('keydown', onkey);
+			if (opener?.isConnected) opener.focus();
+		};
 	});
 </script>
 
 {#if open}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-	<div
-		class="sheet-wrap"
-		onclick={(e) => e.target === e.currentTarget && onclose()}
-		onkeydown={(e) => e.key === 'Escape' && onclose()}
-	>
+	<div class="sheet-wrap" onclick={(e) => e.target === e.currentTarget && onclose()}>
 		<div class="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} bind:this={sheet}>
 			<h2 id={titleId}>{title}</h2>
 			{@render children()}
