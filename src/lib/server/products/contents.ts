@@ -5,8 +5,8 @@ import { ValidationError } from '../errors';
 import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
 import { madeItemCost, unitsOf } from '../recipes/links';
 import { parseAmount } from '../../amount';
-import { qtyBaseOf } from '../../recipe-cost';
-import { UNITS, formatQty, unitsFor, type UnitId } from '../../units';
+import { packCost, type CostLine } from '../../product-cost';
+import { UNITS, formatQty, unitsFor, type ItemUnits, type UnitId } from '../../units';
 
 export type ProductLineDraft = {
 	key: string;
@@ -151,6 +151,24 @@ export function productLines(db: AppDb, productId: string): ProductLine[] {
 	}));
 }
 
+function costLinesOf(db: AppDb, productId: string): CostLine[] {
+	return lineRows(db, productId).map(({ line, item }) => {
+		const cost =
+			line.kind === 'content'
+				? madeItemCost(db, item.id)
+				: { centsPerBase: item.avgCostCentsPerBase, incomplete: !(item.avgCostCentsPerBase > 0) };
+		return {
+			key: line.id,
+			kind: line.kind,
+			qty: line.qty,
+			unit: line.unit as UnitId,
+			units: unitsOf(item),
+			centsPerBase: cost.centsPerBase,
+			costIncomplete: cost.incomplete
+		};
+	});
+}
+
 /**
  * Cost of one pack: contents at the made items' cost, packaging at its average cost. Null when
  * there are no content lines. Incomplete when a line has no cost or can't convert its unit.
@@ -159,20 +177,17 @@ export function productCost(
 	db: AppDb,
 	productId: string
 ): { centsPerPack: number; incomplete: boolean } | null {
-	const rows = lineRows(db, productId);
-	if (!rows.some((r) => r.line.kind === 'content')) return null;
-	let cents = 0;
-	let incomplete = false;
-	for (const { line, item } of rows) {
-		const base = qtyBaseOf(line.qty, line.unit as UnitId, unitsOf(item));
-		const cost =
-			line.kind === 'content'
-				? madeItemCost(db, item.id)
-				: { centsPerBase: item.avgCostCentsPerBase, incomplete: !(item.avgCostCentsPerBase > 0) };
-		if (base === null || cost.incomplete || !(cost.centsPerBase > 0)) incomplete = true;
-		if (base !== null) cents += base * cost.centsPerBase;
-	}
-	return { centsPerPack: cents, incomplete };
+	const cost = packCost(costLinesOf(db, productId));
+	return cost && { centsPerPack: cost.cents, incomplete: cost.incomplete };
+}
+
+/** Each saved line's cost in cents, null when that line is incomplete. Empty when the pack has no cost. */
+export function productCostLines(
+	db: AppDb,
+	productId: string
+): { lineId: string; cents: number | null }[] {
+	const cost = packCost(costLinesOf(db, productId));
+	return cost ? cost.lines.map((l) => ({ lineId: l.key, cents: l.cents })) : [];
 }
 
 export type LineChoice = {
@@ -181,6 +196,9 @@ export type LineChoice = {
 	archived: boolean;
 	displayUnit: UnitId;
 	unitOptions: { id: UnitId; label: string }[];
+	units: ItemUnits;
+	centsPerBase: number;
+	costIncomplete: boolean;
 };
 
 /** What the product form's item cells offer: made items for contents, packaging and supplies for packaging. */
@@ -189,13 +207,22 @@ export function lineChoices(db: AppDb): {
 	packagingChoices: LineChoice[];
 } {
 	const all = db.select().from(items).all();
-	const toChoice = (i: (typeof all)[number]): LineChoice => ({
-		id: i.id,
-		name: i.name,
-		archived: i.archivedAt !== null,
-		displayUnit: i.displayUnit as UnitId,
-		unitOptions: unitsFor(unitsOf(i)).map((u) => ({ id: u, label: UNITS[u].label }))
-	});
+	const toChoice = (i: (typeof all)[number]): LineChoice => {
+		const cost =
+			i.kind === 'made'
+				? madeItemCost(db, i.id)
+				: { centsPerBase: i.avgCostCentsPerBase, incomplete: !(i.avgCostCentsPerBase > 0) };
+		return {
+			id: i.id,
+			name: i.name,
+			archived: i.archivedAt !== null,
+			displayUnit: i.displayUnit as UnitId,
+			unitOptions: unitsFor(unitsOf(i)).map((u) => ({ id: u, label: UNITS[u].label })),
+			units: unitsOf(i),
+			centsPerBase: cost.centsPerBase,
+			costIncomplete: cost.incomplete
+		};
+	};
 	return {
 		contentChoices: all.filter((i) => CONTENT_KINDS.includes(i.kind)).map(toChoice),
 		packagingChoices: all.filter((i) => PACKAGING_KINDS.includes(i.kind)).map(toChoice)
