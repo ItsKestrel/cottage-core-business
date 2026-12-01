@@ -6,7 +6,7 @@ import { categoryChanges, monthlyTotals, priceWatch } from '../../../lib/server/
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
-import { change } from '../../../lib/report-math';
+import { changeText as changeTextFor } from '../../../lib/change-text';
 import {
 	comparison,
 	parsePeriod,
@@ -20,12 +20,6 @@ import type { PageServerLoad } from './$types';
 const LOCALE = 'en-US';
 const TOP_RISES = 5;
 const OLD_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const VS: Record<Exclude<Period['kind'], 'range'>, string> = {
-	day: 'the day before',
-	week: 'last week',
-	month: '',
-	year: 'last year'
-};
 
 const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) => {
 	const [y, m, d] = ymd.split('-').map(Number);
@@ -57,33 +51,17 @@ export const load: PageServerLoad = async ({ url }) => {
 	const cmp = comparison(period, today);
 	const rows = listExpenses(db, period);
 
-	// Tile.
-	let changeText: string | null = null;
-	if (cmp && period.kind !== 'range') {
-		const before = expenseTotals(db, cmp.previous).businessCents;
-		// The same stretch of the period so far as of the previous one, as the reports compare.
-		const sofar = expenseTotals(db, cmp.current).businessCents;
-		const vs =
-			period.kind === 'month'
-				? fmt(shiftPeriod(period, -1).from, { month: 'short' })
-				: VS[period.kind];
-		const prev = shiftPeriod(period, -1);
-		const partial = cmp.previous.to < prev.to;
-		if (before === 0 && partial && expenseTotals(db, prev).businessCents > 0) {
-			// The previous period had spending, just none by this point in it.
-			changeText =
-				period.kind === 'month'
-					? `Nothing spent by ${fmt(cmp.previous.to, { month: 'short', day: 'numeric' })}`
-					: `Nothing spent by this point ${vs}`;
-		} else if (before === 0) {
-			changeText = `Nothing spent ${period.kind === 'month' ? 'in ' : ''}${vs}`;
-		} else {
-			const c = change(sofar, before);
-			const pct = Math.round((100 * Math.abs(c.cents)) / before);
-			changeText =
-				c.dir === 'same' ? `no change vs ${vs}` : `${c.dir === 'up' ? '▲' : '▼'} ${pct}% vs ${vs}`;
-		}
-	}
+	// Tile: the same stretch of the period so far against the previous one, as the reports compare.
+	const changeText = cmp
+		? changeTextFor({
+				period,
+				today,
+				current: expenseTotals(db, cmp.current).businessCents,
+				previous: expenseTotals(db, cmp.previous).businessCents,
+				wholePrevious: expenseTotals(db, shiftPeriod(period, -1)).businessCents,
+				none: 'Nothing spent'
+			})
+		: null;
 
 	// Spent per month: the 12 months ending with the period's last month.
 	const fromMonth = period.from.slice(0, 7);
