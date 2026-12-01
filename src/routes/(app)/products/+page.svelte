@@ -75,20 +75,22 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.25rem;
-		margin: 0.5rem 0 1rem;
+		margin: 0.75rem 0 1rem;
+		border-bottom: 1px solid var(--border);
 	}
 	.tabs a {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
 		padding: 0 0.9rem;
-		border-radius: 6px;
 		text-decoration: none;
-		color: var(--text);
+		color: var(--text-dim);
+		font-weight: 700;
+		border-bottom: 3px solid transparent;
 	}
 	.tabs a[aria-current='page'] {
-		background: var(--accent-soft);
-		font-weight: 600;
+		color: var(--accent);
+		border-bottom-color: var(--accent);
 	}
 	.products {
 		list-style: none;
@@ -105,8 +107,8 @@
 		min-height: 44px;
 		padding: 0.75rem 1rem;
 		border: 1px solid var(--border);
-		border-radius: 8px;
-		background: var(--surface-alt);
+		border-radius: 10px;
+		background: var(--bg);
 		color: var(--text);
 		text-decoration: none;
 		overflow-wrap: anywhere;
@@ -141,7 +143,7 @@
 		gap: 0.25rem;
 	}
 	.badge {
-		font-size: 0.8rem;
+		font-size: 0.75rem;
 		font-weight: 700;
 		padding: 0.1rem 0.5rem;
 		border-radius: 999px;

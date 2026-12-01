@@ -525,3 +525,38 @@ test('phone layout: reports do not scroll sideways and lead with the hero tile',
 	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 	expect(fits, '/reports scrolls horizontally').toBe(true);
 });
+
+test('phone layout: product page, edit page and package fit 360px', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	const check = async (url: string) => {
+		await page.goto(url);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const { width, small } = await page.evaluate(() => ({
+			width: document.documentElement.scrollWidth,
+			small: [...document.querySelectorAll<HTMLElement>('main button, main a')]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		}));
+		expect(width, `${url} scrolls horizontally`).toBeLessThanOrEqual(360);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	};
+
+	await page.goto('/products');
+	await page.locator('ul.products a').first().click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+	const productUrl = new URL(page.url()).pathname;
+	for (const tab of ['overview', 'stock', 'history']) {
+		await check(`${productUrl}?tab=${tab}`);
+	}
+	await check(`${productUrl}/edit`);
+	await check('/products/new');
+	await check('/package');
+});
