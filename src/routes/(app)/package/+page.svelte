@@ -13,9 +13,12 @@
 		data.goods.filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
 	);
 
-	// A tablet shows the pack pane beside the list; a phone opens it as a sheet once a good is picked.
+	// A tablet shows the pack pane beside the list (laid out by CSS, so the server's HTML is already
+	// right); a phone opens it as a sheet once a good is picked, which only exists after mount.
 	let wide = $state(false);
+	let mounted = $state(false);
 	onMount(() => {
+		mounted = true;
 		const mq = matchMedia('(min-width: 900px)');
 		wide = mq.matches;
 		const change = (e: MediaQueryListEvent) => (wide = e.matches);
@@ -25,6 +28,16 @@
 	const itemInUrl = $derived(page.url.searchParams.has('item'));
 
 	const picked = $derived(data.picked);
+	/** The chip for the product already open keeps its order, so tapping it again stays "For #N". */
+	function chipHref(productId: string) {
+		const q = new URLSearchParams({ item: picked!.itemId, product: productId });
+		const o = data.product?.id === productId ? packForm?.forOrder : null;
+		if (o) {
+			q.set('order', o.orderId);
+			q.set('line', o.lineId);
+		}
+		return `/package?${q}`;
+	}
 	const packForm = $derived(data.form);
 	const errorField = $derived(form && 'field' in form ? form.field : null);
 	// A fresh form whenever the product, or what's on hand for it, changes.
@@ -47,13 +60,10 @@
 		</div>
 	{/if}
 	{#if picked}
-		{#if wide}
-			<h2 class="title">
-				{picked.name} <span class="amt">{picked.amountText}</span>
-			</h2>
-		{:else}
-			<p class="amt">{picked.amountText}</p>
-		{/if}
+		<h2 class="title">
+			{picked.name} <span class="amt">{picked.amountText}</span>
+		</h2>
+		<p class="amt narrow-only">{picked.amountText}</p>
 		{#if picked.products.length === 0}
 			<p class="empty">
 				No product uses {picked.name} yet.
@@ -67,7 +77,7 @@
 							class="chip"
 							class:on={data.product?.id === p.productId}
 							class:none={p.upTo === 0}
-							href="/package?item={picked.itemId}&product={p.productId}"
+							href={chipHref(p.productId)}
 						>
 							{p.name} · up to {p.upTo}
 						</a>
@@ -91,7 +101,7 @@
 	{/if}
 {/snippet}
 
-<div class="package" class:split={wide}>
+<div class="package">
 	<div class="left">
 		<div class="head">
 			<h1>Package</h1>
@@ -116,12 +126,14 @@
 			{:else}
 				<ul class="rows">
 					{#each shown as g (g.itemId)}
-						{@const on = picked?.itemId === g.itemId && (wide || itemInUrl)}
+						{@const isPicked = picked?.itemId === g.itemId}
+						{@const on = isPicked && (wide || itemInUrl)}
 						<li>
 							<a
 								class="row"
-								class:on
-								class:off={!g.onHand}
+								class:on={isPicked && itemInUrl}
+								class:auto={isPicked && !itemInUrl}
+								class:off={!g.onHand || g.productCount === 0}
 								href="/package?item={g.itemId}"
 								aria-current={on ? 'true' : undefined}
 							>
@@ -142,10 +154,10 @@
 		</section>
 	</div>
 
-	{#if wide}
-		<div class="right">{@render pane()}</div>
+	{#if !mounted || wide}
+		<div class="right" class:inurl={itemInUrl}>{@render pane()}</div>
 	{:else if picked}
-		<Sheet title={picked.name} open={itemInUrl} onclose={() => goto('/package')}>
+		<Sheet title={picked.name} open={itemInUrl} autofocus={false} onclose={() => goto('/package')}>
 			<a class="close" href="/package">Close</a>
 			{@render pane()}
 		</Sheet>
@@ -156,17 +168,44 @@
 	.package {
 		overflow-wrap: anywhere;
 	}
-	.package:not(.split) .left {
+	.left {
 		max-width: 40rem;
 	}
-	.package.split {
-		display: grid;
-		grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-		gap: 1.5rem;
-		align-items: start;
-	}
+	/* Before the page is live a phone shows the pane under the list, only once a good is picked. */
 	.right {
+		display: none;
 		max-width: 36rem;
+	}
+	.right.inurl {
+		display: block;
+	}
+	.title {
+		display: none;
+	}
+	@media (min-width: 900px) {
+		.package {
+			display: grid;
+			grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+			gap: 1.5rem;
+			align-items: start;
+		}
+		.left {
+			max-width: none;
+		}
+		.right {
+			display: block;
+		}
+		.title {
+			display: block;
+		}
+		.narrow-only {
+			display: none;
+		}
+		.row.auto {
+			border-color: var(--accent);
+			background: var(--accent-soft, var(--bg));
+			box-shadow: inset 3px 0 0 var(--accent);
+		}
 	}
 	.head {
 		display: flex;

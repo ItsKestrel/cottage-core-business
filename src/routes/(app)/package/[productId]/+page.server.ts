@@ -8,6 +8,8 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 // The old per-product Package page: now a link into /package, keeping the order it was for.
+// There is intentionally no +page.svelte here: the load always redirects or 404s, and the thin
+// pack action below only serves pages that were opened before the update.
 export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
 	const product = requireProduct(db, params.productId);

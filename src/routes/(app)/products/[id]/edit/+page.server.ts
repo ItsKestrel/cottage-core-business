@@ -15,11 +15,7 @@ import {
 	saveProductForm,
 	savePhotoFromForm
 } from '../../../../../lib/server/products/form';
-import {
-	lineChoices,
-	productCost,
-	productLines
-} from '../../../../../lib/server/products/contents';
+import { lineChoices, productLines } from '../../../../../lib/server/products/contents';
 import { stockByProduct } from '../../../../../lib/server/products/stock';
 import { moneyInput } from '../../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
@@ -51,8 +47,8 @@ export const load: PageServerLoad = ({ params }) => {
 		colors: PRODUCT_COLORS,
 		...lineChoices(db),
 		currency: getSettings(db)?.currency ?? 'USD',
-		// With no contents the cost is what has been stocked; with contents it is computed live.
-		stockAvgCents: productCost(db, p.id) === null && avg > 0 ? avg : (null as number | null)
+		// What has been stocked; the form uses it whenever it has no content lines.
+		stockAvgCents: avg > 0 ? avg : (null as number | null)
 	};
 };
 

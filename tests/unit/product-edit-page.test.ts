@@ -99,7 +99,7 @@ describe('edit product page', () => {
 		expect(getProduct(db, p.id)!.archived).toBe(false);
 	});
 
-	it('edit load gives stockAvgCents only for a product with no contents', async () => {
+	it('edit load always gives the stock average (null when none), contents or not', async () => {
 		const p = make();
 		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
 		addStockByHand(db, {
@@ -121,7 +121,7 @@ describe('edit product page', () => {
 		await redirectOf(
 			post(actions.save, { name: 'Cookie', price: '3.00', lines: JSON.stringify(lines) }, p.id)
 		);
-		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
+		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBe(50);
 	});
 });
 

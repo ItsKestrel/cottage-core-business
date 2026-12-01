@@ -99,7 +99,8 @@
 		return out;
 	});
 	const cost = $derived(packCost(costLines));
-	const costCents = $derived(cost ? cost.cents : stockAvgCents);
+	// No content lines: what has been stocked. Content lines but no known line cost: unknown.
+	const costCents = $derived(cost ? (cost.cents > 0 ? cost.cents : null) : stockAvgCents);
 	const priceCents = $derived.by(() => {
 		try {
 			return parseMoney(price);
@@ -183,7 +184,7 @@
 							{#if profit}
 								{money(profit.cents)}{profit.percent === null ? '' : ` \u00b7 ${profit.percent}%`}
 							{:else}
-								\u2014
+								\&mdash;
 							{/if}
 						</dd>
 					</div>

@@ -1,5 +1,4 @@
 import { error, fail } from '@sveltejs/kit';
-import { heldText } from '../../../../lib/held-stock';
 import { heldByProduct } from '../../../../lib/server/orders/set-aside';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
@@ -9,7 +8,6 @@ import {
 	setProductForSale
 } from '../../../../lib/server/products/products';
 import {
-	lineChoices,
 	productCost,
 	productCostLines,
 	productLines
@@ -82,7 +80,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const tab = tabParam === 'stock' || tabParam === 'history' ? tabParam : 'overview';
 	const lineCosts = new Map(productCostLines(db, p.id).map((c) => [c.lineId, c.cents]));
 	const contentLines = lines.filter((l) => l.kind === 'content');
-	const contents = contentLines.map((l) => {
+	// Contents first, then packaging, each with its share of the cost.
+	const contents = [...contentLines, ...lines.filter((l) => l.kind === 'packaging')].map((l) => {
 		const cents = lineCosts.get(l.id) ?? null;
 		const unit = l.unit === 'each' ? '' : `${UNITS[l.unit].label} `;
 		return {
@@ -128,7 +127,6 @@ export const load: PageServerLoad = ({ params, url }) => {
 			hasPhoto: p.photo !== null
 		},
 		stock: {
-			summary: `Fresh ${st.fresh} · Frozen ${st.frozen}${heldText(heldByProduct(db).get(p.id) ?? 0)} · Average cost ${money(st.avgCostCents)}`,
 			history: history.map((m) => ({
 				id: m.id,
 				packId: m.packId,
@@ -139,15 +137,6 @@ export const load: PageServerLoad = ({ params, url }) => {
 				}`
 			}))
 		},
-		colors: PRODUCT_COLORS,
-		...lineChoices(db),
-		lines: lines.map((l) => ({
-			key: l.id,
-			kind: l.kind,
-			itemId: l.itemId,
-			amount: l.amountText,
-			unit: l.unit
-		})),
 		hasContents: pc !== null,
 		costIncomplete: pc?.incomplete ?? false,
 		costText: packCost > 0 ? money(packCost) : null,

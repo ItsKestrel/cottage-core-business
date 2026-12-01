@@ -141,7 +141,7 @@
 		<a href={tabHref(t.id)} aria-current={data.tab === t.id ? 'page' : undefined}>
 			{t.label}
 			{#if t.id === 'stock' && data.needsCount}
-				<span class="badge" aria-label="Needs a count">!</span>
+				<span class="badge" role="img" aria-label="Needs a count">!</span>
 			{/if}
 		</a>
 	{/each}

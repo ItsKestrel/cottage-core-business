@@ -418,7 +418,7 @@ describe('product stock actions', () => {
 			params: { id: p.id },
 			url: new URL('http://localhost/products/x')
 		});
-		expect(d.stock).toMatchObject({ summary: 'Fresh 8 · Frozen 4 · Average cost $0.50' });
+		expect(d).toMatchObject({ fresh: 8, frozen: 4, costText: '$0.50' });
 		expect(d.stock.history).toHaveLength(2);
 		const l = await (listLoad as unknown as Fn)({ url: new URL('http://localhost/products') });
 		expect(l.products[0].stockText).toBe('8 fresh · 4 frozen');
@@ -545,6 +545,48 @@ describe('product page tabs, For sale and contents', () => {
 			{ text: '6 Brown butter cookies', costText: '$4.80' },
 			{ text: '2 Mystery bar', costText: '—' }
 		]);
+	});
+
+	it('load lists packaging after contents, with its cost share, and drops the form-only data', async () => {
+		const { createItem } = await import('../../src/lib/server/inventory/items');
+		const { saveProductLines } = await import('../../src/lib/server/products/contents');
+		const { items } = await import('../../src/lib/server/db/schema');
+		const mk = (name: string, kind: 'made' | 'packaging', cents: number) => {
+			const id = createItem(db, { name, kind, dimension: 'count', displayUnit: 'each' }).id;
+			db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
+			return id;
+		};
+		const cookie = mk('Cookie', 'made', 80);
+		const box = mk('Kraft box', 'packaging', 120);
+		const p = createProduct(db, { name: 'Boxed', priceCents: 1800, taxable: true, forSale: true });
+		const line = (key: string, kind: 'content' | 'packaging', itemId: string, amount: string) => ({
+			key,
+			kind,
+			itemId,
+			amount,
+			unit: 'each'
+		});
+		// Packaging is saved first on purpose: the page still lists contents first.
+		saveProductLines(db, p.id, [
+			line('b', 'packaging', box, '1'),
+			line('a', 'content', cookie, '6')
+		]);
+		const d = await (idLoad as unknown as Fn)({ params: { id: p.id }, url: url() });
+		expect(d.contents).toEqual([
+			{ text: '6 Cookie', costText: '$4.80' },
+			{ text: '1 Kraft box', costText: '$1.20' }
+		]);
+		expect(d.firstContentItemId).toBe(cookie);
+		expect(d).not.toHaveProperty('lines');
+		expect(d).not.toHaveProperty('colors');
+		expect(d).not.toHaveProperty('contentChoices');
+		expect(d.stock).not.toHaveProperty('summary');
+		const only = createProduct(db, { name: 'Only', priceCents: 100, taxable: true, forSale: true });
+		saveProductLines(db, only.id, [line('c', 'packaging', box, '1')]);
+		const o = await (idLoad as unknown as Fn)({ params: { id: only.id }, url: url() });
+		// With no contents there is no pack cost to share, so the line's share is unknown.
+		expect(o.contents).toEqual([{ text: '1 Kraft box', costText: '—' }]);
+		expect(o.firstContentItemId).toBeNull();
 	});
 
 	it('load gives firstContentItemId, or null with no contents', async () => {

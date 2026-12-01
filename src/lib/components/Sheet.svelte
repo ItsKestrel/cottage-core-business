@@ -5,8 +5,16 @@
 		title,
 		open,
 		onclose,
+		autofocus = true,
 		children
-	}: { title: string; open: boolean; onclose: () => void; children: Snippet } = $props();
+	}: {
+		title: string;
+		open: boolean;
+		onclose: () => void;
+		/** Put the cursor in the first field when it opens; off where the keyboard would cover content. */
+		autofocus?: boolean;
+		children: Snippet;
+	} = $props();
 
 	let sheet = $state<HTMLElement>();
 	const titleId = `sheet-${Math.random().toString(36).slice(2, 8)}`;
@@ -21,7 +29,10 @@
 			if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) onclose();
 		};
 		window.addEventListener('keydown', onkey);
-		tick().then(() => sheet?.querySelector<HTMLElement>('input, select, textarea')?.focus());
+		if (autofocus)
+			tick().then(() =>
+				sheet?.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea')?.focus()
+			);
 		return () => {
 			window.removeEventListener('keydown', onkey);
 			if (opener?.isConnected) opener.focus();

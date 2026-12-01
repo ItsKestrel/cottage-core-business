@@ -191,8 +191,8 @@ test('the pack button is disabled while posting', async ({ page }) => {
 	await page.getByRole('radio', { name: 'Frozen' }).check();
 	const button = page.getByRole('button', { name: 'Pack 1' });
 	await button.click();
-	await expect(page.locator('form[action="?/pack"] button[type="submit"]')).toBeDisabled();
-	await expect(page.locator('form[action="?/pack"] button[type="submit"]')).toHaveText(
+	await expect(page.locator('form[action$="/pack"] button[type="submit"]')).toBeDisabled();
+	await expect(page.locator('form[action$="/pack"] button[type="submit"]')).toHaveText(
 		'Packing...'
 	);
 	release();
@@ -345,4 +345,20 @@ test('Enter on Edit saves and keeps the photo', async ({ page }) => {
 	await expect(page).toHaveURL(`/products/${productId}`);
 	const res = await page.request.get(`/products/${productId}/photo`);
 	expect(res.status()).toBe(200);
+});
+
+test('a new product whose contents have no cost shows no cost or profit', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/products/new');
+	await page.getByLabel('Price').fill('5.00');
+	const contents = page.getByRole('region', { name: 'Contents' });
+	await contents.getByRole('button', { name: 'Add contents line' }).click();
+	await contents.getByRole('combobox', { name: 'Contents item' }).fill('Pk oatmeal');
+	await contents.getByRole('option', { name: 'Pk oatmeal', exact: true }).click();
+	await contents.getByLabel('Contents amount').fill('2');
+	const cost = page.getByRole('region', { name: 'Cost' });
+	await expect(cost.locator('div').filter({ hasText: /^Cost/ })).toContainText('\u2014');
+	await expect(cost.locator('div').filter({ hasText: /^Cost/ })).not.toContainText('$');
+	await expect(cost.locator('div').filter({ hasText: /^Gross profit/ })).toContainText('\u2014');
+	await expect(cost.locator('div').filter({ hasText: /^Gross profit/ })).not.toContainText('%');
 });

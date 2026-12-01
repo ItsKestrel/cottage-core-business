@@ -106,6 +106,16 @@
 	);
 	const packagingNames = $derived(form.packaging.map((p) => p.itemName).join(', '));
 
+	// Without JavaScript a refused pack reloads this URL, so it keeps the good, product and order.
+	const postAction = $derived.by(() => {
+		const q = new URLSearchParams({ item: itemId, product: product.id });
+		if (form.forOrder) {
+			q.set('order', form.forOrder.orderId);
+			q.set('line', form.forOrder.lineId);
+		}
+		return `?${q}&/pack`;
+	});
+
 	let location = $state('fresh');
 	let day = $state('');
 	let busy = $state(false);
@@ -122,7 +132,7 @@
 	{:else}
 		<form
 			method="post"
-			action="?/pack"
+			action={postAction}
 			use:enhance={() => {
 				busy = true;
 				return async ({ update }) => {
