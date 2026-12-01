@@ -266,6 +266,7 @@
 		} finally {
 			saving = false;
 		}
+		clearRemoved();
 		lines = [];
 		saleId = null;
 		saleDiscount = null;

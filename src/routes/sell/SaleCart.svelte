@@ -63,7 +63,8 @@
 	let skipClick = false;
 
 	function down(e: PointerEvent, key: string) {
-		if (!e.isPrimary || e.button !== 0) return;
+		// A sale being saved is already snapshotted: a swipe now would be sold and still undoable.
+		if (posting || !e.isPrimary || e.button !== 0) return;
 		swipe = { key, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, on: false };
 	}
 	function move(e: PointerEvent) {

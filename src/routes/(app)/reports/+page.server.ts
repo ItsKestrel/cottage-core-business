@@ -54,9 +54,8 @@ export const load: PageServerLoad = ({ url }) => {
 
 	const channelText =
 		[
-			['events', summary.eventsCents],
-			['orders', summary.ordersCents],
-			['other', summary.otherCents]
+			['booth', summary.eventsCents + summary.otherCents],
+			['orders', summary.ordersCents]
 		]
 			.filter(([, cents]) => cents !== 0)
 			.map(([name, cents]) => `${name} ${money(cents as number)}`)

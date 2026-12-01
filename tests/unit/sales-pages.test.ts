@@ -107,6 +107,14 @@ describe('sales pages', () => {
 		);
 	});
 
+	it('backHref passes the list filters back', async () => {
+		const s = sell(1);
+		const url = `http://localhost/reports/sales/booth/${s.id}?p=month&d=2026-11-01&q=a&pay=Cash&event=none`;
+		expect((await loadOne(s.id, url)).backHref).toBe(
+			'/reports/sales/booth?p=month&d=2026-11-01&q=a&pay=Cash&event=none'
+		);
+	});
+
 	describe('subtitle', () => {
 		afterEach(() => vi.useRealTimers());
 		const soldAt = Date.UTC(2026, 10, 28, 10, 42);

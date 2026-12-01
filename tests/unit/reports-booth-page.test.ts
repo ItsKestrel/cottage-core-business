@@ -103,6 +103,14 @@ it('a payment filter narrows the list but not the tiles, and the period links ke
 	]);
 });
 
+it('sale links carry the filters too', async () => {
+	const s = sell('2026-11-11', { pay: cash });
+	const day = (await run(`${Q}&pay=Cash&event=none`)).days[0];
+	expect(day.sales.find((x) => x.id === s.id)!.href).toBe(
+		`/reports/sales/booth/${s.id}?p=month&d=2026-11-01&pay=Cash&event=none`
+	);
+});
+
 it('by-event rows group by name with ×N and put No event last', async () => {
 	const a = createEvent(db, { name: 'Farmers Market', date: '2026-11-03' });
 	const b = createEvent(db, { name: 'Farmers Market', date: '2026-11-10' });

@@ -18,7 +18,13 @@ function backHref(url: URL, saleDay: string): string {
 	const p = url.searchParams;
 	const carried = p.has('p') || p.has('from') || p.has('to');
 	const q = carried ? periodQuery(parsePeriod(p, saleDay)) : `p=day&d=${saleDay}`;
-	return `/reports/sales/booth?${q}`;
+	const filters = new URLSearchParams();
+	for (const k of ['q', 'pay', 'event']) {
+		const v = p.get(k);
+		if (v) filters.set(k, v);
+	}
+	const f = filters.toString();
+	return `/reports/sales/booth?${q}${f ? `&${f}` : ''}`;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;

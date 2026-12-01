@@ -91,7 +91,7 @@ it('fills tiles from one sale', async () => {
 		marginText: '50% margin',
 		cogsText: '$6.00',
 		salesText: '$12.00',
-		channelText: 'other $12.00',
+		channelText: 'booth $12.00',
 		costsMissing: false
 	});
 	const today = data.bars.find((b) => b.key === todayYmd('UTC'))!;

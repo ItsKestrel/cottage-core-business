@@ -88,6 +88,9 @@
 			{#each data.paymentOptions as p (p)}
 				<option value={p} selected={data.filter.pay === p}>{p}</option>
 			{/each}
+			{#if data.filter.pay && !data.paymentOptions.includes(data.filter.pay)}
+				<option value={data.filter.pay} selected>{data.filter.pay} (none this period)</option>
+			{/if}
 		</select>
 		<select name="event" aria-label="Event" onchange={() => form?.requestSubmit()}>
 			<option value="">Event: All</option>
@@ -95,6 +98,9 @@
 			{#each data.eventOptions as e (e.id)}
 				<option value={e.id} selected={data.filter.event === e.id}>{e.name}</option>
 			{/each}
+			{#if data.filter.event && data.filter.event !== 'none' && !data.eventOptions.some((e) => e.id === data.filter.event)}
+				<option value={data.filter.event} selected>Event (none this period)</option>
+			{/if}
 		</select>
 		<button type="submit">Apply</button>
 	</form>

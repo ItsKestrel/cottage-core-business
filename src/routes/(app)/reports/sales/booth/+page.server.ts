@@ -164,7 +164,7 @@ export const load: PageServerLoad = ({ url }) => {
 			summary: `${plural(d.count, 'sale')} · ${money(d.takenCents)}`,
 			sales: d.sales.map((x) => ({
 				id: x.id,
-				href: `${BASE}/${x.id}?${q}`,
+				href: `${BASE}/${x.id}?${q}${extra ? `&${extra}` : ''}`,
 				time: x.time,
 				items: x.items,
 				paymentLabel: x.paymentLabel,
