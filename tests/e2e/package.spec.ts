@@ -17,7 +17,9 @@ async function signIn(page: Page, username = 'Owner', password = 'correct horse'
 const toast = (page: Page) => page.getByRole('status').locator('.message');
 const sheet = (page: Page) => page.getByRole('dialog');
 const ready = (page: Page) => page.getByRole('region', { name: 'Unpackaged goods on hand' });
-const packInto = (page: Page) => page.getByRole('region', { name: 'Pack into' });
+const chipFor = (page: Page, product: string) =>
+	page.getByRole('link', { name: new RegExp(`^${product} · up to`) });
+const packForm = (page: Page) => page.locator('.pack[data-hydrated="true"]');
 const noSideScroll = (page: Page) =>
 	expect
 		.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
@@ -107,13 +109,13 @@ test('pack 2 assorted dozens with a swap', async ({ page }) => {
 	const chip = ready(page).getByRole('listitem').filter({ hasText: 'Pk chocolate chip' });
 	await expect(chip).toContainText('36 Pk chocolate chip');
 	await expect(chip).toContainText(/Made .+ · Pantry/);
-	const row = packInto(page).getByRole('link', { name: /^Pk assorted dozen/ });
+	await chip.getByRole('link').click();
+	const row = chipFor(page, 'Pk assorted dozen');
 	await expect(row).toContainText('up to 2');
 	await row.click();
 
-	await expect(page).toHaveURL(new RegExp(`/package/${productId}$`));
-	await expect(page.getByRole('heading', { level: 1, name: 'Pk assorted dozen' })).toBeVisible();
-	await expect(page.locator('.pack[data-hydrated="true"]')).toBeAttached();
+	await expect(page).toHaveURL(new RegExp(`/package\\?item=[0-9a-f-]{36}&product=${productId}$`));
+	await expect(packForm(page)).toBeAttached();
 	await page.getByLabel('How many packs?').fill('2');
 	const takes = page.getByRole('region', { name: 'Takes' });
 	await expect(takes.getByLabel('Take Pk chocolate chip')).toHaveValue('8');
@@ -136,7 +138,7 @@ test('pack 2 assorted dozens with a swap', async ({ page }) => {
 
 	await expect(page.getByRole('radio', { name: 'Fresh' })).toBeChecked();
 	await page.getByRole('button', { name: 'Pack 2' }).click();
-	await expect(page).toHaveURL(/\/package$/);
+	await expect(page).toHaveURL(new RegExp(`/package\\?item=[0-9a-f-]{36}&product=${productId}$`));
 	await expect(toast(page)).toHaveText('Packed 2 Pk assorted dozen');
 	await expect(chip).toContainText('28 Pk chocolate chip');
 	await expect(ready(page).getByRole('listitem').filter({ hasText: 'Pk sugar' })).toContainText(
@@ -170,18 +172,17 @@ test('a pack shows in Make history and voids from there', async ({ page }) => {
 	await expect(
 		ready(page).getByRole('listitem').filter({ hasText: 'Pk chocolate chip' })
 	).toContainText('36 Pk chocolate chip');
-	await expect(packInto(page).getByRole('link', { name: /^Pk assorted dozen/ })).toContainText(
-		'up to 2'
-	);
+	await ready(page).getByRole('listitem').filter({ hasText: 'Pk chocolate chip' }).click();
+	await expect(chipFor(page, 'Pk assorted dozen')).toContainText('up to 2');
 });
 
 test('the pack button is disabled while posting', async ({ page }) => {
 	await signIn(page);
 	await page.goto(`/package/${productId}`);
-	await expect(page.locator('.pack[data-hydrated="true"]')).toBeAttached();
+	await expect(packForm(page)).toBeAttached();
 	let release!: () => void;
 	const held = new Promise<void>((r) => (release = r));
-	const packing = (u: URL) => u.pathname === `/package/${productId}` && u.search.includes('/pack');
+	const packing = (u: URL) => u.pathname === '/package' && u.search.includes('/pack');
 	await page.route(packing, async (route) => {
 		if (route.request().method() !== 'POST') return route.continue();
 		await held;
@@ -206,10 +207,61 @@ test('phone: no sideways scroll at 390px', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 1, name: 'Package' })).toBeVisible();
 	await noSideScroll(page);
 	await page.goto(`/package/${productId}`);
-	await expect(page.locator('.pack[data-hydrated="true"]')).toBeAttached();
+	await expect(packForm(page)).toBeAttached();
 	await noSideScroll(page);
 	const takes = page.getByRole('region', { name: 'Takes' });
 	await expect(takes.getByLabel('Take Pk chocolate chip')).toBeVisible();
+});
+
+test('search filters the goods and shows No goods match', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/package');
+	const rows = ready(page).getByRole('listitem');
+	const search = page.getByRole('searchbox', { name: 'Search goods' });
+	await expect(rows.filter({ hasText: 'Pk oatmeal' })).toHaveCount(1);
+	const all = await rows.count();
+	expect(all).toBeGreaterThan(1);
+	await search.fill('PK OAT');
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText('Pk oatmeal');
+	await search.fill('zzz');
+	await expect(page.getByText('No goods match')).toBeVisible();
+	await search.fill('');
+	await expect(rows).toHaveCount(all);
+});
+
+test('pick a good then a product and pack without leaving the page', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/package');
+	const good = ready(page).getByRole('listitem').filter({ hasText: 'Pk chocolate chip' });
+	await good.getByRole('link').click();
+	await expect(good.getByRole('link')).toHaveAttribute('aria-current', 'true');
+	await chipFor(page, 'Pk assorted dozen').click();
+	await expect(packForm(page)).toBeAttached();
+	await page.getByRole('button', { name: 'Pack 1' }).click();
+	await expect(toast(page)).toHaveText('Packed 1 Pk assorted dozen');
+	await expect(page).toHaveURL(/\/package\?item=[0-9a-f-]{36}&product=[0-9a-f-]{36}$/);
+	await expect(good).toContainText('28 Pk chocolate chip');
+});
+
+test('phone: the pack form opens as a sheet', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	await signIn(page);
+	await page.goto('/package');
+	await expect(sheet(page)).toHaveCount(0);
+	await ready(page)
+		.getByRole('listitem')
+		.filter({ hasText: 'Pk chocolate chip' })
+		.getByRole('link')
+		.click();
+	await expect(sheet(page)).toBeVisible();
+	await expect(sheet(page).getByRole('link', { name: /^Pk assorted dozen · up to/ })).toBeVisible();
+	await expect(packForm(page)).toBeAttached();
+	await expect(sheet(page).getByRole('button', { name: /^Pack/ })).toBeVisible();
+	await noSideScroll(page);
+	await sheet(page).getByRole('link', { name: 'Close' }).click();
+	await expect(sheet(page)).toHaveCount(0);
+	await expect(page).toHaveURL(/\/package$/);
 });
 
 test('pack for an order from its page', async ({ page }) => {
@@ -251,8 +303,8 @@ test('pack for an order from its page', async ({ page }) => {
 		hasText: '3 × Pk single'
 	});
 	await row.getByRole('link', { name: /Pack for this order/ }).click();
-	await expect(page).toHaveURL(/\/package\/[0-9a-f-]{36}\?order=/);
-	await expect(page.locator('.pack[data-hydrated="true"]')).toBeAttached();
+	await expect(page).toHaveURL(/\/package\?item=[0-9a-f-]{36}&product=[0-9a-f-]{36}&order=/);
+	await expect(packForm(page)).toBeAttached();
 	await expect(page.getByText(`For #${number} Pk Packer`)).toBeVisible();
 	await expect(page.getByLabel('How many packs?')).toHaveValue('3');
 	await page.getByRole('button', { name: 'Pack 3' }).click();

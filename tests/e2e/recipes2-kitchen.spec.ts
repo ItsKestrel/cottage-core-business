@@ -187,7 +187,7 @@ test('continue Cutouts from the dough to Finish; Home shows it ready to package'
 	await page.goto('/');
 	await expect(card(page, 'In progress')).not.toContainText('Sugar cookie dough');
 	const ready = card(page, 'Ready to package').getByRole('link', { name: 'Cutouts - 24 cookies' });
-	await expect(ready).toHaveAttribute('href', '/package');
+	await expect(ready).toHaveAttribute('href', /^\/package\?item=[0-9a-f-]{36}$/);
 });
 
 test('pack 2 of a 2-pack product, then see it ready to sell', async ({ page }) => {
@@ -206,18 +206,14 @@ test('pack 2 of a 2-pack product, then see it ready to sell', async ({ page }) =
 
 	await page.goto('/');
 	await card(page, 'Ready to package').getByRole('link', { name: 'Cutouts - 24 cookies' }).click();
-	await expect(page).toHaveURL(/\/package$/);
-	await page
-		.getByRole('region', { name: 'Pack into' })
-		.getByRole('link', { name: /^Cutouts 2-pack/ })
-		.click();
+	await expect(page).toHaveURL(/\/package\?item=[0-9a-f-]{36}$/);
+	await page.getByRole('link', { name: /^Cutouts 2-pack · up to/ }).click();
 	await expect(page.locator('.pack[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('How many packs?').fill('2');
 	await expect(page.getByRole('region', { name: 'Takes' }).getByLabel('Take Cutouts')).toHaveValue(
 		'4'
 	);
 	await page.getByRole('button', { name: 'Pack 2' }).click();
-	await expect(page).toHaveURL(/\/package$/);
 	await expect(toast(page)).toHaveText('Packed 2 Cutouts 2-pack');
 
 	await page.goto('/');

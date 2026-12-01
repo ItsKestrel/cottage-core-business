@@ -1,99 +1,223 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { toast } from '../../../lib/toast.svelte';
+	import Sheet from '../../../lib/components/Sheet.svelte';
+	import PackForm from './PackForm.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
-	// After a pack: say what was packed, with any warnings. The flash is gone once read.
+	let query = $state('');
+	const shown = $derived(
+		data.goods.filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
+	);
+
+	// A tablet shows the pack pane beside the list; a phone opens it as a sheet once a good is picked.
+	let wide = $state(false);
 	onMount(() => {
-		const packed = data.packed;
-		if (!packed) return;
-		toast.show(
-			packed.warnings.length
-				? { message: packed.message, details: packed.warnings, tone: 'warning' }
-				: { message: packed.message, tone: 'info' }
-		);
+		const mq = matchMedia('(min-width: 900px)');
+		wide = mq.matches;
+		const change = (e: MediaQueryListEvent) => (wide = e.matches);
+		mq.addEventListener('change', change);
+		return () => mq.removeEventListener('change', change);
 	});
+	const itemInUrl = $derived(page.url.searchParams.has('item'));
+
+	const picked = $derived(data.picked);
+	const packForm = $derived(data.form);
+	const errorField = $derived(form && 'field' in form ? form.field : null);
+	// A fresh form whenever the product, or what's on hand for it, changes.
+	const formKey = $derived(
+		`${data.product?.id}|${packForm?.takes.map((t) => t.beforeBase).join(',')}|${packForm?.forOrder?.lineId}`
+	);
 </script>
 
 <svelte:head><title>Package</title></svelte:head>
 
-<div class="package">
-	<h1>Package</h1>
-
-	<section aria-labelledby="ready-h">
-		<p class="meta" id="ready-h">Unpackaged goods on hand</p>
-		{#if data.goods.length === 0}
+{#snippet pane()}
+	{#if data.packed}
+		<div class="status" role="status">
+			<span class="message">{data.packed.message}</span>
+			{#if data.packed.warnings.length}
+				<ul>
+					{#each data.packed.warnings as w (w)}<li>{w}</li>{/each}
+				</ul>
+			{/if}
+		</div>
+	{/if}
+	{#if picked}
+		{#if wide}
+			<h2 class="title">
+				{picked.name} <span class="amt">{picked.amountText}</span>
+			</h2>
+		{:else}
+			<p class="amt">{picked.amountText}</p>
+		{/if}
+		{#if picked.products.length === 0}
 			<p class="empty">
-				Nothing to package right now. <a class="textlink" href="/make">Make something</a>
+				No product uses {picked.name} yet.
+				<a class="textlink" href="/products/new">New product</a>
 			</p>
 		{:else}
-			<ul class="rows">
-				{#each data.goods as g (g.itemId)}
+			<ul class="chips">
+				{#each picked.products as p (p.productId)}
 					<li>
-						<a class="row" href="/package?item={g.itemId}">
-							<div>
-								<b>{g.amountText}</b>
-								{g.name}
-								<small>{g.detailText}</small>
-							</div>
+						<a
+							class="chip"
+							class:on={data.product?.id === p.productId}
+							class:none={p.upTo === 0}
+							href="/package?item={picked.itemId}&product={p.productId}"
+						>
+							{p.name} · up to {p.upTo}
 						</a>
 					</li>
 				{/each}
 			</ul>
 		{/if}
-	</section>
+		{#if data.product && packForm}
+			{#key formKey}
+				<PackForm
+					product={data.product}
+					itemId={picked.itemId}
+					form={packForm}
+					message={form?.message ?? null}
+					{errorField}
+				/>
+			{/key}
+		{/if}
+	{:else}
+		<p class="empty">Pick a good</p>
+	{/if}
+{/snippet}
 
-	{#if data.picked}
-		<section aria-labelledby="into-h">
-			<h2 id="into-h">Pack into</h2>
-			{#if data.picked.products.length === 0}
+<div class="package" class:split={wide}>
+	<div class="left">
+		<div class="head">
+			<h1>Package</h1>
+			<input
+				class="search"
+				type="search"
+				aria-label="Search goods"
+				placeholder="Search goods"
+				autocomplete="off"
+				bind:value={query}
+			/>
+		</div>
+
+		<section aria-labelledby="ready-h">
+			<p class="meta" id="ready-h">Unpackaged goods on hand</p>
+			{#if data.goods.length === 0}
 				<p class="empty">
-					No product says what goes in it yet. Set a product's contents on
-					<a class="textlink" href="/products">Products</a>.
+					Nothing to package right now. <a class="textlink" href="/make">Make something</a>
 				</p>
+			{:else if shown.length === 0}
+				<p class="empty">No goods match</p>
 			{:else}
 				<ul class="rows">
-					{#each data.picked.products as p (p.productId)}
+					{#each shown as g (g.itemId)}
+						{@const on = picked?.itemId === g.itemId && (wide || itemInUrl)}
 						<li>
-							<a class="row" href="/package?item={data.picked.itemId}&product={p.productId}">
-								<span>{p.name}</span>
-								<span class="upto" class:none={p.upTo === 0}>up to {p.upTo}</span>
+							<a
+								class="row"
+								class:on
+								class:off={!g.onHand}
+								href="/package?item={g.itemId}"
+								aria-current={on ? 'true' : undefined}
+							>
+								<div>
+									<b>{g.amountText}</b>
+									{g.name}
+									{#if g.detailText}<small>{g.detailText}</small>{/if}
+								</div>
+								<span class="count">
+									{g.productCount}
+									{g.productCount === 1 ? 'product' : 'products'}
+								</span>
 							</a>
 						</li>
 					{/each}
 				</ul>
 			{/if}
 		</section>
+	</div>
+
+	{#if wide}
+		<div class="right">{@render pane()}</div>
+	{:else if picked}
+		<Sheet title={picked.name} open={itemInUrl} onclose={() => goto('/package')}>
+			<a class="close" href="/package">Close</a>
+			{@render pane()}
+		</Sheet>
 	{/if}
 </div>
 
 <style>
 	.package {
-		max-width: 40rem;
 		overflow-wrap: anywhere;
+	}
+	.package:not(.split) .left {
+		max-width: 40rem;
+	}
+	.package.split {
+		display: grid;
+		grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+		gap: 1.5rem;
+		align-items: start;
+	}
+	.right {
+		max-width: 36rem;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		flex-wrap: wrap;
 	}
 	h1 {
 		font-family: var(--font-recipe);
 		margin: 0.1rem 0;
+	}
+	.search {
+		flex: 1;
+		min-width: 8rem;
+		max-width: 14rem;
+		min-height: 40px;
+		box-sizing: border-box;
+		padding: 0.4rem 0.6rem;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
 	}
 	.meta {
 		margin: 0 0 0.75rem;
 		color: var(--text-dim);
 		font-size: 0.9rem;
 	}
-	h2 {
-		margin: 1.25rem 0 0.5rem;
-		font-size: 0.75rem;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--accent);
+	.title {
+		margin: 0.1rem 0 0.5rem;
+		font-family: var(--font-recipe);
+		font-size: 1.3rem;
 	}
-	.rows {
+	.amt {
+		color: var(--text-dim);
+		font-size: 0.9rem;
+		font-weight: 400;
+		margin: 0 0 0.5rem;
+	}
+	.title .amt {
+		margin: 0;
+	}
+	.rows,
+	.chips {
 		list-style: none;
 		margin: 0;
 		padding: 0;
+	}
+	.rows {
 		display: grid;
 		gap: 0.4rem;
 	}
@@ -114,6 +238,14 @@
 	a.row:hover {
 		border-color: var(--accent);
 	}
+	.row.on {
+		border-color: var(--accent);
+		background: var(--accent-soft, var(--bg));
+		box-shadow: inset 3px 0 0 var(--accent);
+	}
+	.row.off {
+		color: var(--text-dim);
+	}
 	.row b {
 		font-size: 1.05rem;
 	}
@@ -122,15 +254,67 @@
 		color: var(--text-dim);
 		font-size: 0.8rem;
 	}
-	.upto {
+	.count {
 		flex: none;
 		font-size: 0.8rem;
-		color: var(--badge-3);
-	}
-	.upto.none {
 		color: var(--text-dim);
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin: 0 0 0.75rem;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		min-height: 36px;
+		box-sizing: border-box;
+		padding: 0.2rem 0.75rem;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		color: var(--text);
+		text-decoration: none;
+		font-size: 0.9rem;
+	}
+	.chip.on {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: var(--accent-text);
+	}
+	.chip.none:not(.on) {
+		color: var(--text-dim);
+	}
+	.status {
+		margin: 0 0 0.75rem;
+		padding: 0.5rem 0.7rem;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		font-weight: 600;
+	}
+	.status ul {
+		margin: 0.3rem 0 0;
+		padding-left: 1.2rem;
+		color: var(--warn);
+		font-weight: 400;
+		font-size: 0.9rem;
+	}
+	.close {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		color: var(--accent);
+		text-decoration: none;
 	}
 	.empty {
 		color: var(--text-dim);
+	}
+	@media (pointer: coarse) {
+		.search {
+			min-height: 44px;
+		}
+		.chip {
+			min-height: 44px;
+		}
 	}
 </style>

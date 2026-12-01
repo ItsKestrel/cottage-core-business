@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import type { PageProps } from './$types';
-	import Sheet from './Sheet.svelte';
+	import Sheet from '../../../../lib/components/Sheet.svelte';
 
 	let { data, form }: PageProps = $props();
 	const stockForm = $derived(form && 'stock' in form ? form : undefined);
