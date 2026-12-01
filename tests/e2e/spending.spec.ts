@@ -102,6 +102,61 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 	);
 });
 
+test('amount paid is only a check when there are items', async ({ page }) => {
+	// Other lines only, so the stock other specs count on is left alone.
+	const addOther = async (n: number, amount: string) => {
+		await page.getByRole('button', { name: 'Add other' }).click();
+		const other = page.locator('fieldset', { hasText: `Other ${n}` });
+		await other.getByLabel('Description').fill(`Supply ${n}`);
+		await other.getByLabel('Category').selectOption({ label: 'Equipment' });
+		await other.getByLabel('Amount').fill(amount);
+	};
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Check store');
+	await page.getByLabel('Amount paid').fill('8.00');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await addOther(2, '4.00');
+	await addOther(3, '6.00');
+	await expect(page.getByText('Items come to $10.00. The receipt says $8.00.')).toBeVisible();
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Check store');
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	await addOther(2, '4.00');
+	await expect(page.getByText(/The receipt says/)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+});
+
+test('the receipt preview can be replaced and removed', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount paid').fill('3.00');
+	await page.getByLabel('Category').selectOption({ label: 'Other' });
+	await page.getByLabel('Paid to').fill('Preview store');
+	await expect(page.getByRole('img', { name: 'Receipt preview' })).toHaveCount(0);
+	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('receipt.jpg'));
+	const preview = page.getByRole('img', { name: 'Receipt preview' });
+	await expect(preview).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Replace' })).toBeVisible();
+	// Tapping the preview opens it full size.
+	await preview.click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('img')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Remove' }).click();
+	await expect(preview).toHaveCount(0);
+	expect(
+		await page.getByLabel(/^Receipt photo/).evaluate((el: HTMLInputElement) => el.files!.length)
+	).toBe(0);
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.getByRole('img', { name: 'Paper receipt' })).toHaveCount(0);
+});
+
 test('price pre-fill and duplicate package', async ({ page }) => {
 	await page.goto('/expenses/new');
 	await page.getByLabel('Amount').fill('50');
@@ -224,7 +279,7 @@ test('correcting an expense replaces it and keeps stock right', async ({ page })
 	);
 	await expect(page.getByLabel('Paid to')).toHaveValue('Costco');
 	await expect(page.getByLabel('Date')).toHaveValue(costcoDate);
-	const amount = page.getByLabel('Amount', { exact: true }).first();
+	const amount = page.getByLabel('Amount paid', { exact: true });
 	await expect(amount).toHaveValue('40.00');
 	await expect(itemSelect(page).locator('option:checked')).toHaveText('Pecans');
 	await expect(page.getByLabel('Description')).toHaveValue('Sheet pan');

@@ -226,7 +226,7 @@ test('correct the flour purchase and see the cascade message', async ({ page }) 
 	await page.goto(ids.expense);
 	await page.getByRole('link', { name: 'Correct this expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/new\?from=[^&]+&replace=1$/);
-	await page.getByLabel('Amount', { exact: true }).first().fill('9.00');
+	await page.getByLabel('Amount paid', { exact: true }).fill('9.00');
 	await page.getByLabel('Price each').fill('9.00');
 	await page.getByLabel('Why is it being corrected?').fill('Wrong price');
 	await page.getByRole('button', { name: 'Save expense' }).click();

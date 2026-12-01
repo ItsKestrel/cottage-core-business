@@ -2,6 +2,8 @@
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../../../../lib/image';
+	import ReceiptPicker from './ReceiptPicker.svelte';
+	import TotalsCard from './TotalsCard.svelte';
 	import LineEditor, {
 		errorsByKey,
 		fromDraft,
@@ -82,11 +84,10 @@
 	}
 </script>
 
-<svelte:head><title>Add expense</title></svelte:head>
-
-<h1>Add expense</h1>
+<svelte:head><title>{data.replacing ? 'Correct expense' : 'Add expense'}</title></svelte:head>
 
 <form
+	class="page"
 	method="post"
 	enctype="multipart/form-data"
 	use:enhance={async ({ formData, formElement, cancel }) => {
@@ -123,6 +124,15 @@
 		};
 	}}
 >
+	<header class="head">
+		<a class="textlink back" href="/expenses">&larr; Expenses</a>
+		<h1>{data.replacing ? 'Correct expense' : 'Add expense'}</h1>
+		<a class="textlink" href={data.replacing ? `/expenses/${data.replacing.id}` : '/'}>Cancel</a>
+		<button type="submit" class="save" disabled={saving}>
+			{saving ? 'Saving...' : 'Save expense'}
+		</button>
+	</header>
+
 	{#if data.replacing}
 		<div class="replacing">
 			<p>
@@ -139,154 +149,169 @@
 	{/if}
 	{#if form?.fields?.replaces}<p role="alert">{form.fields.replaces}</p>{/if}
 
-	<label>
-		Date
-		<input
-			name="spentOn"
-			type="date"
-			max={data.replacing?.future ? undefined : data.today}
-			required
-			bind:value={spentOn}
-		/>
-	</label>
-	{#if form?.fields?.spentOn}<p role="alert">{form.fields.spentOn}</p>{/if}
+	<div class="cols">
+		<div class="left">
+			<label>
+				Paid to
+				<input
+					name="payee"
+					list="payees"
+					autocomplete="off"
+					required
+					bind:value={payee}
+					onchange={() => (committedPayee = payee)}
+					onblur={() => (committedPayee = payee)}
+				/>
+				<datalist id="payees">
+					{#each data.payees as p (p.id)}<option value={p.name}></option>{/each}
+				</datalist>
+			</label>
+			{#if form?.fields?.payee}<p role="alert">{form.fields.payee}</p>{/if}
 
-	<label>
-		Amount
-		<input
-			name="amount"
-			inputmode="decimal"
-			autocomplete="off"
-			placeholder="0.00"
-			required
-			bind:value={amount}
-		/>
-	</label>
-	{#if form?.fields?.amount}<p role="alert">{form.fields.amount}</p>{/if}
+			<div class="pair">
+				<div>
+					<label>
+						Date
+						<input
+							name="spentOn"
+							type="date"
+							max={data.replacing?.future ? undefined : data.today}
+							required
+							bind:value={spentOn}
+						/>
+					</label>
+					{#if form?.fields?.spentOn}<p role="alert">{form.fields.spentOn}</p>{/if}
+				</div>
+				<div>
+					<label>
+						Amount paid
+						<input
+							name="amount"
+							inputmode="decimal"
+							autocomplete="off"
+							placeholder="0.00"
+							required={showCategory}
+							bind:value={amount}
+						/>
+					</label>
+					{#if form?.fields?.amount}<p role="alert">{form.fields.amount}</p>{/if}
+				</div>
+			</div>
 
-	{#if showCategory}
-		<label>
-			Category
-			<select name="categoryId" required bind:value={categoryId}>
-				<option value="" disabled>Choose a category</option>
-				{#each data.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-			</select>
-		</label>
-		{#if form?.fields?.category}<p role="alert">{form.fields.category}</p>{/if}
-	{/if}
+			{#if showCategory}
+				<label>
+					Category
+					<select name="categoryId" required bind:value={categoryId}>
+						<option value="" disabled>Choose a category</option>
+						{#each data.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+					</select>
+				</label>
+				{#if form?.fields?.category}<p role="alert">{form.fields.category}</p>{/if}
+			{:else}
+				<p class="dim from-items">Category: from the items</p>
+			{/if}
 
-	<label>
-		Paid to
-		<input
-			name="payee"
-			list="payees"
-			autocomplete="off"
-			required
-			bind:value={payee}
-			onchange={() => (committedPayee = payee)}
-			onblur={() => (committedPayee = payee)}
-		/>
-		<datalist id="payees">
-			{#each data.payees as p (p.id)}<option value={p.name}></option>{/each}
-		</datalist>
-	</label>
-	{#if form?.fields?.payee}<p role="alert">{form.fields.payee}</p>{/if}
-
-	{#if data.forOptions.events.length || data.forOptions.orders.length || forId}
-		<label>
-			For <small>(optional)</small>
-			<select name="for" bind:value={forId}>
-				<option value="">None</option>
-				{#if data.forOptions.events.length}
-					<optgroup label="Events">
-						{#each data.forOptions.events as o (o.value)}
-							<option value={o.value}>{o.label}</option>
-						{/each}
-					</optgroup>
+			{#if data.forOptions.events.length || data.forOptions.orders.length || forId}
+				<label>
+					For <small>(optional)</small>
+					<select name="for" bind:value={forId}>
+						<option value="">None</option>
+						{#if data.forOptions.events.length}
+							<optgroup label="Events">
+								{#each data.forOptions.events as o (o.value)}
+									<option value={o.value}>{o.label}</option>
+								{/each}
+							</optgroup>
+						{/if}
+						{#if data.forOptions.orders.length}
+							<optgroup label="Orders">
+								{#each data.forOptions.orders as o (o.value)}
+									<option value={o.value}>{o.label}</option>
+								{/each}
+							</optgroup>
+						{/if}
+					</select>
+				</label>
+				{#if form?.fields?.eventId ?? form?.fields?.orderId}
+					<p role="alert">{form?.fields?.eventId ?? form?.fields?.orderId}</p>
 				{/if}
-				{#if data.forOptions.orders.length}
-					<optgroup label="Orders">
-						{#each data.forOptions.orders as o (o.value)}
-							<option value={o.value}>{o.label}</option>
-						{/each}
-					</optgroup>
-				{/if}
-			</select>
-		</label>
-		{#if form?.fields?.eventId ?? form?.fields?.orderId}
-			<p role="alert">{form?.fields?.eventId ?? form?.fields?.orderId}</p>
-		{/if}
-	{/if}
+			{/if}
 
-	<details open={!!(start?.paymentMethod || start?.note)}>
-		<summary>More details</summary>
-		<label>
-			Payment method
-			<input
-				name="paymentMethod"
-				list="payment-methods"
-				autocomplete="off"
-				value={v?.paymentMethod ?? data.prefill?.paymentMethod ?? ''}
-			/>
-			<datalist id="payment-methods">
-				{#each data.paymentMethods as m (m)}<option value={m}></option>{/each}
-			</datalist>
-		</label>
-		<label>
-			Note
-			<textarea name="note" rows="2" value={v?.note ?? data.prefill?.note ?? ''}></textarea>
-		</label>
-	</details>
+			<details
+				open={!!(
+					start?.paymentMethod ||
+					start?.note ||
+					form?.fields?.paymentMethod ||
+					form?.fields?.note
+				)}
+			>
+				<summary>More</summary>
+				<label>
+					Payment method
+					<input
+						name="paymentMethod"
+						list="payment-methods"
+						autocomplete="off"
+						value={v?.paymentMethod ?? data.prefill?.paymentMethod ?? ''}
+					/>
+					<datalist id="payment-methods">
+						{#each data.paymentMethods as m (m)}<option value={m}></option>{/each}
+					</datalist>
+				</label>
+				{#if form?.fields?.paymentMethod}<p role="alert">{form.fields.paymentMethod}</p>{/if}
+				<label>
+					Note
+					<textarea name="note" rows="2" value={v?.note ?? data.prefill?.note ?? ''}></textarea>
+				</label>
+				{#if form?.fields?.note}<p role="alert">{form.fields.note}</p>{/if}
+			</details>
 
-	<label>
-		Receipt photo <small>(optional)</small>
-		<input name="receipt" type="file" accept="image/*" />
-	</label>
-	{#if receiptError ?? form?.fields?.receipt}
-		<p role="alert">{receiptError ?? form?.fields?.receipt}</p>
-	{/if}
-
-	<input type="hidden" name="linesJson" value={linesJson} />
-	{#if form?.fields?.lines}<p role="alert">{form.fields.lines}</p>{/if}
-
-	{#if itemized}
-		<section class="items" bind:this={editor} aria-label="Items from this purchase">
-			<h2>Items from this purchase</h2>
-			<LineEditor
-				bind:this={lineEditor}
-				bind:lines
-				bind:adjustment
-				bind:lineErrors
-				{amount}
-				{payeeId}
-				items={data.items}
-				products={data.products}
-				packages={data.packages}
-				categories={data.categories}
-				prices={data.prices}
-				barcodes={data.barcodes}
-				lookupEnabled={data.lookupEnabled}
-				currency={data.currency}
-				fields={form?.fields}
-			/>
-		</section>
-	{:else if hydrated}
-		<!-- Needs the page's script, so it only appears once that has loaded. -->
-		<div class="start-items">
-			<button type="button" class="alt" onclick={addItems}>Add items from this purchase</button>
-			<button type="button" class="alt" onclick={scanItems}>Scan items</button>
+			<ReceiptPicker error={receiptError ?? form?.fields?.receipt ?? null} />
 		</div>
-	{/if}
 
-	<div class="submit">
-		<button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save expense'}</button>
-		<a class="textlink" href={data.replacing ? `/expenses/${data.replacing.id}` : '/'}>Cancel</a>
+		<div class="right">
+			<input type="hidden" name="linesJson" value={linesJson} />
+			{#if form?.fields?.lines}<p role="alert">{form.fields.lines}</p>{/if}
+
+			{#if itemized}
+				<section class="items" bind:this={editor} aria-label="Items from this purchase">
+					<h2>Items from this purchase</h2>
+					<LineEditor
+						bind:this={lineEditor}
+						bind:lines
+						bind:lineErrors
+						{payeeId}
+						items={data.items}
+						products={data.products}
+						packages={data.packages}
+						categories={data.categories}
+						prices={data.prices}
+						barcodes={data.barcodes}
+						lookupEnabled={data.lookupEnabled}
+					/>
+				</section>
+				<TotalsCard
+					{lines}
+					bind:adjustment
+					{amount}
+					currency={data.currency}
+					fields={form?.fields}
+				/>
+			{:else if hydrated}
+				<!-- Needs the page's script, so it only appears once that has loaded. -->
+				<div class="start-items">
+					<button type="button" class="alt" onclick={addItems}>Add items from this purchase</button>
+					<button type="button" class="alt" onclick={scanItems}>Scan items</button>
+				</div>
+			{/if}
+		</div>
 	</div>
 </form>
 
 <style>
 	form {
 		max-width: 32rem;
+		padding-bottom: 5rem;
 	}
 	form input:not([type='hidden']),
 	form select,
@@ -294,22 +319,48 @@
 		width: 100%;
 		max-width: 100%;
 	}
-	input[type='file'] {
-		min-height: 44px;
-		padding: 0.5rem 0;
-		border: 0;
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 1rem;
+		margin-bottom: 0.5rem;
 	}
-	input[type='file']::file-selector-button {
-		min-height: 44px;
-		margin-right: 0.75rem;
-		padding: 0 1rem;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--surface-alt);
-		color: var(--text);
-		font: inherit;
+	.head h1 {
+		order: 2;
+		flex: 1 0 100%;
+		margin: 0;
 	}
-	small {
+	.back {
+		order: 1;
+		margin-right: auto;
+	}
+	.head .textlink:not(.back) {
+		order: 1;
+	}
+	.save {
+		order: 3;
+	}
+	/* Phone: the one submit button sticks to the bottom of the screen. */
+	.save {
+		position: fixed;
+		z-index: 10;
+		left: 1rem;
+		right: 1rem;
+		bottom: calc(0.75rem + env(safe-area-inset-bottom));
+		min-height: 44px;
+		box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+	}
+	.pair {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0 0.75rem;
+	}
+	.pair > * {
+		min-width: 0;
+	}
+	small,
+	.dim {
 		color: var(--text-dim);
 	}
 	summary {
@@ -335,6 +386,9 @@
 	.replacing p:first-child {
 		margin-top: 0;
 	}
+	.from-items {
+		margin: 0 0 0.75rem;
+	}
 	.alt {
 		width: 100%;
 		margin-bottom: 0.75rem;
@@ -349,13 +403,37 @@
 	.start-items .alt {
 		width: auto;
 	}
-	.submit {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		margin-top: 0.5rem;
-	}
-	.submit button {
-		flex: 1;
+	@media (min-width: 900px) {
+		form {
+			max-width: 70rem;
+		}
+		.cols {
+			display: grid;
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+			gap: 0 1.5rem;
+			align-items: start;
+		}
+		.head h1 {
+			order: 0;
+			flex: 1;
+			margin: 0;
+		}
+		.head {
+			flex-wrap: nowrap;
+		}
+		.back {
+			margin-right: 0;
+		}
+		.head .textlink:not(.back) {
+			order: 3;
+		}
+		.save {
+			position: static;
+			order: 4;
+			box-shadow: none;
+		}
+		form {
+			padding-bottom: 0;
+		}
 	}
 </style>

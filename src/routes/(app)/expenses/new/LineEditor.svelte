@@ -1,5 +1,21 @@
 <script lang="ts" module>
+	import { parseMoney } from '../../../../lib/money';
 	import type { ItemKind, LineDraft } from './lines';
+
+	/** Typed money as cents; unparsable text counts as zero. */
+	export const centsOf = (text: string, allowNegative = false) => {
+		try {
+			return parseMoney(text, { allowNegative }) ?? 0;
+		} catch {
+			return 0;
+		}
+	};
+	/** What one line comes to, before any share of tax and discounts. */
+	export const lineCents = (l: Line) => {
+		if (l.kind === 'other') return centsOf(l.amount);
+		const count = Number(l.count);
+		return Number.isFinite(count) && count > 0 ? Math.round(count * centsOf(l.price)) : 0;
+	};
 
 	/** Select value meaning "type a new one". */
 	export const NEW = '__new';
@@ -199,15 +215,11 @@
 	import { tick, untrack } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import { displayBarcode } from '../../../../lib/barcodes';
-	import { summarizeExpense } from '../../../../lib/expense-math';
-	import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
+	import { moneyInput } from '../../../../lib/money';
 	import { UNITS, type UnitId } from '../../../../lib/units';
 
 	type Props = {
 		lines: Line[];
-		adjustment: string;
-		/** The header amount as typed. */
-		amount: string;
 		/** The remembered payee matching what was typed, for price pre-fill. */
 		payeeId: string | null;
 		/** Products with no content lines, bought to resell. */
@@ -218,18 +230,13 @@
 		prices: { packageId: string; payeeId: string | null; priceEachCents: number }[];
 		/** Package barcodes the app knows, by canonical code. */
 		barcodes: BarcodeHit[];
-		currency: string;
 		/** Whether to ask Open Food Facts (through the server) to name unknown barcodes. */
 		lookupEnabled?: boolean;
-		/** Header-level errors (the adjustment). */
-		fields: Record<string, string> | undefined;
 		lineErrors: LineErrors;
 	};
 
 	let {
 		lines = $bindable(),
-		adjustment = $bindable(),
-		amount,
 		payeeId,
 		products = [],
 		items,
@@ -237,9 +244,7 @@
 		categories,
 		prices,
 		barcodes,
-		currency,
 		lookupEnabled = false,
-		fields,
 		lineErrors = $bindable()
 	}: Props = $props();
 
@@ -437,32 +442,6 @@
 			for (const l of lines) if (l.kind === 'stock') fillPrice(l);
 		});
 	});
-
-	const cents = (text: string, allowNegative = false) => {
-		try {
-			return parseMoney(text, { allowNegative }) ?? 0;
-		} catch {
-			return 0;
-		}
-	};
-	const lineCents = (l: Line) => {
-		if (l.kind === 'other') return cents(l.amount);
-		const count = Number(l.count);
-		return Number.isFinite(count) && count > 0 ? Math.round(count * cents(l.price)) : 0;
-	};
-	const money = (c: number) => formatMoney(c, currency, 'en-US');
-
-	const summary = $derived.by(() => {
-		const each = lines.map(lineCents);
-		const subtotal = each.reduce((a, b) => a + b, 0);
-		const adj = cents(adjustment, true);
-		if (subtotal === 0 && adj !== 0)
-			return { error: 'Add line amounts to spread tax or discounts', subtotal, adj };
-		if (subtotal + adj < 0)
-			return { error: "Discounts can't be more than the lines", subtotal, adj };
-		const s = summarizeExpense(cents(amount), each, adj);
-		return { subtotal, adj, business: s.businessCents, error: null };
-	});
 </script>
 
 <div class="editor">
@@ -657,25 +636,6 @@
 			<button type="button" class="alt" onclick={() => add('resale')}>Add product to resell</button>
 		{/if}
 	</div>
-
-	<label>
-		Tax and discounts (+/-)
-		<input name="adjustment" inputmode="decimal" autocomplete="off" bind:value={adjustment} />
-		<small>Sales tax, coupons and store discounts. Use a minus sign for a discount.</small>
-	</label>
-	{#if fields?.adjustment}<p role="alert">{fields.adjustment}</p>{/if}
-
-	<dl class="summary" aria-live="polite">
-		<dt>Items</dt>
-		<dd>{money(summary.subtotal)}</dd>
-		<dt>Tax and discounts</dt>
-		<dd>{money(summary.adj)}</dd>
-		{#if summary.business !== undefined}
-			<dt>Total</dt>
-			<dd>{money(summary.business)}</dd>
-		{/if}
-	</dl>
-	{#if summary.error}<p role="alert">{summary.error}</p>{/if}
 </div>
 
 <style>
@@ -721,10 +681,6 @@
 		background: var(--accent-soft);
 		color: var(--text);
 	}
-	small {
-		display: block;
-		color: var(--text-dim);
-	}
 	[role='alert'] {
 		margin: -0.5rem 0 0.75rem;
 	}
@@ -734,22 +690,5 @@
 	label [role='alert'] {
 		display: block;
 		margin: 0.25rem 0 0;
-	}
-	.summary {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 0.25rem 1rem;
-		margin: 0 0 0.75rem;
-		padding: 0.75rem;
-		background: var(--surface-alt);
-		border-radius: 6px;
-	}
-	.summary dt,
-	.summary dd {
-		margin: 0;
-	}
-	.summary dd {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
 	}
 </style>
