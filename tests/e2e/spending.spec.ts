@@ -261,14 +261,6 @@ test('expenses screen: period, trends, search and category filter', async ({ pag
 	await expect(tile).toContainText(/\$\d/);
 	await expect(tile).toContainText(/\d+ expenses?/);
 
-	// Price watch shows rises or says there are none; the shared DB decides which.
-	await expect(
-		page
-			.locator('section.card', { hasText: 'Price watch' })
-			.getByText(/No price rises this period|▲ \d+%/)
-			.first()
-	).toBeVisible();
-
 	const rows = page.locator('a.row');
 	await expect(rows.filter({ hasText: 'Farmers market' })).toHaveCount(1);
 	await expect(rows.filter({ hasText: 'Costco' }).first()).toBeVisible();
@@ -295,4 +287,72 @@ test('expenses screen: period, trends, search and category filter', async ({ pag
 	await expect(page.getByText('No expenses match')).toBeVisible();
 	await page.getByRole('link', { name: 'Clear' }).click();
 	await expect(rows.filter({ hasText: 'Costco' }).first()).toBeVisible();
+});
+
+test('expenses screen: price watch shows the biggest rises, all of them in a sheet', async ({
+	page
+}) => {
+	const N = 6;
+	const names = Array.from({ length: N }, (_, i) => `Rise Item ${i + 1}`);
+	// Two trips in a far-past month, so the shared DB's other spending never mixes in.
+	await page.goto('/expenses/new');
+	await page.getByLabel('Date').fill('2020-03-05');
+	await page.getByLabel('Amount').fill('6.00');
+	await page.getByLabel('Paid to').fill('Rise Mart');
+	await page.getByLabel('Paid to').blur();
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	for (let i = 0; i < N; i++) {
+		if (i > 0) await page.getByRole('button', { name: 'Add stock item' }).click();
+		await itemSelect(page, i).selectOption({ label: 'New item...' });
+		await page.getByLabel('New item name').nth(i).fill(names[i]);
+		await page.getByLabel('Kind').nth(i).selectOption({ label: 'Ingredient' });
+		await page.getByLabel('Size', { exact: true }).nth(i).fill('1');
+		await page.getByRole('combobox', { name: /^Unit/ }).nth(i).selectOption('lb');
+		await page.getByLabel('How many').nth(i).fill('1');
+		await page.getByLabel('Price each').nth(i).fill('1.00');
+	}
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+
+	// A month later each costs 10% more per step: item n is up 10n%.
+	await page.goto('/expenses/new');
+	await page.getByLabel('Date').fill('2020-04-05');
+	await page.getByLabel('Amount').fill('8.10');
+	await page.getByLabel('Paid to').fill('Rise Mart');
+	await page.getByLabel('Paid to').blur();
+	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
+	for (let i = 0; i < N; i++) {
+		if (i > 0) await page.getByRole('button', { name: 'Add stock item' }).click();
+		await itemSelect(page, i).selectOption({ label: names[i] });
+		await page
+			.getByLabel('Price each')
+			.nth(i)
+			.fill((1 + (i + 1) / 10).toFixed(2));
+	}
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+
+	await page.goto('/expenses?p=month&d=2020-04-01');
+	const card = page.locator('section.card', { hasText: 'Price watch' });
+	const shown = card.locator('ul.rises li');
+	await expect(shown).toHaveCount(5);
+	await expect(shown.first()).toContainText('Rise Item 6');
+	await expect(shown.first()).toContainText('Rise Mart');
+	await expect(shown.first()).toContainText('$1.60/lb was $1.00 ▲ 60%');
+	await expect(shown.last()).toContainText('Rise Item 2');
+	await expect(card).not.toContainText('Rise Item 1');
+
+	await card.getByRole('button', { name: 'All items →' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Price watch' });
+	await expect(sheet.locator('ul.rises li')).toHaveCount(N);
+	await expect(sheet.locator('ul.rises li').last()).toContainText('$1.10/lb was $1.00 ▲ 10%');
+	await sheet.getByRole('button', { name: 'Close' }).click();
+	await expect(sheet).toHaveCount(0);
+
+	// A day with no purchases has no rises.
+	await page.goto('/expenses?p=day&d=2019-01-01');
+	await expect(
+		page.locator('section.card', { hasText: 'Price watch' }).getByText('No price rises this period')
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'All items →' })).toHaveCount(0);
 });
