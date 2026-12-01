@@ -165,6 +165,29 @@ test('an Other line swipes too, but the sale discount does not', async ({ page }
 	await expect(total(page)).toContainText('$2.00');
 });
 
+test('Undo after swiping away the only line brings back the sale discount', async ({ page }) => {
+	await openSelling(page);
+	await tile(page, 'Sw muffin').click();
+	await cart(page).getByRole('button', { name: 'Discount', exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: 'Discount' });
+	await sheet.getByLabel('Or type one').fill('$1');
+	await sheet.getByRole('button', { name: 'Apply' }).click();
+	const discount = cart(page).locator('.ln.disc');
+	await expect(discount).toContainText('-$1.00');
+	await expect(total(page)).toContainText('$2.00');
+
+	const only = lines(page).first();
+	await drag(page, only, -0.7 * (await widthOf(only)), 0);
+	await expect(lines(page)).toHaveCount(0);
+	await expect(discount).toHaveCount(0);
+
+	await undoBar(page).getByRole('button', { name: 'Undo' }).click();
+	await expect(lines(page)).toHaveCount(1);
+	await expect(discount).toContainText('Discount $1.00');
+	await expect(discount).toContainText('-$1.00');
+	await expect(total(page)).toContainText('$2.00');
+});
+
 test('on a phone, lines in the opened cart swipe away', async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 740 });
 	await openSelling(page);

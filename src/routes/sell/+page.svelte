@@ -161,7 +161,12 @@
 	}
 
 	// ---- a swiped-away line, with Undo for 5 s or until the next cart change ----
-	let lastRemoved = $state<{ line: Line; index: number } | null>(null);
+	/** `saleDiscount` is kept when the removal emptied the cart, which clears the sale's discount. */
+	let lastRemoved = $state<{
+		line: Line;
+		index: number;
+		saleDiscount: DiscountValue | null;
+	} | null>(null);
 	let removedTimer: ReturnType<typeof setTimeout> | undefined;
 	function clearRemoved() {
 		clearTimeout(removedTimer);
@@ -171,15 +176,21 @@
 		const index = lines.findIndex((l) => l.key === key);
 		if (index < 0) return;
 		clearTimeout(removedTimer);
-		lastRemoved = { line: lines[index], index };
+		lastRemoved = {
+			line: lines[index],
+			index,
+			saleDiscount: lines.length === 1 ? saleDiscount : null
+		};
 		lines.splice(index, 1);
 		removedTimer = setTimeout(() => (lastRemoved = null), 5000);
 	}
 	function undoRemove() {
 		if (!lastRemoved) return;
-		const { line, index } = lastRemoved;
+		const { line, index, saleDiscount: d } = lastRemoved;
 		clearRemoved();
+		const wasEmpty = lines.length === 0;
 		lines.splice(Math.min(index, lines.length), 0, line);
+		if (wasEmpty && d) saleDiscount = d;
 	}
 	$effect(() => () => clearTimeout(removedTimer));
 
