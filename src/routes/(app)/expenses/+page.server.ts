@@ -67,7 +67,15 @@ export const load: PageServerLoad = async ({ url }) => {
 			period.kind === 'month'
 				? fmt(shiftPeriod(period, -1).from, { month: 'short' })
 				: VS[period.kind];
-		if (before === 0) {
+		const prev = shiftPeriod(period, -1);
+		const partial = cmp.previous.to < prev.to;
+		if (before === 0 && partial && expenseTotals(db, prev).businessCents > 0) {
+			// The previous period had spending, just none by this point in it.
+			changeText =
+				period.kind === 'month'
+					? `Nothing spent by ${fmt(cmp.previous.to, { month: 'short', day: 'numeric' })}`
+					: `Nothing spent by this point ${vs}`;
+		} else if (before === 0) {
 			changeText = `Nothing spent ${period.kind === 'month' ? 'in ' : ''}${vs}`;
 		} else {
 			const c = change(sofar, before);

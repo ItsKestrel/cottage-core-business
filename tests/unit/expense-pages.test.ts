@@ -166,6 +166,21 @@ describe('expenses list', () => {
 		expect(data.changeText).toBe('Nothing spent in Oct');
 	});
 
+	it('does not claim a month had nothing when only the matching stretch was empty', async () => {
+		add('2026-11-09', 550, 'Marketing', 'Printer');
+		add('2026-11-20', 1000, 'Marketing', 'Printer');
+		add('2026-12-01', 300, 'Marketing', 'Printer');
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') });
+		try {
+			const month = await list('?p=month&d=2026-12-01');
+			expect(month.changeText).toBe('Nothing spent by Nov 1');
+			const year = await list('?p=year&d=2026-12-01');
+			expect(year.changeText).toBe('Nothing spent last year');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('groups rows by day and filters by search and category', async () => {
 		add('2026-11-28', 1000, 'Equipment', 'Target', true);
 		add('2026-11-28', 550, 'Marketing', 'Printer');
