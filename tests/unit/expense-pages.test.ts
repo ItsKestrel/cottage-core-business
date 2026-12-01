@@ -111,7 +111,6 @@ describe('expenses list', () => {
 			['Equipment', '$10.00'],
 			['Marketing', '$5.50']
 		]);
-		expect(data.personalText).toBeNull();
 		expect(data.prevMonth).toBe('2026-02');
 		expect(data.nextMonth).toBe('2026-04');
 	});
@@ -136,7 +135,6 @@ describe('expense detail', () => {
 			saved: true,
 			payeeName: 'Target',
 			businessText: '$12.50',
-			personalText: '$0.00',
 			receipt: null
 		});
 	});

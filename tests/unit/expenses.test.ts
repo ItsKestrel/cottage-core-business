@@ -146,7 +146,6 @@ describe('recordExpense', () => {
 			amountCents: 1250,
 			adjustmentCents: 0,
 			businessCents: 1250,
-			personalCents: 0,
 			paymentMethod: 'Cash',
 			note: null,
 			receiptFile: null,
@@ -162,14 +161,14 @@ describe('recordExpense', () => {
 		});
 	});
 
-	it('spreads a coupon over a mixed trip and leaves the rest personal', () => {
+	it('spreads a coupon over a mixed trip and stores the amount paid as typed', () => {
 		const { id } = record({ amountCents: 2500, adjustmentCents: -10, lines: tripLines() });
 		const e = getExpense(db, id)!;
 		expect(e.lines.map((l) => l.lineCents)).toEqual([333, 333, 334]);
 		expect(e.lines.map((l) => l.allocatedCents)).toEqual([330, 330, 330]);
 		expect(e.lines.every((l) => l.categoryName === 'Ingredients')).toBe(true);
 		expect(e.lines[2]).toMatchObject({ itemName: 'Butter', packageLabel: '1 lb', count: 2 });
-		expect(e).toMatchObject({ businessCents: 990, personalCents: 1510, adjustmentCents: -10 });
+		expect(e).toMatchObject({ businessCents: 990, amountCents: 2500, adjustmentCents: -10 });
 
 		const purchase = listMovements(db, butter.id)[0];
 		expect(purchase.type).toBe('purchase');
@@ -270,14 +269,24 @@ describe('recordExpense', () => {
 			return fields;
 		}
 
-		it('refuses lines that add up to more than the amount paid', () => {
-			const fields = refused({
-				amountCents: 500,
+		it('saves lines that add up to more than the amount paid', () => {
+			const { id } = record({
+				amountCents: 800,
 				adjustmentCents: -10,
 				lines: [...tripLines(), pecans],
 				receipt: JPEG
 			});
-			expect(fields).toEqual({ amount: 'The lines come to $10.00, more than the amount paid' });
+			expect(getExpense(db, id)).toMatchObject({ amountCents: 800, businessCents: 1000 });
+		});
+
+		it('stores the items total as the amount paid when it is left blank', () => {
+			const { id } = record({ amountCents: null, lines: [stock(flour, 1, 1234)], receipt: JPEG });
+			expect(getExpense(db, id)).toMatchObject({ amountCents: 1234, businessCents: 1234 });
+		});
+
+		it('still needs an amount when there are no lines', () => {
+			const fields = refused({ amountCents: null, categoryId: cat('Other') });
+			expect(fields).toEqual({ amount: 'Amount must be greater than 0' });
 		});
 
 		it('refuses a discount bigger than the lines', () => {
@@ -541,7 +550,7 @@ describe('reading', () => {
 		expect(lastPrices(db).find((p) => p.payeeId === null)!.priceEachCents).toBe(425);
 	});
 
-	it('totals business spending by category, skipping voided and personal amounts', () => {
+	it('totals business spending by category, skipping voided expenses', () => {
 		record({ amountCents: 1250, payee: 'Farmers market', categoryId: cat('Booth & event fees') });
 		record({ amountCents: 2500, adjustmentCents: -10, lines: tripLines() });
 		const { id: voided } = record({ amountCents: 700, categoryId: cat('Other') });
@@ -550,7 +559,6 @@ describe('reading', () => {
 
 		expect(expenseTotals(db, { from: '2026-11-01', to: '2026-11-30' })).toEqual({
 			businessCents: 2240,
-			personalCents: 1510,
 			byCategory: [
 				{ categoryId: cat('Ingredients'), name: 'Ingredients', cents: 990 },
 				{ categoryId: cat('Booth & event fees'), name: 'Booth & event fees', cents: 1250 }

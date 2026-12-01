@@ -29,7 +29,6 @@ export type ExpenseSummary = {
 	subtotalCents: number;
 	adjustmentCents: number;
 	businessCents: number;
-	personalCents: number;
 	lineTotals: number[];
 };
 
@@ -43,7 +42,6 @@ export function summarizeExpense(
 			subtotalCents: 0,
 			adjustmentCents: 0,
 			businessCents: amountCents,
-			personalCents: 0,
 			lineTotals: []
 		};
 	}
@@ -54,7 +52,6 @@ export function summarizeExpense(
 		subtotalCents,
 		adjustmentCents,
 		businessCents,
-		personalCents: amountCents - businessCents,
 		lineTotals: lineCents.map((c, i) => c + shares[i])
 	};
 }

@@ -39,7 +39,6 @@ export const load: PageServerLoad = ({ url }) => {
 		prevMonth: shiftMonth(month, -1),
 		nextMonth: month < current ? shiftMonth(month, 1) : null,
 		businessText: money(totals.businessCents),
-		personalText: totals.personalCents === 0 ? null : money(totals.personalCents),
 		categories: totals.byCategory.map((c) => ({
 			id: c.categoryId,
 			name: c.name,

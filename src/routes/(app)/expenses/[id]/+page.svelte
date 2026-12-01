@@ -83,10 +83,8 @@
 		<dt>Tax and discounts</dt>
 		<dd>{data.adjustmentText}</dd>
 	{/if}
-	<dt>Business total</dt>
+	<dt>Total</dt>
 	<dd>{data.businessText}</dd>
-	<dt>Personal / not business</dt>
-	<dd>{data.personalText}</dd>
 </dl>
 
 {#if data.receipt}

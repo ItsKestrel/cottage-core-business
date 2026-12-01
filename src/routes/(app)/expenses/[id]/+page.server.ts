@@ -71,7 +71,6 @@ export const load: PageServerLoad = ({ params, url }) => {
 		amountText: money(e.amountCents),
 		adjustmentText: e.adjustmentCents === 0 ? null : money(e.adjustmentCents),
 		businessText: money(e.businessCents),
-		personalText: money(e.personalCents),
 		voided: e.voided,
 		voidReason: e.voidReason,
 		tag: tagOf(db, e.eventId, e.orderId),

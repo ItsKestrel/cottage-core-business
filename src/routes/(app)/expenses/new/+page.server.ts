@@ -351,10 +351,13 @@ export const actions: Actions = {
 			receipt = new Uint8Array(await file.arrayBuffer());
 		}
 
-		// A blank amount is 0 so the service says it must be more than 0.
+		// A blank amount with lines means "the items total"; without lines it is 0, which the service refuses.
 		const input: ExpenseInput = {
 			spentOn: values.spentOn,
-			amountCents: money(values.amount, 'amount', fields, { blank: 0 }),
+			amountCents:
+				drafts.length > 0 && values.amount.trim() === ''
+					? null
+					: money(values.amount, 'amount', fields, { blank: 0 }),
 			categoryId: values.categoryId || null,
 			payee: values.payee,
 			paymentMethod: values.paymentMethod,

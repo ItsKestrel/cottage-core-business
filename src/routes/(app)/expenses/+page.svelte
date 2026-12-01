@@ -20,14 +20,13 @@
 </nav>
 
 <div class="box">
-	<span class="dim">Business total</span>
+	<span class="dim">Total</span>
 	<div class="big">{data.businessText}</div>
 	<ul>
 		{#each data.categories as c (c.id)}
 			<li>{c.name}: {c.text}</li>
 		{/each}
 	</ul>
-	{#if data.personalText}<p class="dim">Personal / not business: {data.personalText}</p>{/if}
 </div>
 
 {#if data.rows.length === 0}

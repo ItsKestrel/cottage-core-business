@@ -460,19 +460,8 @@
 			return { error: 'Add line amounts to spread tax or discounts', subtotal, adj };
 		if (subtotal + adj < 0)
 			return { error: "Discounts can't be more than the lines", subtotal, adj };
-		const paid = cents(amount);
-		const s = summarizeExpense(paid, each, adj);
-		// Until the amount paid is typed there is no personal part to show or complain about.
-		return {
-			subtotal,
-			adj,
-			business: s.businessCents,
-			personal: paid > 0 ? s.personalCents : undefined,
-			error:
-				paid > 0 && s.personalCents < 0
-					? `The lines come to ${money(s.businessCents)}, more than the amount paid`
-					: null
-		};
+		const s = summarizeExpense(cents(amount), each, adj);
+		return { subtotal, adj, business: s.businessCents, error: null };
 	});
 </script>
 
@@ -682,12 +671,8 @@
 		<dt>Tax and discounts</dt>
 		<dd>{money(summary.adj)}</dd>
 		{#if summary.business !== undefined}
-			<dt>Business total</dt>
+			<dt>Total</dt>
 			<dd>{money(summary.business)}</dd>
-		{/if}
-		{#if summary.personal !== undefined}
-			<dt>Personal / not business</dt>
-			<dd>{money(summary.personal)}</dd>
 		{/if}
 	</dl>
 	{#if summary.error}<p role="alert">{summary.error}</p>{/if}

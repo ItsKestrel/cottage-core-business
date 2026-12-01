@@ -27,13 +27,11 @@ describe('summarizeExpense', () => {
 		expect(s.subtotalCents).toBe(1000);
 		expect(s.adjustmentCents).toBe(-10);
 		expect(s.businessCents).toBe(990);
-		expect(s.personalCents).toBe(1510);
 		expect(s.lineTotals.reduce((a, b) => a + b, 0)).toBe(990);
 	});
 	it('treats an expense with no lines as all business', () => {
 		const s = summarizeExpense(1200, [], 0);
 		expect(s.businessCents).toBe(1200);
-		expect(s.personalCents).toBe(0);
 		expect(s.lineTotals).toEqual([]);
 	});
 });

@@ -46,9 +46,7 @@ test('simple expense from Home', async ({ page }) => {
 
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	await expect(page.getByRole('status')).toContainText('Saved.');
-	await expect(page.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
-		'$25.00'
-	);
+	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$25.00');
 
 	await page.goto('/');
 	expect(await netOf()).toBe(netBefore - 2500);
@@ -78,10 +76,8 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 	await page.getByLabel('Tax and discounts (+/-)').fill('-1.00');
 
 	const summary = page.locator('dl.summary');
-	await expect(summary.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
-		'$26.00'
-	);
-	await expect(summary.locator('dt', { hasText: 'Personal' }).locator('+ dd')).toHaveText('$14.00');
+	await expect(summary.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$26.00');
+	await expect(page.getByText('Personal')).toHaveCount(0);
 
 	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('receipt.jpg'));
 	await page.getByRole('button', { name: 'Save expense' }).click();
@@ -89,10 +85,7 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	costcoUrl = new URL(page.url()).pathname;
 	await expect(page.getByRole('status')).toContainText('Saved.');
-	await expect(page.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
-		'$26.00'
-	);
-	await expect(page.locator('dt', { hasText: 'Personal' }).locator('+ dd')).toHaveText('$14.00');
+	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$26.00');
 
 	const img = page.getByRole('img', { name: 'Paper receipt' });
 	await expect(img).toBeVisible();
@@ -208,9 +201,7 @@ test('a line error stays with its line', async ({ page }) => {
 
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
-	await expect(page.locator('dt', { hasText: 'Business total' }).locator('+ dd')).toHaveText(
-		'$3.00'
-	);
+	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$3.00');
 });
 
 test('cancelling a correction leaves the expense alone', async ({ page }) => {

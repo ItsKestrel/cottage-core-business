@@ -126,6 +126,21 @@ describe('add expense action', () => {
 		expect(e.adjustmentCents).toBe(80);
 	});
 
+	it('saves with a blank amount and takes the items total', async () => {
+		const location = await saved({
+			amount: '',
+			payee: 'Costco',
+			linesJson: JSON.stringify([
+				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '1', price: '12.49' }
+			])
+		});
+		expect(location).toMatch(/^\/expenses\/[0-9a-f-]{36}\?saved=1$/);
+		expect(getExpense(db, idFrom(location))).toMatchObject({
+			amountCents: 1249,
+			businessCents: 1249
+		});
+	});
+
 	it('saves a new item and size typed on a line', async () => {
 		const location = await saved({
 			amount: '4.00',

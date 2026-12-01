@@ -14,10 +14,8 @@ import {
 } from '../db/schema';
 import { BAD_BARCODE, normalizeBarcode } from '../../barcodes';
 import { ValidationError } from '../errors';
-import { getSettings } from '../settings';
 import { businessDate } from '../../dates';
 import { summarizeExpense } from '../../expense-math';
-import { formatMoney } from '../../money';
 import { UNITS, UnitConversionError, toBase, type UnitId } from '../../units';
 import { attachBarcode, barcodeOwnerMessage } from '../inventory/barcodes';
 import { parseOccurredAt } from '../inventory/form';
@@ -67,7 +65,8 @@ export type ResaleLineInput = {
 export type ExpenseInput = {
 	/** YYYY-MM-DD; '' means today. */
 	spentOn: string;
-	amountCents: number;
+	/** Amount paid. With lines, null means "the items total". */
+	amountCents: number | null;
 	/** Used only when lines is empty. */
 	categoryId: string | null;
 	payee: string;
@@ -108,7 +107,6 @@ export type ExpenseDetail = {
 	amountCents: number;
 	adjustmentCents: number;
 	businessCents: number;
-	personalCents: number;
 	payee: Payee;
 	paymentMethod: string | null;
 	note: string | null;
@@ -450,7 +448,9 @@ export function recordExpense(
 		errors.spentOn = e.fields.occurredAt ?? e.message;
 	}
 
-	const amountOk = isInt(input.amountCents) && input.amountCents > 0;
+	const hasLines = (input.lines ?? []).length > 0;
+	const typedAmount = isInt(input.amountCents) && input.amountCents > 0;
+	const amountOk = typedAmount || (hasLines && input.amountCents === null);
 	if (!amountOk) errors.amount = 'Amount must be greater than 0';
 
 	const payeeName = clean(input.payee) ?? '';
@@ -479,7 +479,7 @@ export function recordExpense(
 				kind: 'other',
 				categoryId: input.categoryId!,
 				description: null,
-				lineCents: input.amountCents
+				lineCents: input.amountCents as number
 			});
 	} else {
 		const newNames = new Set<string>();
@@ -547,17 +547,14 @@ export function recordExpense(
 		else if (subtotal === 0 && adjustment !== 0)
 			errors.adjustment = 'Add line amounts to spread tax or discounts';
 		else {
-			summary = summarizeExpense(input.amountCents, lineCents, adjustment);
-			if (summary.personalCents < 0) {
-				const currency = getSettings(db)?.currency ?? 'USD';
-				errors.amount = `The lines come to ${formatMoney(summary.businessCents, currency, 'en-US')}, more than the amount paid`;
-			}
+			summary = summarizeExpense(input.amountCents ?? 0, lineCents, adjustment);
 		}
 	}
 
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	if (!summary) throw new Error('Expense validation did not produce totals');
 	const totals = summary;
+	const amountPaidCents = input.amountCents ?? totals.businessCents;
 
 	return db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
@@ -622,7 +619,7 @@ export function recordExpense(
 				id,
 				spentOn,
 				occurredAt,
-				amountCents: input.amountCents,
+				amountCents: amountPaidCents,
 				adjustmentCents: totals.adjustmentCents,
 				businessCents: totals.businessCents,
 				payeeId: payee.id,
@@ -827,7 +824,6 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 		amountCents: e.amountCents,
 		adjustmentCents: e.adjustmentCents,
 		businessCents: e.businessCents,
-		personalCents: e.amountCents - e.businessCents,
 		payee: row.payee,
 		paymentMethod: e.paymentMethod,
 		note: e.note,
@@ -889,13 +885,12 @@ export function listExpenses(
 	});
 }
 
-/** Business and personal totals for non-voided expenses dated from..to (inclusive). */
+/** Business totals for non-voided expenses dated from..to (inclusive). */
 export function expenseTotals(
 	db: AppDb,
 	opts: { from: string; to: string }
 ): {
 	businessCents: number;
-	personalCents: number;
 	byCategory: { categoryId: string; name: string; cents: number }[];
 } {
 	const live = and(
@@ -903,11 +898,6 @@ export function expenseTotals(
 		lte(expenses.spentOn, opts.to),
 		isNull(expenses.voidedAt)
 	);
-	const heads = db
-		.select({ amountCents: expenses.amountCents, businessCents: expenses.businessCents })
-		.from(expenses)
-		.where(live)
-		.all();
 	const lines = db
 		.select({
 			categoryId: expenseLines.categoryId,
@@ -937,7 +927,6 @@ export function expenseTotals(
 		.map(({ categoryId, name, cents }) => ({ categoryId, name, cents }));
 	return {
 		businessCents: lines.reduce((sum, l) => sum + l.cents, 0),
-		personalCents: heads.reduce((sum, h) => sum + h.amountCents - h.businessCents, 0),
 		byCategory
 	};
 }
