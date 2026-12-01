@@ -89,7 +89,13 @@
 		stockSheet = which;
 	};
 	// A link to ?sheet=... opens that sheet, and a failed post reopens its own.
+	// Each link is handled once: a save that refreshes the page must not reopen the sheet.
+	// svelte-ignore state_referenced_locally
+	let handledLink = page.url.search;
 	$effect(() => {
+		const link = page.url.search;
+		if (link === handledLink) return;
+		handledLink = link;
 		const wanted = asSheet(page.url.searchParams.get('sheet'));
 		if (data.tab === 'stock' && wanted) untrack(() => openSheet(wanted));
 	});

@@ -437,6 +437,16 @@ test('stock sheets freeze, thaw, count and add, and keep typed values on error',
 	await page.keyboard.press('Escape');
 	await expect(sheetOf('Count')).toHaveCount(0);
 
+	// Saving from a sheet opened by link closes it, and it stays closed once the post settles.
+	await page.goto(`/products/${ids['Sl sheet bun']}?tab=stock&sheet=count`);
+	await sheetOf('Count').getByLabel('Fresh').fill('6');
+	await sheetOf('Count').getByRole('button', { name: 'Counted' }).click();
+	await expect(page.getByText('Counted.')).toBeVisible();
+	await expect(sheetOf('Count')).toHaveCount(0);
+	await expectStock(page, 6, 0);
+	await page.waitForTimeout(500);
+	await expect(sheetOf('Count')).toHaveCount(0);
+
 	// Escape closes a sheet and hands focus back to the button that opened it.
 	await page.getByRole('button', { name: 'Thaw', exact: true }).click();
 	await expect(sheetOf('Thaw')).toBeVisible();

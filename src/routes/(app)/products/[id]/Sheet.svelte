@@ -16,7 +16,10 @@
 	$effect(() => {
 		if (!open) return;
 		const opener = document.activeElement as HTMLElement | null;
-		const onkey = (e: KeyboardEvent) => e.key === 'Escape' && onclose();
+		const onkey = (e: KeyboardEvent) => {
+			// Escape that a date picker or an input method already used must not close the sheet.
+			if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) onclose();
+		};
 		window.addEventListener('keydown', onkey);
 		tick().then(() => sheet?.querySelector<HTMLElement>('input, select, textarea')?.focus());
 		return () => {
