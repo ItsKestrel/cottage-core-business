@@ -222,7 +222,10 @@ describe('product loads', () => {
 			occurredAt: Date.now(),
 			userId: null
 		});
-		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		const d = await (idLoad as unknown as Fn)({
+			params: { id: p.id },
+			url: new URL('http://localhost/products/x')
+		});
 		expect(d.costText).toBe('$0.50');
 		expect(d.marginText).toBe('$0.50');
 		expect(d.marginPercentText).toBe('50%');
@@ -231,7 +234,10 @@ describe('product loads', () => {
 
 	it('the [id] load without any stock has no cost', async () => {
 		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
-		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		const d = await (idLoad as unknown as Fn)({
+			params: { id: p.id },
+			url: new URL('http://localhost/products/x')
+		});
 		expect(d.costText).toBeNull();
 		expect(d.marginText).toBeNull();
 	});
@@ -266,14 +272,19 @@ describe('product stock actions', () => {
 		// Sold past what was there: fresh went below zero and the product needs a count.
 		db.update(products).set({ needsCountAt: 5 }).where(eq(products.id, p.id)).run();
 		const before = stock(p.id).avgCostCents;
-		expect(await idLoad({ params: { id: p.id } } as never)).toMatchObject({
+		expect(
+			await idLoad({ params: { id: p.id }, url: new URL('http://localhost/products/x') } as never)
+		).toMatchObject({
 			needsCount: true,
 			count: { fresh: '4', frozen: '2' }
 		});
 		const r = await post(idActions.counted, { fresh: '7', frozen: '0' }, { id: p.id });
 		expect(r).toMatchObject({ stock: 'counted', saved: true });
 		expect(stock(p.id)).toMatchObject({ fresh: 7, frozen: 0, avgCostCents: before });
-		const loaded = (await idLoad({ params: { id: p.id } } as never)) as {
+		const loaded = (await idLoad({
+			params: { id: p.id },
+			url: new URL('http://localhost/products/x')
+		} as never)) as {
 			needsCount: boolean;
 			stock: { history: { text: string; voidable: boolean }[] };
 		};
@@ -287,7 +298,10 @@ describe('product stock actions', () => {
 		const p = make();
 		db.update(products).set({ needsCountAt: 5 }).where(eq(products.id, p.id)).run();
 		await post(idActions.counted, { fresh: '0', frozen: '0' }, { id: p.id });
-		const loaded = (await idLoad({ params: { id: p.id } } as never)) as {
+		const loaded = (await idLoad({
+			params: { id: p.id },
+			url: new URL('http://localhost/products/x')
+		} as never)) as {
 			needsCount: boolean;
 			stock: { history: { text: string; voidable: boolean }[] };
 		};
@@ -315,7 +329,10 @@ describe('product stock actions', () => {
 		expect(stock(p.id).fresh).toBe(7);
 		const history = async () =>
 			(
-				(await idLoad({ params: { id: p.id } } as never)) as {
+				(await idLoad({
+					params: { id: p.id },
+					url: new URL('http://localhost/products/x')
+				} as never)) as {
 					stock: { history: { id: string; text: string; voidable: boolean }[] };
 				}
 			).stock.history;
@@ -346,7 +363,10 @@ describe('product stock actions', () => {
 			userId: null
 		} as never);
 		const h = (
-			(await idLoad({ params: { id: p.id } } as never)) as {
+			(await idLoad({
+				params: { id: p.id },
+				url: new URL('http://localhost/products/x')
+			} as never)) as {
 				stock: { history: { text: string; voidable: boolean }[] };
 			}
 		).stock.history;
@@ -373,7 +393,10 @@ describe('product stock actions', () => {
 	it('voidMove voids a hand-added row with a reason', async () => {
 		const p = make();
 		await post(idActions.addStock, { qty: '12', cost: '0.50' }, { id: p.id });
-		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		const d = await (idLoad as unknown as Fn)({
+			params: { id: p.id },
+			url: new URL('http://localhost/products/x')
+		});
 		const row = d.stock.history[0];
 		expect(row).toMatchObject({ voidable: true, packId: null });
 		const bad = await post(idActions.voidMove, { id: row.id, reason: ' ' }, { id: p.id });
@@ -391,7 +414,10 @@ describe('product stock actions', () => {
 		const p = make();
 		await post(idActions.addStock, { qty: '12', cost: '0.50' }, { id: p.id });
 		await post(idActions.freeze, { qty: '4' }, { id: p.id });
-		const d = await (idLoad as unknown as Fn)({ params: { id: p.id } });
+		const d = await (idLoad as unknown as Fn)({
+			params: { id: p.id },
+			url: new URL('http://localhost/products/x')
+		});
 		expect(d.stock).toMatchObject({ summary: 'Fresh 8 · Frozen 4 · Average cost $0.50' });
 		expect(d.stock.history).toHaveLength(2);
 		const l = await (listLoad as unknown as Fn)({ url: new URL('http://localhost/products') });
@@ -458,5 +484,77 @@ describe('product contents form', () => {
 		);
 		expect(both.data.fields.price).toBeTruthy();
 		expect(both.data.fields['lines.0.amount']).toBeTruthy();
+	});
+});
+
+describe('product page tabs, For sale and contents', () => {
+	const url = (q = '') => new URL(`http://localhost/products/x${q}`);
+
+	it('forSale action saves on and off', async () => {
+		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		expect(await post(idActions.forSale, {}, { id: p.id })).toEqual({ forSaleSaved: true });
+		expect(getProduct(db, p.id)!.forSale).toBe(false);
+		await post(idActions.forSale, { forSale: 'on' }, { id: p.id });
+		expect(getProduct(db, p.id)!.forSale).toBe(true);
+	});
+
+	it('forSale on an unknown product is 404', async () => {
+		await expect(post(idActions.forSale, {}, { id: 'nope' })).rejects.toMatchObject({
+			status: 404
+		});
+	});
+
+	it('load picks the tab from the url and defaults to overview', async () => {
+		const p = createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const tabOf = async (q: string) =>
+			((await (idLoad as unknown as Fn)({ params: { id: p.id }, url: url(q) })) as { tab: string })
+				.tab;
+		expect(await tabOf('')).toBe('overview');
+		expect(await tabOf('?tab=nope')).toBe('overview');
+		expect(await tabOf('?tab=stock')).toBe('stock');
+		expect(await tabOf('?tab=history')).toBe('history');
+	});
+
+	async function withContents() {
+		const { createItem } = await import('../../src/lib/server/inventory/items');
+		const { saveProductLines } = await import('../../src/lib/server/products/contents');
+		const { items } = await import('../../src/lib/server/db/schema');
+		const mk = (name: string, cents: number) => {
+			const id = createItem(db, { name, kind: 'made', dimension: 'count', displayUnit: 'each' }).id;
+			db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
+			return id;
+		};
+		const cookie = mk('Brown butter cookies', 80);
+		const mystery = mk('Mystery bar', 0);
+		const p = createProduct(db, { name: 'Box', priceCents: 1800, taxable: true, forSale: true });
+		const d = (itemId: string, amount: string) => ({
+			key: 'k' + itemId,
+			kind: 'content' as const,
+			itemId,
+			amount,
+			unit: 'each'
+		});
+		saveProductLines(db, p.id, [d(cookie, '6'), d(mystery, '2')]);
+		return { p, cookie };
+	}
+
+	it('load lists contents with each line cost, an em dash when unknown', async () => {
+		const { p } = await withContents();
+		const d = await (idLoad as unknown as Fn)({ params: { id: p.id }, url: url() });
+		expect(d.contents).toEqual([
+			{ text: '6 Brown butter cookies', costText: '$4.80' },
+			{ text: '2 Mystery bar', costText: '—' }
+		]);
+	});
+
+	it('load gives firstContentItemId, or null with no contents', async () => {
+		const { p, cookie } = await withContents();
+		expect(
+			(await (idLoad as unknown as Fn)({ params: { id: p.id }, url: url() })).firstContentItemId
+		).toBe(cookie);
+		const q = createProduct(db, { name: 'Bare', priceCents: 100, taxable: true, forSale: true });
+		expect(
+			(await (idLoad as unknown as Fn)({ params: { id: q.id }, url: url() })).firstContentItemId
+		).toBeNull();
 	});
 });

@@ -8,6 +8,7 @@ import {
 	getProduct,
 	listProducts,
 	restoreProduct,
+	setProductForSale,
 	updateProduct,
 	type ProductInput
 } from '../../src/lib/server/products/products';
@@ -36,6 +37,14 @@ function fieldsOf(fn: () => unknown): Record<string, string> {
 }
 
 describe('products', () => {
+	it('setProductForSale flips the flag', () => {
+		const p = createProduct(db, input());
+		setProductForSale(db, p.id, false);
+		expect(getProduct(db, p.id)!.forSale).toBe(false);
+		setProductForSale(db, p.id, true);
+		expect(getProduct(db, p.id)!.forSale).toBe(true);
+	});
+
 	it('creates, updates, archives and restores', () => {
 		const p = createProduct(db, input({ color: '#7a4a21' }));
 		expect(p).toMatchObject({

@@ -142,3 +142,7 @@ export function archiveProduct(db: AppDb, id: string): void {
 export function restoreProduct(db: AppDb, id: string): void {
 	db.update(products).set({ archivedAt: null }).where(eq(products.id, id)).run();
 }
+
+export function setProductForSale(db: AppDb, id: string, forSale: boolean): void {
+	db.update(products).set({ forSale }).where(eq(products.id, id)).run();
+}

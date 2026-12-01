@@ -1166,14 +1166,15 @@ test('products get stock by hand, freeze and thaw', async ({ page }) => {
 		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
 	).toBeVisible();
 
-	const add = page.locator('form[action="?/addStock"]');
+	await page.goto(page.url().split('?')[0] + '?tab=stock');
+	const add = page.locator('form[action="?tab=stock&/addStock"]');
 	await add.getByLabel('Quantity').fill('12');
 	await add.getByLabel('Cost each').fill('0.50');
 	await add.getByRole('button', { name: 'Add stock' }).click();
 	await expect(page.getByText('Stock added.')).toBeVisible();
 	await expect(page.getByText(/^Fresh 12 · Frozen 0/)).toBeVisible();
 
-	const frz = page.locator('form[action="?/freeze"]');
+	const frz = page.locator('form[action="?tab=stock&/freeze"]');
 	await frz.getByLabel('Quantity').fill('4');
 	await frz.getByRole('button', { name: 'Freeze' }).click();
 	await expect(page.getByText(/^Fresh 8 · Frozen 4/)).toBeVisible();
@@ -1199,7 +1200,7 @@ test('products show margin and flag a low one', async ({ page }) => {
 	await expect(
 		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
 	).toBeVisible();
-	await page.getByRole('link', { name: 'Edit' }).click();
+	await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
 	await page.getByLabel('Price').fill('0.25');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
@@ -1210,7 +1211,7 @@ test('products show margin and flag a low one', async ({ page }) => {
 	);
 
 	await page.getByRole('link', { name: /Chocolate chip cookie/ }).click();
-	await page.getByRole('link', { name: 'Edit' }).click();
+	await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
 	await page.getByLabel('Price').fill('3.00');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
@@ -1259,8 +1260,8 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 
 	await page.reload();
-	await expect(page.getByText(/^Cost per pack: \$/)).toBeVisible();
-	await page.getByRole('link', { name: 'Edit' }).click();
+	await expect(page.locator('.tile').filter({ hasText: 'Cost' }).first()).toContainText('$');
+	await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
 	await expect(contents.getByLabel('Contents amount')).toHaveValue('100');
 	await expect(contents.getByLabel('Contents unit')).toHaveValue('g');
 	await expect(contents.getByRole('combobox', { name: 'Contents item' })).toHaveValue(

@@ -270,7 +270,7 @@ test('pack for an order from its page', async ({ page }) => {
 test('edit page keeps typed values when save fails', async ({ page }) => {
 	await signIn(page);
 	await page.goto(`/products/${productId}`);
-	await page.getByRole('link', { name: 'Edit' }).click();
+	await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
 	await expect(page).toHaveURL(`/products/${productId}/edit`);
 	await page.getByText('More: taxable, for sale, colour, sort order').click();
 	await page.getByLabel('Sort order').fill('7');

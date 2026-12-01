@@ -48,7 +48,8 @@ test.beforeAll(async ({ browser }) => {
 	await page.getByLabel('Price').fill('2.50');
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
-	const form = page.locator('form[action="?/addStock"]');
+	await page.goto(page.url().split('?')[0] + '?tab=stock');
+	const form = page.locator('form[action="?tab=stock&/addStock"]');
 	await form.getByLabel('Quantity').fill('20');
 	await form.getByLabel('Cost each').fill('0.80');
 	await form.getByRole('button', { name: 'Add stock' }).click();

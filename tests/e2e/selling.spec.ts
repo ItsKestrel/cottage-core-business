@@ -39,7 +39,8 @@ async function product(page: Page, name: string, price: string, stock: number) {
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	ids[name] = page.url().split('/').pop()!;
 	if (stock > 0) {
-		const form = page.locator('form[action="?/addStock"]');
+		await page.goto(page.url().split('?')[0] + '?tab=stock');
+		const form = page.locator('form[action="?tab=stock&/addStock"]');
 		await form.getByLabel('Quantity').fill(String(stock));
 		await form.getByLabel('Cost each').fill('0.80');
 		await form.getByRole('button', { name: 'Add stock' }).click();
@@ -125,7 +126,7 @@ test('a sold-out product still sells and shows Needs a count on its product page
 	await page.getByLabel('PIN').fill('1234');
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
-	await page.goto(`/products/${ids['Sl lemon bar']}`);
+	await page.goto(`/products/${ids['Sl lemon bar']}?tab=stock`);
 	await expect(page.getByText('Needs a count')).toBeVisible();
 	await expect(page.getByText('Fresh -1 · Frozen 0')).toBeVisible();
 });
@@ -334,15 +335,20 @@ test('end of day freezes 3 and tosses 1 as Spoiled', async ({ page }) => {
 	await page.getByLabel('PIN').fill('1234');
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
-	await page.goto(`/products/${ids['Sl scone']}`);
+	await page.goto(`/products/${ids['Sl scone']}?tab=stock`);
 	await expect(page.getByText('Fresh 6 · Frozen 3')).toBeVisible();
 
 	// A wrong End of day is repaired from the product page: the toss is voided with a reason.
+	await page.goto(`/products/${ids['Sl scone']}?tab=history`);
 	const toss = page.locator('.history li').filter({ hasText: 'Tossed (Spoiled): -1 fresh' });
-	await toss.getByText('Void...').click();
-	await toss.getByLabel('Reason').fill('Was fine');
-	await toss.getByRole('button', { name: 'Void entry' }).click();
+	await toss.getByRole('button', { name: 'Void' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Void this entry?' });
+	await sheet.getByLabel('Reason').fill('Was fine');
+	await sheet.getByRole('button', { name: 'Void entry' }).click();
+	await expect(page.getByText('Entry voided.')).toBeVisible();
+	await page.goto(`/products/${ids['Sl scone']}?tab=stock`);
 	await expect(page.getByText('Fresh 7 · Frozen 3')).toBeVisible();
+	await page.goto(`/products/${ids['Sl scone']}?tab=history`);
 	await expect(page.locator('.history li').filter({ hasText: 'Tossed' })).toHaveCount(0);
 });
 
@@ -360,9 +366,9 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
 
-	await page.goto(`/products/${ids['Sl count tart']}`);
+	await page.goto(`/products/${ids['Sl count tart']}?tab=stock`);
 	await expect(page.getByText('Needs a count')).toBeVisible();
-	const count = page.locator('form[action="?/counted"]');
+	const count = page.locator('form[action="?tab=stock&/counted"]');
 	await expect(count.getByLabel('Fresh')).toHaveValue('-1');
 	await expect(count.getByLabel('Frozen')).toHaveValue('0');
 	await count.getByLabel('Fresh').fill('0');
@@ -370,6 +376,7 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 	await count.getByRole('button', { name: 'Counted' }).click();
 	await expect(page.getByText('Fresh 0 · Frozen 2 · Average cost $0.80')).toBeVisible();
 	await expect(page.getByText('Needs a count')).toHaveCount(0);
+	await page.goto(`/products/${ids['Sl count tart']}?tab=history`);
 	await expect(page.locator('.history li').first()).toContainText('Counted: +1 fresh, +2 frozen');
 
 	// Sold out on the selling screen still shows what is frozen.
@@ -572,4 +579,31 @@ test('signing out with a sale waiting asks first', async ({ page }) => {
 	await page.goto('/sell');
 	await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
 	await synced(page);
+});
+
+test('product page tabs, For sale switch and void from History', async ({ page }) => {
+	await signIn(page);
+	await product(page, 'Sl tabs bar', '3.00', 4);
+	await page.goto(`/products/${ids['Sl tabs bar']}`);
+	await expect(page.getByRole('heading', { name: 'Sl tabs bar' })).toBeVisible();
+	await expect(page.getByText('4 fresh · 0 frozen')).toBeVisible();
+
+	const forSale = page.getByRole('switch', { name: 'For sale' });
+	await expect(forSale).toBeChecked();
+	await forSale.click();
+	await expect(forSale).not.toBeChecked();
+	await page.reload();
+	await expect(page.getByRole('switch', { name: 'For sale' })).not.toBeChecked();
+	await page.getByRole('switch', { name: 'For sale' }).click();
+	await expect(page.getByRole('switch', { name: 'For sale' })).toBeChecked();
+	await page.reload();
+	await expect(page.getByRole('switch', { name: 'For sale' })).toBeChecked();
+
+	await page.getByRole('link', { name: 'History' }).click();
+	const row = page.locator('.history li').filter({ hasText: 'Added by hand' });
+	await row.getByRole('button', { name: 'Void' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Void this entry?' });
+	await sheet.getByLabel('Reason').fill('typo');
+	await sheet.getByRole('button', { name: 'Void entry' }).click();
+	await expect(page.getByText('Entry voided.')).toBeVisible();
 });

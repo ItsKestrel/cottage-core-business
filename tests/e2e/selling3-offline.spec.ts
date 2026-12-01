@@ -38,7 +38,8 @@ async function product(page: Page, name: string, price: string, stock: number) {
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	ids[name] = page.url().split('/').pop()!;
-	const form = page.locator('form[action="?/addStock"]');
+	await page.goto(page.url().split('?')[0] + '?tab=stock');
+	const form = page.locator('form[action="?tab=stock&/addStock"]');
 	await form.getByLabel('Quantity').fill(String(stock));
 	await form.getByLabel('Cost each').fill('0.80');
 	await form.getByRole('button', { name: 'Add stock' }).click();
@@ -141,7 +142,7 @@ test('offline: sell, reload, undo, the offline page, then sync exactly once', as
 	const saleId = page.url().split('/').pop()!;
 	const sales = posted.filter((op) => op.kind === 'sale');
 	expect(sales.map((op) => op.id)).toEqual([saleId]);
-	await page.goto(`/products/${ids['So cookie']}`);
+	await page.goto(`/products/${ids['So cookie']}?tab=stock`);
 	const stock = `Fresh ${cookieLeft - 1} · Frozen 0`;
 	await expect(page.getByText(stock)).toBeVisible();
 
@@ -158,7 +159,7 @@ test('offline: sell, reload, undo, the offline page, then sync exactly once', as
 	expect(res.status()).toBe(200);
 	expect((await res.json()).results).toMatchObject([{ id: saleId, status: 'ok' }]);
 	await expect(await salesOf(page, 'So cookie')).toHaveCount(1);
-	await page.goto(`/products/${ids['So cookie']}`);
+	await page.goto(`/products/${ids['So cookie']}?tab=stock`);
 	await expect(page.getByText(stock)).toBeVisible();
 
 	// 10. Signing out clears the cached selling screen: offline, /sell is the offline page.
@@ -239,7 +240,7 @@ test('End of day: sales still waiting come off the counts, and a lost save keeps
 	await page.getByLabel('PIN').fill('1234');
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
-	await page.goto(`/products/${ids['So scone']}`);
+	await page.goto(`/products/${ids['So scone']}?tab=stock`);
 	await expect(page.getByText('Fresh 1 · Frozen 3')).toBeVisible();
 });
 

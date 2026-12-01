@@ -33,7 +33,8 @@ test('owner takes a custom order', async ({ page }) => {
 	await page.getByLabel('For sale').uncheck();
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
-	const form = page.locator('form[action="?/addStock"]');
+	await page.goto(page.url().split('?')[0] + '?tab=stock');
+	const form = page.locator('form[action="?tab=stock&/addStock"]');
 	await form.getByLabel('Quantity').fill('5');
 	await form.getByLabel('Cost each').fill('4.00');
 	await form.getByRole('button', { name: 'Add stock' }).click();
@@ -485,7 +486,8 @@ test('set aside part of a line, then all of it', async ({ page }) => {
 	await page.getByLabel('For sale').uncheck();
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
-	const form = page.locator('form[action="?/addStock"]');
+	await page.goto(page.url().split('?')[0] + '?tab=stock');
+	const form = page.locator('form[action="?tab=stock&/addStock"]');
 	await form.getByLabel('Quantity').fill('1');
 	await form.getByLabel('Cost each').fill('3.00');
 	await form.getByRole('button', { name: 'Add stock' }).click();

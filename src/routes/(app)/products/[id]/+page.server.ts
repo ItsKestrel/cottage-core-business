@@ -3,10 +3,20 @@ import { heldText } from '../../../../lib/held-stock';
 import { heldByProduct } from '../../../../lib/server/orders/set-aside';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { getProduct, PRODUCT_COLORS } from '../../../../lib/server/products/products';
-import { lineChoices, productCost, productLines } from '../../../../lib/server/products/contents';
+import {
+	getProduct,
+	PRODUCT_COLORS,
+	setProductForSale
+} from '../../../../lib/server/products/products';
+import {
+	lineChoices,
+	productCost,
+	productCostLines,
+	productLines
+} from '../../../../lib/server/products/contents';
 import { getSettings } from '../../../../lib/server/settings';
 import { marginOf } from '../../../../lib/recipe-cost';
+import { UNITS } from '../../../../lib/units';
 import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
 import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import {
@@ -43,7 +53,7 @@ const movementText = (fresh: number, frozen: number) =>
 
 const wholeNumber = (text: string) => (/^[0-9]+$/.test(text) ? Number(text) : NaN);
 
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
 	const p = getProduct(db, params.id);
 	if (!p) error(404, 'Product not found');
@@ -68,6 +78,18 @@ export const load: PageServerLoad = ({ params }) => {
 	const needsCount =
 		db.select({ at: products.needsCountAt }).from(products).where(eq(products.id, p.id)).get()
 			?.at != null;
+	const tabParam = url.searchParams.get('tab');
+	const tab = tabParam === 'stock' || tabParam === 'history' ? tabParam : 'overview';
+	const lineCosts = new Map(productCostLines(db, p.id).map((c) => [c.lineId, c.cents]));
+	const contentLines = lines.filter((l) => l.kind === 'content');
+	const contents = contentLines.map((l) => {
+		const cents = lineCosts.get(l.id) ?? null;
+		const unit = l.unit === 'each' ? '' : `${UNITS[l.unit].label} `;
+		return {
+			text: `${l.amountText} ${unit}${l.itemName}`,
+			costText: cents === null ? '—' : money(cents)
+		};
+	});
 	const history = listProductMovements(db, p.id, 20);
 	// A write-off row reads as what happened: "Given away (Sample)", "Tossed (Spoiled)".
 	const offIds = history.flatMap((m) => (m.writeOffId ? [m.writeOffId] : []));
@@ -82,6 +104,15 @@ export const load: PageServerLoad = ({ params }) => {
 		).map((w) => [w.id, `${w.kind === 'tossed' ? 'Tossed' : 'Given away'} (${w.reason})`])
 	);
 	return {
+		tab: tab as 'overview' | 'stock' | 'history',
+		photoError: url.searchParams.get('photoError') === '1',
+		contents,
+		firstContentItemId: contentLines[0]?.itemId ?? null,
+		held: heldByProduct(db).get(p.id) ?? 0,
+		fresh: st.fresh,
+		frozen: st.frozen,
+		priceText: money(p.priceCents),
+		colorName: PRODUCT_COLORS.find((c) => c.hex === p.color)?.label ?? null,
 		needsCount,
 		// The count form starts from what the app thinks is there.
 		count: { fresh: String(st.fresh), frozen: String(st.frozen) },
@@ -163,6 +194,13 @@ const text = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
+	forSale: async ({ request, params }) => {
+		const db = getDb();
+		if (!getProduct(db, params.id)) error(404, 'Product not found');
+		const data = await request.formData();
+		setProductForSale(db, params.id, data.get('forSale') === 'on');
+		return { forSaleSaved: true };
+	},
 	freeze: stockAction('freeze', (data, productId, userId) =>
 		freeze(getDb(), {
 			productId,
