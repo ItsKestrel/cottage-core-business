@@ -27,4 +27,7 @@
 	fields={form?.fields}
 	submitLabel="Save product"
 	cancelHref="/products"
+	stockAvgCents={data.stockAvgCents}
+	photoSrc={null}
+	currency={data.currency}
 />

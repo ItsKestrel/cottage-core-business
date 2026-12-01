@@ -29,6 +29,7 @@ test('owner takes a custom order', async ({ page }) => {
 	await page.goto('/products/new');
 	await page.getByLabel('Name').fill('Or cookie box');
 	await page.getByLabel('Price').fill('12.00');
+	await page.getByText('More: taxable, for sale, colour, sort order').click();
 	await page.getByLabel('For sale').uncheck();
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
@@ -480,6 +481,7 @@ test('set aside part of a line, then all of it', async ({ page }) => {
 	await page.goto('/products/new');
 	await page.getByLabel('Name').fill('Or brownie box');
 	await page.getByLabel('Price').fill('10.00');
+	await page.getByText('More: taxable, for sale, colour, sort order').click();
 	await page.getByLabel('For sale').uncheck();
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);

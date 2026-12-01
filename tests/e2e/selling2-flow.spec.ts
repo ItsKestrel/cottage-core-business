@@ -275,7 +275,7 @@ test('tablet: only the menu and a long cart scroll; pay buttons are big', async 
 			await expect(page).toHaveURL(/\/$/);
 		}
 		for (const url of urls) {
-			await page.goto(url);
+			await page.goto(`${url}/edit`);
 			await page.getByRole('button', { name: 'Archive', exact: true }).click();
 			await expect(page.getByText('Archived', { exact: true })).toBeVisible();
 		}

@@ -1,0 +1,123 @@
+import { isRedirect } from '@sveltejs/kit';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { createOwner } from '../../src/lib/server/users';
+import { createProduct, getProduct } from '../../src/lib/server/products/products';
+import { addStockByHand } from '../../src/lib/server/products/stock';
+import { createItem } from '../../src/lib/server/inventory/items';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { actions, load } from '../../src/routes/(app)/products/[id]/edit/+page.server';
+
+type Fn = (e: unknown) => Promise<any>;
+
+beforeEach(async () => {
+	db = openDb(':memory:');
+	await createOwner(db, {
+		username: 'quinn',
+		displayName: 'Quinn',
+		password: 'password123',
+		pin: '1234',
+		businessName: 'Quinn Bakes',
+		currency: 'USD',
+		timezone: 'UTC'
+	});
+});
+
+const make = () =>
+	createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true });
+
+function post(fn: unknown, values: Record<string, string>, id: string) {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return (fn as Fn)({
+		request: new Request('http://localhost/x', { method: 'POST', body: fd }),
+		params: { id }
+	});
+}
+
+async function redirectOf(p: Promise<unknown>): Promise<{ status: number; location: string }> {
+	try {
+		await p;
+	} catch (e) {
+		if (isRedirect(e)) return { status: e.status, location: e.location };
+		throw e;
+	}
+	throw new Error('expected a redirect');
+}
+
+describe('edit product page', () => {
+	it('edit load returns the product, lines and choices', async () => {
+		const p = make();
+		const d = await (load as unknown as Fn)({ params: { id: p.id } });
+		expect(d.product).toEqual({
+			id: p.id,
+			name: 'Cookie',
+			priceInput: '3.00',
+			taxable: true,
+			forSale: true,
+			sortOrder: '0',
+			color: '',
+			archived: false,
+			hasPhoto: false
+		});
+		expect(d.lines).toEqual([]);
+		expect(d.colors.length).toBeGreaterThan(0);
+		expect(d.contentChoices).toEqual([]);
+		expect(d.packagingChoices).toEqual([]);
+	});
+
+	it('edit save redirects to the product page', async () => {
+		const p = make();
+		const r = await redirectOf(post(actions.save, { name: 'Cookie', price: '4.00' }, p.id));
+		expect(r).toEqual({ status: 303, location: `/products/${p.id}` });
+		expect(getProduct(db, p.id)!.priceCents).toBe(400);
+	});
+
+	it('edit save with a blank price fails and keeps every value', async () => {
+		const p = make();
+		const r = await post(actions.save, { name: 'Cookie', price: '', sortOrder: '7' }, p.id);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.price).toBeTruthy();
+		expect(r.data.values.sortOrder).toBe('7');
+		expect(getProduct(db, p.id)!.sortOrder).toBe(0);
+	});
+
+	it('edit archive then restore redirect back', async () => {
+		const p = make();
+		const back = { status: 303, location: `/products/${p.id}` };
+		expect(await redirectOf(post(actions.archive, {}, p.id))).toEqual(back);
+		expect(getProduct(db, p.id)!.archived).toBe(true);
+		expect(await redirectOf(post(actions.restore, {}, p.id))).toEqual(back);
+		expect(getProduct(db, p.id)!.archived).toBe(false);
+	});
+
+	it('edit load gives stockAvgCents only for a product with no contents', async () => {
+		const p = make();
+		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 10,
+			unitCostCents: 50,
+			frozen: false,
+			occurredAt: Date.now(),
+			userId: null
+		});
+		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBe(50);
+		const made = createItem(db, {
+			name: 'Choc',
+			kind: 'made',
+			dimension: 'count',
+			displayUnit: 'each'
+		});
+		const lines = [{ key: 'a', kind: 'content', itemId: made.id, amount: '1', unit: 'each' }];
+		await redirectOf(
+			post(actions.save, { name: 'Cookie', price: '3.00', lines: JSON.stringify(lines) }, p.id)
+		);
+		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
+	});
+});

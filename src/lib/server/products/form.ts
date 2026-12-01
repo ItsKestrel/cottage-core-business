@@ -1,6 +1,7 @@
 import { ValidationError } from '../errors';
 import { parseMoney } from '../../money';
-import { createProduct, updateProduct, type ProductInput } from './products';
+import { readPhotoUpload, savePhoto } from '../photos';
+import { createProduct, setProductPhoto, updateProduct, type ProductInput } from './products';
 import { checkProductLines, saveProductLines, type ProductLineDraft } from './contents';
 import type { AppDb } from '../db';
 
@@ -101,6 +102,22 @@ export function saveProductForm(db: AppDb, v: ProductFormValues, id: string | nu
 		});
 	} catch (e) {
 		if (e instanceof ValidationError) throw new ValidationError({ ...e.fields, ...lineErrors });
+		throw e;
+	}
+}
+
+/**
+ * Saves the form's optional `photo` file onto the product, after the product itself. Returns
+ * false when the photo was refused; the product is already saved by then.
+ */
+export async function savePhotoFromForm(db: AppDb, id: string, data: FormData): Promise<boolean> {
+	const file = data.get('photo');
+	if (!(file instanceof File) || file.size === 0) return true;
+	try {
+		setProductPhoto(db, id, savePhoto('product', id, await readPhotoUpload(data)));
+		return true;
+	} catch (e) {
+		if (e instanceof ValidationError) return false;
 		throw e;
 	}
 }

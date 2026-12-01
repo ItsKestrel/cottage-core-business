@@ -382,7 +382,7 @@ test('Counted sets the stock to what was counted and clears Needs a count', asyn
 	await page.getByLabel('PIN').fill('1234');
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
-	await page.goto(`/products/${ids['Sl count tart']}`);
+	await page.goto(`/products/${ids['Sl count tart']}/edit`);
 	await page.getByRole('button', { name: 'Archive' }).click();
 	await expect(page.getByText('Archived')).toBeVisible();
 });

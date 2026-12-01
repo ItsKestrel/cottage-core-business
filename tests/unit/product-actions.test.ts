@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
@@ -25,6 +28,7 @@ import {
 	actions as idActions,
 	load as idLoad
 } from '../../src/routes/(app)/products/[id]/+page.server';
+import { actions as editActions } from '../../src/routes/(app)/products/[id]/edit/+page.server';
 import { load as listLoad } from '../../src/routes/(app)/products/+page.server';
 
 type Fn = (e: unknown) => Promise<any>;
@@ -54,6 +58,9 @@ function post(fn: unknown, values: Record<string, string>, params: Record<string
 	});
 }
 
+/** Runs an action that ends in a redirect and returns where it went. */
+const saved = (p: Promise<unknown>) => redirected(p);
+
 async function redirected(p: Promise<unknown>): Promise<string> {
 	try {
 		const r = await p;
@@ -76,12 +83,14 @@ describe('product actions', () => {
 			taxable: true,
 			forSale: true
 		});
-		const r = await post(
-			idActions.save,
-			{ name: 'Cookie', price: '0.25', taxable: 'on', sortOrder: '2', color: '#b3261e' },
-			{ id }
+		const r = await redirected(
+			post(
+				editActions.save,
+				{ name: 'Cookie', price: '0.25', taxable: 'on', sortOrder: '2', color: '#b3261e' },
+				{ id }
+			)
 		);
-		expect(r).toMatchObject({ ok: true });
+		expect(r).toBe(`/products/${id}`);
 		expect(getProduct(db, id)).toMatchObject({
 			priceCents: 25,
 			forSale: false,
@@ -96,7 +105,7 @@ describe('product actions', () => {
 		expect(r.status).toBe(400);
 		expect(r.data.fields.price).toBeTruthy();
 		const p = createProduct(db, { name: 'X', priceCents: 100, taxable: true, forSale: true });
-		const s = await post(idActions.save, { name: 'X', price: '-1' }, { id: p.id });
+		const s = await post(editActions.save, { name: 'X', price: '-1' }, { id: p.id });
 		expect(s.status).toBe(400);
 		expect(s.data.fields.price).toBeTruthy();
 	});
@@ -110,15 +119,46 @@ describe('product actions', () => {
 
 	it('archives and restores', async () => {
 		const p = createProduct(db, { name: 'X', priceCents: 100, taxable: true, forSale: true });
-		await post(idActions.archive, {}, { id: p.id });
+		expect(await saved(post(editActions.archive, {}, { id: p.id }))).toBe(`/products/${p.id}`);
 		expect(getProduct(db, p.id)!.archived).toBe(true);
-		await post(idActions.restore, {}, { id: p.id });
+		expect(await saved(post(editActions.restore, {}, { id: p.id }))).toBe(`/products/${p.id}`);
 		expect(getProduct(db, p.id)!.archived).toBe(false);
 	});
 
 	it('the new-product load works', async () => {
 		const d = await (newLoad as unknown as Fn)({});
 		expect(d).toBeTruthy();
+	});
+});
+
+describe('new product photo', () => {
+	const jpeg = () =>
+		new File([readFileSync('tests/e2e/fixtures/receipt.jpg')], 'p.jpg', { type: 'image/jpeg' });
+	const postFile = (file: File) => {
+		const fd = new FormData();
+		fd.set('name', 'Cookie');
+		fd.set('price', '3.00');
+		fd.set('photo', file);
+		return (newActions.default as unknown as Fn)({
+			request: new Request('http://localhost/products/new', { method: 'POST', body: fd })
+		});
+	};
+	beforeEach(() => {
+		process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'product-photo-'));
+	});
+
+	it('new product with a photo saves both', async () => {
+		const location = await redirected(postFile(jpeg()));
+		const id = /^\/products\/([0-9a-f-]{36})$/.exec(location)![1];
+		expect(getProduct(db, id)!.photo).not.toBeNull();
+	});
+
+	it('new product with a bad photo still saves and flags it', async () => {
+		const bad = new File(['This is plain text, not a photo.'], 'p.jpg', { type: 'image/jpeg' });
+		const location = await redirected(postFile(bad));
+		expect(location).toMatch(/^\/products\/[0-9a-f-]{36}\?photoError=1$/);
+		const id = /^\/products\/([0-9a-f-]{36})/.exec(location)![1];
+		expect(getProduct(db, id)).toMatchObject({ name: 'Cookie', photo: null });
 	});
 });
 
@@ -166,7 +206,7 @@ describe('product loads', () => {
 	it('the archived list shows only archived products', async () => {
 		const p = createProduct(db, { name: 'Old', priceCents: 100, taxable: true, forSale: true });
 		createProduct(db, { name: 'New', priceCents: 100, taxable: true, forSale: true });
-		await post(idActions.archive, {}, { id: p.id });
+		await saved(post(editActions.archive, {}, { id: p.id }));
 		expect((await listFor()).products.map((x: any) => x.name)).toEqual(['New']);
 		expect((await listFor(true)).products.map((x: any) => x.name)).toEqual(['Old']);
 		expect(listProducts(db)).toHaveLength(1);
@@ -371,15 +411,16 @@ describe('product contents form', () => {
 		});
 		const p = createProduct(db, { name: 'Pack', priceCents: 100, taxable: true, forSale: true });
 		const lines = [{ key: 'a', kind: 'content', itemId: cookie.id, amount: '4', unit: 'each' }];
-		const r = await post(
-			idActions.save,
-			{ name: 'Pack', price: '1.00', lines: JSON.stringify(lines) },
-			{ id: p.id }
+		await saved(
+			post(
+				editActions.save,
+				{ name: 'Pack', price: '1.00', lines: JSON.stringify(lines) },
+				{ id: p.id }
+			)
 		);
-		expect(r).toMatchObject({ ok: true });
 		expect(productLines(db, p.id)).toHaveLength(1);
 		const bad = await post(
-			idActions.save,
+			editActions.save,
 			{ name: 'Pack', price: '1.00', lines: JSON.stringify([{ ...lines[0], amount: 'x' }]) },
 			{ id: p.id }
 		);
@@ -398,16 +439,20 @@ describe('product contents form', () => {
 		});
 		const p = createProduct(db, { name: 'Pack2', priceCents: 100, taxable: true, forSale: true });
 		const lines = [{ key: 'a', kind: 'content', itemId: cookie.id, amount: '4', unit: 'each' }];
-		await post(
-			idActions.save,
-			{ name: 'Pack2', price: '1.00', lines: JSON.stringify(lines) },
-			{ id: p.id }
+		await saved(
+			post(
+				editActions.save,
+				{ name: 'Pack2', price: '1.00', lines: JSON.stringify(lines) },
+				{ id: p.id }
+			)
 		);
-		await post(idActions.save, { name: 'Pack2', price: '2.00' }, { id: p.id });
-		await post(idActions.save, { name: 'Pack2', price: '2.00', lines: '{oops' }, { id: p.id });
+		await saved(post(editActions.save, { name: 'Pack2', price: '2.00' }, { id: p.id }));
+		await saved(
+			post(editActions.save, { name: 'Pack2', price: '2.00', lines: '{oops' }, { id: p.id })
+		);
 		expect(productLines(db, p.id)).toHaveLength(1);
 		const both = await post(
-			idActions.save,
+			editActions.save,
 			{ name: 'Pack2', price: 'abc', lines: JSON.stringify([{ ...lines[0], amount: '0' }]) },
 			{ id: p.id }
 		);

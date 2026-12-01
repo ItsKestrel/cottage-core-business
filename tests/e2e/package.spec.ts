@@ -219,6 +219,7 @@ test('pack for an order from its page', async ({ page }) => {
 	await page.goto('/products/new');
 	await page.getByLabel('Name').fill('Pk single');
 	await page.getByLabel('Price').fill('2.00');
+	await page.getByText('More: taxable, for sale, colour, sort order').click();
 	await page.getByLabel('For sale').uncheck();
 	const contents = page.getByRole('region', { name: 'Contents' });
 	await contents.getByRole('button', { name: 'Add contents line' }).click();
@@ -264,4 +265,18 @@ test('pack for an order from its page', async ({ page }) => {
 	await page.getByRole('button', { name: 'Cancel order' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
 	await expect(page.locator('.order-head .status')).toHaveText('Cancelled');
+});
+
+test('edit page keeps typed values when save fails', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/products/${productId}`);
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await expect(page).toHaveURL(`/products/${productId}/edit`);
+	await page.getByText('More: taxable, for sale, colour, sort order').click();
+	await page.getByLabel('Sort order').fill('7');
+	await page.getByLabel('Price').fill('');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByRole('alert')).toContainText('Enter a price like 3.00');
+	await expect(page.getByLabel('Sort order')).toHaveValue('7');
+	await expect(page.locator('details.more')).toHaveAttribute('open', '');
 });

@@ -1199,10 +1199,10 @@ test('products show margin and flag a low one', async ({ page }) => {
 	await expect(
 		page.getByRole('heading', { level: 1, name: 'Chocolate chip cookie' })
 	).toBeVisible();
+	await page.getByRole('link', { name: 'Edit' }).click();
 	await page.getByLabel('Price').fill('0.25');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
-	await expect(page.getByLabel('Price')).toHaveValue('0.25');
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 
 	await page.goto('/products');
 	await expect(page.getByRole('link', { name: /Chocolate chip cookie/ })).toContainText(
@@ -1210,9 +1210,10 @@ test('products show margin and flag a low one', async ({ page }) => {
 	);
 
 	await page.getByRole('link', { name: /Chocolate chip cookie/ }).click();
+	await page.getByRole('link', { name: 'Edit' }).click();
 	await page.getByLabel('Price').fill('3.00');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
 	await page.goto('/products');
 	const back = page.getByRole('link', { name: /Chocolate chip cookie/ });
 	await expect(back).toContainText('$3.00');
@@ -1259,6 +1260,7 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 
 	await page.reload();
 	await expect(page.getByText(/^Cost per pack: \$/)).toBeVisible();
+	await page.getByRole('link', { name: 'Edit' }).click();
 	await expect(contents.getByLabel('Contents amount')).toHaveValue('100');
 	await expect(contents.getByLabel('Contents unit')).toHaveValue('g');
 	await expect(contents.getByRole('combobox', { name: 'Contents item' })).toHaveValue(

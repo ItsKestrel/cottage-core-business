@@ -3,15 +3,7 @@ import { heldText } from '../../../../lib/held-stock';
 import { heldByProduct } from '../../../../lib/server/orders/set-aside';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/server/photos';
-import {
-	archiveProduct,
-	getProduct,
-	PRODUCT_COLORS,
-	restoreProduct,
-	setProductPhoto
-} from '../../../../lib/server/products/products';
-import { readProductForm, saveProductForm } from '../../../../lib/server/products/form';
+import { getProduct, PRODUCT_COLORS } from '../../../../lib/server/products/products';
 import { lineChoices, productCost, productLines } from '../../../../lib/server/products/contents';
 import { getSettings } from '../../../../lib/server/settings';
 import { marginOf } from '../../../../lib/recipe-cost';
@@ -247,47 +239,5 @@ export const actions: Actions = {
 			occurredAt: Date.now(),
 			userId
 		})
-	),
-	photo: async ({ request, params }) => {
-		const db = getDb();
-		if (!getProduct(db, params.id)) error(404, 'Product not found');
-		try {
-			const file = savePhoto('product', params.id, await readPhotoUpload(await request.formData()));
-			setProductPhoto(db, params.id, file);
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { photoError: e.fields.photo });
-			throw e;
-		}
-		return { photoSaved: true };
-	},
-	removePhoto: ({ params }) => {
-		const db = getDb();
-		const p = getProduct(db, params.id);
-		if (!p) error(404, 'Product not found');
-		if (p.photo) removePhoto(p.photo);
-		setProductPhoto(db, params.id, null);
-		return { photoRemoved: true };
-	},
-	save: async ({ request, params }) => {
-		const db = getDb();
-		if (!getProduct(db, params.id)) error(404, 'Product not found');
-		const values = readProductForm(await request.formData());
-		try {
-			saveProductForm(db, values, params.id);
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
-			throw e;
-		}
-		return { ok: true };
-	},
-	archive: ({ params }) => {
-		if (!getProduct(getDb(), params.id)) error(404, 'Product not found');
-		archiveProduct(getDb(), params.id);
-		return { ok: true };
-	},
-	restore: ({ params }) => {
-		if (!getProduct(getDb(), params.id)) error(404, 'Product not found');
-		restoreProduct(getDb(), params.id);
-		return { ok: true };
-	}
+	)
 };

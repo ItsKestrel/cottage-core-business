@@ -1,11 +1,8 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import PhotoField from '../../../../lib/components/PhotoField.svelte';
-	import ProductForm from '../ProductForm.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const v = $derived(form && 'values' in form ? form.values : undefined);
 	const stockForm = $derived(form && 'stock' in form ? form : undefined);
 	const errs = (which: string) =>
 		(stockForm?.stock === which && 'fields' in stockForm ? stockForm.fields : {}) as Record<
@@ -48,6 +45,7 @@
 <div class="head">
 	<h1>{data.product.name}</h1>
 	{#if data.product.archived}<span class="badge">Archived</span>{/if}
+	<a class="textlink" href="/products/{data.product.id}/edit">Edit</a>
 </div>
 
 <section aria-labelledby="cost-h">
@@ -187,44 +185,6 @@
 	{/if}
 </section>
 
-<h2>Details</h2>
-<ProductForm
-	start={{
-		name: v?.name ?? data.product.name,
-		price: v?.price ?? data.product.priceInput,
-		taxable: v ? v.taxable : data.product.taxable,
-		forSale: v ? v.forSale : data.product.forSale,
-		sortOrder: v?.sortOrder ?? data.product.sortOrder,
-		color: v?.color ?? data.product.color,
-		lines: v?.lines ?? data.lines
-	}}
-	colors={data.colors}
-	contentChoices={data.contentChoices}
-	packagingChoices={data.packagingChoices}
-	fields={form && 'fields' in form && !('stock' in form) ? form.fields : undefined}
-	action="?/save"
-	submitLabel="Save"
-	saved={!!(form && 'ok' in form && form.ok)}
-/>
-
-<PhotoField
-	src={data.product.hasPhoto ? `/products/${data.product.id}/photo` : null}
-	alt="Photo of {data.product.name}"
-	error={form && 'photoError' in form ? form.photoError : null}
-/>
-
-<div class="actions">
-	{#if data.product.archived}
-		<form method="post" action="?/restore" use:enhance>
-			<button type="submit" class="alt">Restore</button>
-		</form>
-	{:else}
-		<form method="post" action="?/archive" use:enhance>
-			<button type="submit" class="alt">Archive</button>
-		</form>
-	{/if}
-</div>
-
 <style>
 	.summary {
 		font-weight: 700;
@@ -255,9 +215,6 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem 1rem;
-	}
-	.actions {
-		margin-top: 1.5rem;
 	}
 	.badge {
 		margin-left: 0.25rem;
