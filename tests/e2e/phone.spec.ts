@@ -643,10 +643,20 @@ test('phone layout: the Sales report fits 360px with four-figure sales and 44px 
 	await page.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL(/\/$/);
 
-	for (const url of ['/reports/sales?p=month', '/reports/sales?p=year']) {
+	for (const url of [
+		'/reports/sales?p=month',
+		'/reports/sales?p=year',
+		'/reports/sales/booth?p=month',
+		'/reports/sales/booth?p=year'
+	]) {
 		await page.goto(url);
-		await expect(page.getByRole('heading', { level: 1, name: 'Sales' })).toBeVisible();
-		await expect(page.locator('tr.total td.n').first()).toContainText('$');
+		if (url.includes('/booth')) {
+			await expect(page.getByRole('heading', { level: 1, name: 'Booth sales' })).toBeVisible();
+			await expect(page.locator('a.sale').first()).toContainText('$');
+		} else {
+			await expect(page.getByRole('heading', { level: 1, name: 'Sales' })).toBeVisible();
+			await expect(page.locator('tr.total td.n').first()).toContainText('$');
+		}
 		const fits = await page.evaluate(
 			() => document.documentElement.scrollWidth <= window.innerWidth
 		);

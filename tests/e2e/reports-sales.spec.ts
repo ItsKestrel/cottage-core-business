@@ -98,3 +98,26 @@ test('Download CSV gives the all-sales file', async ({ page }) => {
 		'date,time,channel,reference,event_or_customer,payment_type,product,qty,list_price,discount,charged,tax,cost,voided'
 	);
 });
+
+test('Booth sales: filters survive a period change and a sale opens its page', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/reports/sales?p=day&d=${today()}`);
+	await page.getByRole('link', { name: /^Booth sales →/ }).click();
+	await expect(page).toHaveURL(/\/reports\/sales\/booth\?p=day/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Booth sales' })).toBeVisible();
+	await expect(page.locator('a.sale', { hasText: 'Rs bar' })).toBeVisible();
+
+	await page.getByLabel('Payment', { exact: true }).selectOption('Other');
+	await page.getByRole('button', { name: 'Apply' }).click();
+	await expect(page).toHaveURL(/pay=Other/);
+	await expect(page.getByRole('link', { name: /Clear Other/ })).toBeVisible();
+
+	await page.getByRole('link', { name: 'Previous' }).click();
+	await expect(page).toHaveURL(/pay=Other/);
+	await page.getByRole('link', { name: 'Next' }).click();
+	await expect(page).toHaveURL(/pay=Other/);
+	await expect(page.getByLabel('Payment', { exact: true })).toHaveValue('Other');
+
+	await page.locator('a.sale', { hasText: 'Rs bar' }).first().click();
+	await expect(page).toHaveURL(/\/reports\/sales\/booth\/[0-9a-f-]{36}\?p=day/);
+});

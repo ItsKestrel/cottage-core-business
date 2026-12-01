@@ -15,7 +15,7 @@
 </script>
 
 <div class="cats">
-	{#each rows as r (r.href)}
+	{#each rows as r (`${r.href}|${r.label}`)}
 		<a class="cat" class:noted={hasNotes} href={r.href}>
 			<span class="name">{r.label}</span>
 			<span class="track">
