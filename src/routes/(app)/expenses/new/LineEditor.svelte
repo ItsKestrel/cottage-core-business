@@ -1,62 +1,21 @@
 <script lang="ts" module>
-	import { parseMoney } from '../../../../lib/money';
-	import type { ItemKind, LineDraft } from './lines';
+	import {
+		centsOf,
+		lineCents,
+		NEW,
+		type ItemKind,
+		type Line,
+		type LineDraft,
+		type LineErrors,
+		type OtherLine,
+		type ResaleLine,
+		type StockLine
+	} from './lines';
 
-	/** Typed money as cents; unparsable text counts as zero. */
-	export const centsOf = (text: string, allowNegative = false) => {
-		try {
-			return parseMoney(text, { allowNegative }) ?? 0;
-		} catch {
-			return 0;
-		}
-	};
-	/** What one line comes to, before any share of tax and discounts. */
-	export const lineCents = (l: Line) => {
-		if (l.kind === 'other') return centsOf(l.amount);
-		const count = Number(l.count);
-		return Number.isFinite(count) && count > 0 ? Math.round(count * centsOf(l.price)) : 0;
-	};
-
-	/** Select value meaning "type a new one". */
-	export const NEW = '__new';
-
-	export type StockLine = {
-		key: number;
-		kind: 'stock';
-		/** '' (none yet), an item id, or NEW. */
-		itemId: string;
-		newName: string;
-		newKind: ItemKind;
-		/** '' (none yet), a package id, or NEW. */
-		packageId: string;
-		newSize: string;
-		newUnit: string;
-		count: string;
-		price: string;
-		/** True once the person typed a price, so pre-fill leaves it alone. */
-		priceTyped: boolean;
-		/** Canonical codes scanned onto this line; remembered on its package at save. */
-		barcodes: string[];
-	};
-
-	export type OtherLine = {
-		key: number;
-		kind: 'other';
-		description: string;
-		categoryId: string;
-		amount: string;
-	};
-
-	export type ResaleLine = {
-		key: number;
-		kind: 'resale';
-		/** '' (none yet) or a product id. */
-		productId: string;
-		count: string;
-		price: string;
-	};
-
-	export type Line = StockLine | OtherLine | ResaleLine;
+	// The line shapes and money helpers live in lines.ts (pure, shared with the row text);
+	// they are re-exported here so existing imports keep working.
+	export { centsOf, lineCents, NEW };
+	export type { Line, LineErrors, OtherLine, ResaleLine, StockLine };
 
 	export const defaultUnit = (kind: ItemKind) => (kind === 'ingredient' ? 'lb' : 'each');
 
@@ -161,9 +120,6 @@
 		for (const c of source.barcodes) if (!target.barcodes.includes(c)) target.barcodes.push(c);
 	}
 
-	/** Field errors per line, keyed by the line's stable key so they never move to another line. */
-	export type LineErrors = Record<number, Record<string, string>>;
-
 	/** Maps the server's `lines.<i>.<field>` errors onto the keys of the lines that were sent, in order. */
 	export function errorsByKey(
 		fields: Record<string, string> | undefined,
@@ -212,11 +168,22 @@
 </script>
 
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
-	import { displayBarcode } from '../../../../lib/barcodes';
+	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import { moneyInput } from '../../../../lib/money';
 	import { UNITS, type UnitId } from '../../../../lib/units';
+	import AddRow, { type AddPick } from './AddRow.svelte';
+	import LineSheet from './LineSheet.svelte';
+	import {
+		lastPrice,
+		needsSize,
+		perUnitText,
+		rowSummary,
+		WARN_PILLS,
+		type PackageOption,
+		type PriceOption
+	} from './lines';
 
 	type Props = {
 		lines: Line[];
@@ -225,13 +192,14 @@
 		/** Products with no content lines, bought to resell. */
 		products?: { id: string; name: string }[];
 		items: { id: string; name: string; kind: ItemKind; units: { id: string; label: string }[] }[];
-		packages: { id: string; itemId: string; label: string; needsSize: boolean }[];
+		packages: PackageOption[];
 		categories: { id: string; name: string }[];
-		prices: { packageId: string; payeeId: string | null; priceEachCents: number }[];
+		prices: PriceOption[];
 		/** Package barcodes the app knows, by canonical code. */
 		barcodes: BarcodeHit[];
 		/** Whether to ask Open Food Facts (through the server) to name unknown barcodes. */
 		lookupEnabled?: boolean;
+		currency?: string;
 		lineErrors: LineErrors;
 	};
 
@@ -245,30 +213,31 @@
 		prices,
 		barcodes,
 		lookupEnabled = false,
+		currency = 'USD',
 		lineErrors = $bindable()
 	}: Props = $props();
 
-	const groups: { kind: ItemKind; label: string }[] = [
-		{ kind: 'ingredient', label: 'Ingredients' },
-		{ kind: 'packaging', label: 'Packaging' },
-		{ kind: 'supply', label: 'Supplies' }
-	];
-	const kinds: { kind: ItemKind; label: string }[] = [
-		{ kind: 'ingredient', label: 'Ingredient' },
-		{ kind: 'packaging', label: 'Packaging' },
-		{ kind: 'supply', label: 'Supply' }
-	];
 	const allUnits = (Object.keys(UNITS) as UnitId[]).map((u) => ({ id: u, label: UNITS[u].label }));
 
-	const priceMap = $derived(
-		new Map(prices.map((p) => [`${p.packageId}|${p.payeeId ?? ''}`, p.priceEachCents]))
-	);
-	const sizeNeeded = (l: StockLine) =>
-		l.packageId !== NEW && packages.some((p) => p.id === l.packageId && p.needsSize);
 	const packagesFor = (itemId: string) => packages.filter((p) => p.itemId === itemId);
 	const unitsFor = (l: StockLine) =>
 		l.itemId === NEW ? allUnits : (items.find((i) => i.id === l.itemId)?.units ?? allUnits);
-	const err = (key: number, field: string) => lineErrors[key]?.[field];
+
+	const ctx = $derived({
+		items,
+		packages,
+		products,
+		categories,
+		prices,
+		payeeId,
+		currency,
+		lineErrors
+	});
+
+	/** The line whose sheet is open, by key. */
+	let sheetKey = $state<number | null>(null);
+	const sheetLine = $derived(lines.find((l) => l.key === sheetKey));
+	let addRow = $state<ReturnType<typeof AddRow>>();
 
 	function forget(key: number) {
 		const { [key]: _, ...rest } = lineErrors;
@@ -276,35 +245,105 @@
 	}
 
 	function remove(i: number) {
-		forget(lines[i].key);
+		const key = lines[i].key;
+		forget(key);
+		if (sheetKey === key) sheetKey = null;
 		lines.splice(i, 1);
 	}
 
+	/** Focuses one field in the open sheet, or its first field when that one isn't there. */
 	async function focus(key: number, field: string) {
 		await tick();
-		document.getElementById(`line-${key}-${field}`)?.focus();
+		const el =
+			document.getElementById(`line-${key}-${field}`) ??
+			document
+				.getElementById(`line-${key}-sheet`)
+				?.querySelector<HTMLElement>('input, select, textarea');
+		el?.focus();
 	}
 
-	function add(kind: 'stock' | 'other' | 'resale') {
-		const key = Math.max(-1, ...lines.map((l) => l.key)) + 1;
+	function openSheet(key: number, field = '') {
+		sheetKey = key;
+		void focus(key, field);
+	}
+
+	/** An "other" line nothing was typed on; like a blank line, closing its sheet drops it. */
+	const isEmptyOther = (l: Line) =>
+		l.kind === 'other' &&
+		l.description.trim() === '' &&
+		l.categoryId === '' &&
+		l.amount.trim() === '';
+
+	async function closeSheet() {
+		const key = sheetKey;
+		sheetKey = null;
+		const i = lines.findIndex((l) => l.key === key);
+		if (i >= 0 && (isBlankLine(lines[i]) || isEmptyOther(lines[i]))) remove(i);
+		await tick();
+		const row = key === null ? null : document.getElementById(`row-${key}`);
+		if (row) row.focus();
+		else addRow?.focus();
+	}
+
+	function removeFromSheet() {
+		const i = lines.findIndex((l) => l.key === sheetKey);
+		if (i >= 0) remove(i);
+		void closeSheet();
+	}
+
+	const nextKey = () => Math.max(-1, ...lines.map((l) => l.key)) + 1;
+
+	function add(kind: 'stock' | 'other' | 'resale', productId = '') {
+		const key = nextKey();
 		lineErrors = {};
 		lines.push(
 			kind === 'stock'
 				? newStockLine(key)
 				: kind === 'resale'
-					? { key, kind: 'resale', productId: '', count: '1', price: '' }
+					? { key, kind: 'resale', productId, count: '1', price: '' }
 					: { key, kind: 'other', description: '', categoryId: '', amount: '' }
 		);
-		focus(key, kind === 'stock' ? 'item' : kind === 'resale' ? 'product' : 'description');
+		openSheet(
+			key,
+			kind === 'stock'
+				? 'item'
+				: kind === 'resale'
+					? productId
+						? 'count'
+						: 'product'
+					: 'description'
+		);
+		return key;
+	}
+
+	/** A match picked in the add row becomes a line, with its sheet open. */
+	function addPicked(pick: AddPick) {
+		if (pick.kind === 'resale') {
+			add('resale', pick.id);
+			return;
+		}
+		const key = add('stock');
+		const i = lines.length - 1;
+		if (pick.kind === 'new') {
+			(lines[i] as StockLine).newName = pick.name;
+			pickItem(i, NEW);
+			void focus(key, 'size');
+		} else pickItem(i, pick.id);
+	}
+
+	/** Opens the sheet of the first line with an error (after a refused save). */
+	export function openFirstError() {
+		const l = lines.find((o) => Object.keys(lineErrors[o.key] ?? {}).length > 0);
+		if (!l) return;
+		const field = Object.keys(lineErrors[l.key])[0];
+		openSheet(l.key, field === 'barcode' ? 'item' : field);
 	}
 
 	/** Last price for this package at the current payee, else at any payee; only into an untyped price. */
 	function fillPrice(l: StockLine) {
 		if (l.priceTyped) return;
-		const pkg = l.packageId && l.packageId !== NEW ? l.packageId : null;
-		const cents = pkg
-			? (priceMap.get(`${pkg}|${payeeId ?? ''}`) ?? priceMap.get(`${pkg}|`))
-			: undefined;
+		const cents =
+			l.packageId && l.packageId !== NEW ? lastPrice(prices, l.packageId, payeeId) : undefined;
 		l.price = cents === undefined ? '' : moneyInput(cents);
 	}
 
@@ -325,6 +364,7 @@
 				// Same package twice: count it on the existing line instead, keeping any barcode.
 				const dupe = lines[j] as StockLine;
 				mergeLines(dupe, l);
+				if (sheetKey === l.key) sheetKey = dupe.key;
 				remove(i);
 				focus(dupe.key, 'count');
 				return;
@@ -396,8 +436,9 @@
 	function onscan(code: string) {
 		// A blank line (opened but untouched) gives way to the scanned ones.
 		const kept = lines.filter((l) => !isBlankLine(l));
-		const r = applyScan(kept, code, barcodes, Math.max(-1, ...lines.map((l) => l.key)) + 1);
+		const r = applyScan(kept, code, barcodes, nextKey());
 		if (kept.length !== lines.length) lineErrors = {};
+		if (sheetKey !== null && !kept.some((l) => l.key === sheetKey)) sheetKey = null;
 		lines = r.lines;
 		if (r.result === 'added') {
 			const l = lines[lines.length - 1] as StockLine;
@@ -406,7 +447,8 @@
 			return { message: `Added ${nameOf(l)}, ${label}`, keepOpen: true };
 		}
 		if (r.result === 'unknown') {
-			focus(r.key - 1, 'item');
+			// Its sheet asks which item it is.
+			openSheet(r.key - 1, 'item');
 			// Not awaited, so the prompt shows first.
 			if (lookupEnabled) void suggest(r.key - 1, code);
 			return { message: 'New barcode - which item, and what size package?', keepOpen: false };
@@ -426,22 +468,32 @@
 		l.newUnit = defaultUnit(kind);
 	}
 
-	// Re-fill untyped prices when the payee settles (it changes on blur).
+	const sheetTitle = (l: Line) =>
+		l.kind === 'stock'
+			? rowSummary(l, ctx).title
+			: l.kind === 'resale'
+				? 'Product to resell'
+				: 'Other line';
+
 	// A scanned package that needs a size starts on its item's own unit, not the default.
 	$effect(() => {
 		for (const l of lines) {
-			if (l.kind !== 'stock' || !sizeNeeded(l)) continue;
+			if (l.kind !== 'stock' || !needsSize(l, packages)) continue;
 			const options = unitsFor(l);
 			if (options.length && !options.some((u) => u.id === l.newUnit)) l.newUnit = options[0].id;
 		}
 	});
 
+	// Re-fill untyped prices when the payee settles (it changes on blur).
 	$effect(() => {
 		void payeeId;
 		untrack(() => {
 			for (const l of lines) if (l.kind === 'stock') fillPrice(l);
 		});
 	});
+
+	// Rows that come back from a refused save open the first one with an error.
+	onMount(() => openFirstError());
 </script>
 
 <div class="editor">
@@ -453,242 +505,161 @@
 		{onscan}
 	/>
 
-	{#each lines as l, i (l.key)}
-		<fieldset class="line">
-			<legend>
-				{l.kind === 'stock' ? 'Stock item' : l.kind === 'resale' ? 'Product to resell' : 'Other'}
-				{i + 1}
-			</legend>
-			{#if l.kind === 'stock'}
-				{#if l.barcodes.length && l.itemId === ''}
-					<p class="hint">
-						New barcode {displayBarcode(l.barcodes[0])} - which item, and what size package?
-					</p>
-					{#if suggestionFor(l, suggestions)}
-						<button type="button" class="suggest" onclick={() => useSuggestion(i)}>
-							Use "{suggestionFor(l, suggestions)}" as a new item
-						</button>
-					{/if}
-				{/if}
-				{#if err(l.key, 'barcode')}<p role="alert" class="barcode-error">
-						{err(l.key, 'barcode')}
-					</p>{/if}
-				<label>
-					Item
-					<select
-						id="line-{l.key}-item"
-						value={l.itemId}
-						onchange={(e) => pickItem(i, e.currentTarget.value)}
-					>
-						<option value="" disabled>Choose an item</option>
-						{#each groups as g (g.kind)}
-							{@const list = items.filter((it) => it.kind === g.kind)}
-							{#if list.length}
-								<optgroup label={g.label}>
-									{#each list as it (it.id)}<option value={it.id}>{it.name}</option>{/each}
-								</optgroup>
-							{/if}
-						{/each}
-						<option value={NEW}>New item...</option>
-					</select>
-				</label>
-				{#if l.itemId === NEW}
-					<div class="pair">
-						<label>
-							New item name
-							<input id="line-{l.key}-name" autocomplete="off" bind:value={l.newName} />
-						</label>
-						<label>
-							Kind
-							<select
-								value={l.newKind}
-								onchange={(e) => pickNewKind(l, e.currentTarget.value as ItemKind)}
+	{#if lines.length}
+		<table class="rows">
+			<thead>
+				<tr>
+					<th scope="col">Item</th>
+					<th scope="col">Bought</th>
+					<th scope="col" class="n">Price</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each lines as l (l.key)}
+					{@const r = rowSummary(l, ctx)}
+					<!-- The whole row opens the sheet for a mouse or finger; the button is the keyboard way in. -->
+					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+					<tr onclick={() => openSheet(l.key)}>
+						<td>
+							<button
+								type="button"
+								class="row-btn"
+								id="row-{l.key}"
+								onclick={(e) => {
+									e.stopPropagation();
+									openSheet(l.key);
+								}}
 							>
-								{#each kinds as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
-							</select>
-						</label>
-					</div>
-				{/if}
-				{#if err(l.key, 'item')}<p role="alert">{err(l.key, 'item')}</p>{/if}
+								<span class="title">{r.title}</span>
+								{#if r.pill}
+									<span class="pill" class:warn={WARN_PILLS.includes(r.pill)}>{r.pill}</span>
+								{/if}
+							</button>
+						</td>
+						<td>{r.bought}</td>
+						<td class="n">
+							{r.amountText}{#if r.rise}<span
+									class="up"
+									role="img"
+									aria-label="Price up from last time"
+								>
+									▲
+								</span>{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
 
-				{#if l.itemId && l.itemId !== NEW}
-					<label>
-						Package
-						<select
-							id="line-{l.key}-package"
-							value={l.packageId}
-							onchange={(e) => pickPackage(i, e.currentTarget.value)}
-						>
-							<option value="" disabled>Choose a size</option>
-							{#each packagesFor(l.itemId) as p (p.id)}<option value={p.id}>
-									{p.label}
-								</option>{/each}
-							<option value={NEW}>New size...</option>
-						</select>
-					</label>
-				{/if}
-				{#if l.packageId === NEW || sizeNeeded(l)}
-					{#if sizeNeeded(l)}<p><strong>Size needed</strong></p>{/if}
-					<div class="pair">
-						<label>
-							Size
-							<input
-								id="line-{l.key}-size"
-								inputmode="decimal"
-								autocomplete="off"
-								bind:value={l.newSize}
-							/>
-						</label>
-						<label>
-							Unit
-							<select bind:value={l.newUnit}>
-								{#each unitsFor(l) as u (u.id)}<option value={u.id}>{u.label}</option>{/each}
-							</select>
-						</label>
-					</div>
-				{/if}
-				{#if err(l.key, 'package')}<p role="alert">{err(l.key, 'package')}</p>{/if}
+	<AddRow
+		bind:this={addRow}
+		{items}
+		{products}
+		onpick={addPicked}
+		onother={() => add('other')}
+		onresale={() => add('resale')}
+		onscan={openCamera}
+	/>
 
-				<div class="pair">
-					<label>
-						How many
-						<input
-							id="line-{l.key}-count"
-							inputmode="decimal"
-							autocomplete="off"
-							bind:value={l.count}
-						/>
-						{#if err(l.key, 'count')}<span role="alert">{err(l.key, 'count')}</span>{/if}
-					</label>
-					<label>
-						Price each
-						<input
-							id="line-{l.key}-price"
-							inputmode="decimal"
-							autocomplete="off"
-							bind:value={l.price}
-							oninput={() => (l.priceTyped = l.price !== '')}
-						/>
-						{#if err(l.key, 'price')}<span role="alert">{err(l.key, 'price')}</span>{/if}
-					</label>
-				</div>
-			{:else if l.kind === 'resale'}
-				<label>
-					Product
-					<select id="line-{l.key}-product" bind:value={l.productId}>
-						<option value="" disabled>Choose a product</option>
-						{#each products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-					</select>
-				</label>
-				{#if err(l.key, 'product')}<p role="alert">{err(l.key, 'product')}</p>{/if}
-				<div class="pair">
-					<label>
-						How many
-						<input
-							id="line-{l.key}-count"
-							inputmode="numeric"
-							autocomplete="off"
-							bind:value={l.count}
-						/>
-						{#if err(l.key, 'count')}<span role="alert">{err(l.key, 'count')}</span>{/if}
-					</label>
-					<label>
-						Price each
-						<input
-							id="line-{l.key}-price"
-							inputmode="decimal"
-							autocomplete="off"
-							bind:value={l.price}
-						/>
-						{#if err(l.key, 'price')}<span role="alert">{err(l.key, 'price')}</span>{/if}
-					</label>
-				</div>
-			{:else}
-				<label>
-					Description
-					<input id="line-{l.key}-description" autocomplete="off" bind:value={l.description} />
-				</label>
-				{#if err(l.key, 'description')}<p role="alert">{err(l.key, 'description')}</p>{/if}
-				<div class="pair">
-					<label>
-						Category
-						<select bind:value={l.categoryId}>
-							<option value="" disabled>Choose</option>
-							{#each categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-						</select>
-						{#if err(l.key, 'category')}<span role="alert">{err(l.key, 'category')}</span>{/if}
-					</label>
-					<label>
-						Amount
-						<input inputmode="decimal" autocomplete="off" bind:value={l.amount} />
-						{#if err(l.key, 'amount')}<span role="alert">{err(l.key, 'amount')}</span>{/if}
-					</label>
+	<Sheet
+		title={sheetLine ? sheetTitle(sheetLine) : ''}
+		open={sheetLine !== undefined}
+		onclose={closeSheet}
+		autofocus={false}
+	>
+		{#each lines as l, i (l.key)}
+			{#if l.key === sheetKey}
+				<div id="line-{l.key}-sheet">
+					<LineSheet
+						bind:line={lines[i]}
+						errors={lineErrors[l.key] ?? {}}
+						{items}
+						{packages}
+						{products}
+						{categories}
+						suggestion={suggestionFor(l, suggestions)}
+						perUnit={l.kind === 'stock' ? perUnitText(l, ctx) : null}
+						onpickitem={(id) => pickItem(i, id)}
+						onpickpackage={(id) => pickPackage(i, id)}
+						onpicknewkind={(k) => pickNewKind(l as StockLine, k)}
+						onusesuggestion={() => useSuggestion(i)}
+						onpricetyped={() => {
+							if (l.kind === 'stock') l.priceTyped = l.price !== '';
+						}}
+						ondone={closeSheet}
+						onremove={removeFromSheet}
+					/>
 				</div>
 			{/if}
-			<button type="button" class="alt" onclick={() => remove(i)}>Remove</button>
-		</fieldset>
-	{/each}
-
-	<div class="adds">
-		<button type="button" class="alt" onclick={() => add('stock')}>Add stock item</button>
-		<button type="button" class="alt" onclick={() => add('other')}>Add other</button>
-		{#if products.length}
-			<button type="button" class="alt" onclick={() => add('resale')}>Add product to resell</button>
-		{/if}
-	</div>
+		{/each}
+	</Sheet>
 </div>
 
 <style>
-	.line {
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		margin: 0 0 0.75rem;
-		padding: 0.5rem 0.75rem 0.75rem;
-		min-width: 0;
-	}
-	legend {
-		color: var(--text-dim);
-		padding: 0 0.25rem;
-	}
-	.suggest {
-		min-height: 44px;
-		margin: 0 0 0.5rem;
-	}
-	.hint {
-		margin: 0 0 0.5rem;
-		font-weight: 600;
-	}
-	input,
-	select {
+	.rows {
 		width: 100%;
-		max-width: 100%;
+		table-layout: fixed;
+		border-collapse: collapse;
+		margin-bottom: 0.25rem;
 	}
-	.pair {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.5rem;
+	th {
+		text-align: left;
+		font-weight: 600;
+		font-size: 0.85rem;
+		color: var(--text-dim);
+		padding: 0.25rem 0.25rem;
+		border-bottom: 1px solid var(--border);
 	}
-	.pair > * {
-		min-width: 0;
+	th:first-child {
+		width: 50%;
 	}
-	.adds {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.5rem;
-		margin-bottom: 0.75rem;
+	th.n {
+		width: 6rem;
 	}
-	.alt {
-		background: var(--accent-soft);
-		color: var(--text);
+	td {
+		padding: 0 0.25rem;
+		border-bottom: 1px solid var(--border);
+		vertical-align: middle;
+		overflow-wrap: anywhere;
 	}
-	[role='alert'] {
-		margin: -0.5rem 0 0.75rem;
+	tr {
+		cursor: pointer;
 	}
-	.barcode-error {
-		margin: 0 0 0.5rem;
+	.n {
+		text-align: right;
+		white-space: nowrap;
 	}
-	label [role='alert'] {
+	.row-btn {
 		display: block;
-		margin: 0.25rem 0 0;
+		width: 100%;
+		min-height: 44px;
+		padding: 0.35rem 0;
+		text-align: left;
+		background: none;
+		color: var(--text);
+		border: 0;
+		box-shadow: none;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.pill {
+		display: inline-block;
+		margin-left: 0.25rem;
+		font-size: 0.75rem;
+		font-weight: 700;
+		padding: 0.05rem 0.45rem;
+		border-radius: 999px;
+		border: 1px solid var(--border);
+		color: var(--text-dim);
+	}
+	.pill.warn {
+		border-color: var(--warn);
+		color: var(--warn);
+		background: var(--warn-soft);
+	}
+	.up {
+		margin-left: 0.2rem;
+		color: var(--warn);
 	}
 </style>

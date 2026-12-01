@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { editorReady } from './editor';
+import { addNewItem, itemRows, lineSheet, sheetDone } from './expense-lines';
 
 // Runs after recipes.spec.ts (alphabetical, one worker), on the same data. One owner flow through
 // the kitchen: buy flour, make a dough, continue a linked recipe from it, pack, sell, correct the
@@ -84,16 +85,7 @@ test('buy flour, then create Sugar cookie dough and Cutouts with a link', async 
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Kt mill');
 	await page.getByLabel('Paid to').blur();
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await page
-		.getByRole('combobox', { name: 'Item', exact: true })
-		.selectOption({ label: 'New item...' });
-	await page.getByLabel('New item name').fill('Kt flour');
-	await page.getByLabel('Kind').selectOption({ label: 'Ingredient' });
-	await page.getByLabel('Size', { exact: true }).fill('5');
-	await page.getByRole('combobox', { name: /^Unit/ }).selectOption('lb');
-	await page.getByLabel('How many').fill('1');
-	await page.getByLabel('Price each').fill('6.00');
+	await addNewItem(page, 'Kt flour', { size: '5', unit: 'lb', count: '1', price: '6.00' });
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 	ids.expense = new URL(page.url()).pathname;
@@ -227,7 +219,9 @@ test('correct the flour purchase and see the cascade message', async ({ page }) 
 	await page.getByRole('link', { name: 'Correct this expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/new\?from=[^&]+&replace=1$/);
 	await page.getByLabel('Amount paid', { exact: true }).fill('9.00');
-	await page.getByLabel('Price each').fill('9.00');
+	await itemRows(page).first().getByRole('button').click();
+	await lineSheet(page).getByLabel('Price each').fill('9.00');
+	await sheetDone(page);
 	await page.getByLabel('Why is it being corrected?').fill('Wrong price');
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);

@@ -336,7 +336,15 @@ describe('add expense load', () => {
 		]);
 		expect(data.items[0].units[0].id).toBe('lb');
 		expect(data.packages).toEqual([
-			{ id: flour.pkg, itemId: flour.id, label: '25 lb', needsSize: false }
+			{
+				id: flour.pkg,
+				itemId: flour.id,
+				label: '25 lb',
+				needsSize: false,
+				// For the price per unit in a row's sheet.
+				size: expect.closeTo(25, 6),
+				unit: 'lb'
+			}
 		]);
 	});
 

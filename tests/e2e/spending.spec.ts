@@ -1,5 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
+import {
+	addNewItem,
+	addOther,
+	addRow,
+	itemRows,
+	lineSheet,
+	pickInAddRow,
+	sheetDone
+} from './expense-lines';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -12,9 +21,6 @@ async function signIn(page: Page, username: string, password: string) {
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).not.toHaveURL(/\/login/);
 }
-
-const itemSelect = (page: Page, n = 0) =>
-	page.getByRole('combobox', { name: 'Item', exact: true }).nth(n);
 
 let costcoUrl = '';
 // A few days back, so a correction keeping the original date is visible.
@@ -58,21 +64,9 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 	await page.getByLabel('Amount').fill('40.00');
 	await page.getByLabel('Paid to').fill('Costco');
 	await page.getByLabel('Paid to').blur();
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
 
-	await itemSelect(page).selectOption({ label: 'New item...' });
-	await page.getByLabel('New item name').fill('Pecans');
-	await page.getByLabel('Kind').selectOption({ label: 'Ingredient' });
-	await page.getByLabel('Size', { exact: true }).fill('2');
-	await page.getByRole('combobox', { name: /^Unit/ }).selectOption('lb');
-	await page.getByLabel('How many').fill('1');
-	await page.getByLabel('Price each').fill('15.00');
-
-	await page.getByRole('button', { name: 'Add other' }).click();
-	const other = page.locator('fieldset', { hasText: 'Other 2' });
-	await other.getByLabel('Description').fill('Sheet pan');
-	await other.getByLabel('Category').selectOption({ label: 'Equipment' });
-	await other.getByLabel('Amount').fill('12.00');
+	await addNewItem(page, 'Pecans', { size: '2', unit: 'lb', count: '1', price: '15.00' });
+	await addOther(page, { description: 'Sheet pan', category: 'Equipment', amount: '12.00' });
 	await page.getByLabel('Tax and discounts (+/-)').fill('-1.00');
 
 	const summary = page.locator('dl.summary');
@@ -104,27 +98,20 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 
 test('amount paid is only a check when there are items', async ({ page }) => {
 	// Other lines only, so the stock other specs count on is left alone.
-	const addOther = async (n: number, amount: string) => {
-		await page.getByRole('button', { name: 'Add other' }).click();
-		const other = page.locator('fieldset', { hasText: `Other ${n}` });
-		await other.getByLabel('Description').fill(`Supply ${n}`);
-		await other.getByLabel('Category').selectOption({ label: 'Equipment' });
-		await other.getByLabel('Amount').fill(amount);
-	};
+	const addSupply = (n: number, amount: string) =>
+		addOther(page, { description: `Supply ${n}`, category: 'Equipment', amount });
 	await page.goto('/expenses/new');
 	await page.getByLabel('Paid to').fill('Check store');
 	await page.getByLabel('Amount paid').fill('8.00');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await addOther(2, '4.00');
-	await addOther(3, '6.00');
+	await addSupply(2, '4.00');
+	await addSupply(3, '6.00');
 	await expect(page.getByText('Items come to $10.00. The receipt says $8.00.')).toBeVisible();
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 
 	await page.goto('/expenses/new');
 	await page.getByLabel('Paid to').fill('Check store');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await addOther(2, '4.00');
+	await addSupply(2, '4.00');
 	await expect(page.getByText(/The receipt says/)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
@@ -162,18 +149,108 @@ test('price pre-fill and duplicate package', async ({ page }) => {
 	await page.getByLabel('Amount').fill('50');
 	await page.getByLabel('Paid to').fill('Costco');
 	await page.getByLabel('Paid to').blur();
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await itemSelect(page).selectOption({ label: 'Pecans' });
-	await expect(page.getByLabel('Price each')).toHaveValue('15.00');
-	await expect(page.getByLabel('How many')).toHaveValue('1');
+	let sheet = await pickInAddRow(page, 'Pecans');
+	await expect(sheet.getByLabel('Price each')).toHaveValue('15.00');
+	await expect(sheet.getByLabel('How many')).toHaveValue('1');
+	await sheetDone(page);
 
-	await page.getByRole('button', { name: 'Add stock item' }).click();
-	await itemSelect(page, 1).selectOption({ label: 'Pecans' });
-	await expect(page.getByLabel('How many')).toHaveCount(1);
-	await expect(page.getByLabel('How many')).toHaveValue('2');
+	// The same package again is counted on the existing row.
+	sheet = await pickInAddRow(page, 'Pecans');
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(sheet.getByLabel('How many')).toHaveCount(1);
+	await expect(sheet.getByLabel('How many')).toHaveValue('2');
+	await sheetDone(page);
 	// Leave without saving.
 	await page.getByRole('link', { name: 'Cancel' }).click();
 	await expect(page).toHaveURL(/\/$/);
+});
+
+test('items are rows: add by typing, edit in a sheet, remove', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Costco');
+	await page.getByLabel('Paid to').blur();
+
+	// The keyboard picks from the add row: arrows move, Enter picks.
+	const add = addRow(page);
+	await add.fill('pec');
+	await expect(page.getByRole('option', { name: 'Pecans', exact: true })).toBeVisible();
+	await add.press('ArrowDown');
+	await expect(page.getByRole('option', { name: 'New item "pec"' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await add.press('ArrowUp');
+	await add.press('Enter');
+	const sheet = page.getByRole('dialog', { name: 'Pecans' });
+	await expect(sheet).toBeVisible();
+	await expect(add).toHaveValue('');
+	// Its package and last price are filled in.
+	await expect(sheet.getByLabel('Price each')).toHaveValue('15.00');
+	await expect(sheet.getByText(/same as last time$/)).toBeVisible();
+	await sheet.getByLabel('How many').fill('2');
+	await sheet.getByLabel('Price each').fill('16.00');
+	await expect(sheet.getByText(/^\$[\d.]+\/\w+, up from \$[\d.]+$/)).toBeVisible();
+	await sheetDone(page);
+
+	const row = itemRows(page).first();
+	await expect(row).toContainText('Pecans');
+	await expect(row).toContainText('2 × 2 lb');
+	await expect(row).toContainText('$32.00');
+	await expect(row.getByRole('img', { name: 'Price up from last time' })).toBeVisible();
+	// Focus goes back to the row.
+	await expect(row.getByRole('button')).toBeFocused();
+
+	// Escape clears the add row.
+	await add.fill('zz');
+	await expect(page.getByRole('option', { name: 'New item "zz"' })).toBeVisible();
+	await add.press('Escape');
+	await expect(add).toHaveValue('');
+	await expect(
+		page.getByRole('listbox', { name: 'Matching items' }).getByRole('option')
+	).toHaveCount(0);
+
+	await addOther(page, { description: 'Sheet pan', category: 'Equipment', amount: '5.00' });
+	await expect(itemRows(page).nth(1)).toContainText('Equipment');
+	await expect(itemRows(page).nth(1)).toContainText('$5.00');
+
+	// Tapping a row opens its sheet; Remove deletes the row.
+	await row.getByRole('button').click();
+	await lineSheet(page).getByRole('button', { name: 'Remove' }).click();
+	await expect(lineSheet(page)).toHaveCount(0);
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(itemRows(page).first()).toContainText('Sheet pan');
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await expect(page).toHaveURL(/\/$/);
+});
+
+test('a failed save brings the rows back and opens the bad one', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await page.getByLabel('Paid to').fill('Hardware store');
+	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('receipt.jpg'));
+	await addOther(page, { description: 'Nails', category: 'Supplies', amount: '2.00' });
+	let sheet = await pickInAddRow(page, 'Pecans');
+	await sheet.getByLabel('Price each').fill('1.234');
+	await sheetDone(page);
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	sheet = page.getByRole('dialog', { name: 'Pecans' });
+	await expect(sheet.getByRole('alert')).toContainText('like 4.99');
+	await expect(sheet.getByLabel('Price each')).toHaveValue('1.234');
+	await expect(itemRows(page)).toHaveCount(2);
+	await expect(itemRows(page).nth(0)).toContainText('Nails');
+	await expect(itemRows(page).nth(1)).toContainText('Check this line');
+	// The photo stays chosen.
+	await expect(page.getByRole('img', { name: 'Receipt preview' })).toBeVisible();
+	expect(
+		await page.getByLabel(/^Receipt photo/).evaluate((el: HTMLInputElement) => el.files!.length)
+	).toBe(1);
+
+	// Removing the bad row (so Pecans stock is left alone) lets it save.
+	await sheet.getByRole('button', { name: 'Remove' }).click();
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.locator('dt', { hasText: /^Total$/ }).locator('+ dd')).toHaveText('$2.00');
+	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeVisible();
 });
 
 test('a bad photo is refused and the form keeps its values', async ({ page }) => {
@@ -218,12 +295,13 @@ test('an opened but unused stock line does not block saving', async ({ page }) =
 	await page.goto('/expenses/new');
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Hardware store');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await page.getByRole('button', { name: 'Add other' }).click();
-	const other = page.locator('fieldset', { hasText: 'Other 2' });
-	await other.getByLabel('Description').fill('Tape');
-	await other.getByLabel('Category').selectOption({ label: 'Supplies' });
-	await other.getByLabel('Amount').fill('6.00');
+	// A line opened and closed with nothing typed leaves no row.
+	await page.getByRole('button', { name: '+ Other line' }).click();
+	await expect(lineSheet(page)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(lineSheet(page)).toHaveCount(0);
+	await expect(itemRows(page)).toHaveCount(0);
+	await addOther(page, { description: 'Tape', category: 'Supplies', amount: '6.00' });
 	await page.getByRole('button', { name: 'Save expense' }).click();
 
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
@@ -235,23 +313,21 @@ test('a line error stays with its line', async ({ page }) => {
 	await page.goto('/expenses/new');
 	await page.getByLabel('Amount').fill('10.00');
 	await page.getByLabel('Paid to').fill('Hardware store');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await page.getByRole('button', { name: 'Add other' }).click();
-	await page.getByRole('button', { name: 'Add other' }).click();
-	const lines = page.locator('fieldset');
-	await lines.nth(1).getByLabel('Description').fill('Tape');
-	await lines.nth(1).getByLabel('Category').selectOption({ label: 'Supplies' });
-	await lines.nth(1).getByLabel('Amount').fill('4.999');
-	await lines.nth(2).getByLabel('Description').fill('Glue');
-	await lines.nth(2).getByLabel('Category').selectOption({ label: 'Supplies' });
-	await lines.nth(2).getByLabel('Amount').fill('3.00');
+	await addOther(page, { description: 'Tape', category: 'Supplies', amount: '4.999' });
+	await addOther(page, { description: 'Glue', category: 'Supplies', amount: '3.00' });
 	await page.getByRole('button', { name: 'Save expense' }).click();
 
+	// The bad line's sheet opens with its error; the other row has no pill.
+	const sheet = lineSheet(page);
 	const badAmount = page.getByRole('alert').filter({ hasText: 'Enter an amount like 4.99' });
-	await expect(lines.nth(1).getByRole('alert')).toHaveText('Enter an amount like 4.99');
+	await expect(sheet.getByRole('alert')).toHaveText('Enter an amount like 4.99');
+	await expect(sheet.getByLabel('Description')).toHaveValue('Tape');
 	await expect(badAmount).toHaveCount(1);
-	await lines.nth(1).getByRole('button', { name: 'Remove' }).click();
-	await expect(lines.nth(1).getByLabel('Description')).toHaveValue('Glue');
+	await expect(itemRows(page).nth(0)).toContainText('Check this line');
+	await expect(itemRows(page).nth(1)).not.toContainText('Check this line');
+	await sheet.getByRole('button', { name: 'Remove' }).click();
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(itemRows(page).first()).toContainText('Glue');
 	await expect(badAmount).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Save expense' }).click();
@@ -281,8 +357,11 @@ test('correcting an expense replaces it and keeps stock right', async ({ page })
 	await expect(page.getByLabel('Date')).toHaveValue(costcoDate);
 	const amount = page.getByLabel('Amount paid', { exact: true });
 	await expect(amount).toHaveValue('40.00');
-	await expect(itemSelect(page).locator('option:checked')).toHaveText('Pecans');
-	await expect(page.getByLabel('Description')).toHaveValue('Sheet pan');
+	await expect(itemRows(page).nth(0)).toContainText('Pecans');
+	await itemRows(page).nth(1).getByRole('button').click();
+	await expect(lineSheet(page).getByLabel('Description')).toHaveValue('Sheet pan');
+	await sheetDone(page);
+	await expect(itemRows(page).nth(1).getByRole('button')).toBeFocused();
 
 	await amount.fill('35.00');
 	await page.getByLabel('Why is it being corrected?').fill('Wrong amount');
@@ -355,17 +434,8 @@ test('expenses screen: price watch shows the biggest rises, all of them in a she
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Rise Mart');
 	await page.getByLabel('Paid to').blur();
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	for (let i = 0; i < N; i++) {
-		if (i > 0) await page.getByRole('button', { name: 'Add stock item' }).click();
-		await itemSelect(page, i).selectOption({ label: 'New item...' });
-		await page.getByLabel('New item name').nth(i).fill(names[i]);
-		await page.getByLabel('Kind').nth(i).selectOption({ label: 'Ingredient' });
-		await page.getByLabel('Size', { exact: true }).nth(i).fill('1');
-		await page.getByRole('combobox', { name: /^Unit/ }).nth(i).selectOption('lb');
-		await page.getByLabel('How many').nth(i).fill('1');
-		await page.getByLabel('Price each').nth(i).fill('1.00');
-	}
+	for (let i = 0; i < N; i++)
+		await addNewItem(page, names[i], { size: '1', unit: 'lb', count: '1', price: '1.00' });
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 
@@ -375,14 +445,10 @@ test('expenses screen: price watch shows the biggest rises, all of them in a she
 	await page.getByLabel('Amount').fill('8.10');
 	await page.getByLabel('Paid to').fill('Rise Mart');
 	await page.getByLabel('Paid to').blur();
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
 	for (let i = 0; i < N; i++) {
-		if (i > 0) await page.getByRole('button', { name: 'Add stock item' }).click();
-		await itemSelect(page, i).selectOption({ label: names[i] });
-		await page
-			.getByLabel('Price each')
-			.nth(i)
-			.fill((1 + (i + 1) / 10).toFixed(2));
+		const sheet = await pickInAddRow(page, names[i]);
+		await sheet.getByLabel('Price each').fill((1 + (i + 1) / 10).toFixed(2));
+		await sheetDone(page);
 	}
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);

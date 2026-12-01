@@ -8,7 +8,6 @@
 		errorsByKey,
 		fromDraft,
 		isBlankLine,
-		newStockLine,
 		toDraft,
 		type Line,
 		type LineErrors
@@ -45,7 +44,6 @@
 	let adjustment = $state(start?.adjustment ?? '');
 	let forId = $state(start?.for ?? '');
 	let lines = $state<Line[]>(startLines.map(fromDraft));
-	let itemized = $state(startLines.length > 0);
 	// Restored lines are keyed by their position in what was sent.
 	// svelte-ignore state_referenced_locally
 	let lineErrors = $state<LineErrors>(
@@ -56,7 +54,6 @@
 	);
 	let hydrated = $state(false);
 	let saving = $state(false);
-	let editor = $state<HTMLElement>();
 	let lineEditor = $state<ReturnType<typeof LineEditor>>();
 	/** Set when the browser refuses a photo before sending it. */
 	let receiptError = $state<string | null>(null);
@@ -66,22 +63,9 @@
 	const v = $derived(form?.values);
 	const payeeId = $derived(data.payees.find((p) => p.key === nameKey(committedPayee))?.id ?? null);
 	// Untouched stock lines are left out, so an opened but unused line never blocks the save.
-	const sent = $derived(itemized ? lines.filter((l) => !isBlankLine(l)) : []);
+	const sent = $derived(lines.filter((l) => !isBlankLine(l)));
 	const linesJson = $derived(JSON.stringify(sent.map(toDraft)));
 	const showCategory = $derived(sent.length === 0);
-
-	async function addItems() {
-		itemized = true;
-		if (lines.length === 0) lines.push(newStockLine(0));
-		await tick();
-		editor?.querySelector('select')?.focus();
-	}
-
-	async function scanItems() {
-		itemized = true;
-		await tick();
-		lineEditor?.openCamera();
-	}
 </script>
 
 <svelte:head><title>{data.replacing ? 'Correct expense' : 'Add expense'}</title></svelte:head>
@@ -119,7 +103,9 @@
 					: {};
 			if (result.type === 'failure') {
 				await tick();
+				// A header-field error scrolls into view; a line error opens that row's sheet.
 				formElement.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
+				lineEditor?.openFirstError();
 			}
 		};
 	}}
@@ -273,8 +259,9 @@
 			<input type="hidden" name="linesJson" value={linesJson} />
 			{#if form?.fields?.lines}<p role="alert">{form.fields.lines}</p>{/if}
 
-			{#if itemized}
-				<section class="items" bind:this={editor} aria-label="Items from this purchase">
+			<!-- Item rows need the page's script, so they only appear once that has loaded. -->
+			{#if hydrated}
+				<section class="items" aria-label="Items from this purchase">
 					<h2>Items from this purchase</h2>
 					<LineEditor
 						bind:this={lineEditor}
@@ -288,8 +275,11 @@
 						prices={data.prices}
 						barcodes={data.barcodes}
 						lookupEnabled={data.lookupEnabled}
+						currency={data.currency}
 					/>
 				</section>
+			{/if}
+			{#if lines.length || adjustment.trim() !== ''}
 				<TotalsCard
 					{lines}
 					bind:adjustment
@@ -297,12 +287,6 @@
 					currency={data.currency}
 					fields={form?.fields}
 				/>
-			{:else if hydrated}
-				<!-- Needs the page's script, so it only appears once that has loaded. -->
-				<div class="start-items">
-					<button type="button" class="alt" onclick={addItems}>Add items from this purchase</button>
-					<button type="button" class="alt" onclick={scanItems}>Scan items</button>
-				</div>
 			{/if}
 		</div>
 	</div>
@@ -388,20 +372,6 @@
 	}
 	.from-items {
 		margin: 0 0 0.75rem;
-	}
-	.alt {
-		width: 100%;
-		margin-bottom: 0.75rem;
-		background: var(--accent-soft);
-		color: var(--text);
-	}
-	.start-items {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 0.5rem;
-	}
-	.start-items .alt {
-		width: auto;
 	}
 	@media (min-width: 900px) {
 		form {

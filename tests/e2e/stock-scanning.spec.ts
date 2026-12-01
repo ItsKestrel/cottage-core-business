@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { itemRows, itemsSection, lineSheet, sheetDone } from './expense-lines';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -167,8 +168,8 @@ test('scanning in a count jumps to the item', async ({ page }) => {
 	await expect(page.getByText('Flour, all-purpose is on the All tab')).toBeVisible();
 });
 
-const items = (page: Page) => page.getByRole('region', { name: 'Items from this purchase' });
-const stockLines = (page: Page) => items(page).getByRole('group', { name: /^Stock item/ });
+const items = itemsSection;
+const bought = (page: Page, n = 0) => itemRows(page).nth(n).locator('td').nth(1);
 const chosen = (select: ReturnType<Page['locator']>) => select.locator('option:checked');
 
 test('scanning builds an itemized expense and remembers a new barcode', async ({ page }) => {
@@ -176,7 +177,6 @@ test('scanning builds an itemized expense and remembers a new barcode', async ({
 	await page.goto('/expenses/new');
 	await page.getByLabel('Amount').fill('20.00');
 	await page.getByLabel('Paid to').fill('Scan Mart');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
 
 	const scan = page.getByLabel('Scan or type a barcode');
 	const status = items(page).getByRole('status');
@@ -184,60 +184,58 @@ test('scanning builds an itemized expense and remembers a new barcode', async ({
 	await scan.fill('0036000291452');
 	await scan.press('Enter');
 	await expect(status).toHaveText('Added Flour, all-purpose, 5 lb');
-	await expect(stockLines(page)).toHaveCount(1);
-	await expect(chosen(stockLines(page).first().getByLabel('Item'))).toHaveText(
-		'Flour, all-purpose'
-	);
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(itemRows(page).first().getByRole('button')).toHaveText('Flour, all-purpose');
 	await expect(scan).toHaveValue('');
 
 	await scan.fill('036000291452');
 	await scan.press('Enter');
 	await expect(status).toHaveText('Flour, all-purpose - now 2');
-	await expect(stockLines(page)).toHaveCount(1);
-	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('2');
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(bought(page)).toHaveText('2 × 5 lb');
 
+	// An unknown code gets a row that needs a look, and its sheet asks which item.
 	await scan.fill('96385074');
 	await scan.press('Enter');
 	await expect(status).toHaveText('New barcode - which item, and what size package?');
-	await expect(stockLines(page)).toHaveCount(2);
-	const second = stockLines(page).nth(1);
+	await expect(itemRows(page)).toHaveCount(2);
+	await expect(itemRows(page).nth(1)).toContainText('New item');
+	const sheet = lineSheet(page);
 	await expect(
-		second.getByText('New barcode 96385074 - which item, and what size package?')
+		sheet.getByText('New barcode 96385074 - which item, and what size package?')
 	).toBeVisible();
-	await expect(second.getByLabel('Item')).toBeFocused();
+	await expect(sheet.getByLabel('Item')).toBeFocused();
 
 	// Flour has one size, so choosing the item picks 5 lb and merges into the first line.
-	await second.getByLabel('Item').selectOption({ label: 'Flour, all-purpose' });
-	await expect(stockLines(page)).toHaveCount(1);
-	const line = stockLines(page).first();
-	await expect(chosen(line.getByLabel('Package'))).toHaveText('5 lb');
-	await expect(line.getByLabel('How many')).toHaveValue('3');
+	await sheet.getByLabel('Item').selectOption({ label: 'Flour, all-purpose' });
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(chosen(sheet.getByLabel('Package'))).toHaveText('5 lb');
+	await expect(sheet.getByLabel('How many')).toHaveValue('3');
 
-	await line.getByLabel('Price each').fill('4.00');
+	await sheet.getByLabel('Price each').fill('4.00');
+	await sheetDone(page);
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 
 	// The new code is remembered on the package, and the price comes from this store.
 	await page.goto('/expenses/new');
 	await page.getByLabel('Paid to').fill('Scan Mart');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
 	await scan.fill('96385074');
 	await scan.press('Enter');
 	await expect(status).toHaveText('Added Flour, all-purpose, 5 lb');
-	await expect(stockLines(page)).toHaveCount(1);
-	await expect(chosen(stockLines(page).first().getByLabel('Item'))).toHaveText(
-		'Flour, all-purpose'
-	);
-	await expect(chosen(stockLines(page).first().getByLabel('Package'))).toHaveText('5 lb');
-	await expect(stockLines(page).first().getByLabel('Price each')).toHaveValue('4.00');
+	await expect(itemRows(page)).toHaveCount(1);
+	await itemRows(page).first().getByRole('button').click();
+	await expect(chosen(sheet.getByLabel('Item'))).toHaveText('Flour, all-purpose');
+	await expect(chosen(sheet.getByLabel('Package'))).toHaveText('5 lb');
+	await expect(sheet.getByLabel('Price each')).toHaveValue('4.00');
 });
 
-test('Scan items opens itemized entry and the camera', async ({ page, browserName }) => {
+test('the Scan button beside the add row opens the camera', async ({ page, browserName }) => {
 	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
 	await watchStreams(page);
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/expenses/new');
-	await page.getByRole('button', { name: 'Scan items' }).click();
+	await items(page).getByRole('button', { name: '📷 Scan' }).click();
 
 	// The fake camera keeps showing Sugar's 10 lb barcode.
 	await expect(items(page).getByRole('status')).toHaveText('Added Sugar, 10 lb', {
@@ -246,15 +244,15 @@ test('Scan items opens itemized entry and the camera', async ({ page, browserNam
 	// Held in view, the same code is counted once, not once per frame.
 	await page.waitForTimeout(3000);
 	await page.getByRole('button', { name: 'Done' }).click();
-	await expect(stockLines(page)).toHaveCount(1);
-	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('1');
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(bought(page)).toHaveText('1 × 10 lb');
 
 	// Reopened on the same code, still in view: it is not counted again.
 	await items(page).getByRole('button', { name: 'Scan', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
 	await page.waitForTimeout(4000);
 	await expect(page.getByText('Point the camera at a barcode')).toBeVisible();
-	await expect(stockLines(page).first().getByLabel('How many')).toHaveValue('1');
+	await expect(bought(page)).toHaveText('1 × 10 lb');
 
 	// A typed code is always a deliberate scan, so it still counts.
 	await page.getByRole('button', { name: 'Done' }).click();
@@ -309,19 +307,24 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 	await page.goto('/expenses/new');
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Scan Mart');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
 	const scan = page.getByLabel('Scan or type a barcode');
 	await scan.fill('012345678905');
 	await scan.press('Enter');
-	const line = stockLines(page).first();
-	await expect(line.getByText('Size needed')).toBeVisible();
+	const row = itemRows(page).first();
+	await expect(row.getByText('Size needed')).toBeVisible();
 
-	await line.getByLabel('Price each').fill('6.00');
+	await row.getByRole('button').click();
+	const sheet = lineSheet(page);
+	await expect(sheet.getByText('Size needed')).toBeVisible();
+	await sheet.getByLabel('Price each').fill('6.00');
+	await sheetDone(page);
 	await page.getByRole('button', { name: 'Save expense' }).click();
-	await expect(line.getByRole('alert')).toHaveText("Enter this package's size");
+	// The refused save opens the row's sheet with its error.
+	await expect(sheet.getByRole('alert')).toHaveText("Enter this package's size");
 
-	await line.getByLabel('Size', { exact: true }).fill('500');
-	await line.getByLabel('Unit').selectOption('g');
+	await sheet.getByLabel('Size', { exact: true }).fill('500');
+	await sheet.getByLabel('Unit').selectOption('g');
+	await sheetDone(page);
 	await page.getByRole('button', { name: 'Save expense' }).click();
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 

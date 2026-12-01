@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { editorReady } from './editor';
+import { addOther, itemRows, lineSheet } from './expense-lines';
 
 test('phone layout: bottom tabs, no sidebar', async ({ page }) => {
 	await page.goto('/login');
@@ -107,14 +108,26 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	await check('/settings/categories');
 
+	// Add expense at the narrowest phone width.
+	const phoneSize = page.viewportSize()!;
+	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/expenses/new');
-	await expect(page.getByRole('button', { name: 'Scan items' })).toBeVisible();
+	await expect(page.getByRole('button', { name: '📷 Scan' })).toBeVisible();
 	await check('/expenses/new');
-	await page.getByRole('button', { name: 'Add items from this purchase' }).click();
-	await page.getByRole('button', { name: 'Add other' }).click();
-	await expect(page.getByRole('group', { name: /Other 2/ })).toBeVisible();
+	// Two rows, then a row's sheet open.
+	await addOther(page, { description: 'Phone tape', category: 'Supplies', amount: '2.00' });
+	await addOther(page, {
+		description: 'A rather long description for a phone',
+		category: 'Supplies',
+		amount: '3.00'
+	});
+	await expect(itemRows(page)).toHaveCount(2);
+	await check('/expenses/new');
+	await itemRows(page).first().getByRole('button').click();
+	await expect(lineSheet(page)).toBeVisible();
 	expect(await page.locator('main input, main select, main button').count()).toBeGreaterThan(10);
 	await check('/expenses/new');
+	await page.setViewportSize(phoneSize);
 
 	// An item page has a barcode scanner per package.
 	await page.goto('/inventory');

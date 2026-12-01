@@ -33,7 +33,7 @@ import { businessDate, ymdText } from '../../../../lib/dates';
 import { addDays } from '../../../../lib/month-grid';
 import { dayText } from '../../../../lib/order-text';
 import { moneyInput, parseMoney } from '../../../../lib/money';
-import { UNITS, unitsFor, type UnitId } from '../../../../lib/units';
+import { UNITS, fromBase, unitsFor, type UnitId } from '../../../../lib/units';
 import type { LineDraft } from './lines';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -195,7 +195,10 @@ export const load: PageServerLoad = ({ url }) => {
 				id: p.id,
 				itemId: p.itemId,
 				label: p.label,
-				needsSize: p.needsSize
+				needsSize: p.needsSize,
+				// The size in the item's own unit, for the price per unit ("$4.12/lb").
+				size: p.needsSize ? null : fromBase(p.sizeBase, i.displayUnit, i),
+				unit: UNITS[i.displayUnit].label
 			}))
 		),
 		// Products you only buy and resell: the ones with no content lines.

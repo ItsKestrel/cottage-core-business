@@ -8,6 +8,7 @@ import {
 	suggestionFor,
 	toDraft
 } from '../../src/routes/(app)/expenses/new/LineEditor.svelte';
+import { addMatches, perUnitText, rowSummary } from '../../src/routes/(app)/expenses/new/lines';
 
 describe('isBlankLine', () => {
 	it('is true only for an untouched stock line', () => {
@@ -99,5 +100,146 @@ describe('suggestionFor', () => {
 			suggestionFor(line({ itemId: 'flour' }), { 0: { code: 'B', name: 'Flour' } })
 		).toBeNull();
 		expect(suggestionFor(line(), {})).toBeNull();
+	});
+});
+
+describe('rowSummary', () => {
+	const ctx = {
+		items: [{ id: 'flour', name: 'Flour' }],
+		packages: [
+			{ id: 'bag', itemId: 'flour', label: '25 lb bag', needsSize: false, size: 25, unit: 'lb' },
+			{ id: 'old', itemId: 'flour', label: 'Old sack', needsSize: true, size: null, unit: 'lb' }
+		],
+		products: [{ id: 'jam', name: 'Jam' }],
+		categories: [{ id: 'eq', name: 'Equipment' }],
+		prices: [
+			{ packageId: 'bag', payeeId: 'costco', priceEachCents: 900 },
+			{ packageId: 'bag', payeeId: null, priceEachCents: 1000 }
+		],
+		payeeId: 'costco',
+		currency: 'USD',
+		lineErrors: {}
+	};
+	const flour = (over = {}) => ({
+		...newStockLine(0),
+		itemId: 'flour',
+		packageId: 'bag',
+		count: '2',
+		price: '9.49',
+		...over
+	});
+
+	it('shows a stock line as its item, count and package, and amount', () => {
+		expect(rowSummary(flour(), ctx)).toMatchObject({
+			title: 'Flour',
+			bought: '2 × 25 lb bag',
+			amountText: '$18.98',
+			pill: null
+		});
+	});
+	it('gives an other line its category pill', () => {
+		const l = {
+			key: 1,
+			kind: 'other' as const,
+			description: 'Pan',
+			categoryId: 'eq',
+			amount: '12'
+		};
+		expect(rowSummary(l, ctx)).toMatchObject({
+			title: 'Pan',
+			pill: 'Equipment',
+			amountText: '$12.00',
+			rise: false
+		});
+	});
+	it('marks a resale line with Resell and its count', () => {
+		const l = { key: 2, kind: 'resale' as const, productId: 'jam', count: '3', price: '2.00' };
+		expect(rowSummary(l, ctx)).toMatchObject({
+			title: 'Jam',
+			bought: '3',
+			pill: 'Resell',
+			amountText: '$6.00'
+		});
+	});
+	it('says Check this line when the line has errors, before anything else', () => {
+		const l = flour({ itemId: NEW, newName: 'Pecans', packageId: NEW });
+		expect(rowSummary(l, ctx).pill).toBe('New item');
+		expect(rowSummary(l, { ...ctx, lineErrors: { 0: { price: 'Bad' } } }).pill).toBe(
+			'Check this line'
+		);
+	});
+	it('says New item for a typed name and Size needed for a package that lost its size', () => {
+		const l = flour({
+			itemId: NEW,
+			newName: 'Pecans',
+			packageId: NEW,
+			newSize: '2',
+			newUnit: 'lb'
+		});
+		expect(rowSummary(l, ctx)).toMatchObject({ title: 'Pecans', bought: '2 × 2 lb' });
+		expect(rowSummary(flour({ packageId: 'old' }), ctx).pill).toBe('Size needed');
+	});
+	it('flags a rise over the last price at this payee, then at any payee', () => {
+		expect(rowSummary(flour({ price: '9.49' }), ctx).rise).toBe(true);
+		expect(rowSummary(flour({ price: '9.00' }), ctx).rise).toBe(false);
+		expect(rowSummary(flour({ price: '9.49' }), { ...ctx, payeeId: 'other' }).rise).toBe(false);
+		expect(rowSummary(flour({ price: '10.01' }), { ...ctx, payeeId: null }).rise).toBe(true);
+	});
+});
+
+describe('perUnitText', () => {
+	const ctx = {
+		packages: [
+			{ id: 'box', itemId: 'butter', label: '4 lb box', needsSize: false, size: 4, unit: 'lb' }
+		],
+		prices: [{ packageId: 'box', payeeId: null, priceEachCents: 1432 }],
+		payeeId: null,
+		currency: 'USD'
+	};
+	const butter = (price: string) => ({
+		...newStockLine(0),
+		itemId: 'butter',
+		packageId: 'box',
+		count: '4',
+		price
+	});
+	it('gives the price per unit and the change from last time', () => {
+		expect(perUnitText(butter('16.48'), ctx)).toBe('$4.12/lb, up from $3.58');
+		expect(perUnitText(butter('12.00'), ctx)).toBe('$3.00/lb, down from $3.58');
+		expect(perUnitText(butter('16.48'), { ...ctx, prices: [] })).toBe('$4.12/lb');
+	});
+	it('uses a typed new size, and says nothing without a size or price', () => {
+		const l = {
+			...newStockLine(0),
+			itemId: NEW,
+			packageId: NEW,
+			newSize: '2',
+			newUnit: 'lb',
+			price: '15'
+		};
+		expect(perUnitText(l, ctx)).toBe('$7.50/lb');
+		expect(perUnitText({ ...l, newSize: '' }, ctx)).toBeNull();
+		expect(perUnitText(butter(''), ctx)).toBeNull();
+	});
+});
+
+describe('addMatches', () => {
+	const items = [
+		{ id: 'a', name: 'Butter, unsalted' },
+		{ id: 'b', name: 'Flour, all-purpose' },
+		{ id: 'c', name: 'Peanut butter' }
+	];
+	const products = [{ id: 'p', name: 'Butter mints' }];
+	it('matches case-insensitively, items before products', () => {
+		expect(addMatches('BUTTER', items, products)).toEqual([
+			{ kind: 'stock', id: 'a', name: 'Butter, unsalted' },
+			{ kind: 'stock', id: 'c', name: 'Peanut butter' },
+			{ kind: 'resale', id: 'p', name: 'Butter mints' }
+		]);
+	});
+	it('returns nothing for a blank query and at most 8', () => {
+		expect(addMatches('  ', items, products)).toEqual([]);
+		const many = Array.from({ length: 12 }, (_, i) => ({ id: `i${i}`, name: `Sugar ${i}` }));
+		expect(addMatches('sugar', many, [{ id: 'p', name: 'Sugar cubes' }])).toHaveLength(8);
 	});
 });
