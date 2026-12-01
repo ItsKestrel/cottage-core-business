@@ -357,8 +357,15 @@ test('a new product whose contents have no cost shows no cost or profit', async 
 	await contents.getByRole('option', { name: 'Pk oatmeal', exact: true }).click();
 	await contents.getByLabel('Contents amount').fill('2');
 	const cost = page.getByRole('region', { name: 'Cost' });
-	await expect(cost.locator('div').filter({ hasText: /^Cost/ })).toContainText('\u2014');
+	await expect(cost.locator('div').filter({ hasText: /^Cost/ }).locator('dd')).toHaveText(
+		'— Cost incomplete'
+	);
 	await expect(cost.locator('div').filter({ hasText: /^Cost/ })).not.toContainText('$');
-	await expect(cost.locator('div').filter({ hasText: /^Gross profit/ })).toContainText('\u2014');
+	await expect(
+		cost
+			.locator('div')
+			.filter({ hasText: /^Gross profit/ })
+			.locator('dd')
+	).toHaveText('—');
 	await expect(cost.locator('div').filter({ hasText: /^Gross profit/ })).not.toContainText('%');
 });

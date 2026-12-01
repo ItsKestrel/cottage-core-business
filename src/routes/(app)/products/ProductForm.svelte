@@ -184,7 +184,7 @@
 							{#if profit}
 								{money(profit.cents)}{profit.percent === null ? '' : ` \u00b7 ${profit.percent}%`}
 							{:else}
-								\&mdash;
+								&mdash;
 							{/if}
 						</dd>
 					</div>
