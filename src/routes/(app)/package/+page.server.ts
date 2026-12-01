@@ -1,17 +1,32 @@
 import { getDb } from '../../../lib/server/db';
-import { timeZoneOf } from '../../../lib/server/kitchen/make-view';
-import { packOptions } from '../../../lib/server/products/packing';
-import { readyRow, takePackFlash } from '../../../lib/server/products/pack-view';
-import type { PageServerLoad } from './$types';
+import { packageView, runPack } from '../../../lib/server/products/pack-action';
+import { takePackFlash } from '../../../lib/server/products/pack-view';
+import type { Actions, PageServerLoad } from './$types';
 
-// What's ready to package and what it packs into. No money, ever: every field is built here.
-export const load: PageServerLoad = ({ cookies }) => {
-	const db = getDb();
-	const opts = packOptions(db);
-	const timeZone = timeZoneOf(db);
+// What's ready to package, which products it packs into, and the pack form for the one picked.
+// No money, ever: every field is built in packageView.
+export const load: PageServerLoad = ({ url, cookies }) => {
+	const q = url.searchParams;
 	return {
-		ready: opts.ready.map((r) => readyRow(db, r, timeZone)),
-		products: opts.products.map((p) => ({ productId: p.productId, name: p.name, upTo: p.upTo })),
+		...packageView(getDb(), {
+			item: q.get('item'),
+			product: q.get('product'),
+			order: q.get('order'),
+			line: q.get('line')
+		}),
 		packed: takePackFlash(cookies)
 	};
+};
+
+export const actions: Actions = {
+	pack: async ({ url, request, locals, cookies }) => {
+		const fd = await request.formData();
+		return runPack(getDb(), {
+			productId: String(fd.get('product') ?? ''),
+			fd,
+			userId: locals.user?.id ?? null,
+			url,
+			cookies
+		});
+	}
 };

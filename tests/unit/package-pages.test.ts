@@ -7,7 +7,7 @@ import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { createProduct } from '../../src/lib/server/products/products';
+import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
 import { saveProductLines } from '../../src/lib/server/products/contents';
 import { stockByProduct } from '../../src/lib/server/products/stock';
 import { listPacks } from '../../src/lib/server/products/packing';
@@ -22,9 +22,12 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { load as listLoad } from '../../src/routes/(app)/package/+page.server';
 import {
-	load as packLoad,
+	load as pageLoad,
+	actions as pageActions
+} from '../../src/routes/(app)/package/+page.server';
+import {
+	load as oldLoad,
 	actions as packActions
 } from '../../src/routes/(app)/package/[productId]/+page.server';
 import { load as historyLoad } from '../../src/routes/(app)/sessions/+page.server';
@@ -34,7 +37,7 @@ import {
 } from '../../src/routes/(app)/sessions/pack/[id]/+page.server';
 
 type Fn = (e: unknown) => any;
-const MONEY = /cents|cost|price|margin/i;
+const MONEY = /cents|cost|price|margin|\$/i;
 const T0 = Date.UTC(2026, 10, 22, 12);
 
 function cookieJar(init: Record<string, string> = {}) {
@@ -150,6 +153,10 @@ beforeEach(async () => {
 	saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '1')]);
 });
 
+/** The /package load for a query string. */
+const view = (query = '', jar = cookieJar()) =>
+	(pageLoad as unknown as Fn)({ url: new URL(`http://localhost/package${query}`), cookies: jar });
+
 async function pack(productId: string, fields: Record<string, string>, jar = cookieJar()) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
@@ -171,25 +178,29 @@ async function pack(productId: string, fields: Record<string, string>, jar = coo
 
 describe('Package pages', () => {
 	it('package data has no money', () => {
-		const list = (listLoad as unknown as Fn)({ cookies: cookieJar() });
+		const list = view();
 		expect(JSON.stringify(list)).not.toMatch(MONEY);
-		expect(list.ready).toEqual([
+		expect(list.goods).toEqual([
 			{
 				itemId: cookie,
-				itemName: 'Chocolate chip',
+				name: 'Chocolate chip',
 				amountText: '12',
-				detailText: 'Made Nov 22 · Pantry'
+				detailText: 'Made Nov 22 · Pantry',
+				productCount: 1,
+				onHand: true
 			}
 		]);
-		expect(list.products).toEqual([{ productId: dozen, name: 'Half dozen', upTo: 2 }]);
+		expect(list.picked).toEqual({
+			itemId: cookie,
+			name: 'Chocolate chip',
+			amountText: '12',
+			products: [{ productId: dozen, name: 'Half dozen', upTo: 2 }]
+		});
 		expect(list.packed).toBeNull();
 
-		const data = (packLoad as unknown as Fn)({
-			params: { productId: dozen },
-			url: new URL('http://localhost/')
-		});
+		const data = view(`?item=${cookie}&product=${dozen}`).form;
 		expect(JSON.stringify(data)).not.toMatch(MONEY);
-		expect(data.product).toEqual({ id: dozen, name: 'Half dozen' });
+		expect(view(`?product=${dozen}`).product).toEqual({ id: dozen, name: 'Half dozen' });
 		expect(data.upTo).toBe(2);
 		expect(data.takes).toEqual([
 			{
@@ -205,32 +216,154 @@ describe('Package pages', () => {
 
 		// A line that can't convert has no per-pack amount; a weighed item reads in its own unit.
 		saveProductLines(db, dozen, [line('content', cookie, '100', 'g'), line('content', dough, '1')]);
-		const odd = (packLoad as unknown as Fn)({
-			params: { productId: dozen },
-			url: new URL('http://localhost/')
-		});
+		const odd = view(`?product=${dozen}`).form;
 		expect(odd.takes.map((t: { perPackBase: number | null }) => t.perPackBase)).toEqual([
 			null,
 			null
 		]);
 		saveProductLines(db, dozen, [line('content', dough, '0.5', 'kg')]);
-		const kg = (packLoad as unknown as Fn)({
-			params: { productId: dozen },
-			url: new URL('http://localhost/')
+		expect(view(`?product=${dozen}`).form.takes[0]).toMatchObject({
+			perPackBase: 500,
+			unitLabel: 'g'
 		});
-		expect(kg.takes[0]).toMatchObject({ perPackBase: 500, unitLabel: 'g' });
+	});
 
-		let status = 0;
+	describe('which good and product are picked', () => {
+		let tray: string;
+		let mixed: string;
+		beforeEach(() => {
+			// A product that uses only the dough (none made yet), and a variety box of both.
+			tray = createProduct(db, {
+				name: 'Dough tray',
+				priceCents: 900,
+				taxable: false,
+				forSale: true
+			}).id;
+			saveProductLines(db, tray, [line('content', dough, '500', 'g')]);
+			mixed = createProduct(db, {
+				name: 'Variety box',
+				priceCents: 2000,
+				taxable: false,
+				forSale: true
+			}).id;
+			saveProductLines(db, mixed, [
+				line('content', cookie, '3'),
+				line('content', dough, '100', 'g')
+			]);
+		});
+
+		it('with no params the first good with a product is picked, with its first packable product', () => {
+			const v = view();
+			expect(v.picked.itemId).toBe(cookie);
+			expect(v.product).toEqual({ id: dozen, name: 'Half dozen' });
+			// Packable products first; the variety box needs dough, so it can't be packed yet.
+			expect(v.picked.products.map((p: { productId: string }) => p.productId)).toEqual([
+				dozen,
+				mixed
+			]);
+			expect(JSON.stringify(v)).not.toMatch(MONEY);
+		});
+
+		it('item picks that good; product picks that product', () => {
+			expect(view(`?item=${cookie}&product=${mixed}`).product.id).toBe(mixed);
+			// The product wins over an item it doesn't use.
+			const v = view(`?item=${cookie}&product=${tray}`);
+			expect(v.picked.itemId).toBe(dough);
+			expect(v.product.id).toBe(tray);
+			expect(v.form.upTo).toBe(0);
+		});
+
+		it('a named product whose good is used up stays picked, and the good shows "none on hand"', () => {
+			const v = view(`?product=${tray}`);
+			expect(v.goods.find((g: { itemId: string }) => g.itemId === dough)).toMatchObject({
+				amountText: 'none on hand',
+				onHand: false,
+				productCount: 2
+			});
+			expect(v.picked).toMatchObject({ itemId: dough, amountText: 'none on hand' });
+			expect(v.product.id).toBe(tray);
+			expect(v.form.takes[0].beforeBase).toBe(0);
+			// Without the product, a used-up good is not listed at all.
+			expect(view().goods.map((g: { itemId: string }) => g.itemId)).toEqual([cookie]);
+		});
+
+		it('a variety box is listed under each of its goods', () => {
+			const ids = (item: string) =>
+				view(`?item=${item}&product=${mixed}`).picked.products.map(
+					(p: { productId: string }) => p.productId
+				);
+			expect(ids(cookie)).toContain(mixed);
+			expect(ids(dough)).toEqual([tray, mixed]);
+			expect(view(`?item=${dough}&product=${mixed}`).form.takes).toHaveLength(2);
+		});
+
+		it('unknown item and product fall back to the first good', () => {
+			expect(view('?item=nope&product=nope').picked.itemId).toBe(cookie);
+			expect(view('?item=nope').picked.itemId).toBe(cookie);
+			expect(view('?item=nope').product.id).toBe(dozen);
+		});
+
+		it('an archived product named in the url is ignored', () => {
+			archiveProduct(db, tray);
+			const v = view(`?product=${tray}`);
+			expect(v.picked.itemId).toBe(cookie);
+			expect(v.product.id).toBe(dozen);
+			expect(v.goods.map((g: { itemId: string }) => g.itemId)).toEqual([cookie]);
+		});
+	});
+
+	it('the old route redirects to /package with item, product, order and line', () => {
+		const go = (productId: string, query = '') => {
+			try {
+				(oldLoad as unknown as Fn)({
+					params: { productId },
+					url: new URL(`http://localhost/package/${productId}${query}`)
+				});
+			} catch (e) {
+				if (isRedirect(e)) return { status: e.status, location: e.location };
+				if (isHttpError(e)) return { status: e.status, location: null };
+				throw e;
+			}
+			throw new Error('did not redirect');
+		};
+		expect(go(dozen)).toEqual({
+			status: 303,
+			location: `/package?item=${cookie}&product=${dozen}`
+		});
+		expect(go(dozen, '?order=o1&line=l1')).toEqual({
+			status: 303,
+			location: `/package?item=${cookie}&product=${dozen}&order=o1&line=l1`
+		});
+		expect(go('nope').status).toBe(404);
+	});
+
+	it('pack on /package records stock and redirects back to the same good and product', async () => {
+		const fd = new FormData();
+		for (const [k, v] of Object.entries({
+			product: dozen,
+			item: cookie,
+			packs: '1',
+			location: 'fresh',
+			[`take.${cookie}`]: '6'
+		}))
+			fd.set(k, v);
+		const url = new URL('http://localhost/package?/pack');
+		const jar = cookieJar();
+		let location = '';
 		try {
-			(packLoad as unknown as Fn)({
-				params: { productId: 'nope' },
-				url: new URL('http://localhost/')
+			await (pageActions.pack as unknown as Fn)({
+				url,
+				request: new Request(url, { method: 'POST', body: fd }),
+				locals: { user: { id: ownerId } },
+				cookies: jar
 			});
 		} catch (e) {
-			if (!isHttpError(e)) throw e;
-			status = e.status;
+			if (!isRedirect(e)) throw e;
+			location = e.location;
 		}
-		expect(status).toBe(404);
+		expect(location).toBe(`/package?item=${cookie}&product=${dozen}`);
+		expect(stockByProduct(db).get(dozen)).toMatchObject({ fresh: 1, frozen: 0 });
+		expect(view('', jar).packed).toMatchObject({ message: 'Packed 1 Half dozen' });
 	});
 
 	it('pack action records stock and redirects', async () => {
@@ -240,19 +373,19 @@ describe('Package pages', () => {
 			{ packs: '2', location: 'frozen', [`take.${cookie}`]: '11' },
 			jar
 		);
-		expect(location).toBe('/package');
+		expect(location).toBe(`/package?item=${cookie}&product=${dozen}`);
 		expect(stockByProduct(db).get(dozen)).toMatchObject({ fresh: 0, frozen: 2 });
 		const [p] = listPacks(db);
 		expect(p).toMatchObject({ packs: 2, location: 'frozen' });
 		expect(p.lines.find((l) => l.kind === 'content')!.qtyBase).toBe(11);
 		// The toast and the mismatch warning go to the Package page, once.
-		const list = (listLoad as unknown as Fn)({ cookies: jar });
+		const list = view(`?item=${cookie}&product=${dozen}`, jar);
 		expect(list.packed).toEqual({
 			message: 'Packed 2 Half dozen',
 			warnings: ['11 items for 2 packs - expected 12']
 		});
 		expect(jar.jar.has('package-flash')).toBe(false);
-		expect(list.products).toEqual([{ productId: dozen, name: 'Half dozen', upTo: 0 }]);
+		expect(list.picked.products).toEqual([{ productId: dozen, name: 'Half dozen', upTo: 0 }]);
 
 		// Unusable input is refused with a message, and nothing is saved.
 		const refused = await pack(dozen, { packs: '2', location: 'fresh', [`take.${cookie}`]: '5' });
@@ -297,27 +430,22 @@ describe('Package pages', () => {
 		await pack(tub, { packs: '1', location: 'fresh', [`take.${dough}`]: '0.42' }, jar);
 		const [p] = listPacks(db);
 		expect(p.lines[0].qtyBase).toBeCloseTo(416.7, 9);
-		expect((listLoad as unknown as Fn)({ cookies: jar }).packed.warnings).toEqual([]);
+		expect(view('', jar).packed.warnings).toEqual([]);
 		// What's left (1258.3 g, "1.26" kg) typed back is all of it, not more than is on hand.
 		const all = await pack(tub, { packs: '3', location: 'fresh', [`take.${dough}`]: '1.26' });
-		expect(all.location).toBe('/package');
+		expect(all.location).toBe(`/package?item=${dough}&product=${tub}`);
 		expect(listPacks(db)[0].lines[0].qtyBase).toBeCloseTo(1258.3, 9);
 	});
 
 	it('pack action backdates a pack to noon of the day chosen', async () => {
-		expect(
-			(packLoad as unknown as Fn)({
-				params: { productId: dozen },
-				url: new URL('http://localhost/')
-			}).today
-		).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(view(`?product=${dozen}`).form.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		const { location } = await pack(dozen, {
 			packs: '1',
 			location: 'fresh',
 			[`take.${cookie}`]: '6',
 			date: '2026-11-23'
 		});
-		expect(location).toBe('/package');
+		expect(location).toBe(`/package?item=${cookie}&product=${dozen}`);
 		const [p] = listPacks(db);
 		expect(p.occurredAt).toBe(Date.UTC(2026, 10, 23, 12));
 		// The day before the cookies were made is refused.
@@ -413,8 +541,7 @@ describe('packWord', () => {
 		it('defaults the packs to what the line still needs', () => {
 			moreCookies();
 			const o = orderOf(4);
-			const url = new URL(`http://localhost/package/${dozen}?order=${o.id}&line=${o.lines[0].id}`);
-			const load = () => (packLoad as unknown as Fn)({ params: { productId: dozen }, url });
+			const load = () => view(`?product=${dozen}&order=${o.id}&line=${o.lines[0].id}`).form;
 			expect(load().forOrder).toEqual({
 				orderId: o.id,
 				lineId: o.lines[0].id,
@@ -425,14 +552,8 @@ describe('packWord', () => {
 			db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
 			expect(load().forOrder.packsDefault).toBe(3);
 			// A line that isn't there, or isn't this product's, is no order.
-			const bad = new URL(`http://localhost/package/${dozen}?order=${o.id}&line=nope`);
-			expect(
-				(packLoad as unknown as Fn)({ params: { productId: dozen }, url: bad }).forOrder
-			).toBeNull();
-			const plain = new URL(`http://localhost/package/${dozen}`);
-			expect(
-				(packLoad as unknown as Fn)({ params: { productId: dozen }, url: plain }).forOrder
-			).toBeNull();
+			expect(view(`?product=${dozen}&order=${o.id}&line=nope`).form.forOrder).toBeNull();
+			expect(view(`?product=${dozen}`).form.forOrder).toBeNull();
 		});
 
 		it('sets the packs aside on the line and returns to the order', async () => {
@@ -462,6 +583,34 @@ describe('packWord', () => {
 				"Packed 1 · the order can't take more"
 			);
 			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(4);
+		});
+
+		it('pack on /package for an order line sets aside and redirects to the order', async () => {
+			moreCookies();
+			const o = orderOf(4);
+			const fd = new FormData();
+			for (const [k, v] of Object.entries({
+				product: dozen,
+				packs: '3',
+				location: 'fresh',
+				...forOrder(o)
+			}))
+				fd.set(k, v);
+			const url = new URL('http://localhost/package?/pack');
+			let location = '';
+			try {
+				await (pageActions.pack as unknown as Fn)({
+					url,
+					request: new Request(url, { method: 'POST', body: fd }),
+					locals: { user: { id: ownerId } },
+					cookies: cookieJar()
+				});
+			} catch (e) {
+				if (!isRedirect(e)) throw e;
+				location = e.location;
+			}
+			expect(location).toBe(`/orders/${o.id}`);
+			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(3);
 		});
 
 		it('records the pack but leaves the hold when the order is picked up', async () => {

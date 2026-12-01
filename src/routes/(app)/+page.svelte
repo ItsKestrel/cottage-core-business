@@ -87,7 +87,7 @@
 		{#if data.readyToPackage.length > 0}
 			<ul class="low">
 				{#each data.readyToPackage as r (r.itemId)}
-					<li><a class="textlink" href="/package">{r.text}</a></li>
+					<li><a class="textlink" href="/package?item={r.itemId}">{r.text}</a></li>
 				{/each}
 			</ul>
 		{:else}

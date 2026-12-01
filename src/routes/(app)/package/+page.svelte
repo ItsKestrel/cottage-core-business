@@ -24,45 +24,49 @@
 
 	<section aria-labelledby="ready-h">
 		<p class="meta" id="ready-h">Unpackaged goods on hand</p>
-		{#if data.ready.length === 0}
+		{#if data.goods.length === 0}
 			<p class="empty">
 				Nothing to package right now. <a class="textlink" href="/make">Make something</a>
 			</p>
 		{:else}
 			<ul class="rows">
-				{#each data.ready as r (r.itemId)}
-					<li class="row">
-						<div>
-							<b>{r.amountText}</b>
-							{r.itemName}
-							<small>{r.detailText}</small>
-						</div>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
-
-	<section aria-labelledby="into-h">
-		<h2 id="into-h">Pack into</h2>
-		{#if data.products.length === 0}
-			<p class="empty">
-				No product says what goes in it yet. Set a product's contents on
-				<a class="textlink" href="/products">Products</a>.
-			</p>
-		{:else}
-			<ul class="rows">
-				{#each data.products as p (p.productId)}
+				{#each data.goods as g (g.itemId)}
 					<li>
-						<a class="row" href="/package/{p.productId}">
-							<span>{p.name}</span>
-							<span class="upto" class:none={p.upTo === 0}>up to {p.upTo}</span>
+						<a class="row" href="/package?item={g.itemId}">
+							<div>
+								<b>{g.amountText}</b>
+								{g.name}
+								<small>{g.detailText}</small>
+							</div>
 						</a>
 					</li>
 				{/each}
 			</ul>
 		{/if}
 	</section>
+
+	{#if data.picked}
+		<section aria-labelledby="into-h">
+			<h2 id="into-h">Pack into</h2>
+			{#if data.picked.products.length === 0}
+				<p class="empty">
+					No product says what goes in it yet. Set a product's contents on
+					<a class="textlink" href="/products">Products</a>.
+				</p>
+			{:else}
+				<ul class="rows">
+					{#each data.picked.products as p (p.productId)}
+						<li>
+							<a class="row" href="/package?item={data.picked.itemId}&product={p.productId}">
+								<span>{p.name}</span>
+								<span class="upto" class:none={p.upTo === 0}>up to {p.upTo}</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
 </div>
 
 <style>
