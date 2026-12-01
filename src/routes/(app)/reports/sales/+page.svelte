@@ -81,18 +81,18 @@
 					{#each data.channels as c (c.label)}
 						<tr>
 							<td><a class="rowlink" href={c.href}>{c.label} →</a></td>
-							<td class="n">{c.salesText}</td>
-							<td class="n">{c.countText}</td>
-							<td class="n">{c.averageText}</td>
-							<td class="n">{c.profitText}</td>
+							<td class="n" data-label="Sales">{c.salesText}</td>
+							<td class="n" data-label="Count">{c.countText}</td>
+							<td class="n" data-label="Average">{c.averageText}</td>
+							<td class="n" data-label="Gross profit">{c.profitText}</td>
 						</tr>
 					{/each}
 					<tr class="total">
 						<td>Total</td>
-						<td class="n">{data.totalRow.salesText}</td>
-						<td class="n">{data.totalRow.countText}</td>
-						<td class="n">{data.totalRow.averageText}</td>
-						<td class="n">{data.totalRow.profitText}</td>
+						<td class="n" data-label="Sales">{data.totalRow.salesText}</td>
+						<td class="n" data-label="Count">{data.totalRow.countText}</td>
+						<td class="n" data-label="Average">{data.totalRow.averageText}</td>
+						<td class="n" data-label="Gross profit">{data.totalRow.profitText}</td>
 					</tr>
 				</tbody>
 			</table>
@@ -278,8 +278,36 @@
 			flex-direction: column;
 			align-items: stretch;
 		}
-		table {
-			font-size: 0.8rem;
+		/* Each row stacks its figures under the label, two to a line, so a month of dollars never spills sideways. */
+		thead {
+			display: none;
+		}
+		tr {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			column-gap: 0.75rem;
+			padding: 0.25rem 0;
+			border-bottom: 1px solid var(--border);
+		}
+		tr:last-child {
+			border-bottom: 0;
+		}
+		td {
+			border-bottom: 0;
+		}
+		td:first-child {
+			grid-column: 1 / -1;
+		}
+		td.n {
+			display: flex;
+			justify-content: space-between;
+			gap: 0.5rem;
+			padding-left: 0;
+		}
+		td.n::before {
+			content: attr(data-label);
+			color: var(--text-dim);
+			font-size: 0.75rem;
 		}
 	}
 </style>

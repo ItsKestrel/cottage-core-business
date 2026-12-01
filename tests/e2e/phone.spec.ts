@@ -608,3 +608,57 @@ test('phone layout: product page, edit page and package fit 360px', async ({ pag
 	await check('/products/new');
 	await check('/package');
 });
+
+test('phone layout: the Sales report fits 360px with four-figure sales and 44px controls', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	// A booth sale in the thousands, so every figure on the report is wide.
+	await page.goto('/products/new');
+	await page.getByLabel('Name').fill('Ph big');
+	await page.getByLabel('Price').fill('1234.56');
+	await page.getByRole('button', { name: 'Save product' }).click();
+	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+	await page.goto('/sell');
+	await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
+	await page
+		.locator('.grid')
+		.getByRole('button', { name: /^Ph big,/ })
+		.click();
+	await page
+		.getByRole('region', { name: 'This sale' })
+		.getByRole('button', { name: 'Cash', exact: true })
+		.click();
+	await page.getByRole('dialog', { name: 'Cash' }).getByRole('button', { name: 'Skip' }).click();
+	await expect(page.getByRole('status').filter({ hasText: /^Sold/ })).toBeVisible();
+	await expect(page.locator('.grid[data-pending="0"]')).toBeAttached();
+	await page.getByRole('link', { name: 'Exit' }).click();
+	await page.getByLabel('PIN').fill('1234');
+	await page.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	for (const url of ['/reports/sales?p=month', '/reports/sales?p=year']) {
+		await page.goto(url);
+		await expect(page.getByRole('heading', { level: 1, name: 'Sales' })).toBeVisible();
+		await expect(page.locator('tr.total td.n').first()).toContainText('$');
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[...document.querySelectorAll<HTMLElement>('main a, main button, main select')]
+				.filter((el) => el.getClientRects().length > 0)
+				.filter((el) => !el.closest('svg') && !el.closest('.sr-only'))
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	}
+});

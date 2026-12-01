@@ -41,6 +41,12 @@
 		color: var(--text);
 		text-decoration: none;
 	}
+	/* A tappable row on a phone is at least 44px tall. */
+	@media (max-width: 640px) {
+		.cat {
+			min-height: 44px;
+		}
+	}
 	.cat.noted {
 		grid-template-columns: 6rem 1fr auto 3.2rem;
 	}
