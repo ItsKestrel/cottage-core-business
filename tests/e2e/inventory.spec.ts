@@ -242,6 +242,35 @@ test('scan after typing a name keeps the name', async ({ page }) => {
 	await field.fill('036000291452');
 	await field.press('Enter');
 	await expect(field).toHaveValue('036000291452');
-	await expect(page.getByText('Now say what size the package is.')).toBeVisible();
+	await expect(page.getByRole('status').filter({ hasText: 'New barcode' })).toHaveText(
+		'New barcode 036000291452 · Now say what size the package is.'
+	);
 	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My Flour');
+});
+
+test('the new-barcode note says whether the name was found', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	let name: string | null = 'Looked Up Flour';
+	await page.route('**/inventory/barcode?*', (route) =>
+		route.fulfill({ json: { code: '0036000291452', known: null, name } })
+	);
+	await page.goto('/inventory/new');
+	await page.getByText('+ Add a package barcode').click();
+	const field = page.getByLabel('Barcode', { exact: true });
+	await field.fill('036000291452');
+	await field.press('Enter');
+	const note = page.getByRole('status').filter({ hasText: 'New barcode' });
+	await expect(note).toHaveText(
+		'New barcode 036000291452 · Name found online. Check it, then say what size the package is.'
+	);
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Looked Up Flour');
+
+	name = null;
+	await page.goto('/inventory/new');
+	await page.getByText('+ Add a package barcode').click();
+	await field.fill('036000291452');
+	await field.press('Enter');
+	await expect(note).toHaveText(
+		'New barcode 036000291452 · Type the name, then say what size the package is.'
+	);
 });

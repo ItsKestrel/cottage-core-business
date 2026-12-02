@@ -60,6 +60,7 @@
 		packageLabel: string;
 	} | null>(null);
 	let scanNote = $state('');
+	let scanCode = $state('');
 
 	type Scan = {
 		code: string;
@@ -77,13 +78,14 @@
 		known = null;
 		barcode = displayBarcode(scan.code);
 		cardOpen = true;
+		scanCode = displayBarcode(scan.code);
 		if (!name.trim() && scan.name) {
 			name = scan.name;
 			scanNote = 'Name found online. Check it, then say what size the package is.';
+		} else if (name.trim()) {
+			scanNote = 'Now say what size the package is.';
 		} else {
-			scanNote = name.trim()
-				? 'Now say what size the package is.'
-				: 'Type the name, then say what size the package is.';
+			scanNote = 'Type the name, then say what size the package is.';
 		}
 	}
 
@@ -148,7 +150,9 @@
 		</div>
 	</div>
 {/if}
-{#if scanNote && !known}<p class="note" role="status">{scanNote}</p>{/if}
+{#if scanNote && !known}<p class="note" role="status">
+		<b>New barcode {scanCode}</b> · {scanNote}
+	</p>{/if}
 
 <form method="post" use:enhance>
 	<label>
@@ -230,7 +234,7 @@
 					<input name="packageSize" inputmode="decimal" bind:value={packageSize} />
 				</label>
 				<label>
-					Unit
+					Package unit
 					<select
 						name="packageUnit"
 						value={packageUnit}
