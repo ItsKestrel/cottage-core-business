@@ -12,6 +12,7 @@ import {
 	restoreAction
 } from '../../../../lib/server/backup/restore-form';
 import { backupsDir, copyDir, readState } from '../../../../lib/server/backup/state';
+import { backupStatus, whenText } from '../../../../lib/server/backup/status';
 import { getDb } from '../../../../lib/server/db';
 import { getSettings } from '../../../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
@@ -28,44 +29,17 @@ function sizeText(bytes: number): string {
 	return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-/** An instant in the business time zone: "today 3:00 AM" or "Nov 27, 3:00 AM". */
-function whenText(at: number, tz: string, now = Date.now()): string {
-	const day = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(t);
-	const time = new Intl.DateTimeFormat('en-US', {
-		timeZone: tz,
-		hour: 'numeric',
-		minute: '2-digit'
-	}).format(at);
-	if (day(at) === day(now)) return `today ${time}`;
-	const date = new Intl.DateTimeFormat('en-US', {
-		timeZone: tz,
-		month: 'short',
-		day: 'numeric'
-	}).format(at);
-	return `${date}, ${time}`;
-}
-
 export const load: PageServerLoad = () => {
 	const tz = timeZone();
 	const state = readState();
-	const failedLast =
-		state.lastFailureAt !== null &&
-		(state.lastSuccessAt === null || state.lastFailureAt > state.lastSuccessAt);
+	const status = backupStatus(getDb(), tz);
 	const copyConfigured = copyDir() !== null;
 	return {
 		last: {
 			when: state.lastSuccessAt === null ? null : whenText(state.lastSuccessAt, tz),
-			ok: !failedLast,
-			copy:
-				!copyConfigured || state.lastSuccessAt === null || state.copyOk === null
-					? null
-					: state.copyOk
-						? 'Copied to NAS'
-						: `Not copied to NAS: ${state.copyError ?? 'unknown error'}`,
-			failure:
-				failedLast && state.lastFailureAt !== null
-					? `The backup at ${whenText(state.lastFailureAt, tz)} failed: ${state.lastFailure ?? 'unknown error'}`
-					: null
+			ok: status.state !== 'failed',
+			copy: status.copy,
+			failure: status.failure
 		},
 		rows: listBackups({ allInstalls: false }).map((b) => ({
 			name: b.name,

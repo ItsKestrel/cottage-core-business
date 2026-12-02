@@ -951,3 +951,33 @@ test('phone: saving the Edit sheet stays on the same tab and back link', async (
 		page.getByRole('navigation', { name: 'Event' }).getByRole('link', { name: 'Plan' })
 	).toHaveAttribute('aria-current', 'page');
 });
+
+test('phone layout: settings home and a card in edit mode fit at 360px', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.setViewportSize({ width: 360, height: 740 });
+
+	for (const url of ['/settings', '/settings/money?edit=tax']) {
+		await page.goto(url);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main a[href], main button, main label.check, main input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), main select, main textarea'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	}
+});

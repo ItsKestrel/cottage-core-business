@@ -22,7 +22,9 @@ vi.mock('../../src/lib/server/inventory/ledger', async (orig) => {
 	};
 });
 
-import { actions as settingsActions } from '../../src/routes/(app)/settings/+page.server';
+import { actions as moneyActions } from '../../src/routes/(app)/settings/money/+page.server';
+import { actions as securityActions } from '../../src/routes/(app)/settings/security/+page.server';
+import { actions as expensesActions } from '../../src/routes/(app)/settings/expenses/+page.server';
 import {
 	actions as userActions,
 	load as usersLoad
@@ -64,72 +66,83 @@ beforeEach(async () => {
 	ownerId = owner.id;
 });
 
-const saveSettings = (over: Record<string, string>) =>
-	outcome(
-		(settingsActions.default as unknown as Fn)({
-			request: form({
-				businessName: 'Quinn Bakes',
-				currency: 'USD',
-				timezone: 'UTC',
-				autoLockMinutes: '5',
-				...over
-			})
-		})
-	);
+const post = (action: unknown, values: Record<string, string>) =>
+	outcome((action as Fn)({ request: form(values) }));
+const saveLocks = (over: Record<string, string> = {}) =>
+	post(securityActions.locks, { autoLockMinutes: '5', bakingLockMinutes: '60', ...over });
+const saveCost = (over: Record<string, string> = {}) =>
+	post(moneyActions.cost, { costWindow: '3', marginWarningPercent: '30', ...over });
+const saveTax = (over: Record<string, string>) => post(moneyActions.tax, over);
+const saveBarcodes = (over: Record<string, string> = {}) => post(expensesActions.barcodes, over);
 
 describe('settings', () => {
 	it('persists autoLockMinutes', async () => {
-		const { result } = await saveSettings({ autoLockMinutes: '10' });
-		expect(result).toMatchObject({ success: true });
+		const { result } = await saveLocks({ autoLockMinutes: '10' });
+		expect(result).toMatchObject({ card: 'locks', saved: true });
 		expect(getSettings(db)!.autoLockMinutes).toBe(10);
 	});
 	it('persists the margin warning and baking lock', async () => {
-		const { result } = await saveSettings({ marginWarningPercent: '25', bakingLockMinutes: '90' });
-		expect(result).toMatchObject({ success: true });
+		const cost = await saveCost({ marginWarningPercent: '25' });
+		const locks = await saveLocks({ bakingLockMinutes: '90' });
+		expect(cost.result).toMatchObject({ saved: true });
+		expect(locks.result).toMatchObject({ saved: true });
 		expect(getSettings(db)).toMatchObject({ marginWarningPercent: 25, bakingLockMinutes: 90 });
 	});
 	it('rejects blank margin warning and baking lock', async () => {
-		const { result } = await saveSettings({ marginWarningPercent: '', bakingLockMinutes: ' ' });
-		expect(result.status).toBe(400);
-		expect(result.data.fields.marginWarningPercent).toBe(
+		const cost = await saveCost({ marginWarningPercent: '' });
+		const locks = await saveLocks({ bakingLockMinutes: ' ' });
+		expect(cost.result.status).toBe(400);
+		expect(locks.result.status).toBe(400);
+		expect(cost.result.data.card).toBe('cost');
+		expect(cost.result.data.fields.marginWarningPercent).toBe(
 			'Margin warning must be a whole number from 0 to 100'
 		);
-		expect(result.data.fields.bakingLockMinutes).toBe(
+		expect(locks.result.data.fields.bakingLockMinutes).toBe(
 			'Baking view auto-lock must be a whole number of minutes from 0 to 240'
 		);
 		expect(getSettings(db)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
 	});
 	it('rejects 0 with fields.autoLockMinutes', async () => {
-		const { result } = await saveSettings({ autoLockMinutes: '0' });
+		const { result } = await saveLocks({ autoLockMinutes: '0' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.autoLockMinutes).toBeTruthy();
 		expect(getSettings(db)!.autoLockMinutes).toBe(5);
 	});
 	it('rejects a non-numeric value', async () => {
-		const { result } = await saveSettings({ autoLockMinutes: 'abc' });
+		const { result } = await saveLocks({ autoLockMinutes: 'abc' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.autoLockMinutes).toBeTruthy();
+	});
+	it('saving one card leaves the others alone', async () => {
+		await saveCost({ costWindow: '4', marginWarningPercent: '40' });
+		await saveLocks({ autoLockMinutes: '9' });
+		expect(getSettings(db)).toMatchObject({
+			costWindow: 4,
+			marginWarningPercent: 40,
+			autoLockMinutes: 9,
+			bakingLockMinutes: 60
+		});
 	});
 });
 
 describe('sales tax setting', () => {
 	it('saves included tax at 7.25%', async () => {
-		const { result } = await saveSettings({ taxMode: 'included', taxRatePercent: '7.25' });
-		expect(result).toMatchObject({ success: true });
+		const { result } = await saveTax({ taxMode: 'included', taxRatePercent: '7.25' });
+		expect(result).toMatchObject({ saved: true });
 		expect(getSettings(db)).toMatchObject({ taxMode: 'included', taxRateBps: 725 });
 	});
 	it('saves a blank rate as 0%', async () => {
-		const { result } = await saveSettings({ taxMode: 'added', taxRatePercent: '' });
-		expect(result).toMatchObject({ success: true });
+		const { result } = await saveTax({ taxMode: 'added', taxRatePercent: '' });
+		expect(result).toMatchObject({ saved: true });
 		expect(getSettings(db)).toMatchObject({ taxMode: 'added', taxRateBps: 0 });
 	});
 	it('refuses an unknown tax mode', async () => {
-		const { result } = await saveSettings({ taxMode: 'bogus' });
+		const { result } = await saveTax({ taxMode: 'bogus' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.taxMode).toBeTruthy();
 	});
 	it('refuses a rate over 25%', async () => {
-		const { result } = await saveSettings({ taxMode: 'added', taxRatePercent: '30' });
+		const { result } = await saveTax({ taxMode: 'added', taxRatePercent: '30' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.taxRateBps).toBe('Tax rate must be 0 to 25%');
 	});
@@ -137,9 +150,9 @@ describe('sales tax setting', () => {
 
 describe('barcode lookup setting', () => {
 	it('stores a ticked box as true and an unchecked one as false', async () => {
-		await saveSettings({ barcodeLookup: 'on' });
+		await saveBarcodes({ barcodeLookup: 'on' });
 		expect(getSettings(db)!.barcodeLookup).toBe(true);
-		await saveSettings({});
+		await saveBarcodes();
 		expect(getSettings(db)!.barcodeLookup).toBe(false);
 	});
 });
@@ -305,7 +318,7 @@ describe('settings cost window recompute', () => {
 	it('rolls the settings change back when the recompute fails', async () => {
 		recompute.fail = true;
 		try {
-			await expect(saveSettings({ costWindow: '1' })).rejects.toThrow('recompute failed');
+			await expect(saveCost({ costWindow: '1' })).rejects.toThrow('recompute failed');
 		} finally {
 			recompute.fail = false;
 		}
@@ -331,8 +344,8 @@ describe('settings cost window recompute', () => {
 			})
 		);
 		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBeCloseTo(0.55);
-		const r = await saveSettings({ costWindow: '1' });
-		expect(r.result.success).toBe(true);
+		const r = await saveCost({ costWindow: '1' });
+		expect(r.result.saved).toBe(true);
 		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBe(0.9);
 	});
 });

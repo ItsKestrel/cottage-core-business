@@ -64,22 +64,23 @@ test.beforeAll(async ({ browser }) => {
 test('set included tax at 7% and check the saved discount Regulars 10%', async ({ page }) => {
 	await signIn(page);
 	homeSalesBefore = await homeSales(page);
-	await page.goto('/settings');
+	await page.goto('/settings/money?edit=tax');
+	const tax = page.getByRole('region', { name: 'Sales tax' });
 	before = {
-		mode: (await page.getByLabel('Included in price').isChecked())
+		mode: (await tax.getByLabel('Included in price').isChecked())
 			? 'Included in price'
-			: (await page.getByLabel('Added at checkout').isChecked())
+			: (await tax.getByLabel('Added at checkout').isChecked())
 				? 'Added at checkout'
 				: 'Off',
-		rate: await page.getByLabel('Default rate (%)').inputValue()
+		rate: await tax.getByLabel('Default rate (%)').inputValue()
 	};
-	await page.getByLabel('Included in price').check();
-	await page.getByLabel('Default rate (%)').fill('7');
-	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
-	await page.reload();
-	await expect(page.getByLabel('Included in price')).toBeChecked();
-	await expect(page.getByLabel('Default rate (%)')).toHaveValue('7');
+	await tax.getByLabel('Included in price').check();
+	await tax.getByLabel('Default rate (%)').fill('7');
+	await tax.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(tax.getByText('Saved.')).toBeVisible();
+	await page.goto('/settings/money?edit=tax');
+	await expect(tax.getByLabel('Included in price')).toBeChecked();
+	await expect(tax.getByLabel('Default rate (%)')).toHaveValue('7');
 
 	// The discount was saved earlier by foundation.spec; it must be there to use.
 	await page.goto('/settings/selling');
@@ -314,11 +315,12 @@ test.afterAll(async ({ browser }) => {
 		// Only restore tax if the flow captured the old settings, i.e. it got as far as changing them.
 		if (before) {
 			try {
-				await page.goto('/settings');
-				await page.getByLabel(before.mode).check();
-				await page.getByLabel('Default rate (%)').fill(before.rate);
-				await page.getByRole('button', { name: 'Save', exact: true }).click();
-				await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+				await page.goto('/settings/money?edit=tax');
+				const tax = page.getByRole('region', { name: 'Sales tax' });
+				await tax.getByLabel(before.mode).check();
+				await tax.getByLabel('Default rate (%)').fill(before.rate);
+				await tax.getByRole('button', { name: 'Save', exact: true }).click();
+				await expect(tax.getByText('Saved.')).toBeVisible();
 			} catch (e) {
 				console.error('cleanup: restoring tax settings failed', e);
 			}

@@ -451,10 +451,11 @@ test('Make pages outlast the main auto-lock, and leaving them asks for the PIN',
 	// The server's clock can't be faked, so this waits out a real 1-minute main auto-lock.
 	test.setTimeout(150_000);
 	await signIn(page);
-	await page.goto('/settings');
-	await page.getByLabel('Auto-lock after (minutes)').fill('1');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
+	await page.goto('/settings/security?edit=locks');
+	const locks = page.getByRole('region', { name: 'Auto-lock' });
+	await locks.getByLabel('Auto-lock after (minutes)').fill('1');
+	await locks.getByRole('button', { name: 'Save' }).click();
+	await expect(locks.getByText('Saved.')).toBeVisible();
 
 	try {
 		await openStart(page, 'Mk cookies');
@@ -507,10 +508,11 @@ test('Make pages outlast the main auto-lock, and leaving them asks for the PIN',
 		const fresh = await browser.newPage();
 		try {
 			await signIn(fresh);
-			await fresh.goto('/settings');
-			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
-			await fresh.getByRole('button', { name: 'Save' }).click();
-			await expect(fresh.getByText('Saved.')).toBeVisible();
+			await fresh.goto('/settings/security?edit=locks');
+			const fl = fresh.getByRole('region', { name: 'Auto-lock' });
+			await fl.getByLabel('Auto-lock after (minutes)').fill('5');
+			await fl.getByRole('button', { name: 'Save' }).click();
+			await expect(fl.getByText('Saved.')).toBeVisible();
 		} finally {
 			await fresh.close();
 		}

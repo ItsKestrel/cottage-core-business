@@ -170,10 +170,11 @@ test('invalid session cookie is cleared and redirects to login', async ({ page, 
 
 test('idle lock fires after the configured minutes', async ({ page, browser }) => {
 	await signIn(page, 'Owner', 'correct horse');
-	await page.goto('/settings');
-	await page.getByLabel('Auto-lock after (minutes)').fill('1');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
+	await page.goto('/settings/security?edit=locks');
+	const locks = page.getByRole('region', { name: 'Auto-lock' });
+	await locks.getByLabel('Auto-lock after (minutes)').fill('1');
+	await locks.getByRole('button', { name: 'Save' }).click();
+	await expect(locks.getByText('Saved.')).toBeVisible();
 
 	try {
 		await page.clock.install();
@@ -186,69 +187,95 @@ test('idle lock fires after the configured minutes', async ({ page, browser }) =
 		await page.getByLabel('PIN').fill('1234');
 		await page.getByRole('button', { name: 'Unlock' }).click();
 		await expect(page).toHaveURL(/\/$/);
-		await page.goto('/settings');
 		// The Open Food Facts box keeps its state, then goes back off for later specs.
-		const lookup = page.getByLabel('Suggest names for unknown barcodes (Open Food Facts)');
+		await page.goto('/settings/expenses?edit=barcodes');
+		const barcodes = page.getByRole('region', { name: 'Barcodes' });
+		const lookup = barcodes.getByLabel('Suggest names for unknown barcodes (Open Food Facts)');
 		await expect(lookup).not.toBeChecked();
 		await lookup.check();
-		await page.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('Saved.')).toBeVisible();
+		await barcodes.getByRole('button', { name: 'Save' }).click();
+		await expect(barcodes.getByText('Saved.')).toBeVisible();
+		await page.goto('/settings/expenses?edit=barcodes');
 		await expect(lookup).toBeChecked();
 		await lookup.uncheck();
-		await page.getByLabel('Auto-lock after (minutes)').fill('5');
-		await page.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('Saved.')).toBeVisible();
+		await barcodes.getByRole('button', { name: 'Save' }).click();
+		await expect(barcodes.getByText('Saved.')).toBeVisible();
+		await page.goto('/settings/expenses?edit=barcodes');
 		await expect(lookup).not.toBeChecked();
+		await page.goto('/settings/security?edit=locks');
+		const locks5 = page.getByRole('region', { name: 'Auto-lock' });
+		await locks5.getByLabel('Auto-lock after (minutes)').fill('5');
+		await locks5.getByRole('button', { name: 'Save' }).click();
+		await expect(locks5.getByText('Saved.')).toBeVisible();
 	} finally {
 		// Whatever happened, put the defaults back from a fresh sign-in (this page may be locked).
 		const fresh = await browser.newPage();
 		try {
 			await signIn(fresh, 'Owner', 'correct horse');
-			await fresh.goto('/settings');
-			await fresh.getByLabel('Suggest names for unknown barcodes (Open Food Facts)').uncheck();
-			await fresh.getByLabel('Auto-lock after (minutes)').fill('5');
-			await fresh.getByRole('button', { name: 'Save' }).click();
-			await expect(fresh.getByText('Saved.')).toBeVisible();
+			await fresh.goto('/settings/expenses?edit=barcodes');
+			const fb = fresh.getByRole('region', { name: 'Barcodes' });
+			await fb.getByLabel('Suggest names for unknown barcodes (Open Food Facts)').uncheck();
+			await fb.getByRole('button', { name: 'Save' }).click();
+			await expect(fb.getByText('Saved.')).toBeVisible();
+			await fresh.goto('/settings/security?edit=locks');
+			const fl = fresh.getByRole('region', { name: 'Auto-lock' });
+			await fl.getByLabel('Auto-lock after (minutes)').fill('5');
+			await fl.getByRole('button', { name: 'Save' }).click();
+			await expect(fl.getByText('Saved.')).toBeVisible();
 		} finally {
 			await fresh.close();
 		}
 	}
 });
 
-test('saving settings keeps every field filled in', async ({ page }) => {
+test('saving a settings card keeps every field filled in', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	// Open Settings from the sidebar, the way a person does (client-side navigation).
 	await page.locator('aside.sidebar').getByRole('link', { name: 'Settings' }).click();
 	await expect(page).toHaveURL(/\/settings$/);
-	await page.getByLabel('Auto-lock after (minutes)').fill('7');
-	await page.getByLabel('Margin warning below (%)').fill('25');
-	await page.getByLabel('Baking view auto-lock (minutes, 0 = never)').fill('90');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
+	await page.getByRole('link', { name: /^Auto-lock/ }).click();
+	await expect(page).toHaveURL(/\/settings\/security$/);
 
-	await expect(page.getByLabel('Margin warning below (%)')).toHaveValue('25');
-	await expect(page.getByLabel('Baking view auto-lock (minutes, 0 = never)')).toHaveValue('90');
-	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
-	await expect(page.getByLabel('Currency')).toHaveValue('USD');
-	await expect(page.getByLabel('Time zone')).not.toHaveValue('');
-	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+	const locks = page.getByRole('region', { name: 'Auto-lock' });
+	await locks.getByRole('link', { name: 'Edit' }).click();
+	await locks.getByLabel('Auto-lock after (minutes)').fill('7');
+	await locks.getByLabel('Baking view auto-lock (minutes, 0 = never)').fill('90');
+	await locks.getByRole('button', { name: 'Save' }).click();
+	await expect(locks.getByText('Saved.')).toBeVisible();
 
-	// Saving a second time without changes must also keep every field.
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
-	await expect(page.getByLabel('Currency')).toHaveValue('USD');
-	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
-
-	// The saved values also survive a reload.
+	// The saved values show, also after a reload and when the card is opened again.
 	await page.reload();
-	await expect(page.getByLabel('Business name')).toHaveValue('Test Bakery');
-	await expect(page.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+	await expect(locks).toContainText('7');
+	await expect(locks).toContainText('90');
+	await page.goto('/settings/security?edit=locks');
+	await expect(locks.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+	await expect(locks.getByLabel('Baking view auto-lock (minutes, 0 = never)')).toHaveValue('90');
 
-	await page.getByLabel('Auto-lock after (minutes)').fill('5');
-	await page.getByLabel('Margin warning below (%)').fill('30');
-	await page.getByLabel('Baking view auto-lock (minutes, 0 = never)').fill('60');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Saved.')).toBeVisible();
+	// Another card's save leaves these alone.
+	await page.goto('/settings/money?edit=cost');
+	const cost = page.getByRole('region', { name: 'Cost and margin' });
+	await cost.getByLabel('Margin warning below (%)').fill('25');
+	await cost.getByRole('button', { name: 'Save' }).click();
+	await expect(cost.getByText('Saved.')).toBeVisible();
+	await page.goto('/settings/security?edit=locks');
+	await expect(locks.getByLabel('Auto-lock after (minutes)')).toHaveValue('7');
+
+	await page.goto('/settings/business?edit=business');
+	const biz = page.getByRole('region').first();
+	await expect(biz.getByLabel('Business name')).toHaveValue('Test Bakery');
+	await expect(biz.getByLabel('Currency')).toHaveValue('USD');
+	await expect(biz.getByLabel('Time zone')).not.toHaveValue('');
+
+	// Put the defaults back.
+	await page.goto('/settings/security?edit=locks');
+	await locks.getByLabel('Auto-lock after (minutes)').fill('5');
+	await locks.getByLabel('Baking view auto-lock (minutes, 0 = never)').fill('60');
+	await locks.getByRole('button', { name: 'Save' }).click();
+	await expect(locks.getByText('Saved.')).toBeVisible();
+	await page.goto('/settings/money?edit=cost');
+	await cost.getByLabel('Margin warning below (%)').fill('30');
+	await cost.getByRole('button', { name: 'Save' }).click();
+	await expect(cost.getByText('Saved.')).toBeVisible();
 });
 
 test('an owner adds a saved discount and sees it listed', async ({ page }) => {

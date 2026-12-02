@@ -1,69 +1,134 @@
-import { fail } from '@sveltejs/kit';
-import { getDb, type AppDb } from '../../../lib/server/db';
-import { ValidationError } from '../../../lib/server/errors';
-import { recomputeAll } from '../../../lib/server/inventory/ledger';
-import { getSettings, updateSettings } from '../../../lib/server/settings';
-import { percentToBps } from '../../../lib/tax-rate';
-import type { Actions, PageServerLoad } from './$types';
+import { backupStatus } from '../../../lib/server/backup/status';
+import { listSessions } from '../../../lib/server/auth/session';
+import { getDb } from '../../../lib/server/db';
+import { listExpenseCategories } from '../../../lib/server/expenses/categories';
+import { listPaymentTypes, listSavedDiscounts } from '../../../lib/server/selling/setup';
+import { getSettings } from '../../../lib/server/settings';
+import { listUsers } from '../../../lib/server/users';
+import { bpsToPercent } from '../../../lib/tax-rate';
+import type { PageServerLoad } from './$types';
 
-const str = (data: FormData, key: string) => {
-	const v = data.get(key);
-	return typeof v === 'string' ? v : '';
+export type HomeRow = {
+	label: string;
+	value: string;
+	href: string;
+	state?: 'ok' | 'failed';
 };
 
-const TAX_MODES = ['off', 'added', 'included'] as const;
+const TAX_WORD = { added: 'Added', included: 'Included' } as const;
 
-export const load: PageServerLoad = () => ({
-	settings: getSettings(getDb()),
-	timeZones: Intl.supportedValuesOf('timeZone')
-});
+function paymentsText(labels: string[]): string {
+	if (labels.length === 0) return 'None';
+	const head = labels.slice(0, 3).join(', ');
+	return labels.length > 3 ? `${head} +${labels.length - 3}` : head;
+}
 
-export const actions: Actions = {
-	default: async ({ request }) => {
-		const data = await request.formData();
-		const minutes = str(data, 'autoLockMinutes').trim();
-		const window = str(data, 'costWindow').trim();
-		const margin = str(data, 'marginWarningPercent').trim();
-		const baking = str(data, 'bakingLockMinutes').trim();
-		const taxPct = str(data, 'taxRatePercent').trim();
-		const values = {
-			businessName: str(data, 'businessName'),
-			currency: str(data, 'currency').trim().toUpperCase(),
-			timezone: str(data, 'timezone'),
-			autoLockMinutes: minutes === '' ? NaN : Number(minutes),
-			barcodeLookup: data.get('barcodeLookup') === 'on',
-			costWindow: !data.has('costWindow') ? undefined : window === '' ? NaN : Number(window),
-			marginWarningPercent: !data.has('marginWarningPercent')
-				? undefined
-				: margin === ''
-					? NaN
-					: Number(margin),
-			bakingLockMinutes: !data.has('bakingLockMinutes')
-				? undefined
-				: baking === ''
-					? NaN
-					: Number(baking),
-			taxMode: TAX_MODES.find((m) => m === str(data, 'taxMode')),
-			taxRateBps: !data.has('taxRatePercent')
-				? undefined
-				: taxPct === ''
-					? 0
-					: (percentToBps(taxPct) ?? NaN)
-		};
-		try {
-			if (data.has('taxMode') && values.taxMode === undefined)
-				throw new ValidationError({ taxMode: 'Tax mode must be off, added or included' });
-			// One transaction, so a failed recompute leaves the old setting in place.
-			getDb().transaction((tx) => {
-				const db = tx as unknown as AppDb;
-				const before = getSettings(db)?.costWindow;
-				const after = updateSettings(db, values).costWindow;
-				if (before !== after) recomputeAll(db);
-			});
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
-			throw e;
-		}
-		return { success: true };
-	}
+function usersText(users: { role: 'owner' | 'helper' }[]): string {
+	if (users.length <= 1) return 'Just you';
+	const owners = users.filter((u) => u.role === 'owner').length;
+	const helpers = users.length - owners;
+	const parts = [];
+	if (owners > 0) parts.push(`${owners} ${owners === 1 ? 'owner' : 'owners'}`);
+	if (helpers > 0) parts.push(`${helpers} ${helpers === 1 ? 'helper' : 'helpers'}`);
+	return parts.join(' · ');
+}
+
+export const load: PageServerLoad = () => {
+	const db = getDb();
+	const s = getSettings(db);
+	const tz = s?.timezone ?? 'UTC';
+	const tax =
+		s?.taxMode === 'added' || s?.taxMode === 'included'
+			? `${TAX_WORD[s.taxMode]} · ${bpsToPercent(s.taxRateBps ?? 0)}%`
+			: 'Off';
+	const discounts = listSavedDiscounts(db).length;
+	const users = listUsers(db).filter((u) => !u.disabled);
+	const backup = backupStatus(db, tz);
+	const backupRow: HomeRow =
+		backup.state === 'ok'
+			? { label: 'Last backup', value: `✓ ${backup.text}`, href: '/settings/backup', state: 'ok' }
+			: backup.state === 'failed'
+				? {
+						label: 'Last backup',
+						value: `✕ Failed ${backup.text}`,
+						href: '/settings/backup',
+						state: 'failed'
+					}
+				: { label: 'Last backup', value: 'Never', href: '/settings/backup' };
+	const groups: { title: string; rows: HomeRow[] }[] = [
+		{
+			title: 'Business',
+			rows: [
+				{
+					label: 'Name, currency, time zone',
+					value: `${s?.businessName ?? ''} · ${s?.currency ?? ''} · ${s?.timezone ?? ''}`,
+					href: '/settings/business'
+				}
+			]
+		},
+		{
+			title: 'Money',
+			rows: [
+				{ label: 'Sales tax', value: tax, href: '/settings/money' },
+				{
+					label: 'Cost and margin',
+					value: `Last ${s?.costWindow ?? 3} purchases · warn under ${s?.marginWarningPercent ?? 30}%`,
+					href: '/settings/money'
+				}
+			]
+		},
+		{
+			title: 'Selling',
+			rows: [
+				{
+					label: 'Payment types',
+					value: paymentsText(listPaymentTypes(db).map((p) => p.label)),
+					href: '/settings/payment-types'
+				},
+				{
+					label: 'Saved discounts',
+					value: discounts === 0 ? 'None' : String(discounts),
+					href: '/settings/discounts'
+				}
+			]
+		},
+		{
+			title: 'Expenses',
+			rows: [
+				{
+					label: 'Expense categories',
+					value: String(listExpenseCategories(db).length),
+					href: '/settings/categories'
+				},
+				{
+					label: 'Barcode name lookup',
+					value: s?.barcodeLookup ? 'On' : 'Off',
+					href: '/settings/expenses'
+				}
+			]
+		},
+		{
+			title: 'People and security',
+			rows: [
+				{ label: 'Users', value: usersText(users), href: '/settings/users' },
+				{
+					label: 'Auto-lock',
+					value: `${s?.autoLockMinutes ?? 5} min · baking view ${
+						s?.bakingLockMinutes ? `${s.bakingLockMinutes} min` : 'never'
+					}`,
+					href: '/settings/security'
+				},
+				{
+					label: 'Devices',
+					value: `${listSessions(db).length} signed in`,
+					href: '/settings/devices'
+				},
+				{ label: 'Change my PIN', value: '', href: '/account/pin' }
+			]
+		},
+		{ title: 'Backup', rows: [backupRow] }
+	];
+	return { groups };
 };
+
+export const actions = {};
