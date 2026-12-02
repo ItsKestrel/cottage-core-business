@@ -62,11 +62,14 @@ test('payment types: add, rename, move, archive, restore, and keep at least one'
 	// Archive all but the first, then the last one left is refused inside its sheet.
 	const live = await names(page);
 	const others = live.slice(1);
+	// Only what this test archived gets restored, so a failure part-way isn't hidden by the cleanup.
+	const archivedHere: string[] = [];
 	try {
 		for (const name of others) {
 			sheet = await openSheet(page, name);
 			await sheet.getByRole('button', { name: 'Archive' }).click();
 			await expect(sheet).toHaveCount(0);
+			archivedHere.push(name);
 		}
 		sheet = await openSheet(page, live[0]);
 		await sheet.getByRole('button', { name: 'Archive' }).click();
@@ -77,7 +80,7 @@ test('payment types: add, rename, move, archive, restore, and keep at least one'
 	} finally {
 		await page.goto('/settings/payment-types');
 		await page.waitForLoadState('networkidle');
-		for (const name of others.filter((n) => n !== 'Zelle Pay')) {
+		for (const name of archivedHere.filter((n) => n !== 'Zelle Pay')) {
 			const summary = page.locator('summary', { hasText: 'Archived (' });
 			if (!(await page.locator('details').evaluate((d) => (d as HTMLDetailsElement).open)))
 				await summary.click();
@@ -109,6 +112,20 @@ test('the discount sheet edits the amount', async ({ page }) => {
 	await sheet.getByRole('button', { name: 'Save' }).click();
 	await expect(sheet).toHaveCount(0);
 	await expect(row(page, 'Lists coupon')).toContainText('10%');
+
+	// A sheet opened from its link closes back to the bare page, so a refresh doesn't reopen it.
+	const id = new URL(
+		(await row(page, 'Lists coupon').getAttribute('href'))!,
+		page.url()
+	).searchParams.get('item');
+	await page.goto(`/settings/discounts?item=${id}`);
+	await page.waitForLoadState('networkidle');
+	sheet = page.getByRole('dialog', { name: 'Lists coupon', exact: true });
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(page).toHaveURL(/\/settings\/discounts$/);
+	await page.reload();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 
 	// Tidy up so later specs only see their own discounts.
 	sheet = await openSheet(page, 'Lists coupon');

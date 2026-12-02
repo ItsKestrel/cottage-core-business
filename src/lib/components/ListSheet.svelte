@@ -18,19 +18,23 @@
 	// Before JavaScript runs (or without it) the form shows inline, with a Cancel link back.
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
-	const titleId = `listsheet-${Math.random().toString(36).slice(2, 8)}`;
+	const titleId = $props.id();
 </script>
 
 {#if hydrated}
 	<Sheet {title} {open} {onclose}>
-		{@render children()}
-		<button type="button" class="secondary close" onclick={onclose}>Cancel</button>
+		<div class="body">
+			{@render children()}
+			<button type="button" class="secondary close" onclick={onclose}>Cancel</button>
+		</div>
 	</Sheet>
 {:else if open}
 	<section class="inline" aria-labelledby={titleId}>
 		<h2 id={titleId}>{title}</h2>
-		{@render children()}
-		<a class="cancel" href={page.url.pathname}>Cancel</a>
+		<div class="body">
+			{@render children()}
+			<a class="cancel" href={page.url.pathname}>Cancel</a>
+		</div>
 	</section>
 {/if}
 
@@ -55,7 +59,23 @@
 		margin-top: 0.75rem;
 		width: 100%;
 	}
-	.secondary {
+	/* Shared by the forms each list page puts in the sheet. */
+	.body :global(.check) {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 44px;
+	}
+	.body :global(.check input) {
+		margin: 0;
+	}
+	.body :global(.actions) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.75rem;
+	}
+	.body :global(.secondary) {
 		background: var(--surface-alt);
 		color: var(--text);
 		border: 1px solid var(--border);
