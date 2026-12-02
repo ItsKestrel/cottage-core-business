@@ -12,7 +12,8 @@ import { refreshOrderStatus } from './status';
 // Setting aside holds existing stock for an order. It writes no stock movements and changes no
 // cost; only open orders hold, so a cancelled or picked-up order's hold simply stops counting.
 
-const OPEN = ['new', 'confirmed', 'prepping', 'ready'] as const;
+/** The statuses of an open order: only these hold stock or need making. */
+export const OPEN = ['new', 'confirmed', 'prepping', 'ready'] as const;
 
 function lineOn(db: AppDb, orderId: string, lineId: string) {
 	return db

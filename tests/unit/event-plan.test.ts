@@ -44,10 +44,9 @@ function cookies(yieldCount = 6): { recipeId: string; cookie: string } {
 const made = (cookie: string, n: number) =>
 	insertLot(db, cookie, { madeBase: n, remainingBase: n, basePerBatch: 6, unitLabel: 'cookie' });
 
-function product(name: string, itemId: string | null): string {
+function product(name: string, itemId: string | null, amount = '1', unit = 'each'): string {
 	const id = createProduct(db, { name, priceCents: 300, taxable: false, forSale: true }).id;
-	if (itemId)
-		saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount: '1', unit: 'each' }]);
+	if (itemId) saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount, unit }]);
 	return id;
 }
 
@@ -232,16 +231,49 @@ describe('eventPlan what to make', () => {
 			dimension: 'count',
 			displayUnit: 'each'
 		}).id;
-		const bought = product('Jam', jar);
+		const noRecipe = product('Jam', jar);
 		const empty = product('Gift card', null);
 		const e = event();
-		setMenuQty(db, e, bought, 3);
+		setMenuQty(db, e, noRecipe, 3);
 		setMenuQty(db, e, empty, 2);
 		const plan = eventPlan(db, e);
 		expect(plan.rows.map((r) => r.madeFree)).toEqual([null, null]);
 		for (const t of plan.toMake)
 			expect(t).toMatchObject({ pack: null, make: null, text: 'No recipe makes this' });
 		expect(plan.toMake).toHaveLength(2);
+	});
+
+	it('a recipe whose amount cannot be worked out says so, with no button', () => {
+		const icing = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Royal icing',
+				stages: [stageDraft({ unit: 'mass', amountPerBatch: '', amountUnit: 'g' })]
+			})
+		);
+		const tubItem = getRecipe(db, icing)!.stages.find((s) => s.outputItem)!.outputItem!.id;
+		const tub = product('Icing tub', tubItem, '100', 'g');
+		const e = event();
+		setMenuQty(db, e, tub, 4);
+		expect(eventPlan(db, e).toMake[0]).toMatchObject({
+			short: 4,
+			pack: null,
+			make: null,
+			text: "4 short · amount can't be worked out yet"
+		});
+	});
+
+	it('a pack that needs more than one batch still says how many batches', () => {
+		const { recipeId, cookie } = cookies(6);
+		const p = product('Big box', cookie, '8');
+		const e = event();
+		setMenuQty(db, e, p, 3);
+		expect(eventPlan(db, e).toMake[0]).toMatchObject({
+			short: 3,
+			pack: null,
+			make: { recipeId, batches: 4, packsPerBatch: null },
+			text: '3 short · none made'
+		});
 	});
 
 	it('custom-line holds come off made, not packaged', () => {

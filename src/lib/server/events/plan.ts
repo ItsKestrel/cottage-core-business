@@ -1,9 +1,9 @@
-import { and, eq, inArray, lte } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { events, orderLines, orders } from '../db/schema';
 import { productContents, type ContentMake } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
-import { heldByProduct, heldFinishedByRecipe } from '../orders/set-aside';
+import { OPEN, heldByProduct, heldFinishedByRecipe } from '../orders/set-aside';
 import { packOptions } from '../products/packing';
 import { stockByProduct } from '../products/stock';
 import { withBack } from '../../back-link';
@@ -54,7 +54,6 @@ export type EventPlan = {
 };
 
 const EPSILON = 1e-9;
-const OPEN = ['new', 'confirmed', 'prepping', 'ready'] as const;
 
 const empty = (): EventPlan => ({
 	rows: [],
@@ -85,6 +84,7 @@ export function eventPlan(db: AppDb, eventId: string): EventPlan {
 			orderId: orders.id,
 			number: orders.number,
 			customerName: orders.customerName,
+			dueDate: orders.dueDate,
 			productId: orderLines.productId,
 			qty: orderLines.qty,
 			setAsideQty: orderLines.setAsideQty
@@ -102,12 +102,6 @@ export function eventPlan(db: AppDb, eventId: string): EventPlan {
 			)
 		)
 		.all();
-	const dueRows = db
-		.select({ id: orders.id })
-		.from(orders)
-		.where(and(inArray(orders.status, [...OPEN]), lte(orders.dueDate, ev.date)))
-		.all();
-	const dueBy = new Set(dueRows.map((r) => r.id));
 
 	const back = `/events/${eventId}?tab=plan`;
 	const rows: PlanRow[] = [];
@@ -118,7 +112,7 @@ export function eventPlan(db: AppDb, eventId: string): EventPlan {
 		const takers = new Map<string, { number: number; customerName: string }>();
 		for (const o of orderRows) {
 			if (o.productId !== pid) continue;
-			const need = dueBy.has(o.orderId) ? o.qty - o.setAsideQty : 0;
+			const need = o.dueDate <= ev.date ? o.qty - o.setAsideQty : 0;
 			due += need;
 			if (o.setAsideQty > 0 || need > 0) takers.set(o.orderId, o);
 		}
@@ -208,5 +202,6 @@ function whatToMake(
 			make.packsPerBatch !== null
 				? `${short} short · none made · recipe makes ${make.packsPerBatch}`
 				: `${short} short · none made`;
+	else if (first?.recipe && rest > 0) text = `${short} short · amount can't be worked out yet`;
 	return { productId, name, short, pack, make, text };
 }
