@@ -10,8 +10,8 @@ import { todayYmd } from '../../src/lib/dates';
 import type { QueueEntry } from '../../src/lib/offline/queue';
 
 const tax = { mode: 'off', rateBps: 0 } as const;
-const a = { id: 'a', name: 'Morning market', tax };
-const b = { id: 'b', name: 'Evening fair', tax };
+const a = { id: 'a', name: 'Morning market', tax, menu: [] as string[] };
+const b = { id: 'b', name: 'Evening fair', tax, menu: [] as string[] };
 const NOW = new Date('2026-11-27T15:00:00Z');
 const today = todayYmd('UTC', NOW);
 
@@ -64,7 +64,7 @@ describe('currentEvent with events started on this device', () => {
 		message: null,
 		attempts: 0
 	});
-	const pop = { id: 'p', name: 'Pop-up', tax };
+	const pop = { id: 'p', name: 'Pop-up', tax, menu: [] };
 	const d = (events: (typeof a)[]) => ({ events, today, timezone: 'UTC', defaultTax: tax });
 
 	it('a pending event dated today is one of the events, and a pick of it selects it', () => {
@@ -86,7 +86,7 @@ describe('currentEvent with events started on this device', () => {
 
 describe('events started on this device, kept apart from the queue', () => {
 	const d = (events: (typeof a)[]) => ({ events, today, timezone: 'UTC', defaultTax: tax });
-	const pop = { id: 'p', name: 'Pop-up', tax };
+	const pop = { id: 'p', name: 'Pop-up', tax, menu: [] };
 
 	it('a pick of one that left the queue before the data showed it still holds', () => {
 		sellEvent.pick = { day: today, id: 'p' };

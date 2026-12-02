@@ -1,6 +1,7 @@
 import type { TaxSetup } from './sale-math';
 
-export type TodayEvent = { id: string; name: string; tax: TaxSetup };
+/** `menu`: the menu's product ids in order; empty when it has none (or was started on a device). */
+export type TodayEvent = { id: string; name: string; tax: TaxSetup; menu: string[] };
 /** What the device remembers: the business day it was chosen on, and an event id or `none`. */
 export type StoredPick = { day: string; id: string };
 

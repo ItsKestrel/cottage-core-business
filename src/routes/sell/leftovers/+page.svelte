@@ -48,7 +48,11 @@
 	const event = $derived(
 		currentEvent(
 			{
-				events: data.events.map((e) => ({ ...e, tax: { mode: 'off' as const, rateBps: 0 } })),
+				events: data.events.map((e) => ({
+					...e,
+					tax: { mode: 'off' as const, rateBps: 0 },
+					menu: []
+				})),
 				today: data.today,
 				timezone: data.timezone,
 				defaultTax: { mode: 'off', rateBps: 0 }

@@ -4,6 +4,7 @@ import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/sessi
 import { getDb } from '../../lib/server/db';
 import { formatMoney } from '../../lib/money';
 import { taxFor, todayEvents } from '../../lib/server/events/events';
+import { menuProductIds } from '../../lib/server/events/menu';
 import { heldByProduct } from '../../lib/server/orders/set-aside';
 import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
@@ -49,7 +50,8 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 			value: d.value
 		})),
 		defaultTax: taxFor(db, null),
-		events,
+		// Each event's menu, in its planned order: the grid opens on it, online or not.
+		events: events.map((e) => ({ ...e, menu: menuProductIds(db, e.id) })),
 		today,
 		timezone,
 		todayCount: todaySummary(db, now).count

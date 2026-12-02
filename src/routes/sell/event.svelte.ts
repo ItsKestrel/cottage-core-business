@@ -90,7 +90,7 @@ export function currentEvent(
 	for (const e of sellEvent.started) {
 		if (e.day !== deviceToday || seen.has(e.id)) continue;
 		seen.add(e.id);
-		events.push({ id: e.id, name: e.name, tax: d.defaultTax });
+		events.push({ id: e.id, name: e.name, tax: d.defaultTax, menu: [] });
 	}
 	const { event, needsChoice } = pickEvent(events, sellEvent.pick, deviceToday);
 	return { events, event, needsChoice: needsChoice && sellEvent.ready, stale };

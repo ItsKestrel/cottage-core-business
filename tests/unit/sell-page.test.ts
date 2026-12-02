@@ -1,6 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner, getUser } from '../../src/lib/server/users';
-import { createProduct } from '../../src/lib/server/products/products';
+import { createProduct, setProductForSale } from '../../src/lib/server/products/products';
+import { setMenuQty } from '../../src/lib/server/events/menu';
 import { addStockByHand } from '../../src/lib/server/products/stock';
 import { createEvent } from '../../src/lib/server/events/events';
 import { listPaymentTypes, saveSavedDiscount } from '../../src/lib/server/selling/setup';
@@ -134,5 +135,34 @@ describe('/sell page', () => {
 		createEvent(db, { name: 'Evening fair', date, boothFeeCents: 0 });
 		const data = (await load({ locals: locals() } as never)) as { events: { name: string }[] };
 		expect(data.events.map((e) => e.name).sort()).toEqual(['Evening fair', 'Morning market']);
+	});
+
+	it("sell load gives each of today's events its menu, without not-for-sale products", async () => {
+		const date = todayYmd('UTC', new Date());
+		const fair = createEvent(db, { name: 'Fair', date, boothFeeCents: 0 }).id;
+		const bare = createEvent(db, { name: 'Bare', date, boothFeeCents: 0 }).id;
+		const brownie = createProduct(db, {
+			name: 'Brownie',
+			priceCents: 300,
+			taxable: true,
+			forSale: true
+		}).id;
+		const tin = createProduct(db, {
+			name: 'Tin',
+			priceCents: 900,
+			taxable: true,
+			forSale: true
+		}).id;
+		setMenuQty(db, fair, brownie, 6);
+		setMenuQty(db, fair, tin, 2);
+		setMenuQty(db, fair, cookie, 12);
+		setProductForSale(db, tin, false);
+		const data = (await load({ locals: locals() } as never)) as {
+			events: { id: string; menu: string[] }[];
+		};
+		expect(JSON.stringify(data)).not.toMatch(/cost|margin/i);
+		const byId = new Map(data.events.map((e) => [e.id, e.menu]));
+		expect(byId.get(fair)).toEqual([brownie, cookie]);
+		expect(byId.get(bare)).toEqual([]);
 	});
 });

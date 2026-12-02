@@ -80,6 +80,22 @@
 	const event = $derived(ev.event);
 	const tax = $derived(event?.tax ?? data.defaultTax);
 
+	// ---- the event's menu: the grid opens on it, with All products a tap away ----
+	const byId = $derived(new Map(data.products.map((p) => [p.id, p])));
+	/** The menu's products that are on sale here, in its order. Cached data may predate `menu`. */
+	const menuIds = $derived((event?.menu ?? []).filter((id) => byId.has(id)));
+	const onMenu = $derived(new Set(menuIds));
+	let showAll = $state(false);
+	const shown = $derived(
+		menuIds.length > 0 && !showAll ? menuIds.map((id) => byId.get(id)!) : data.products
+	);
+	// Another event opens on its own menu. Keyed on the id, so fresh data mid-sale keeps the switch.
+	const eventId = $derived(event?.id ?? null);
+	$effect(() => {
+		void eventId;
+		untrack(() => (showAll = false));
+	});
+
 	let lines = $state<Line[]>([]);
 	let lineSeq = 0;
 
@@ -271,6 +287,8 @@
 		saleId = null;
 		saleDiscount = null;
 		cashFor = null;
+		// Each new sale starts on the menu, so no one is left on All by mistake.
+		showAll = false;
 		show({ text, saleId: id, tone: 'info' });
 	}
 
@@ -381,24 +399,42 @@
 		data-hydrated={hydrated ? 'true' : undefined}
 		data-pending={hydrated ? waiting : undefined}
 	>
-		{#each data.products as p (p.id)}
+		{#if event && menuIds.length > 0}
+			<div class="menubar">
+				<b class="evname">{event.name}</b>
+				<div class="seg" role="group" aria-label="Products shown">
+					<button type="button" aria-pressed={!showAll} onclick={() => (showAll = false)}>
+						Menu · {menuIds.length}
+					</button>
+					<button type="button" aria-pressed={showAll} onclick={() => (showAll = true)}>
+						All products
+					</button>
+				</div>
+			</div>
+		{/if}
+		{#each shown as p (p.id)}
 			{@const n = inCart.get(p.id) ?? 0}
 			{@const held = (p as { held?: number }).held ?? 0}
 			{@const free = freeStock(p.fresh, p.frozen, held)}
 			{@const fresh = free.freeFresh - (taken.get(p.id) ?? 0)}
 			{@const left = tileText(fresh, free.freeFrozen, held)}
+			{@const offMenu = showAll && menuIds.length > 0 && !onMenu.has(p.id)}
 			<button
 				type="button"
 				class="it"
 				class:low={fresh > 0 && fresh <= 3}
 				class:out={fresh <= 0}
-				aria-label="{p.name}, {money(p.priceCents)}, {left}{n ? `, ${n} in this sale` : ''}"
+				class:off-menu={offMenu}
+				aria-label="{p.name}, {money(p.priceCents)}, {left}{offMenu ? ', not on menu' : ''}{n
+					? `, ${n} in this sale`
+					: ''}"
 				onclick={() => addProduct(p)}
 			>
 				{#if n}<span class="ct" aria-hidden="true">{n}</span>{/if}
 				<b>{p.name}</b>
 				<span class="pr">{money(p.priceCents)}</span>
 				<span class="left">{left}</span>
+				{#if offMenu}<span class="off">not on menu</span>{/if}
 			</button>
 		{/each}
 		{#if !samples}
@@ -582,6 +618,55 @@
 	}
 	.it.out {
 		opacity: 0.55;
+	}
+	.it.off-menu {
+		opacity: 0.75;
+	}
+	.it.out.off-menu {
+		opacity: 0.5;
+	}
+	.off {
+		font-size: 0.8rem;
+		color: var(--text-dim);
+	}
+	/* The event's name and the Menu | All products switch, across the top of the grid. */
+	.menubar {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+	.evname {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.seg {
+		display: flex;
+		max-width: 100%;
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		overflow: hidden;
+	}
+	.seg button {
+		min-height: 44px;
+		min-width: 0;
+		padding: 0 0.9rem;
+		border: 0;
+		border-radius: 0;
+		background: var(--bg);
+		color: var(--text);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.seg button + button {
+		border-left: 1px solid var(--border);
+	}
+	.seg button[aria-pressed='true'] {
+		background: var(--accent);
+		color: var(--accent-text);
 	}
 	.it.other {
 		background: var(--bg);

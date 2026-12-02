@@ -13,7 +13,7 @@ export function localEvents(
 ): TodayEvent[] {
 	return entries.flatMap((e) =>
 		e.state === 'pending' && e.op.kind === 'event' && e.op.date === today
-			? [{ id: e.op.id, name: e.op.name, tax: defaultTax }]
+			? [{ id: e.op.id, name: e.op.name, tax: defaultTax, menu: [] }]
 			: []
 	);
 }

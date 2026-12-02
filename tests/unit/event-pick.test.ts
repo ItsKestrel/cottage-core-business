@@ -4,8 +4,8 @@ import type { QueueEntry } from '../../src/lib/offline/queue';
 import type { SyncOp } from '../../src/lib/sync-ops';
 
 const tax = { mode: 'off', rateBps: 0 } as const;
-const a: TodayEvent = { id: 'a', name: 'Morning market', tax };
-const b: TodayEvent = { id: 'b', name: 'Evening fair', tax };
+const a: TodayEvent = { id: 'a', name: 'Morning market', tax, menu: [] };
+const b: TodayEvent = { id: 'b', name: 'Evening fair', tax, menu: [] };
 const today = '2026-11-27';
 
 describe('pickEvent', () => {
@@ -71,6 +71,6 @@ describe('localEvents', () => {
 				added,
 				today
 			)
-		).toEqual([{ id: 'x', name: 'Pop-up x', tax: added }]);
+		).toEqual([{ id: 'x', name: 'Pop-up x', tax: added, menu: [] }]);
 	});
 });
