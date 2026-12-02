@@ -250,7 +250,12 @@
 	import { shortWarningTag } from '../../../lib/recipe-tags';
 	import RecipeSidePanel from '../../../lib/components/RecipeSidePanel.svelte';
 	import ViewSwitch from '../../../lib/components/ViewSwitch.svelte';
-	import { readViewPref, writeViewPref, type ViewPref } from '../../../lib/view-pref';
+	import {
+		legacyViewPref,
+		VIEW_COOKIE,
+		writeViewPref,
+		type ViewPref
+	} from '../../../lib/view-pref';
 
 	type Props = {
 		items: EditorItem[];
@@ -260,6 +265,8 @@
 		currency: string;
 		/** The categories to choose from; an archived current one is labelled. */
 		categories: { id: string; label: string }[];
+		/** The remembered ingredient view, from the cookie, so the server draws it. */
+		view: ViewPref;
 		/** The page's heading, for screen readers: the card's own title is the Name field. */
 		heading: string;
 		/** The draft to start from: one echoed back after a refused save, or the saved recipe. */
@@ -276,6 +283,7 @@
 		links,
 		currency,
 		categories,
+		view: initialView,
 		heading,
 		start,
 		fields,
@@ -378,17 +386,24 @@
 	const extraLines = $derived(lines.filter((l): l is ExtraLine => l.kind === 'extra'));
 	const ctrOptions = $derived(containerOptions(containers));
 
-	// The server always draws List; a remembered Grouped is applied once the page is live.
-	let view = $state<ViewPref>('list');
-	let ingredientsEl: HTMLElement | undefined = $state();
+	// svelte-ignore state_referenced_locally
+	let view = $state<ViewPref>(initialView);
 	// Marks the form once its handlers are live, so tests can wait for hydration.
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
-		// Typing that began before the page was live stays put: switching would destroy the
-		// focused row mid-word. List for this visit; the stored choice is left as it is.
-		if (ingredientsEl?.contains(document.activeElement)) return;
-		view = readViewPref();
+		// A choice an older version kept in localStorage moves to the cookie, once.
+		if (!document.cookie.split('; ').some((c) => c.startsWith(`${VIEW_COOKIE}=`))) {
+			if (legacyViewPref() === 'grouped') {
+				writeViewPref('grouped');
+				view = 'grouped';
+			}
+			try {
+				localStorage.removeItem('recipeEditorView');
+			} catch {
+				// Storage blocked: nothing to remove.
+			}
+		}
 	});
 
 	/** Rows are named by list position, so names and errors stay the same. */
@@ -1416,7 +1431,7 @@
 				{#each stageAlerts as a (a.id)}<p role="alert" id={a.id}>{a.text}</p>{/each}
 			</div>
 
-			<section class="ing" aria-labelledby="ingredients-h" bind:this={ingredientsEl}>
+			<section class="ing" aria-labelledby="ingredients-h">
 				<h2 class="rc-section-h" id="ingredients-h"><span>Ingredients</span></h2>
 				<div class="rc-ctrs">
 					<span class="ctrs-label">Containers:</span>

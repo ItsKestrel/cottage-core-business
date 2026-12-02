@@ -1,53 +1,57 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { readViewPref, writeViewPref } from '../../src/lib/view-pref';
+import { legacyViewPref, parseViewPref, writeViewPref } from '../../src/lib/view-pref';
 
-const g = globalThis as { localStorage?: unknown };
-
-function stubStorage(init: Record<string, string> = {}) {
-	const data = new Map(Object.entries(init));
-	g.localStorage = {
-		getItem: (k: string) => data.get(k) ?? null,
-		setItem: (k: string, v: string) => void data.set(k, v)
-	};
-	return data;
-}
+const g = globalThis as { document?: unknown; localStorage?: unknown };
 
 afterEach(() => {
+	delete g.document;
 	delete g.localStorage;
 });
 
-describe('view pref', () => {
-	it('is list when nothing is stored', () => {
-		stubStorage();
-		expect(readViewPref()).toBe('list');
+describe('parseViewPref', () => {
+	it('reads grouped', () => {
+		expect(parseViewPref('grouped')).toBe('grouped');
 	});
 
-	it('reads back what was written, under recipeEditorView', () => {
-		const data = stubStorage();
+	it('is list for list, nothing or junk', () => {
+		expect(parseViewPref('list')).toBe('list');
+		expect(parseViewPref(undefined)).toBe('list');
+		expect(parseViewPref(null)).toBe('list');
+		expect(parseViewPref('junk')).toBe('list');
+	});
+});
+
+describe('writeViewPref', () => {
+	it('writes the recipeView cookie for a year', () => {
+		const doc = { cookie: '' };
+		g.document = doc;
 		writeViewPref('grouped');
-		expect(data.get('recipeEditorView')).toBe('grouped');
-		expect(readViewPref()).toBe('grouped');
+		expect(doc.cookie).toBe('recipeView=grouped; Max-Age=31536000; Path=/; SameSite=Lax');
 		writeViewPref('list');
-		expect(readViewPref()).toBe('list');
+		expect(doc.cookie).toBe('recipeView=list; Max-Age=31536000; Path=/; SameSite=Lax');
 	});
 
-	it('treats a bad value as list', () => {
-		stubStorage({ recipeEditorView: 'tiles' });
-		expect(readViewPref()).toBe('list');
-	});
-
-	it('survives storage that is missing or throws', () => {
-		expect(readViewPref()).toBe('list');
+	it('survives a missing document', () => {
 		expect(() => writeViewPref('grouped')).not.toThrow();
+	});
+});
+
+describe('legacyViewPref', () => {
+	it('reads the old localStorage key', () => {
+		g.localStorage = { getItem: (k: string) => (k === 'recipeEditorView' ? 'grouped' : null) };
+		expect(legacyViewPref()).toBe('grouped');
+		g.localStorage = { getItem: () => 'tiles' };
+		expect(legacyViewPref()).toBe('list');
+	});
+
+	it('is null when nothing is stored or storage throws', () => {
+		g.localStorage = { getItem: () => null };
+		expect(legacyViewPref()).toBeNull();
 		g.localStorage = {
 			getItem: () => {
 				throw new Error('blocked');
-			},
-			setItem: () => {
-				throw new Error('blocked');
 			}
 		};
-		expect(readViewPref()).toBe('list');
-		expect(() => writeViewPref('grouped')).not.toThrow();
+		expect(legacyViewPref()).toBeNull();
 	});
 });

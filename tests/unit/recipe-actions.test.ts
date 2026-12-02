@@ -116,7 +116,10 @@ describe('new recipe action', () => {
 	});
 
 	it('loads items with their units and cost', async () => {
-		const d = await (newLoad as unknown as Fn)({ url: new URL('http://localhost/recipes/new') });
+		const d = await (newLoad as unknown as Fn)({
+			url: new URL('http://localhost/recipes/new'),
+			cookies: { get: () => undefined }
+		});
 		const it = d.items.find((i: { id: string }) => i.id === flour);
 		expect(it).toMatchObject({
 			name: 'Flour',
@@ -134,8 +137,12 @@ describe('new recipe action', () => {
 describe('edit recipe action', () => {
 	it('loads the draft and saves over the recipe', async () => {
 		const id = saveRecipe(db, draft());
-		const d = await (editLoad as unknown as Fn)({ params: { id } });
+		const d = await (editLoad as unknown as Fn)({
+			params: { id },
+			cookies: { get: () => 'grouped' }
+		});
 		expect(d.draft.name).toBe('Cookies');
+		expect(d.view).toBe('grouped');
 		const location = await redirected(
 			post(
 				editActions.default,

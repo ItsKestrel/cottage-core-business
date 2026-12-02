@@ -14,6 +14,7 @@
 	links={data.links}
 	currency={data.currency}
 	categories={data.categories}
+	view={data.view}
 	heading="Edit recipe"
 	start={parseDraft(form?.recipeJson) ?? data.draft}
 	fields={form?.fields}

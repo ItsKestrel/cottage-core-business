@@ -2,14 +2,21 @@ import { error } from '@sveltejs/kit';
 import { getDb } from '../../../../../lib/server/db';
 import { editorData, saveFromForm } from '../../../../../lib/server/recipes/editor';
 import { getRecipe, toDraft } from '../../../../../lib/server/recipes/recipes';
+import { parseViewPref, VIEW_COOKIE } from '../../../../../lib/view-pref';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = ({ params, cookies }) => {
 	const db = getDb();
 	const recipe = getRecipe(db, params.id);
 	if (!recipe) error(404, 'Recipe not found');
 	const draft = toDraft(recipe);
-	return { ...editorData(db, draft, recipe.id), draft, id: recipe.id, name: recipe.name };
+	return {
+		...editorData(db, draft, recipe.id),
+		draft,
+		id: recipe.id,
+		name: recipe.name,
+		view: parseViewPref(cookies.get(VIEW_COOKIE))
+	};
 };
 
 export const actions: Actions = {

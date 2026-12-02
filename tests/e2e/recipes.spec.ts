@@ -530,46 +530,32 @@ test('switching views keeps everything typed, including unpicked item text', asy
 	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test.describe(() => {
-	// page.route can't see requests the service worker answers from its cache.
-	test.use({ serviceWorkers: 'block' });
+test('the editor opens in Grouped from the server after choosing it', async ({ page, context }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await editRecipe(page, 'Chocolate chip cookies');
+	const url = page.url();
+	await viewButton(page, 'Grouped').click();
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
+	await page.reload();
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
 
-	test('typing before the page is live stays in List even when Grouped is remembered', async ({
-		page,
-		context
-	}) => {
-		await signIn(page, 'Owner', 'correct horse');
-		await context.addInitScript(() => {
-			try {
-				localStorage.setItem('recipeEditorView', 'grouped');
-			} catch {
-				// Storage blocked: nothing to set.
-			}
-		});
-		// Hold the page's scripts back so the typing lands before hydration.
-		let release!: () => void;
-		const held = new Promise<void>((resolve) => (release = resolve));
-		await page.route('**/_app/**/*.js', async (route) => {
-			await held;
-			await route.continue();
-		});
-		await page.goto('/recipes/new', { waitUntil: 'domcontentloaded' });
-		const first = ingredient(page, 1);
-		await itemCell(first).click();
-		await page.keyboard.type('Vanila');
-		release();
-		await page.waitForLoadState('networkidle');
-		await page.unroute('**/_app/**/*.js');
+	// The server render itself is Grouped: the request shares the context's cookies.
+	const html = await (await page.request.get(url)).text();
+	expect(html).toMatch(/aria-pressed="true"[^>]*>\s*Grouped/);
+	expect(html).not.toMatch(/aria-pressed="true"[^>]*>\s*List/);
 
-		await expect(itemCell(first)).toHaveValue('Vanila');
-		await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
-		await expect(itemCell(first)).toBeFocused();
-		await page.keyboard.press('Tab');
-		await expect(itemCell(first)).toHaveValue('Vanila');
-		await expect(first.getByText('New item', { exact: true })).toBeVisible();
-		// The stored choice was left alone.
-		expect(await page.evaluate(() => localStorage.getItem('recipeEditorView'))).toBe('grouped');
-	});
+	// An old remembered choice on this device moves to the cookie.
+	await context.clearCookies({ name: 'recipeView' });
+	await page.evaluate(() => localStorage.setItem('recipeEditorView', 'grouped'));
+	await page.reload();
+	await expect(viewButton(page, 'Grouped')).toHaveAttribute('aria-pressed', 'true');
+	await expect
+		.poll(async () => (await context.cookies()).map((c) => c.name))
+		.toContain('recipeView');
+	expect(await page.evaluate(() => localStorage.getItem('recipeEditorView'))).toBeNull();
+
+	await viewButton(page, 'List').click();
+	await expect(viewButton(page, 'List')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a refused save shows the error under its row and keeps every row and step', async ({
