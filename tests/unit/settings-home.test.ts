@@ -137,6 +137,30 @@ describe('settings home', () => {
 		]);
 	});
 
+	it('backup row reads Never with no backups', async () => {
+		const r = row(await home(), 'Last backup');
+		expect(r.value).toBe('Never');
+		expect(r.state).toBeUndefined();
+	});
+
+	it('backup row reads failed when a failure follows an older success', async () => {
+		writeState({
+			lastSuccessAt: Date.UTC(2020, 0, 1, 9),
+			lastFailureAt: Date.UTC(2020, 0, 2, 9),
+			lastFailure: 'disk full'
+		});
+		const r = row(await home(), 'Last backup');
+		expect(r.value.startsWith('✕ Failed')).toBe(true);
+		expect(r.state).toBe('failed');
+	});
+
+	it('backup row shows a tick after a success', async () => {
+		writeState({ lastSuccessAt: Date.now() });
+		const r = row(await home(), 'Last backup');
+		expect(r.value.startsWith('✓')).toBe(true);
+		expect(r.state).toBe('ok');
+	});
+
 	it('the old /settings default action is gone', () => {
 		expect((actions as Record<string, unknown>).default).toBeUndefined();
 	});

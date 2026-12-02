@@ -556,9 +556,10 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 	}
 });
 
-test('Settings → Selling says offline selling is ready on localhost', async ({ page }) => {
+test('Settings → Payment types says offline selling is ready on localhost', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/settings/selling');
+	await expect(page).toHaveURL(/\/settings\/payment-types$/);
 	await expect(page.getByText('Offline selling:')).toContainText('Ready on this device');
 });
 

@@ -83,8 +83,8 @@ test('set included tax at 7% and check the saved discount Regulars 10%', async (
 	await expect(tax.getByLabel('Default rate (%)')).toHaveValue('7');
 
 	// The discount was saved earlier by foundation.spec; it must be there to use.
-	await page.goto('/settings/selling');
-	await expect(page.getByLabel('Name of Regulars 10%')).toBeVisible();
+	await page.goto('/settings/discounts');
+	await expect(page.getByRole('link', { name: /^Regulars 10% 10%/ })).toBeVisible();
 });
 
 test("create today's Holiday Market with a 6.5% override", async ({ page }) => {

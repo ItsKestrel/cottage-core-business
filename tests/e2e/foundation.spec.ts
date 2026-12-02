@@ -280,11 +280,14 @@ test('saving a settings card keeps every field filled in', async ({ page }) => {
 
 test('an owner adds a saved discount and sees it listed', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
-	await page.goto('/settings/selling');
-	await expect(page.getByRole('heading', { name: 'Payment types' })).toBeVisible();
-	await page.getByLabel('Name', { exact: true }).last().fill('Regulars 10%');
-	await page.getByLabel('Amount (10% or $2.00)').fill('10%');
-	await page.getByRole('button', { name: 'Add', exact: true }).last().click();
-	await expect(page.getByLabel('Name of Regulars 10%')).toBeVisible();
-	await expect(page.getByLabel('Amount of Regulars 10%')).toHaveValue('10%');
+	await page.goto('/settings/discounts');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByRole('heading', { name: 'Saved discounts' })).toBeVisible();
+	await page.getByRole('link', { name: '+ add discount' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Add a saved discount' });
+	await sheet.getByLabel('Name', { exact: true }).fill('Regulars 10%');
+	await sheet.getByLabel('Amount (10% or $2.00)').fill('10%');
+	await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /^Regulars 10% 10%/ })).toBeVisible();
 });

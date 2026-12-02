@@ -11,7 +11,10 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions } from '../../src/routes/(app)/settings/selling/+page.server';
+import { actions as payActions } from '../../src/routes/(app)/settings/payment-types/+page.server';
+import { actions as discActions } from '../../src/routes/(app)/settings/discounts/+page.server';
+
+const actions = { ...payActions, ...discActions };
 
 type Fn = (e: unknown) => Promise<any>;
 const run = (name: string, values: Record<string, string>) => {
