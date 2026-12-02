@@ -174,9 +174,12 @@ describe('users', () => {
 	it('creates a helper who appears with hasPin false', async () => {
 		const { result } = await create();
 		expect(result).toMatchObject({ success: true });
-		const data = (await (usersLoad as unknown as Fn)({})) as any;
-		const sam = data.users.find((u: any) => u.username === 'sam');
-		expect(sam).toMatchObject({ role: 'helper', hasPin: false, disabled: false });
+		const data = (await (usersLoad as unknown as Fn)({
+			url: new URL('http://localhost/settings/users'),
+			locals: { user: null }
+		})) as any;
+		const sam = data.items.find((u: any) => u.username === 'sam');
+		expect(sam).toMatchObject({ detail: 'Helper', canDisable: true, disabled: false });
 	});
 	it('defaults an unknown role to helper', async () => {
 		await create({ role: 'bogus' });

@@ -9,7 +9,24 @@ const str = (data: FormData, key: string) => {
 	return typeof v === 'string' ? v : '';
 };
 
-export const load: PageServerLoad = () => ({ users: listUsers(getDb()) });
+export const load: PageServerLoad = ({ url, locals }) => {
+	const all = listUsers(getDb()).map((u) => ({
+		id: u.id,
+		name: u.displayName,
+		detail: u.role === 'owner' ? 'Owner' : 'Helper',
+		username: u.username,
+		canDisable: u.id !== locals.user?.id,
+		disabled: u.disabled
+	}));
+	const items = all.filter((u) => !u.disabled);
+	const want = url.searchParams.get('item');
+	return {
+		items,
+		archived: all.filter((u) => u.disabled),
+		selected: items.find((u) => u.id === want)?.id ?? null,
+		adding: url.searchParams.get('add') === '1'
+	};
+};
 
 export const actions: Actions = {
 	create: async ({ request }) => {
@@ -22,7 +39,8 @@ export const actions: Actions = {
 		try {
 			await createUser(getDb(), { ...values, password: str(data, 'password') });
 		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
+			if (e instanceof ValidationError)
+				return fail(400, { action: 'create', id: null, fields: e.fields, values });
 			throw e;
 		}
 		return { success: true };
@@ -35,7 +53,8 @@ export const actions: Actions = {
 				keepSessionId: locals.session?.id
 			});
 		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, userId });
+			if (e instanceof ValidationError)
+				return fail(400, { action: 'resetPassword', id: userId, fields: e.fields, userId });
 			throw e;
 		}
 		return { success: true };
@@ -46,7 +65,8 @@ export const actions: Actions = {
 		try {
 			disableUser(getDb(), userId);
 		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, userId });
+			if (e instanceof ValidationError)
+				return fail(400, { action: 'disable', id: userId, fields: e.fields, userId });
 			throw e;
 		}
 		return { success: true };

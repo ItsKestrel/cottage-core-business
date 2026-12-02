@@ -60,12 +60,16 @@ test('a username typed before the sign-in page finishes loading is kept', async 
 test('helper: create, sign in, set PIN, forbidden from settings', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/settings/users');
-	await page.getByLabel('Username').fill('helper1');
-	await page.getByLabel('Display name').fill('Helper One');
-	await page.getByLabel('Password', { exact: true }).fill('helper pass');
-	await page.getByLabel('Role').selectOption('helper');
-	await page.getByRole('button', { name: 'Add user' }).click();
-	await expect(page.getByText('(helper1)')).toBeVisible();
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: '+ add user' }).click();
+	const add = page.getByRole('dialog', { name: 'Add a user' });
+	await add.getByLabel('Username').fill('helper1');
+	await add.getByLabel('Display name').fill('Helper One');
+	await add.getByLabel('Password', { exact: true }).fill('helper pass');
+	await add.getByLabel('Role').selectOption('helper');
+	await add.getByRole('button', { name: 'Add user' }).click();
+	await expect(add).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /^Helper One/ })).toBeVisible();
 
 	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
 	await expect(page).toHaveURL(/\/login$/);

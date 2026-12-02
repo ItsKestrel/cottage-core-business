@@ -9,7 +9,8 @@
 		archived,
 		addLabel,
 		restoreAction,
-		archivedName
+		archivedName,
+		archivedLabel = 'Archived'
 	}: {
 		sheet: ListSheetState<T>;
 		/** Active items, in order. */
@@ -18,9 +19,11 @@
 		/** The faint add row's text, e.g. "+ add payment type". */
 		addLabel: string;
 		/** The restore action's name, e.g. "restorePayment". */
-		restoreAction: string;
+		restoreAction?: string;
 		/** How an archived item reads; its name by default. */
 		archivedName?: Snippet<[T]>;
+		/** The archived section's heading word, e.g. "Disabled". Without restoreAction its rows are read only. */
+		archivedLabel?: string;
 	} = $props();
 </script>
 
@@ -43,25 +46,27 @@
 
 	{#if archived.length}
 		<details>
-			<summary>Archived ({archived.length})</summary>
+			<summary>{archivedLabel} ({archived.length})</summary>
 			<ul class="card">
 				{#each archived as item (item.id)}
 					<li class="archived">
 						<span class="name">
 							{#if archivedName}{@render archivedName(item)}{:else}{item.name}{/if}
 						</span>
-						<form method="post" action="?/{restoreAction}" use:enhance={sheet.submit}>
-							<input type="hidden" name="id" value={item.id} />
-							<button
-								type="submit"
-								class="secondary"
-								aria-label="Restore {item.name}"
-								disabled={sheet.posting}
-							>
-								Restore
-							</button>
-						</form>
-						{#if sheet.errorFor(restoreAction, 'label', item.id)}<p role="alert">
+						{#if restoreAction}
+							<form method="post" action="?/{restoreAction}" use:enhance={sheet.submit}>
+								<input type="hidden" name="id" value={item.id} />
+								<button
+									type="submit"
+									class="secondary"
+									aria-label="Restore {item.name}"
+									disabled={sheet.posting}
+								>
+									Restore
+								</button>
+							</form>
+						{/if}
+						{#if restoreAction && sheet.errorFor(restoreAction, 'label', item.id)}<p role="alert">
 								{sheet.errorFor(restoreAction, 'label', item.id)}
 							</p>{/if}
 					</li>

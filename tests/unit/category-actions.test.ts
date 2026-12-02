@@ -18,7 +18,8 @@ function form(values: Record<string, string>) {
 
 const act = (name: string, values: Record<string, string>) =>
 	(actions[name] as unknown as Fn)({ request: form(values) });
-const page = async () => (load as unknown as Fn)({});
+const page = async () =>
+	(load as unknown as Fn)({ url: new URL('http://localhost/settings/categories') });
 
 beforeEach(() => {
 	db = openDb(':memory:');
@@ -26,7 +27,7 @@ beforeEach(() => {
 
 const find = async (name: string) => {
 	const d = await page();
-	return [...d.active, ...d.archived].find((c: { name: string }) => c.name === name);
+	return [...d.items, ...d.archived].find((c: { name: string }) => c.name === name);
 };
 
 describe('expense category actions', () => {
@@ -54,7 +55,7 @@ describe('expense category actions', () => {
 	it('renames a system category', async () => {
 		const i = await find('Ingredients');
 		await act('rename', { id: i.id, name: 'Food' });
-		expect(await find('Food')).toMatchObject({ systemKind: 'ingredient' });
+		expect(await find('Food')).toMatchObject({ canArchive: false });
 	});
 
 	it('refuses to archive a system category', async () => {
@@ -70,10 +71,10 @@ describe('expense category actions', () => {
 		await act('archive', { id: m.id });
 		let d = await page();
 		expect(d.archived.map((c: { name: string }) => c.name)).toEqual(['Marketing']);
-		expect(d.active.some((c: { name: string }) => c.name === 'Marketing')).toBe(false);
+		expect(d.items.some((c: { name: string }) => c.name === 'Marketing')).toBe(false);
 		await act('restore', { id: m.id });
 		d = await page();
 		expect(d.archived).toEqual([]);
-		expect(d.active.some((c: { name: string }) => c.name === 'Marketing')).toBe(true);
+		expect(d.items.some((c: { name: string }) => c.name === 'Marketing')).toBe(true);
 	});
 });

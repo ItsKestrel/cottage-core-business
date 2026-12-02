@@ -166,3 +166,63 @@ test('list pages fit a 360px phone', async ({ page }) => {
 		expect((await page.locator('a.addrow').boundingBox())!.height).toBeGreaterThanOrEqual(44);
 	}
 });
+
+test('categories: add one, then rename it in its sheet; the stock category has no Archive', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/settings/categories');
+	await page.waitForLoadState('networkidle');
+
+	await page.getByRole('link', { name: '+ add category' }).click();
+	const add = page.getByRole('dialog', { name: 'Add a category' });
+	await add.getByLabel('Name', { exact: true }).fill('Classes');
+	await add.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(add).toHaveCount(0);
+
+	let sheet = await openSheet(page, 'Classes');
+	await expect(sheet.getByRole('button', { name: 'Archive' })).toBeVisible();
+	await sheet.getByLabel('Name', { exact: true }).fill('Workshops');
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(row(page, 'Workshops')).toBeVisible();
+	await expect(row(page, 'Classes')).toHaveCount(0);
+
+	const stock = page.getByRole('link', { name: /used for stock purchases/ }).first();
+	await stock.click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await expect(page.getByRole('dialog').getByRole('button', { name: 'Archive' })).toHaveCount(0);
+});
+
+test('users: add a helper, reset their password, disable them', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/settings/users');
+	await page.waitForLoadState('networkidle');
+
+	await page.getByRole('link', { name: '+ add user' }).click();
+	const add = page.getByRole('dialog', { name: 'Add a user' });
+	await add.getByLabel('Username').fill('helper2');
+	await add.getByLabel('Display name').fill('Helper Two');
+	await add.getByLabel('Password', { exact: true }).fill('helper pass');
+	await add.getByRole('button', { name: 'Add user' }).click();
+	await expect(add).toHaveCount(0);
+
+	let sheet = await openSheet(page, 'Helper Two');
+	await sheet.getByLabel('New password').fill('x');
+	await sheet.getByRole('button', { name: 'Reset password' }).click();
+	await expect(sheet.getByRole('alert')).toBeVisible();
+	await sheet.getByLabel('New password').fill('another pass');
+	await sheet.getByRole('button', { name: 'Reset password' }).click();
+	await expect(sheet).toHaveCount(0);
+
+	sheet = await openSheet(page, 'Helper Two');
+	await sheet.getByRole('button', { name: 'Disable' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(row(page, 'Helper Two')).toHaveCount(0);
+	await expect(page.getByText('Disabled (1)')).toBeVisible();
+
+	// Your own row has neither button.
+	sheet = await openSheet(page, 'Owner');
+	await expect(sheet.getByRole('button', { name: 'Disable' })).toHaveCount(0);
+	await expect(sheet.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
+});

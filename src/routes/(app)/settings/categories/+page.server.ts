@@ -1,6 +1,5 @@
-import { fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
+import { handler, str } from '../../../../lib/server/form-action';
 import {
 	addExpenseCategory,
 	archiveExpenseCategory,
@@ -10,35 +9,22 @@ import {
 } from '../../../../lib/server/expenses/categories';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => {
-	const all = listExpenseCategories(getDb(), { includeArchived: true });
+export const load: PageServerLoad = ({ url }) => {
+	const all = listExpenseCategories(getDb(), { includeArchived: true }).map((c) => ({
+		id: c.id,
+		name: c.name,
+		detail: c.systemKind ? 'used for stock purchases' : '',
+		canArchive: !c.systemKind,
+		archived: c.archived
+	}));
+	const items = all.filter((c) => !c.archived);
+	const want = url.searchParams.get('item');
 	return {
-		active: all.filter((c) => !c.archived),
-		archived: all.filter((c) => c.archived)
+		items,
+		archived: all.filter((c) => c.archived),
+		selected: items.find((c) => c.id === want)?.id ?? null,
+		adding: url.searchParams.get('add') === '1'
 	};
-};
-
-/** Wraps an action: validation errors become fail(400, { action, id, fields, values }). */
-function handler(action: string, fn: (data: FormData) => void) {
-	return async ({ request }: { request: Request }) => {
-		const data = await request.formData();
-		const values = Object.fromEntries(
-			[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
-		);
-		try {
-			fn(data);
-			return { action, ok: true };
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { action, id: values.id ?? null, fields: e.fields, values });
-			throw e;
-		}
-	};
-}
-
-const str = (data: FormData, key: string) => {
-	const v = data.get(key);
-	return typeof v === 'string' ? v : '';
 };
 
 export const actions: Actions = {

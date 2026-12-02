@@ -1,5 +1,10 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import {
+	addExpenseCategory,
+	listExpenseCategories
+} from '../../src/lib/server/expenses/categories';
+import { createUser, disableUser, listUsers } from '../../src/lib/server/users';
+import {
 	archivePaymentType,
 	archiveSavedDiscount,
 	listPaymentTypes,
@@ -16,6 +21,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { load as sellingLoad } from '../../src/routes/(app)/settings/selling/+page.server';
 import { load as payLoad } from '../../src/routes/(app)/settings/payment-types/+page.server';
 import { load as discLoad } from '../../src/routes/(app)/settings/discounts/+page.server';
+import { load as catLoad } from '../../src/routes/(app)/settings/categories/+page.server';
+import { load as usersLoad } from '../../src/routes/(app)/settings/users/+page.server';
 
 type Item = { id: string; name: string; detail: string };
 type ListData = { items: Item[]; archived: Item[]; selected: string | null; adding: boolean };
@@ -87,5 +94,48 @@ describe('settings list pages', () => {
 		expect((await call(payLoad, '/settings/payment-types?add=1')).adding).toBe(true);
 		expect((await call(discLoad, '/settings/discounts?add=1')).adding).toBe(true);
 		expect((await call(discLoad, '/settings/discounts')).adding).toBe(false);
+	});
+
+	it("categories ?item= opens the sheet; the stock category's sheet has no Archive", async () => {
+		const all = listExpenseCategories(db);
+		const stock = all.find((c) => c.systemKind)!;
+		const plain = addExpenseCategory(db, 'Classes');
+		const d = (await call(catLoad, `/settings/categories?item=${plain.id}`)) as ListData & {
+			items: (Item & { canArchive: boolean })[];
+		};
+		expect(d.selected).toBe(plain.id);
+		expect(d.items.find((i) => i.id === plain.id)).toMatchObject({ canArchive: true, detail: '' });
+		expect(d.items.find((i) => i.id === stock.id)).toMatchObject({
+			canArchive: false,
+			detail: 'used for stock purchases'
+		});
+		expect((await call(catLoad, '/settings/categories?add=1')).adding).toBe(true);
+	});
+
+	it("users: disabled users are listed apart; your own row can't be disabled", async () => {
+		const me = await createUser(db, {
+			username: 'meowner',
+			displayName: 'Me',
+			password: 'password123',
+			role: 'owner'
+		});
+		const gone = await createUser(db, {
+			username: 'goneuser',
+			displayName: 'Gone',
+			password: 'password123',
+			role: 'helper'
+		});
+		disableUser(db, gone.id);
+		const d = (await (usersLoad as unknown as (e: unknown) => unknown)({
+			url: new URL('http://localhost/settings/users'),
+			locals: { user: listUsers(db).find((u) => u.id === me.id) }
+		})) as ListData & { items: (Item & { canDisable: boolean })[] };
+		expect(d.items.find((i) => i.id === me.id)).toMatchObject({
+			name: 'Me',
+			detail: 'Owner',
+			canDisable: false
+		});
+		expect(d.items.some((i) => i.id === gone.id)).toBe(false);
+		expect(d.archived.map((i) => i.name)).toEqual(['Gone']);
 	});
 });
