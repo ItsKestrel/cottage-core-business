@@ -13,6 +13,7 @@
 	allUnits={data.allUnits}
 	links={data.links}
 	currency={data.currency}
+	categories={data.categories}
 	heading="New recipe"
 	start={parseDraft(form?.recipeJson)}
 	fields={form?.fields}

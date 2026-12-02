@@ -46,6 +46,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 			yieldCount: r.yieldCount,
 			archived: r.archived,
 			hasPhoto: r.photo !== null,
+			category: r.category,
 			notes: r.notes
 		},
 		stages: outline ? outlinePreview(outline.blocks) : [],

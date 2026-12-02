@@ -258,6 +258,8 @@
 		/** Made items from other recipes, by item id: those recipes up to the stored stage. */
 		links: Record<string, LinkPreview>;
 		currency: string;
+		/** The categories to choose from; an archived current one is labelled. */
+		categories: { id: string; label: string }[];
 		/** The page's heading, for screen readers: the card's own title is the Name field. */
 		heading: string;
 		/** The draft to start from: one echoed back after a refused save, or the saved recipe. */
@@ -268,8 +270,18 @@
 		cancelHref: string;
 	};
 
-	let { items, allUnits, links, currency, heading, start, fields, submitLabel, cancelHref }: Props =
-		$props();
+	let {
+		items,
+		allUnits,
+		links,
+		currency,
+		categories,
+		heading,
+		start,
+		fields,
+		submitLabel,
+		cancelHref
+	}: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	const s = start;
@@ -290,6 +302,11 @@
 	let name = $state(s?.name ?? '');
 	let yieldCount = $state(s?.yieldCount ?? '');
 	let notes = $state(s?.notes ?? '');
+	let categoryId = $state(s?.categoryId ?? '');
+	let newCategory = $state(s?.newCategory ?? '');
+	// Making a new category swaps the select for a text box; an echoed draft may already be.
+	let makingCategory = $state(!!s?.newCategory);
+	const NEW_CATEGORY = '__new__';
 	let stages = $state<LocalStage[]>(startStages.map((x) => ({ ...x, kitSet: !!s })));
 	let containers = $state<{ key: string; name: string; stage: string }[]>(
 		(s?.containers ?? []).map((c) => ({ ...c }))
@@ -337,6 +354,8 @@
 		name,
 		yieldCount,
 		notes,
+		categoryId: makingCategory ? '' : categoryId,
+		newCategory: makingCategory ? newCategory : '',
 		stages: stages.map((st, i) => ({
 			key: st.key,
 			name: st.name,
@@ -628,7 +647,12 @@
 			...form.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea')
 		].filter(
 			// A row's stage badge is skipped: Enter lands on its amount, the first thing to type.
-			(f) => !(f as HTMLInputElement).disabled && f.getClientRects().length > 0 && !f.closest('.sg')
+			// So is the optional category, which is reached by Tab or a tap.
+			(f) =>
+				!(f as HTMLInputElement).disabled &&
+				f.getClientRects().length > 0 &&
+				!f.closest('.sg') &&
+				(f === el || !f.closest('.catseg'))
 		);
 		fieldEls[fieldEls.indexOf(el) + 1]?.focus();
 	}
@@ -1004,11 +1028,12 @@
 		(
 			[
 				['name', fields?.name],
-				['yield', fields?.yieldCount]
+				['yield', fields?.yieldCount],
+				['category', fields?.category]
 			] as const
-		).filter((e): e is readonly ['name' | 'yield', string] => !!e[1])
+		).filter((e): e is readonly ['name' | 'yield' | 'category', string] => !!e[1])
 	);
-	const headErr = (f: 'name' | 'yield') =>
+	const headErr = (f: 'name' | 'yield' | 'category') =>
 		headErrors.some((e) => e[0] === f) ? `err-${f}` : undefined;
 	const errId = (key: string, field: string) => `err-${key}-${field}`;
 	/** The ids of a row's errors for the given fields, for aria-describedby. */
@@ -1267,6 +1292,51 @@
 							aria-describedby={headErr('yield')}
 							bind:value={yieldCount}
 						/>
+					</span>
+					<span class="seg catseg">
+						{#if makingCategory}
+							<input
+								class="ip catname"
+								aria-label="New category name"
+								placeholder="New category"
+								maxlength="40"
+								autocomplete="off"
+								aria-invalid={!!fields?.category || undefined}
+								aria-describedby={headErr('category')}
+								bind:value={newCategory}
+							/>
+							<button
+								type="button"
+								class="textlink catcancel"
+								onclick={() => {
+									makingCategory = false;
+									newCategory = '';
+								}}
+							>
+								Cancel
+							</button>
+						{:else}
+							<select
+								class="ip catpick"
+								aria-label="Category"
+								aria-invalid={!!fields?.category || undefined}
+								aria-describedby={headErr('category')}
+								value={categoryId}
+								onchange={(e) => {
+									const v = e.currentTarget.value;
+									if (v === NEW_CATEGORY) {
+										makingCategory = true;
+										e.currentTarget.value = categoryId;
+									} else categoryId = v;
+								}}
+							>
+								<option value="">No category</option>
+								{#each categories as c (c.id)}
+									<option value={c.id}>{c.label}</option>
+								{/each}
+								<option value={NEW_CATEGORY}>+ New category…</option>
+							</select>
+						{/if}
 					</span>
 				</div>
 				{#each headErrors as [f, message] (f)}
@@ -1624,6 +1694,18 @@
 		display: inline-block;
 		max-width: 100%;
 		white-space: nowrap;
+	}
+	.catpick,
+	.catname {
+		min-height: 28px;
+		max-width: 100%;
+	}
+	.catcancel {
+		min-height: 28px;
+		margin-left: 0.4rem;
+	}
+	.seg + .seg {
+		margin-left: 1rem;
 	}
 	.ctr-name {
 		width: 9ch;

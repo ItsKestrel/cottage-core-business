@@ -7,6 +7,7 @@ import { listItems } from '../inventory/items';
 import { getSettings } from '../settings';
 import { linesUpTo, madeItemCost, producingStage, wouldLoop } from './links';
 import { recipeOutline } from './outline';
+import { listRecipeCategories } from './categories';
 import { saveRecipe } from './recipes';
 import { newRecipeDraft, type RecipeDraft } from '../../recipe-draft';
 import type { LinkPreview } from '../../recipe-stages';
@@ -108,8 +109,12 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 		const preview = linkPreview(db, i.id);
 		if (preview) links[i.id] = preview;
 	}
+	const categories = listRecipeCategories(db, { includeArchived: true })
+		.filter((c) => !c.archived || c.id === draft?.categoryId)
+		.map((c) => ({ id: c.id, label: c.archived ? `${c.name} (archived)` : c.name }));
 	return {
 		items,
+		categories,
 		stages: (draft ?? newRecipeDraft()).stages.map((s) => ({ key: s.key, name: s.name })),
 		allUnits: (Object.keys(UNITS) as UnitId[]).map(unitOption),
 		links,

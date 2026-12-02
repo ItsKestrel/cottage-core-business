@@ -34,6 +34,8 @@ export const recipeDraft = (over: Partial<RecipeDraft> = {}): RecipeDraft => ({
 	name: 'Cookies',
 	yieldCount: '12',
 	notes: '',
+	categoryId: '',
+	newCategory: '',
 	stages: [stageDraft()],
 	containers: [],
 	lines: [],

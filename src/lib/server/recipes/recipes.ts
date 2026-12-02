@@ -4,6 +4,7 @@ import {
 	items,
 	lots,
 	makeSessions,
+	recipeCategories,
 	recipeContainers,
 	recipeLines,
 	recipeSteps,
@@ -11,6 +12,7 @@ import {
 	recipes
 } from '../db/schema';
 import { ValidationError } from '../errors';
+import { addRecipeCategory, findRecipeCategoryByName } from './categories';
 import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
 import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
@@ -91,6 +93,7 @@ export type RecipeDetail = {
 	notes: string;
 	photo: string | null;
 	archived: boolean;
+	category: { id: string; name: string; archived: boolean } | null;
 	stages: StageDetail[];
 	containers: { id: string; number: number; name: string; stageId: string }[];
 	lines: RecipeDetailLine[];
@@ -344,6 +347,30 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 	if (!(yieldCount >= 1 && yieldCount <= 10000))
 		errors.yieldCount = 'Yield must be a whole number from 1 to 10000';
 
+	// A missing categoryId (an old draft) is unchanged on edit and none on new.
+	const current = id
+		? (db.select({ c: recipes.categoryId }).from(recipes).where(eq(recipes.id, id)).get()?.c ??
+			null)
+		: null;
+	const wanted = typeof draft.categoryId === 'string' ? draft.categoryId : (current ?? '');
+	const newCategory = clean(draft.newCategory);
+	let categoryId: string | null = null;
+	let categoryToCreate: string | null = null;
+	if (newCategory) {
+		if (newCategory.length > 40) errors.category = 'Name the category in 1 to 40 characters';
+		else {
+			const found = findRecipeCategoryByName(db, newCategory);
+			if (!found) categoryToCreate = newCategory;
+			else if (found.archived)
+				errors.category = 'An archived category has this name - restore it in Settings';
+			else categoryId = found.id;
+		}
+	} else if (wanted !== '') {
+		const row = db.select().from(recipeCategories).where(eq(recipeCategories.id, wanted)).get();
+		if (row && (row.archivedAt === null || wanted === current)) categoryId = row.id;
+		else errors.category = 'Choose a category';
+	}
+
 	// Output names come from the recipe name, so they're checked only once it is valid.
 	const stages = planStages(db, draft, errors.name ? null : name, id, errors);
 	const outputs = planOutputs(db, stages, id, errors);
@@ -521,7 +548,9 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		});
 
 		const recipeId = id ?? crypto.randomUUID();
+		if (categoryToCreate) categoryId = addRecipeCategory(t, categoryToCreate).id;
 		const values = {
+			categoryId,
 			name,
 			nameKey: nameKey(name),
 			yieldCount,
@@ -715,6 +744,10 @@ export function stageBasePerBatch(s: typeof recipeStages.$inferSelect, yieldCoun
 }
 
 function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
+	const cat = r.categoryId
+		? db.select().from(recipeCategories).where(eq(recipeCategories.id, r.categoryId)).get()
+		: undefined;
+	const category = cat ? { id: cat.id, name: cat.name, archived: cat.archivedAt !== null } : null;
 	const stageRows = db
 		.select()
 		.from(recipeStages)
@@ -866,6 +899,7 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 		notes: r.notes,
 		photo: r.photo,
 		archived: r.archivedAt !== null,
+		category,
 		stages,
 		containers,
 		lines,
@@ -929,6 +963,8 @@ export function toDraft(detail: RecipeDetail): RecipeDraft {
 		name: detail.name,
 		yieldCount: String(detail.yieldCount),
 		notes: detail.notes,
+		categoryId: detail.category?.id ?? '',
+		newCategory: '',
 		stages: detail.stages.map((s) => stageDraftOf(detail, s)),
 		containers: detail.containers.map((c) => ({
 			key: containerKey.get(c.id)!,

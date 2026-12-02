@@ -1302,3 +1302,48 @@ test('a container with a very long name still fits its header at phone width', a
 	await expect(page.getByRole('button', { name: 'Remove container 1' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Add container' })).toBeVisible();
 });
+
+test('a recipe gets a category, including a new one', async ({ page }) => {
+	// Names are suffixed because archived names can't be reused later in the run.
+	const [cookies, breads] = ['Cookies T2', 'Breads T2'];
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: '+ add category' }).click();
+	const add = page.getByRole('dialog', { name: 'Add a category' });
+	await add.getByLabel('Name', { exact: true }).fill(cookies);
+	await add.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(add).toHaveCount(0);
+
+	// An existing recipe takes the category, and the recipe page leads its meta line with it.
+	await openRecipe(page, 'In place bars');
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await editorReady(page);
+	await page.getByLabel('Category', { exact: true }).selectOption({ label: cookies });
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByText(`${cookies} · Makes 24`, { exact: true })).toBeVisible();
+
+	// Another recipe makes a new category from the select, and it lands last in Settings.
+	await openRecipe(page, 'Chocolate chip cookies');
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await editorReady(page);
+	await page.getByLabel('Category', { exact: true }).selectOption({ label: '+ New category…' });
+	await page.getByLabel('New category name').fill(breads);
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByText(`${breads} · Makes 24`, { exact: true })).toBeVisible();
+
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	const listed = await page.locator('a.item .name').allTextContents();
+	expect(listed.slice(-2)).toEqual([cookies, breads]);
+
+	// Archive both, so later specs see no active categories.
+	for (const name of [cookies, breads]) {
+		await page.getByRole('link', { name: new RegExp(`^${name}( |$)`) }).click();
+		const sheet = page.getByRole('dialog', { name, exact: true });
+		await sheet.getByRole('button', { name: 'Archive' }).click();
+		await expect(sheet).toHaveCount(0);
+	}
+});

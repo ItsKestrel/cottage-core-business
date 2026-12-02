@@ -18,6 +18,11 @@ import {
 	toDraft
 } from '../../src/lib/server/recipes/recipes';
 import { newRecipeDraft, type RecipeDraft, type RecipeLineDraft } from '../../src/lib/recipe-draft';
+import {
+	addRecipeCategory,
+	archiveRecipeCategory,
+	listRecipeCategories
+} from '../../src/lib/server/recipes/categories';
 import { ingDraft, insertLot, insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;
@@ -679,5 +684,73 @@ describe('recipe stages', () => {
 		});
 		expect(shape(after)).toEqual(shape(before));
 		expect(toDraft(after)).toEqual(d);
+	});
+});
+
+describe('recipe category', () => {
+	const get = (id: string) => getRecipe(db, id)!;
+
+	it('saves an existing category', () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		const id = saveRecipe(db, draft({ categoryId: cat.id }));
+		expect(get(id).category?.name).toBe('Cookies');
+	});
+
+	it('creates a new category from newCategory and puts it last', () => {
+		addRecipeCategory(db, 'Cookies');
+		const id = saveRecipe(db, draft({ newCategory: ' Breads ' }));
+		expect(get(id).category?.name).toBe('Breads');
+		expect(listRecipeCategories(db).at(-1)?.name).toBe('Breads');
+	});
+
+	it('newCategory matching an active category reuses it', () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		const id = saveRecipe(db, draft({ newCategory: 'cookies' }));
+		expect(get(id).category?.id).toBe(cat.id);
+		expect(listRecipeCategories(db)).toHaveLength(1);
+	});
+
+	it('newCategory matching an archived category is an error', () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		archiveRecipeCategory(db, cat.id);
+		const fields = fieldsOf(() => saveRecipe(db, draft({ newCategory: 'Cookies' })));
+		expect(fields.category).toBe('An archived category has this name - restore it in Settings');
+	});
+
+	it('refuses a new category name over 40 characters', () => {
+		const fields = fieldsOf(() => saveRecipe(db, draft({ newCategory: 'x'.repeat(41) })));
+		expect(fields.category).toBe('Name the category in 1 to 40 characters');
+	});
+
+	it('keeps an archived current category when saved untouched', () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		const id = saveRecipe(db, draft({ categoryId: cat.id }));
+		archiveRecipeCategory(db, cat.id);
+		saveRecipe(db, toDraft(get(id)), id);
+		expect(get(id).category).toEqual({ id: cat.id, name: 'Cookies', archived: true });
+	});
+
+	it("refuses an archived category that is not the recipe's own", () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		archiveRecipeCategory(db, cat.id);
+		const fields = fieldsOf(() => saveRecipe(db, draft({ categoryId: cat.id })));
+		expect(fields.category).toBe('Choose a category');
+	});
+
+	it('missing categoryId on edit keeps the category', () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		const id = saveRecipe(db, draft({ categoryId: cat.id }));
+		const old = { ...draft() } as Partial<RecipeDraft>;
+		delete old.categoryId;
+		delete old.newCategory;
+		saveRecipe(db, old as RecipeDraft, id);
+		expect(get(id).category?.name).toBe('Cookies');
+	});
+
+	it('no category saves null', () => {
+		const cat = addRecipeCategory(db, 'Cookies');
+		const id = saveRecipe(db, draft({ categoryId: cat.id }));
+		saveRecipe(db, draft({ categoryId: '' }), id);
+		expect(get(id).category).toBeNull();
 	});
 });

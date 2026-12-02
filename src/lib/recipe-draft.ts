@@ -22,6 +22,10 @@ export type RecipeDraft = {
 	name: string;
 	yieldCount: string;
 	notes: string;
+	/** '' = no category. */
+	categoryId: string;
+	/** '' = not making one; otherwise a category to use or create by name. */
+	newCategory: string;
 	stages: StageDraft[];
 	/** Order gives the number (1-based). */
 	containers: { key: string; name: string; stage: string }[];
@@ -59,6 +63,8 @@ export function newRecipeDraft(): RecipeDraft {
 		name: '',
 		yieldCount: '',
 		notes: '',
+		categoryId: '',
+		newCategory: '',
 		stages: [
 			{
 				key: FIRST_STAGE_KEY,
