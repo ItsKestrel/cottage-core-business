@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { events, expenses, sales, writeOffs } from '../db/schema';
 import { boothFeeExpense, getEvent, type EventRow } from '../events/events';
@@ -122,4 +122,13 @@ export function eventSalesByIds(db: AppDb, ids: string[]): Map<string, number> {
 		.all())
 		out.set(s.eventId!, (out.get(s.eventId!) ?? 0) + saleNetCents(s));
 	return out;
+}
+
+/** How many non-voided sales are tagged to the event. */
+export function eventSaleCount(db: AppDb, eventId: string): number {
+	return db
+		.select({ n: sql<number>`count(*)` })
+		.from(sales)
+		.where(and(eq(sales.eventId, eventId), isNull(sales.voidedAt)))
+		.get()!.n;
 }

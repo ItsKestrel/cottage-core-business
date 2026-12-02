@@ -8,13 +8,16 @@
 		values,
 		fields,
 		submitLabel,
-		saved = false
+		cancelHref,
+		pastEvents = []
 	}: {
 		action: string;
 		values: EventFormValues;
 		fields?: Record<string, string>;
 		submitLabel: string;
-		saved?: boolean;
+		cancelHref: string;
+		/** New only: events to start from; picking one fills the form with the date left blank. */
+		pastEvents?: { id: string; label: string; values: EventFormValues }[];
 	} = $props();
 
 	// Bound, so what is typed before the page's script loads survives hydration.
@@ -23,6 +26,11 @@
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
 	let posting = $state(false);
+	let pastId = $state('');
+	function startFrom(id: string) {
+		const p = pastEvents.find((e) => e.id === id);
+		if (p) v = { ...p.values, date: '' };
+	}
 </script>
 
 <form
@@ -41,7 +49,15 @@
 >
 	{#if !hydrated}<button type="submit" class="guard" disabled tabindex="-1" aria-hidden="true"
 		></button>{/if}
-	{#if saved}<p role="status">Saved.</p>{/if}
+	{#if hydrated && pastEvents.length}
+		<label>
+			Start from a past event
+			<select bind:value={pastId} onchange={() => startFrom(pastId)}>
+				<option value="">Choose an event</option>
+				{#each pastEvents as e (e.id)}<option value={e.id}>{e.label}</option>{/each}
+			</select>
+		</label>
+	{/if}
 
 	<label>
 		Name
@@ -94,7 +110,10 @@
 		<textarea name="notes" rows="3" bind:value={v.notes}></textarea>
 	</label>
 
-	<button type="submit" disabled={posting}>{submitLabel}</button>
+	<div class="acts">
+		<button type="submit" disabled={posting}>{submitLabel}</button>
+		<a class="btn alt" href={cancelHref}>Cancel</a>
+	</div>
 </form>
 
 <style>
@@ -105,6 +124,12 @@
 	.times label {
 		flex: 1;
 		min-width: 0;
+	}
+	.acts {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
 	}
 	.guard {
 		position: absolute;

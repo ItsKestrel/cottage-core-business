@@ -121,7 +121,9 @@ test('event page shows event profit', async ({ page }) => {
 	await page.goto('/calendar?show=events');
 	await page.getByRole('link', { name: /Or Booth Fair/ }).click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
-	await expect(page.getByText('Event profit', { exact: true })).toBeVisible();
+	await expect(
+		page.getByRole('region', { name: /How it went/ }).getByText('Event profit', { exact: true })
+	).toBeVisible();
 });
 
 test('the calendar filter is kept in the view, month and day links', async ({ page }) => {

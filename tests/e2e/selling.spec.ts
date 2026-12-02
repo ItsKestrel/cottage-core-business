@@ -512,9 +512,8 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 			await expect(page.getByLabel('Date')).not.toHaveValue('');
 			await page.getByLabel('Name').fill(name);
 			await page.getByRole('button', { name: 'Save event' }).click();
-			await expect(page).toHaveURL(/\/calendar\?show=events$/);
-			const link = page.getByRole('link', { name: new RegExp(name) });
-			urls.push(new URL((await link.getAttribute('href'))!, page.url()).pathname);
+			await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+			urls.push(new URL(page.url()).pathname);
 		}
 		await page.goto('/sell');
 		await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
@@ -547,8 +546,9 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		for (const url of urls) {
 			try {
 				await page.goto(url);
+				await page.getByLabel('More actions').click();
 				await page.getByRole('button', { name: 'Archive event' }).click();
-				await expect(page).toHaveURL(/\/calendar\?show=events$/);
+				await expect(page).toHaveURL(/\/calendar$/);
 			} catch (e) {
 				console.error('cleanup: archiving an event failed', e);
 			}

@@ -1,0 +1,321 @@
+import { isRedirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { sales } from '../../src/lib/server/db/schema';
+import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct } from '../../src/lib/server/products/products';
+import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
+import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { archiveEvent, createEvent, getEvent } from '../../src/lib/server/events/events';
+import { setMenuQty } from '../../src/lib/server/events/menu';
+import { eventSaleCount } from '../../src/lib/server/reports/events';
+import { todayYmd } from '../../src/lib/dates';
+import { addDays } from '../../src/lib/month-grid';
+
+let db: AppDb;
+vi.mock('../../src/lib/server/db', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/server/db')>()),
+	getDb: () => db
+}));
+
+import { load, actions } from '../../src/routes/(app)/events/[id]/+page.server';
+import {
+	load as editLoad,
+	actions as editActions
+} from '../../src/routes/(app)/events/[id]/edit/+page.server';
+import {
+	load as newLoad,
+	actions as newActions
+} from '../../src/routes/(app)/events/new/+page.server';
+
+type Fn = (e: unknown) => any;
+const page = (id: string, query = '') =>
+	(load as unknown as Fn)({
+		params: { id },
+		url: new URL(`http://localhost/events/${id}${query}`)
+	});
+const post = (fn: unknown, values: Record<string, string>, id?: string) => {
+	const fd = new FormData();
+	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	return (fn as Fn)({
+		request: new Request('http://localhost/events', { method: 'POST', body: fd }),
+		params: { id },
+		url: new URL('http://localhost/events'),
+		locals: {}
+	});
+};
+const redirected = async (p: unknown) => {
+	try {
+		await p;
+	} catch (e) {
+		if (isRedirect(e)) return e.location;
+		throw e;
+	}
+	throw new Error('did not redirect');
+};
+/** "Nov 14". */
+const md = (ymd: string) =>
+	new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(
+		new Date(`${ymd}T12:00:00Z`)
+	);
+
+let today: string;
+let card: string;
+beforeEach(() => {
+	db = openDb(':memory:');
+	updateSettings(db, {
+		businessName: 'B',
+		currency: 'USD',
+		timezone: 'UTC',
+		taxMode: 'off',
+		taxRateBps: 0
+	});
+	today = todayYmd('UTC');
+	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+});
+
+const product = (name: string, priceCents: number) =>
+	createProduct(db, { name, priceCents, taxable: false, forSale: true });
+
+function sell(eventId: string, productId: string, qty = 1, costCents?: number) {
+	const s = recordSale(db, {
+		id: crypto.randomUUID(),
+		occurredAt: Date.now(),
+		eventId,
+		paymentTypeId: card,
+		saleDiscount: null,
+		lines: [{ kind: 'product', productId, qty, discount: null }],
+		userId: null
+	});
+	if (costCents !== undefined) db.update(sales).set({ costCents }).where(eq(sales.id, s.id)).run();
+	return s;
+}
+
+describe('event page', () => {
+	it('before: Plan card, booth fee Record, last time with best seller, no tiles', () => {
+		const cookie = product('Choc chip cookie', 200);
+		const loaf = product('Sourdough loaf', 800);
+		const last = createEvent(db, { name: ' saturday farmers market ', date: addDays(today, -7) });
+		sell(last.id, cookie.id, 5);
+		sell(last.id, loaf.id, 2);
+		const ev = createEvent(db, {
+			name: 'Saturday Farmers Market',
+			date: addDays(today, 4),
+			startTime: '08:00',
+			endTime: '13:00',
+			location: 'Main St lot',
+			boothFeeCents: 3500,
+			taxRateBps: 825,
+			notes: 'Bring the second table.'
+		});
+		setMenuQty(db, ev.id, cookie.id, 24);
+		const d = page(ev.id);
+		expect(d.tab).toBe('overview');
+		expect(d.phase).toBe('before');
+		expect(d.checkoutHref).toBeNull();
+		expect(d.header).toMatchObject({
+			name: 'Saturday Farmers Market',
+			editHref: `/events/${ev.id}/edit`,
+			backHref: '/calendar',
+			backLabel: 'Calendar'
+		});
+		expect(d.header.subText).toMatch(/^\w{3} \w{3} \d{1,2} · 8 AM–1 PM · Main St lot · in 4 days$/);
+		expect(d.planCard).toMatchObject({ productCount: 1, itemCount: 24 });
+		expect(d.boothFee).toEqual({ text: '$35.00', recorded: false, href: null });
+		expect(d.lastTime).toMatchObject({
+			date: last.date,
+			dateText: md(last.date),
+			href: `/events/${last.id}`,
+			salesText: '$26.00',
+			bestSeller: 'Choc chip cookie'
+		});
+		expect(d.tiles).toBeNull();
+		expect(d.details).toMatchObject({
+			taxText: '8.25% (this event)',
+			boothFeeText: '$35.00',
+			notes: 'Bring the second table.'
+		});
+	});
+
+	it('says Today and Tomorrow, and the back param comes back', () => {
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 1) });
+		expect(page(ev.id).header.subText).toMatch(/ · Tomorrow$/);
+		const t = createEvent(db, { name: 'Fair', date: today });
+		const d = page(t.id, `?back=${encodeURIComponent('/')}`);
+		expect(d.header.subText).toMatch(/^\w{3} \w{3} \d{1,2} · Today$/);
+		expect(d.header).toMatchObject({ backHref: '/', backLabel: 'Home' });
+		expect(page(t.id, '?back=https://evil.example').header.backHref).toBe('/calendar');
+	});
+
+	it('on the day: Open Checkout and tiles both show', () => {
+		const p = product('Cake', 1000);
+		const ev = createEvent(db, { name: 'Fair', date: today });
+		sell(ev.id, p.id);
+		const d = page(ev.id);
+		expect(d.phase).toBe('day');
+		expect(d.checkoutHref).toBe('/sell');
+		expect(d.planCard).toBeNull();
+		expect(d.tiles).toMatchObject({ salesText: '$10.00', changeText: null });
+		expect(d.howItWent.saleCountText).toBe('1 sale');
+		expect(d.details.taxText).toBe('Default rate');
+	});
+
+	it('after: tiles with change vs the last same-name event, and the sale count', () => {
+		const small = product('Bar', 1200);
+		const big = product('Platter', 5200);
+		const whole = product('Whole', 38000);
+		const last = createEvent(db, { name: 'Market', date: addDays(today, -10) });
+		sell(last.id, whole.id);
+		const ev = createEvent(db, { name: 'Market', date: addDays(today, -3), boothFeeCents: 3500 });
+		for (let i = 0; i < 30; i++) sell(ev.id, small.id);
+		sell(ev.id, big.id);
+		const voided = sell(ev.id, big.id);
+		voidSale(db, voided.id, 'twice', Date.now());
+		const d = page(ev.id);
+		expect(d.phase).toBe('after');
+		expect(d.checkoutHref).toBeNull();
+		expect(d.tiles).toMatchObject({
+			salesText: '$412.00',
+			changeText: `▲ 8% vs ${md(last.date)}`
+		});
+		expect(eventSaleCount(db, ev.id)).toBe(31);
+		expect(d.howItWent).toMatchObject({
+			salesText: '$412.00',
+			saleCountText: '31 sales',
+			salesHref: `/reports/sales/booth?p=day&d=${ev.date}&event=${ev.id}`,
+			// No costs were set on these sales.
+			costsMissing: true
+		});
+		expect(d.howItWent.boothFee).toMatchObject({ recorded: false, text: '$35.00' });
+	});
+
+	it('a drop reads ▼ and the same reads —', () => {
+		const p = product('Cake', 1000);
+		const last = createEvent(db, { name: 'Market', date: addDays(today, -10) });
+		sell(last.id, p.id, 4);
+		const ev = createEvent(db, { name: 'Market', date: addDays(today, -3) });
+		sell(ev.id, p.id, 3);
+		expect(page(ev.id).tiles.changeText).toBe(`▼ 25% vs ${md(last.date)}`);
+		sell(ev.id, p.id, 1);
+		expect(page(ev.id).tiles.changeText).toBe(`— vs ${md(last.date)}`);
+	});
+
+	it('no change line when there is no earlier event or either is 0', () => {
+		const p = product('Cake', 1000);
+		const first = createEvent(db, { name: 'Market', date: addDays(today, -10) });
+		sell(first.id, p.id);
+		expect(page(first.id).tiles.changeText).toBeNull();
+		const ev = createEvent(db, { name: 'Market', date: addDays(today, -3) });
+		expect(page(ev.id).tiles.changeText).toBeNull();
+		// An earlier same-name event with no sales.
+		const a = createEvent(db, { name: 'Fair', date: addDays(today, -9) });
+		const b = createEvent(db, { name: 'Fair', date: addDays(today, -2) });
+		sell(b.id, p.id);
+		expect(page(b.id).tiles.changeText).toBeNull();
+		expect(page(b.id).lastTime).toMatchObject({ date: a.date, bestSeller: null });
+	});
+
+	it('gross profit is salesCents − cogsCents and its share of sales', () => {
+		const p = product('Platter', 41200);
+		const ev = createEvent(db, { name: 'Market', date: addDays(today, -1) });
+		sell(ev.id, p.id, 1, 15200);
+		const d = page(ev.id);
+		expect(d.tiles).toMatchObject({
+			grossText: '$260.00',
+			grossPctText: '63% of sales',
+			profitText: '$260.00'
+		});
+	});
+
+	it('a recorded booth fee links to its expense', async () => {
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 2), boothFeeCents: 3500 });
+		const r = await post(actions.boothFee, {}, ev.id);
+		expect(r).toEqual({ boothFeeRecorded: true });
+		const d = page(ev.id);
+		expect(d.boothFee).toMatchObject({ text: '$35.00', recorded: true });
+		expect(d.boothFee.href).toMatch(/^\/expenses\/[0-9a-f-]{36}$/);
+		expect(page(createEvent(db, { name: 'X', date: today }).id).boothFee).toBeNull();
+	});
+
+	it('the Plan tab is chosen by ?tab=plan', () => {
+		const ev = createEvent(db, { name: 'Fair', date: today });
+		expect(page(ev.id, '?tab=plan').tab).toBe('plan');
+		expect(page(ev.id, '?tab=junk').tab).toBe('overview');
+	});
+
+	it('an archived event is not found', () => {
+		const ev = createEvent(db, { name: 'Fair', date: today });
+		archiveEvent(db, ev.id);
+		expect(() => page(ev.id)).toThrow();
+	});
+
+	it('archive redirects to /calendar', async () => {
+		const ev = createEvent(db, { name: 'Fair', date: today });
+		expect(await redirected(Promise.resolve().then(() => post(actions.archive, {}, ev.id)))).toBe(
+			'/calendar'
+		);
+		expect(getEvent(db, ev.id)!.archivedAt).not.toBeNull();
+	});
+});
+
+describe('edit and new event', () => {
+	it('edit route saves and redirects to the event; validation errors stay on the edit page', async () => {
+		const ev = createEvent(db, { name: 'Old', date: '2026-05-02', taxRateBps: 650 });
+		const d = (editLoad as unknown as Fn)({
+			params: { id: ev.id },
+			url: new URL(`http://localhost/events/${ev.id}/edit`)
+		});
+		expect(d.values).toMatchObject({ name: 'Old', taxRatePercent: '6.5' });
+		expect(d.cancelHref).toBe(`/events/${ev.id}`);
+		const loc = await redirected(
+			post(editActions.default, { name: 'New', date: '2026-05-03' }, ev.id)
+		);
+		expect(loc).toBe(`/events/${ev.id}`);
+		expect(getEvent(db, ev.id)).toMatchObject({ name: 'New', taxRateBps: null });
+		const r = await post(editActions.default, { name: 'New', date: '' }, ev.id);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.date).toBe('Enter a date');
+		expect(r.data.values.name).toBe('New');
+	});
+
+	it('new event redirects to ?tab=plan', async () => {
+		const loc = await redirected(post(newActions.default, { name: 'Fair', date: today }));
+		expect(loc).toMatch(/^\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	});
+
+	it('pastEvents lists one per name, newest first, with the date blank', () => {
+		createEvent(db, {
+			name: 'Saturday Farmers Market',
+			date: addDays(today, -14),
+			location: 'Old lot'
+		});
+		createEvent(db, {
+			name: ' saturday farmers market',
+			date: addDays(today, -7),
+			startTime: '08:00',
+			location: 'Main St lot',
+			boothFeeCents: 3500,
+			taxRateBps: 825
+		});
+		createEvent(db, { name: 'Holiday Fair', date: addDays(today, -3) });
+		createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
+		const gone = createEvent(db, { name: 'Gone', date: addDays(today, -1) });
+		archiveEvent(db, gone.id);
+		const d = (newLoad as unknown as Fn)({ url: new URL('http://localhost/events/new') });
+		expect(d.today).toBe(today);
+		expect(d.pastEvents.map((p: { label: string }) => p.label)).toEqual([
+			`Holiday Fair (${md(addDays(today, -3))})`,
+			`saturday farmers market (${md(addDays(today, -7))})`
+		]);
+		expect(d.pastEvents[1].values).toEqual({
+			name: 'saturday farmers market',
+			date: '',
+			startTime: '08:00',
+			endTime: '',
+			location: 'Main St lot',
+			boothFee: '35.00',
+			taxRatePercent: '8.25',
+			notes: ''
+		});
+	});
+});

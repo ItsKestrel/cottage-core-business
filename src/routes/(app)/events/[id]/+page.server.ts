@@ -1,70 +1,194 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { getDb } from '../../../../lib/server/db';
+import { inArray } from 'drizzle-orm';
+import { getDb, type AppDb } from '../../../../lib/server/db';
+import { products } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
-import {
-	archiveEvent,
-	getEvent,
-	recordBoothFee,
-	updateEvent
-} from '../../../../lib/server/events/events';
-import { eventInputFrom, formValues, rowValues } from '../../../../lib/server/events/form';
+import { archiveEvent, getEvent, recordBoothFee } from '../../../../lib/server/events/events';
+import { lastSameName, soldByProduct } from '../../../../lib/server/events/menu';
+import { eventPlan } from '../../../../lib/server/events/plan';
+import { eventSaleCount, eventSummary } from '../../../../lib/server/reports/events';
 import { getSettings } from '../../../../lib/server/settings';
+import { backLabel } from '../../../../lib/server/back-label';
+import { safeBack } from '../../../../lib/back-link';
+import { todayYmd } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
-import { eventSummary } from '../../../../lib/server/reports/events';
+import { bpsToPercent } from '../../../../lib/tax-rate';
+import { daysAway } from '../../../../lib/order-text';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params }) => {
+const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) =>
+	new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(
+		new Date(`${ymd}T12:00:00Z`)
+	);
+/** "Nov 14". */
+const shortDay = (ymd: string) => fmt(ymd, { month: 'short', day: 'numeric' });
+
+/** "08:00" as "8 AM", "13:30" as "1:30 PM". */
+function clock(hhmm: string): string {
+	const [h, m] = hhmm.split(':').map(Number);
+	return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+function hours(start: string | null, end: string | null): string | null {
+	if (start && end) return `${clock(start)}–${clock(end)}`;
+	if (start) return clock(start);
+	if (end) return `until ${clock(end)}`;
+	return null;
+}
+
+/** "Today", "Tomorrow" or "in 4 days"; null once the day has passed. */
+function soon(date: string, today: string): string | null {
+	if (date < today) return null;
+	const t = daysAway(date, today);
+	return t.startsWith('in ') ? t : t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** The product sold most at the event, by quantity; ties go to the name first in order. */
+function bestSeller(db: AppDb, eventId: string): string | null {
+	const sold = soldByProduct(db, eventId);
+	if (!sold.size) return null;
+	const names = new Map(
+		db
+			.select({ id: products.id, name: products.name })
+			.from(products)
+			.where(inArray(products.id, [...sold.keys()]))
+			.all()
+			.map((p) => [p.id, p.name])
+	);
+	let best: { name: string; n: number } | null = null;
+	for (const [id, n] of sold) {
+		const name = names.get(id);
+		if (!name) continue;
+		if (!best || n > best.n || (n === best.n && name.localeCompare(best.name) < 0))
+			best = { name, n };
+	}
+	return best?.name ?? null;
+}
+
+/** "▲ 8% vs Nov 14"; null with nothing to compare. */
+function changeText(now: number, before: number, vs: string): string | null {
+	if (now === 0 || before === 0) return null;
+	const pct = Math.round((100 * Math.abs(now - before)) / Math.abs(before));
+	if (pct === 0) return `— vs ${vs}`;
+	return `${now > before ? '▲' : '▼'} ${pct}% vs ${vs}`;
+}
+
+export const load: PageServerLoad = ({ params, url }) => {
 	const db = getDb();
 	const e = getEvent(db, params.id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
-	const currency = getSettings(db)?.currency ?? 'USD';
+	const s = getSettings(db);
+	const currency = s?.currency ?? 'USD';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
+	const today = todayYmd(s?.timezone ?? 'UTC');
 	const sum = eventSummary(db, e.id)!;
+
+	const tab = url.searchParams.get('tab') === 'plan' ? ('plan' as const) : ('overview' as const);
+	const phase = e.date > today ? 'before' : e.date === today ? 'day' : 'after';
+	const backHref = safeBack(url.searchParams.get('back')) ?? '/calendar';
+
+	const subText = [
+		fmt(e.date, { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', ''),
+		hours(e.startTime, e.endTime),
+		e.location,
+		soon(e.date, today)
+	]
+		.filter(Boolean)
+		.join(' · ');
+
+	const plan = eventPlan(db, e.id);
+	const planCard = plan.productCount
+		? {
+				productCount: plan.productCount,
+				itemCount: plan.itemCount,
+				readyCount: plan.readyCount,
+				toMakeCount: plan.toMake.length
+			}
+		: null;
+
+	const fee = sum.boothFee;
+	const boothFee = fee.recorded
+		? { text: money(fee.cents), recorded: true, href: `/expenses/${fee.expenseId}` }
+		: fee.cents !== null
+			? { text: money(fee.cents), recorded: false, href: null }
+			: null;
+
+	const last = lastSameName(db, e.id, { withSales: false });
+	const lastSum = last ? eventSummary(db, last.id)! : null;
+	const lastTime =
+		last && lastSum
+			? {
+					date: last.date,
+					dateText: shortDay(last.date),
+					href: `/events/${last.id}`,
+					salesText: money(lastSum.salesCents),
+					profitText: money(lastSum.profitCents),
+					bestSeller: bestSeller(db, last.id)
+				}
+			: null;
+
+	const grossCents = sum.salesCents - sum.cogsCents;
+	const tiles =
+		phase === 'before'
+			? null
+			: {
+					salesText: money(sum.salesCents),
+					changeText:
+						last && lastSum
+							? changeText(sum.salesCents, lastSum.salesCents, shortDay(last.date))
+							: null,
+					grossText: money(grossCents),
+					grossPctText:
+						sum.salesCents > 0
+							? `${Math.round((100 * grossCents) / sum.salesCents)}% of sales`
+							: 'No sales yet',
+					profitText: money(sum.profitCents)
+				};
+
+	const count = eventSaleCount(db, e.id);
+	const howItWent = {
+		salesText: money(sum.salesCents),
+		discountText: sum.discountCents > 0 ? money(sum.discountCents) : null,
+		cogsText: money(sum.cogsCents),
+		writeOffText: money(sum.giveawayCostCents + sum.tossedCostCents),
+		boothFee: fee.recorded
+			? { recorded: true, text: money(fee.cents), href: `/expenses/${fee.expenseId}` }
+			: { recorded: false, text: fee.cents === null ? null : money(fee.cents), href: null },
+		otherText: money(sum.otherExpensesCents),
+		profitText: money(sum.profitCents),
+		taxText: money(sum.taxCents),
+		saleCountText: `${count} ${count === 1 ? 'sale' : 'sales'}`,
+		salesHref: `/reports/sales/booth?p=day&d=${e.date}&event=${e.id}`,
+		costsMissing: sum.costsMissing
+	};
+
 	return {
 		id: e.id,
-		values: rowValues(e),
-		// The booth fee as an expense: a link once recorded, else a button when there is a fee.
-		boothFee: sum.boothFee.recorded
-			? { recorded: true as const, href: `/expenses/${sum.boothFee.expenseId}` }
-			: sum.boothFee.cents !== null
-				? { recorded: false as const, text: money(sum.boothFee.cents) }
-				: null,
-		summary: {
-			salesText: money(sum.salesCents),
-			discountText: sum.discountCents > 0 ? money(sum.discountCents) : null,
-			taxText: money(sum.taxCents),
-			cogsText: money(sum.cogsCents),
-			giveawayText: money(sum.giveawayCostCents),
-			tossedText: money(sum.tossedCostCents),
-			boothFee: sum.boothFee.recorded
-				? {
-						recorded: true as const,
-						text: money(sum.boothFee.cents),
-						href: `/expenses/${sum.boothFee.expenseId}`
-					}
-				: {
-						recorded: false as const,
-						text: sum.boothFee.cents === null ? null : money(sum.boothFee.cents)
-					},
-			otherText: money(sum.otherExpensesCents),
-			profitText: money(sum.profitCents),
-			costsMissing: sum.costsMissing
+		tab,
+		header: {
+			name: e.name,
+			subText,
+			editHref: `/events/${e.id}/edit`,
+			backHref,
+			backLabel: backLabel(db, backHref)
+		},
+		phase,
+		checkoutHref: phase === 'day' ? '/sell' : null,
+		planCard,
+		boothFee,
+		lastTime,
+		tiles,
+		howItWent,
+		details: {
+			taxText:
+				e.taxRateBps === null ? 'Default rate' : `${bpsToPercent(e.taxRateBps)}% (this event)`,
+			boothFeeText: e.boothFeeCents === null ? null : money(e.boothFeeCents),
+			notes: e.notes ?? null
 		}
 	};
 };
 
 export const actions: Actions = {
-	save: async ({ request, params }) => {
-		const data = await request.formData();
-		try {
-			updateEvent(getDb(), params.id, eventInputFrom(data));
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { fields: e.fields, values: formValues(data) });
-			throw e;
-		}
-		return { success: true };
-	},
 	boothFee: ({ params, locals }) => {
 		const db = getDb();
 		const e = getEvent(db, params.id);
@@ -79,6 +203,6 @@ export const actions: Actions = {
 	},
 	archive: ({ params }) => {
 		archiveEvent(getDb(), params.id);
-		redirect(303, '/events');
+		redirect(303, '/calendar');
 	}
 };

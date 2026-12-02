@@ -156,9 +156,12 @@ describe('event page load', () => {
 	it('returns the summary', async () => {
 		const ev = setup();
 		const { load } = await import('../../src/routes/(app)/events/[id]/+page.server');
-		const r = (await (load as any)({ params: { id: ev.id } })) as any;
-		expect(r.summary.profitText).toBe('$15.00');
-		expect(r.summary.boothFee).toMatchObject({ recorded: true });
+		const r = (await (load as any)({
+			params: { id: ev.id },
+			url: new URL(`http://localhost/events/${ev.id}`)
+		})) as any;
+		expect(r.howItWent.profitText).toBe('$15.00');
+		expect(r.howItWent.boothFee).toMatchObject({ recorded: true });
 	});
 });
 

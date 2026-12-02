@@ -7,7 +7,6 @@
 
 <svelte:head><title>New event</title></svelte:head>
 
-<p><a class="textlink" href="/events">Back to Events</a></p>
 <h1>New event</h1>
 <EventForm
 	action="?"
@@ -24,4 +23,6 @@
 	}}
 	fields={form?.fields}
 	submitLabel="Save event"
+	pastEvents={data.pastEvents}
+	cancelHref={data.cancelHref}
 />

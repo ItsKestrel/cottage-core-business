@@ -93,11 +93,12 @@ test("create today's Holiday Market with a 6.5% override", async ({ page }) => {
 	await page.getByLabel('Name').fill('Holiday Market');
 	await page.getByLabel('Tax rate for this event (%)').fill('6.5');
 	await page.getByRole('button', { name: 'Save event' }).click();
-	await expect(page).toHaveURL(/\/calendar\?show=events$/);
-	const link = page.getByRole('link', { name: /Holiday Market/ });
-	await expect(link).toBeVisible();
-	eventUrl = new URL((await link.getAttribute('href'))!, page.url()).pathname;
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	eventUrl = new URL(page.url()).pathname;
 	await page.goto(eventUrl);
+	await expect(page.getByRole('region', { name: 'Details' })).toContainText('6.5% (this event)');
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`${eventUrl}/edit$`));
 	await expect(page.getByLabel('Tax rate for this event (%)')).toHaveValue('6.5');
 });
 
@@ -303,8 +304,9 @@ test.afterAll(async ({ browser }) => {
 		if (eventUrl) {
 			try {
 				await page.goto(eventUrl);
+				await page.getByLabel('More actions').click();
 				await page.getByRole('button', { name: 'Archive event' }).click();
-				await expect(page).toHaveURL(/\/calendar\?show=events$/);
+				await expect(page).toHaveURL(/\/calendar$/);
 			} catch (e) {
 				console.error('cleanup: archiving Holiday Market failed', e);
 			}

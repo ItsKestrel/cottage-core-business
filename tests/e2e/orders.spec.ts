@@ -640,11 +640,17 @@ test('Record booth fee makes one expense, and Add expense can be for an order', 
 	await page.getByLabel('Date').fill(daysAgo(40));
 	await page.getByLabel('Booth fee').fill('40');
 	await page.getByRole('button', { name: 'Save event' }).click();
-	await expect(page).toHaveURL(/\/calendar\?show=events$/);
-	await page.getByRole('link', { name: /Or Booth Fair/ }).click();
+	// A new event opens on its Plan tab.
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	await page
+		.getByRole('navigation', { name: 'Event' })
+		.getByRole('link', { name: 'Overview' })
+		.click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
 
-	await page.getByRole('button', { name: 'Record booth fee ($40.00) as an expense' }).click();
+	const record = page.getByRole('button', { name: 'Record booth fee' });
+	await expect(record).toHaveText('Record');
+	await record.click();
 	const recorded = page.getByRole('link', { name: 'Booth fee recorded' });
 	await expect(recorded).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Record booth fee/ })).toHaveCount(0);

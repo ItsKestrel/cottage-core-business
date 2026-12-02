@@ -9,7 +9,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions as newActions } from '../../src/routes/(app)/events/new/+page.server';
-import { actions as editActions } from '../../src/routes/(app)/events/[id]/+page.server';
+import { actions as pageActions } from '../../src/routes/(app)/events/[id]/+page.server';
+import { actions as editActions } from '../../src/routes/(app)/events/[id]/edit/+page.server';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (fn: unknown, values: Record<string, string>, id?: string) => {
@@ -73,10 +74,11 @@ describe('event actions', () => {
 
 	it('edits and archives', async () => {
 		const e = createEvent(db, { name: 'Old', date: '2026-05-02', taxRateBps: 650 });
-		const r = await post(editActions.save, { name: 'New', date: '2026-05-03' }, e.id);
-		expect(r.success).toBe(true);
+		expect(
+			await redirected(post(editActions.default, { name: 'New', date: '2026-05-03' }, e.id))
+		).toBe(`/events/${e.id}`);
 		expect(getEvent(db, e.id)).toMatchObject({ name: 'New', taxRateBps: null });
-		await redirected(Promise.resolve().then(() => post(editActions.archive, {}, e.id)));
+		await redirected(Promise.resolve().then(() => post(pageActions.archive, {}, e.id)));
 		expect(getEvent(db, e.id)!.archivedAt).not.toBeNull();
 	});
 });
