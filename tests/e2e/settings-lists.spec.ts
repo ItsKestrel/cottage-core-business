@@ -234,3 +234,58 @@ test('users: add a helper, reset their password, disable them', async ({ page })
 	await expect(sheet.getByRole('button', { name: 'Disable' })).toHaveCount(0);
 	await expect(sheet.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
 });
+
+test('recipe categories: add, reorder, archive and restore', async ({ page, browser }) => {
+	// Names are suffixed because archived names can't be reused later in the run.
+	const [cookies, breads, pies] = ['Cookies T1', 'Breads T1', 'Pies T1'];
+	await signIn(page);
+	await page.goto('/settings');
+	await page.getByRole('link', { name: /Recipe categories/ }).click();
+	await expect(page).toHaveURL(/\/settings\/recipe-categories$/);
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByRole('heading', { name: 'Recipe categories' })).toBeVisible();
+
+	for (const name of [cookies, breads, pies]) {
+		await page.getByRole('link', { name: '+ add category' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a category' });
+		await add.getByLabel('Name', { exact: true }).fill(name);
+		await add.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(add).toHaveCount(0);
+		await expect(row(page, name)).toBeVisible();
+	}
+	await expect(row(page, pies)).toContainText('No recipes');
+
+	const sheet = await openSheet(page, pies);
+	await sheet.getByRole('button', { name: 'Move up' }).click();
+	await expect(page.locator('a.item .name').nth(1)).toHaveText(pies);
+	await expect(sheet).toBeVisible();
+	await sheet.getByRole('button', { name: 'Move up' }).click();
+	await expect(page.locator('a.item .name').nth(0)).toHaveText(pies);
+	await expect(sheet).toBeVisible();
+	await expect(sheet.getByRole('button', { name: 'Move up' })).toHaveCount(0);
+	expect(await names(page)).toEqual([pies, cookies, breads]);
+	await page.keyboard.press('Escape');
+
+	const breadsSheet = await openSheet(page, breads);
+	await breadsSheet.getByRole('button', { name: 'Archive' }).click();
+	await expect(page.getByText('Archived (1)')).toBeVisible();
+	await page.getByText('Archived (1)').click();
+	await page.getByRole('button', { name: 'Restore' }).click();
+	await expect(page.getByText('Archived (1)')).toHaveCount(0);
+	expect(await names(page)).toEqual([pies, cookies, breads]);
+
+	// Clean up so later specs start without active recipe categories.
+	for (const name of [pies, cookies, breads]) {
+		const s = await openSheet(page, name);
+		await s.getByRole('button', { name: 'Archive' }).click();
+		await expect(s).toHaveCount(0);
+	}
+
+	// Without JavaScript the add link opens the form.
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const plain = await context.newPage();
+	await signIn(plain);
+	await plain.goto('/settings/recipe-categories?add=1');
+	await expect(plain.getByRole('heading', { name: 'Add a category' })).toBeVisible();
+	await context.close();
+});

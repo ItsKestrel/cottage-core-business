@@ -4,6 +4,7 @@ import { listSessions } from '../../../lib/server/auth/session';
 import { getDb, type AppDb } from '../../../lib/server/db';
 import { listExpenseCategories } from '../../../lib/server/expenses/categories';
 import { listPaymentTypes, listSavedDiscounts } from '../../../lib/server/selling/setup';
+import { listRecipeCategories } from '../../../lib/server/recipes/categories';
 import { getSettings } from '../../../lib/server/settings';
 import { listUsers } from '../../../lib/server/users';
 import { bpsToPercent } from '../../../lib/tax-rate';
@@ -22,6 +23,10 @@ function paymentsText(labels: string[]): string {
 	if (labels.length === 0) return 'None';
 	const head = labels.slice(0, 3).join(', ');
 	return labels.length > 3 ? `${head} +${labels.length - 3}` : head;
+}
+
+function categoriesText(n: number): string {
+	return n === 0 ? 'None' : n === 1 ? '1 category' : `${n} categories`;
 }
 
 function usersText(users: { role: 'owner' | 'helper' }[]): string {
@@ -92,6 +97,16 @@ export const load: PageServerLoad = () => {
 					label: 'Cost and margin',
 					value: `Last ${s?.costWindow ?? 3} purchases · warn under ${s?.marginWarningPercent ?? 30}%`,
 					href: '/settings/money'
+				}
+			]
+		},
+		{
+			title: 'Kitchen',
+			rows: [
+				{
+					label: 'Recipe categories',
+					value: categoriesText(listRecipeCategories(db).length),
+					href: '/settings/recipe-categories'
 				}
 			]
 		},

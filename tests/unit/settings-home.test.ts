@@ -7,6 +7,7 @@ import { backupsDir, writeState } from '../../src/lib/server/backup/state';
 import { backupStatus } from '../../src/lib/server/backup/status';
 import { createOwner, createUser, disableUser } from '../../src/lib/server/users';
 import { saveSavedDiscount, savePaymentType } from '../../src/lib/server/selling/setup';
+import { addRecipeCategory } from '../../src/lib/server/recipes/categories';
 import { updateSettings } from '../../src/lib/server/settings';
 
 let db: AppDb;
@@ -117,6 +118,7 @@ describe('settings home', () => {
 			'Name, currency, time zone': '/settings/business',
 			'Sales tax': '/settings/money',
 			'Cost and margin': '/settings/money',
+			'Recipe categories': '/settings/recipe-categories',
 			'Payment types': '/settings/payment-types',
 			'Saved discounts': '/settings/discounts',
 			'Expense categories': '/settings/categories',
@@ -130,11 +132,20 @@ describe('settings home', () => {
 		expect(g.map((x) => x.title)).toEqual([
 			'Business',
 			'Money',
+			'Kitchen',
 			'Selling',
 			'Expenses',
 			'People and security',
 			'Backup'
 		]);
+	});
+
+	it('Kitchen row counts active recipe categories', async () => {
+		expect(row(await home(), 'Recipe categories').value).toBe('None');
+		addRecipeCategory(db, 'Cookies');
+		expect(row(await home(), 'Recipe categories').value).toBe('1 category');
+		addRecipeCategory(db, 'Breads');
+		expect(row(await home(), 'Recipe categories').value).toBe('2 categories');
 	});
 
 	it('backup row reads Never with no backups', async () => {

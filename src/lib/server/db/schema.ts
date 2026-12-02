@@ -256,6 +256,15 @@ export const products = sqliteTable('products', {
 	archivedAt: integer('archived_at')
 });
 
+export const recipeCategories = sqliteTable('recipe_categories', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	nameKey: text('name_key').notNull().unique(),
+	sortOrder: integer('sort_order').notNull(),
+	createdAt: integer('created_at').notNull(),
+	archivedAt: integer('archived_at')
+});
+
 export const recipes = sqliteTable('recipes', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull(),
@@ -263,6 +272,7 @@ export const recipes = sqliteTable('recipes', {
 	yieldCount: integer('yield_count').notNull(),
 	notes: text('notes').notNull().default(''),
 	photo: text('photo'),
+	categoryId: text('category_id').references(() => recipeCategories.id),
 	createdAt: integer('created_at').notNull(),
 	updatedAt: integer('updated_at').notNull(),
 	archivedAt: integer('archived_at')
