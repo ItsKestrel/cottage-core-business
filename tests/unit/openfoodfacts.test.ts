@@ -7,7 +7,9 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
-import { GET } from '../../src/routes/(app)/inventory/barcode-name/+server';
+import { GET } from '../../src/routes/(app)/inventory/barcode/+server';
+import { addPackage, createItem } from '../../src/lib/server/inventory/items';
+import { attachBarcode, barcodeAnswer } from '../../src/lib/server/inventory/barcodes';
 
 const URL_OK =
 	'https://world.openfoodfacts.org/api/v2/product/0036000291452.json?fields=product_name,brands';
@@ -63,14 +65,25 @@ describe('lookupBarcodeName', () => {
 	});
 });
 
-describe('GET /inventory/barcode-name', () => {
+describe('barcodeAnswer and GET /inventory/barcode', () => {
+	let flourId: string;
 	beforeEach(() => {
 		db = openDb(':memory:');
 		updateSettings(db, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			category: 'Dry',
+			dimension: 'mass',
+			displayUnit: 'lb',
+			minimum: 0
+		});
+		flourId = flour.id;
+		attachBarcode(db, addPackage(db, flour.id, { size: 5, unit: 'lb' }).id, '0036000291452');
 	});
 	const call = async (code: string, fake: ReturnType<typeof vi.fn>) => {
 		const res = await (GET as unknown as (e: unknown) => Promise<Response>)({
-			url: new URL(`http://localhost/inventory/barcode-name?code=${code}`),
+			url: new URL(`http://localhost/inventory/barcode?code=${code}`),
 			fetch: fake
 		});
 		return res.json();
@@ -78,21 +91,53 @@ describe('GET /inventory/barcode-name', () => {
 	const ok = () =>
 		vi.fn(() => reply({ status: 1, product: { product_name: 'Flour', brands: 'KA' } }));
 
-	it('does nothing when the setting is off', async () => {
-		const f = ok();
-		expect(await call('0036000291452', f)).toEqual({ name: null });
-		expect(f).not.toHaveBeenCalled();
-	});
-	it('returns the name when on', async () => {
+	it('answers nulls for a bad code, without a call', async () => {
 		updateSettings(db, { barcodeLookup: true });
 		const f = ok();
-		expect(await call('0036000291452', f)).toEqual({ name: 'KA Flour' });
+		expect(await call('%20', f)).toEqual({ code: null, known: null, name: null });
+		expect(f).not.toHaveBeenCalled();
+	});
+	it('knows a code given as UPC-A with spaces, without a call', async () => {
+		updateSettings(db, { barcodeLookup: true });
+		const f = ok();
+		expect(await call('0%2036000-29145%202', f)).toEqual({
+			code: '0036000291452',
+			known: { itemId: flourId, itemName: 'Flour', packageLabel: '5 lb' },
+			name: null
+		});
+		expect(f).not.toHaveBeenCalled();
+	});
+	it('looks up the name of an unknown code when on', async () => {
+		updateSettings(db, { barcodeLookup: true });
+		const f = ok();
+		expect(await call('4006381333931', f)).toEqual({
+			code: '4006381333931',
+			known: null,
+			name: 'KA Flour'
+		});
 		expect(f).toHaveBeenCalledOnce();
 	});
-	it('returns null without a call for a bad code', async () => {
+	it('gives no name and makes no call when lookup is off', async () => {
+		const f = ok();
+		expect(await call('4006381333931', f)).toEqual({
+			code: '4006381333931',
+			known: null,
+			name: null
+		});
+		expect(f).not.toHaveBeenCalled();
+	});
+	it('barcodeAnswer works directly', async () => {
 		updateSettings(db, { barcodeLookup: true });
 		const f = ok();
-		expect(await call('%20', f)).toEqual({ name: null });
-		expect(f).not.toHaveBeenCalled();
+		expect(await barcodeAnswer(db, '036000291452', f as unknown as typeof fetch)).toMatchObject({
+			code: '0036000291452',
+			known: { itemName: 'Flour' },
+			name: null
+		});
+		expect(await barcodeAnswer(db, '036000291453', f as unknown as typeof fetch)).toEqual({
+			code: null,
+			known: null,
+			name: null
+		});
 	});
 });

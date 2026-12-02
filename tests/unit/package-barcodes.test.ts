@@ -12,7 +12,8 @@ import {
 	barcodeOwnerMessage,
 	barcodesFor,
 	detachBarcode,
-	findByBarcode
+	findByBarcode,
+	knownBarcode
 } from '../../src/lib/server/inventory/barcodes';
 
 let db: ReturnType<typeof openDb>;
@@ -103,4 +104,26 @@ it('refuses a barcode on a made item', () => {
 		.values({ id: 'stray', itemId: m.id, label: 'x', sizeBase: 1, createdAt: 1 })
 		.run();
 	expect(() => attachBarcode(db, 'stray', '036000291452')).toThrow('Made items have no packages');
+});
+
+describe('knownBarcode', () => {
+	it('finds an active item package by code', () => {
+		attachBarcode(db, pkg.id, '4006381333931');
+		expect(knownBarcode(db, '4006381333931')).toEqual({
+			itemId: flour.id,
+			itemName: 'Flour',
+			packageLabel: '5 lb'
+		});
+		expect(knownBarcode(db, '96385074')).toBeNull();
+	});
+	it('returns null once the package is archived', () => {
+		attachBarcode(db, pkg.id, '4006381333931');
+		archivePackage(db, pkg.id);
+		expect(knownBarcode(db, '4006381333931')).toBeNull();
+	});
+	it('returns null once the item is archived', () => {
+		attachBarcode(db, pkg.id, '4006381333931');
+		archiveItem(db, flour.id);
+		expect(knownBarcode(db, '4006381333931')).toBeNull();
+	});
 });

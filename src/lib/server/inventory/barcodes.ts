@@ -3,6 +3,8 @@ import { BAD_BARCODE, normalizeBarcode } from '../../barcodes';
 import type { AppDb } from '../db';
 import { items, packageBarcodes, packages } from '../db/schema';
 import { ValidationError } from '../errors';
+import { getSettings } from '../settings';
+import { lookupBarcodeName } from './openfoodfacts';
 
 export type BarcodeHit = { code: string; packageId: string; itemId: string };
 
@@ -92,4 +94,34 @@ export function barcodesFor(db: AppDb, packageIds: string[]): Map<string, string
 		else out.set(r.packageId, [r.code]);
 	}
 	return out;
+}
+
+export type KnownBarcode = { itemId: string; itemName: string; packageLabel: string };
+
+/** The active item and package that own a normalised code, or null. */
+export function knownBarcode(db: AppDb, code: string): KnownBarcode | null {
+	const row = db
+		.select({ itemId: items.id, itemName: items.name, packageLabel: packages.label })
+		.from(packageBarcodes)
+		.innerJoin(packages, eq(packages.id, packageBarcodes.packageId))
+		.innerJoin(items, eq(items.id, packages.itemId))
+		.where(
+			and(eq(packageBarcodes.code, code), isNull(packages.archivedAt), isNull(items.archivedAt))
+		)
+		.get();
+	return row ?? null;
+}
+
+/** Everything a scan needs: the normalised code, the stock item it belongs to, or a looked-up name. */
+export async function barcodeAnswer(
+	db: AppDb,
+	raw: string,
+	fetch: typeof globalThis.fetch
+): Promise<{ code: string | null; known: KnownBarcode | null; name: string | null }> {
+	const code = normalizeBarcode(raw);
+	if (!code) return { code: null, known: null, name: null };
+	const known = knownBarcode(db, code);
+	const name =
+		!known && getSettings(db)?.barcodeLookup ? await lookupBarcodeName(code, { fetch }) : null;
+	return { code, known, name };
 }

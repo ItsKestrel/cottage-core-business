@@ -412,7 +412,7 @@
 
 	async function suggest(key: number, code: string) {
 		try {
-			const res = await fetch(`/inventory/barcode-name?code=${encodeURIComponent(code)}`);
+			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(code)}`);
 			if (!res.ok) return;
 			const { name } = (await res.json()) as { name: string | null };
 			if (name) suggestions[key] = { code, name };
