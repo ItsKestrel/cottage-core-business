@@ -3,7 +3,7 @@ import {
 	addExpenseCategory,
 	listExpenseCategories
 } from '../../src/lib/server/expenses/categories';
-import { createUser, disableUser, listUsers } from '../../src/lib/server/users';
+import { createUser, disableUser, listUsers, setPin } from '../../src/lib/server/users';
 import {
 	archivePaymentType,
 	archiveSavedDiscount,
@@ -132,9 +132,16 @@ describe('settings list pages', () => {
 		})) as ListData & { items: (Item & { canDisable: boolean })[] };
 		expect(d.items.find((i) => i.id === me.id)).toMatchObject({
 			name: 'Me',
-			detail: 'Owner',
+			detail: 'Owner · No PIN yet',
+			role: 'Owner',
 			canDisable: false
 		});
+		await setPin(db, me.id, '1234');
+		const after = (await (usersLoad as unknown as (e: unknown) => unknown)({
+			url: new URL('http://localhost/settings/users'),
+			locals: { user: listUsers(db).find((u) => u.id === me.id) }
+		})) as ListData;
+		expect(after.items.find((i) => i.id === me.id)!.detail).toBe('Owner');
 		expect(d.items.some((i) => i.id === gone.id)).toBe(false);
 		expect(d.archived.map((i) => i.name)).toEqual(['Gone']);
 	});

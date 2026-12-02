@@ -1,6 +1,7 @@
+import { BackupStateError } from '../../../lib/server/backup/state';
 import { backupStatus } from '../../../lib/server/backup/status';
 import { listSessions } from '../../../lib/server/auth/session';
-import { getDb } from '../../../lib/server/db';
+import { getDb, type AppDb } from '../../../lib/server/db';
 import { listExpenseCategories } from '../../../lib/server/expenses/categories';
 import { listPaymentTypes, listSavedDiscounts } from '../../../lib/server/selling/setup';
 import { getSettings } from '../../../lib/server/settings';
@@ -33,6 +34,16 @@ function usersText(users: { role: 'owner' | 'helper' }[]): string {
 	return parts.join(' · ');
 }
 
+/** The backup status, or null when the state file can't be read (the Backup page shows why). */
+function readableBackupStatus(db: AppDb, tz: string) {
+	try {
+		return backupStatus(db, tz);
+	} catch (e) {
+		if (e instanceof BackupStateError) return null;
+		throw e;
+	}
+}
+
 export const load: PageServerLoad = () => {
 	const db = getDb();
 	const s = getSettings(db);
@@ -43,18 +54,25 @@ export const load: PageServerLoad = () => {
 			: 'Off';
 	const discounts = listSavedDiscounts(db).length;
 	const users = listUsers(db).filter((u) => !u.disabled);
-	const backup = backupStatus(db, tz);
+	const backup = readableBackupStatus(db, tz);
 	const backupRow: HomeRow =
-		backup.state === 'ok'
-			? { label: 'Last backup', value: `✓ ${backup.text}`, href: '/settings/backup', state: 'ok' }
-			: backup.state === 'failed'
-				? {
-						label: 'Last backup',
-						value: `✕ Failed ${backup.text}`,
-						href: '/settings/backup',
-						state: 'failed'
-					}
-				: { label: 'Last backup', value: 'Never', href: '/settings/backup' };
+		backup === null
+			? {
+					label: 'Last backup',
+					value: "Can't read backup status",
+					href: '/settings/backup',
+					state: 'failed'
+				}
+			: backup.state === 'ok'
+				? { label: 'Last backup', value: `✓ ${backup.text}`, href: '/settings/backup', state: 'ok' }
+				: backup.state === 'failed'
+					? {
+							label: 'Last backup',
+							value: `✕ Failed ${backup.text}`,
+							href: '/settings/backup',
+							state: 'failed'
+						}
+					: { label: 'Last backup', value: 'Never', href: '/settings/backup' };
 	const groups: { title: string; rows: HomeRow[] }[] = [
 		{
 			title: 'Business',

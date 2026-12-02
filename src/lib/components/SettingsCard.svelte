@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import type { CardId } from '../server/settings-form';
 
 	type Props = {
@@ -27,25 +28,22 @@
 		note,
 		saved = false
 	}: Props = $props();
+
+	/** A plain click acts in place; modified clicks (new tab etc.) follow the link. */
+	const inPlace = (act: () => void) => (e: MouseEvent) => {
+		if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		act();
+	};
 </script>
 
 <section class="card" aria-labelledby="{id}-h">
-	<h2 id="{id}-h">
-		{title}
+	<div class="head">
+		<h2 id="{id}-h">{title}</h2>
 		{#if !editing}
-			<a
-				class="link"
-				href="?edit={id}"
-				onclick={(e) => {
-					if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-					e.preventDefault();
-					onedit();
-				}}
-			>
-				Edit
-			</a>
+			<a class="link" href="?edit={id}" onclick={inPlace(onedit)}>Edit</a>
 		{/if}
-	</h2>
+	</div>
 	{#if editing}
 		<!-- An edit form: keep the typed values on a failed save instead of resetting them. -->
 		<form
@@ -60,7 +58,7 @@
 			{@render form()}
 			<div class="actions">
 				<button type="submit">Save</button>
-				<button type="button" class="secondary" onclick={oncancel}>Cancel</button>
+				<a class="secondary" href={page.url.pathname} onclick={inPlace(oncancel)}>Cancel</a>
 			</div>
 		</form>
 	{:else}
@@ -79,25 +77,25 @@
 		margin: 0 0 1rem;
 		background: var(--bg);
 	}
-	h2 {
+	.head {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
 		margin: 0 0 0.25rem;
+	}
+	h2 {
+		margin: 0;
 		font-size: 0.8rem;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-dim, var(--text));
 	}
-	h2 .link {
+	.head .link {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
 		margin-left: auto;
-		font-weight: 400;
 		font-size: 0.9rem;
-		text-transform: none;
-		letter-spacing: 0;
 	}
 	.note {
 		margin: 0.4rem 0 0;
@@ -110,11 +108,19 @@
 		margin-top: 0.5rem;
 	}
 	.secondary {
+		display: inline-flex;
+		align-items: center;
+		box-sizing: border-box;
+		padding: 0.4rem 1rem;
+		border-radius: 6px;
 		background: transparent;
 		color: var(--text);
 		border: 1px solid var(--border);
+		font-weight: 600;
+		text-decoration: none;
 	}
-	.actions button {
+	.actions button,
+	.secondary {
 		min-height: 44px;
 	}
 </style>

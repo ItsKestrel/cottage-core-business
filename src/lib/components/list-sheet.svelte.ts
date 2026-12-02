@@ -77,13 +77,20 @@ class ListSheetState<T extends ListItem> {
 		this.adding = id === null;
 	};
 
-	/** Success closes the sheet and reloads; a failure keeps it open with the message. */
-	submit: SubmitFunction = () => {
+	/**
+	 * Success closes the sheet and reloads; a failure keeps it open with the message. A move
+	 * (Move up / Move down) keeps the sheet open so the item's new place shows.
+	 */
+	submit: SubmitFunction = ({ action }) => {
 		this.posting = true;
+		const move = action.search.startsWith('?/move');
 		return async ({ result }) => {
 			try {
 				if (result.type === 'failure') this.err = result.data as Failure;
-				else if (result.type === 'success') {
+				else if (result.type === 'success' && move) {
+					this.err = null;
+					await invalidateAll();
+				} else if (result.type === 'success') {
 					this.openId = null;
 					this.adding = false;
 					this.err = null;

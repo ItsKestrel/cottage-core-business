@@ -179,7 +179,12 @@ describe('users', () => {
 			locals: { user: null }
 		})) as any;
 		const sam = data.items.find((u: any) => u.username === 'sam');
-		expect(sam).toMatchObject({ detail: 'Helper', canDisable: true, disabled: false });
+		expect(sam).toMatchObject({
+			role: 'Helper',
+			detail: 'Helper · No PIN yet',
+			canDisable: true,
+			disabled: false
+		});
 	});
 	it('defaults an unknown role to helper', async () => {
 		await create({ role: 'bogus' });

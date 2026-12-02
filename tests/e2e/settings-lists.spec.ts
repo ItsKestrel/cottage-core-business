@@ -45,12 +45,19 @@ test('payment types: add, rename, move, archive, restore, and keep at least one'
 	sheet = await openSheet(page, 'Zelle Pay');
 	await expect(sheet.getByRole('button', { name: 'Move down' })).toHaveCount(0);
 	const before = await names(page);
+	// A move keeps the sheet open on the item's new place.
 	await sheet.getByRole('button', { name: 'Move up' }).click();
-	await expect(sheet).toHaveCount(0);
 	const at = before.indexOf('Zelle Pay');
 	await expect(page.locator('a.item .name').nth(at - 1)).toHaveText('Zelle Pay');
+	await expect(sheet).toBeVisible();
+	await expect(sheet.getByRole('button', { name: 'Move down' })).toBeVisible();
+	await sheet.getByRole('button', { name: 'Move down' }).click();
+	await expect(page.locator('a.item .name').nth(at)).toHaveText('Zelle Pay');
+	await expect(sheet.getByRole('button', { name: 'Move down' })).toHaveCount(0);
+	await sheet.getByRole('button', { name: 'Move up' }).click();
+	await expect(page.locator('a.item .name').nth(at - 1)).toHaveText('Zelle Pay');
+	await expect(sheet).toBeVisible();
 
-	sheet = await openSheet(page, 'Zelle Pay');
 	await sheet.getByRole('button', { name: 'Archive' }).click();
 	await expect(sheet).toHaveCount(0);
 	await expect(row(page, 'Zelle Pay')).toHaveCount(0);
@@ -206,6 +213,7 @@ test('users: add a helper, reset their password, disable them', async ({ page })
 	await add.getByLabel('Password', { exact: true }).fill('helper pass');
 	await add.getByRole('button', { name: 'Add user' }).click();
 	await expect(add).toHaveCount(0);
+	await expect(row(page, 'Helper Two')).toContainText('Helper · No PIN yet');
 
 	let sheet = await openSheet(page, 'Helper Two');
 	await sheet.getByLabel('New password').fill('x');

@@ -1,9 +1,9 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession } from '../../src/lib/server/auth/session';
-import { writeState } from '../../src/lib/server/backup/state';
+import { backupsDir, writeState } from '../../src/lib/server/backup/state';
 import { backupStatus } from '../../src/lib/server/backup/status';
 import { createOwner, createUser, disableUser } from '../../src/lib/server/users';
 import { saveSavedDiscount, savePaymentType } from '../../src/lib/server/selling/setup';
@@ -159,6 +159,13 @@ describe('settings home', () => {
 		const r = row(await home(), 'Last backup');
 		expect(r.value.startsWith('✓')).toBe(true);
 		expect(r.state).toBe('ok');
+	});
+
+	it('backup row reads failed when the state file is unreadable', async () => {
+		writeFileSync(join(backupsDir(), 'state.json'), '{not json');
+		const r = row(await home(), 'Last backup');
+		expect(r.value).toBe("Can't read backup status");
+		expect(r.state).toBe('failed');
 	});
 
 	it('the old /settings default action is gone', () => {

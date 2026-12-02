@@ -14,7 +14,7 @@ import { closeDb, getDb } from '../../src/lib/server/db';
 import { createBackup } from '../../src/lib/server/backup/create';
 import { listBackups } from '../../src/lib/server/backup/list';
 import { isRestoring } from '../../src/lib/server/backup/restore';
-import { backupsDir, readState } from '../../src/lib/server/backup/state';
+import { backupsDir, readState, writeState } from '../../src/lib/server/backup/state';
 import { appendChunk, cleanStaleUploads } from '../../src/lib/server/backup/upload';
 import { createOwner } from '../../src/lib/server/users';
 import { actions, load } from '../../src/routes/(app)/settings/backup/+page.server';
@@ -126,6 +126,27 @@ describe('Settings → Backup page', () => {
 		expect(data.copyConfigured).toBe(true);
 		expect(data.running).toBe(false);
 		expect(data.last.ok).toBe(true);
+	});
+
+	it('the Last backup tile reads tick first, or failed with the reason and no NAS line', async () => {
+		process.env.BACKUP_COPY_DIR = nas;
+		writeState({ lastSuccessAt: Date.now(), copyOk: true });
+		let data = (await (load as unknown as Fn)({})) as any;
+		expect(data.last.text).toMatch(/^✓ Today \d{1,2}:\d{2} [AP]M$/);
+		expect(data.last).toMatchObject({ ok: true, copy: 'Copied to NAS', failure: null });
+
+		writeState({ lastSuccessAt: T2, lastFailureAt: T3, lastFailure: 'disk full', copyOk: true });
+		data = (await (load as unknown as Fn)({})) as any;
+		expect(data.last).toMatchObject({
+			text: '✕ Failed Nov 28, 3:00 AM',
+			ok: false,
+			copy: null,
+			failure: 'The backup at Nov 28, 3:00 AM failed: disk full'
+		});
+
+		writeState({ lastSuccessAt: null, lastFailureAt: null });
+		data = (await (load as unknown as Fn)({})) as any;
+		expect(data.last).toMatchObject({ text: 'Never', ok: true });
 	});
 
 	it('load gives savedCount and the newest backup size text', async () => {

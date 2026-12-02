@@ -86,10 +86,7 @@
 	<div class="tiles">
 		<div class="tile" class:failed={!data.last.ok} data-testid="last-backup">
 			<span class="label">Last backup</span>
-			<strong>
-				{data.last.text}{#if data.last.when && data.last.ok}
-					✓{/if}
-			</strong>
+			<strong>{data.last.text}</strong>
 			{#if data.last.copy}
 				<span class="sub">{data.last.copy}{data.last.copy === 'Copied to NAS' ? ' ✓' : ''}</span>
 			{/if}

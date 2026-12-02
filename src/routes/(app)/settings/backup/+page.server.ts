@@ -11,8 +11,8 @@ import {
 	nameDateText,
 	restoreAction
 } from '../../../../lib/server/backup/restore-form';
-import { backupsDir, copyDir, readState } from '../../../../lib/server/backup/state';
-import { backupStatus, whenText } from '../../../../lib/server/backup/status';
+import { backupsDir, copyDir } from '../../../../lib/server/backup/state';
+import { backupStatus } from '../../../../lib/server/backup/status';
 import { getDb } from '../../../../lib/server/db';
 import { getSettings } from '../../../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
@@ -31,7 +31,6 @@ function sizeText(bytes: number): string {
 
 export const load: PageServerLoad = () => {
 	const tz = timeZone();
-	const state = readState();
 	const status = backupStatus(getDb(), tz);
 	const copyConfigured = copyDir() !== null;
 	const rows = listBackups({ allInstalls: false }).map((b) => ({
@@ -43,10 +42,15 @@ export const load: PageServerLoad = () => {
 	}));
 	return {
 		last: {
-			text: status.text,
-			when: state.lastSuccessAt === null ? null : whenText(state.lastSuccessAt, tz),
+			text:
+				status.state === 'ok'
+					? `✓ ${status.text}`
+					: status.state === 'failed'
+						? `✕ Failed ${status.text}`
+						: status.text,
 			ok: status.state !== 'failed',
-			copy: status.copy,
+			// A failed tile doesn't show the older success's NAS line.
+			copy: status.state === 'failed' ? null : status.copy,
 			failure: status.failure
 		},
 		rows,

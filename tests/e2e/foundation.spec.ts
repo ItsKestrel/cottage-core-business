@@ -193,7 +193,7 @@ test('idle lock fires after the configured minutes', async ({ page, browser }) =
 		await expect(page).toHaveURL(/\/$/);
 		// The Open Food Facts box keeps its state, then goes back off for later specs.
 		await page.goto('/settings/expenses?edit=barcodes');
-		const barcodes = page.getByRole('region', { name: 'Barcodes' });
+		const barcodes = page.getByRole('region', { name: 'Barcode lookup' });
 		const lookup = barcodes.getByLabel('Suggest names for unknown barcodes (Open Food Facts)');
 		await expect(lookup).not.toBeChecked();
 		await lookup.check();
@@ -217,7 +217,7 @@ test('idle lock fires after the configured minutes', async ({ page, browser }) =
 		try {
 			await signIn(fresh, 'Owner', 'correct horse');
 			await fresh.goto('/settings/expenses?edit=barcodes');
-			const fb = fresh.getByRole('region', { name: 'Barcodes' });
+			const fb = fresh.getByRole('region', { name: 'Barcode lookup' });
 			await fb.getByLabel('Suggest names for unknown barcodes (Open Food Facts)').uncheck();
 			await fb.getByRole('button', { name: 'Save' }).click();
 			await expect(fb.getByText('Saved.')).toBeVisible();

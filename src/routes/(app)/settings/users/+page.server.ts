@@ -10,14 +10,18 @@ const str = (data: FormData, key: string) => {
 };
 
 export const load: PageServerLoad = ({ url, locals }) => {
-	const all = listUsers(getDb()).map((u) => ({
-		id: u.id,
-		name: u.displayName,
-		detail: u.role === 'owner' ? 'Owner' : 'Helper',
-		username: u.username,
-		canDisable: u.id !== locals.user?.id,
-		disabled: u.disabled
-	}));
+	const all = listUsers(getDb()).map((u) => {
+		const role = u.role === 'owner' ? 'Owner' : 'Helper';
+		return {
+			id: u.id,
+			name: u.displayName,
+			role,
+			detail: u.hasPin ? role : `${role} · No PIN yet`,
+			username: u.username,
+			canDisable: u.id !== locals.user?.id,
+			disabled: u.disabled
+		};
+	});
 	const items = all.filter((u) => !u.disabled);
 	const want = url.searchParams.get('item');
 	return {

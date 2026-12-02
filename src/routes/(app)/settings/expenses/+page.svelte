@@ -25,7 +25,7 @@
 
 <SettingsCard
 	id="barcodes"
-	title="Barcodes"
+	title="Barcode lookup"
 	note="Only the barcode is sent."
 	editing={editing === 'barcodes'}
 	onedit={() => {

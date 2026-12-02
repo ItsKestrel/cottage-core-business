@@ -72,7 +72,7 @@
 			<dt>Username</dt>
 			<dd>{sheet.current.username}</dd>
 			<dt>Role</dt>
-			<dd>{sheet.current.detail}</dd>
+			<dd>{sheet.current.role}</dd>
 		</dl>
 		{#if sheet.current.canDisable}
 			<form method="post" action="?/resetPassword" use:enhance={sheet.submit}>
