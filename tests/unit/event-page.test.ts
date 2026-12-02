@@ -7,7 +7,7 @@ import { createProduct } from '../../src/lib/server/products/products';
 import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
 import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { archiveEvent, createEvent, getEvent } from '../../src/lib/server/events/events';
-import { setMenuQty } from '../../src/lib/server/events/menu';
+import { menuLines, setMenuQty } from '../../src/lib/server/events/menu';
 import { eventSaleCount } from '../../src/lib/server/reports/events';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
@@ -255,6 +255,66 @@ describe('event page', () => {
 			'/calendar'
 		);
 		expect(getEvent(db, ev.id)!.archivedAt).not.toBeNull();
+	});
+});
+
+describe('the Plan tab', () => {
+	it('setQty saves, and 0 removes', async () => {
+		const p = product('Cookie', 300);
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 7) });
+		expect(await post(actions.setQty, { product: p.id, qty: '36' }, ev.id)).toEqual({
+			planSaved: true
+		});
+		expect(menuLines(db, ev.id).map((l) => [l.productId, l.qty])).toEqual([[p.id, 36]]);
+		const d = page(ev.id, '?tab=plan');
+		expect(d.plan.rows).toMatchObject([{ productId: p.id, bring: 36, short: 36 }]);
+		await post(actions.setQty, { product: p.id, qty: '0' }, ev.id);
+		expect(menuLines(db, ev.id)).toEqual([]);
+	});
+
+	it('setQty with a bad amount fails 400 with "Enter 0 to 9999"', async () => {
+		const p = product('Cookie', 300);
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 7) });
+		for (const qty of ['', '-1', '1.5', '10000', 'abc']) {
+			const r = await post(actions.setQty, { product: p.id, qty }, ev.id);
+			expect(r.status).toBe(400);
+			expect(r.data).toMatchObject({ planError: 'Enter 0 to 9999', product: p.id });
+		}
+		const r = await post(actions.setQty, { product: 'nope', qty: '3' }, ev.id);
+		expect(r.status).toBe(400);
+		expect(r.data.planError).toBe('Product not found');
+		expect(menuLines(db, ev.id)).toEqual([]);
+	});
+
+	it("copyLast copies last time's amounts", async () => {
+		const cookie = product('Cookie', 300);
+		const loaf = product('Loaf', 800);
+		const last = createEvent(db, { name: 'Market', date: addDays(today, -7) });
+		sell(last.id, cookie.id, 31);
+		sell(last.id, loaf.id, 10);
+		const ev = createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		setMenuQty(db, ev.id, cookie.id, 5);
+		expect(page(ev.id, '?tab=plan').plan.canCopy).toBe(true);
+		expect(await post(actions.copyLast, {}, ev.id)).toEqual({ copied: { added: 1, updated: 1 } });
+		expect(menuLines(db, ev.id).map((l) => [l.name, l.qty])).toEqual([
+			['Cookie', 31],
+			['Loaf', 10]
+		]);
+	});
+
+	it('addable leaves out products already on the menu', () => {
+		const cookie = product('Cookie', 300);
+		const loaf = product('Loaf', 800);
+		const bar = product('Bar', 500);
+		createProduct(db, { name: 'Hidden', priceCents: 100, taxable: false, forSale: false });
+		const last = createEvent(db, { name: 'Market', date: addDays(today, -7) });
+		sell(last.id, loaf.id, 10);
+		const ev = createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		setMenuQty(db, ev.id, cookie.id, 12);
+		expect(page(ev.id, '?tab=plan').addable).toEqual([
+			{ id: bar.id, name: 'Bar', soldLast: null },
+			{ id: loaf.id, name: 'Loaf', soldLast: 10 }
+		]);
 	});
 });
 

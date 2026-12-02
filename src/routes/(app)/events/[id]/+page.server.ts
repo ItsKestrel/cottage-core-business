@@ -1,10 +1,16 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
 import { products } from '../../../../lib/server/db/schema';
 import { ValidationError } from '../../../../lib/server/errors';
 import { archiveEvent, getEvent, recordBoothFee } from '../../../../lib/server/events/events';
-import { lastSameName, soldByProduct } from '../../../../lib/server/events/menu';
+import {
+	copyLastTime,
+	lastSameName,
+	menuLines,
+	setMenuQty,
+	soldByProduct
+} from '../../../../lib/server/events/menu';
 import { eventPlan } from '../../../../lib/server/events/plan';
 import { eventSaleCount, eventSummary } from '../../../../lib/server/reports/events';
 import { getSettings } from '../../../../lib/server/settings';
@@ -71,6 +77,27 @@ function changeText(now: number, before: number, vs: string): string | null {
 	const pct = Math.round((100 * Math.abs(now - before)) / Math.abs(before));
 	if (pct === 0) return `— vs ${vs}`;
 	return `${now > before ? '▲' : '▼'} ${pct}% vs ${vs}`;
+}
+
+/** For-sale, non-archived products not on the menu, with what each sold last time. */
+function addableProducts(db: AppDb, eventId: string) {
+	const on = new Set(menuLines(db, eventId).map((l) => l.productId));
+	const last = lastSameName(db, eventId, { withSales: true });
+	const sold = last ? soldByProduct(db, last.id) : new Map<string, number>();
+	return db
+		.select({ id: products.id, name: products.name })
+		.from(products)
+		.where(and(eq(products.forSale, true), isNull(products.archivedAt)))
+		.orderBy(asc(products.name))
+		.all()
+		.filter((p) => !on.has(p.id))
+		.map((p) => ({ ...p, soldLast: sold.get(p.id) ?? null }));
+}
+
+/** A whole number from a form field; NaN for blanks and anything else. */
+function wholeNumber(raw: FormDataEntryValue | null): number {
+	const t = String(raw ?? '').trim();
+	return /^-?\d+$/.test(t) ? Number(t) : NaN;
 }
 
 export const load: PageServerLoad = ({ params, url }) => {
@@ -173,6 +200,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 			backLabel: backLabel(db, backHref)
 		},
 		phase,
+		plan,
+		addable: addableProducts(db, e.id),
 		checkoutHref: phase === 'day' ? '/sell' : null,
 		planCard,
 		boothFee,
@@ -200,6 +229,26 @@ export const actions: Actions = {
 			throw err;
 		}
 		return { boothFeeRecorded: true };
+	},
+	setQty: async ({ params, request }) => {
+		const db = getDb();
+		const e = getEvent(db, params.id);
+		if (!e || e.archivedAt !== null) error(404, 'Event not found');
+		const fd = await request.formData();
+		const product = String(fd.get('product') ?? '');
+		try {
+			setMenuQty(db, e.id, product, wholeNumber(fd.get('qty')));
+		} catch (err) {
+			if (err instanceof ValidationError) return fail(400, { planError: err.message, product });
+			throw err;
+		}
+		return { planSaved: true };
+	},
+	copyLast: ({ params }) => {
+		const db = getDb();
+		const e = getEvent(db, params.id);
+		if (!e || e.archivedAt !== null) error(404, 'Event not found');
+		return { copied: copyLastTime(db, e.id) };
 	},
 	archive: ({ params }) => {
 		archiveEvent(getDb(), params.id);

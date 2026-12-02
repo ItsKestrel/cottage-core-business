@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { withBack } from '../../../../lib/back-link';
+	import PlanTab from './PlanTab.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -16,6 +17,11 @@
 	};
 	const planHref = $derived(tabHref('plan'));
 	const boothError = $derived(form && 'boothFeeError' in form ? form.boothFeeError : null);
+	const planError = $derived(
+		form && 'planError' in form && form.planError
+			? { message: form.planError, product: form.product }
+			: null
+	);
 
 	let pending = $state<string | null>(null);
 	const track = (name: string) => () => {
@@ -71,10 +77,7 @@
 {/snippet}
 
 {#if data.tab === 'plan'}
-	<section class="card" aria-labelledby="plan-h">
-		<h2 id="plan-h">Plan the menu</h2>
-		<p class="dim">Choose what to bring and how many.</p>
-	</section>
+	<PlanTab plan={data.plan} addable={data.addable} error={planError} />
 {:else}
 	<div class="overview">
 		{#if data.checkoutHref}
