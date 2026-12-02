@@ -4,6 +4,9 @@
 	import type { PageProps } from './$types';
 
 	let { data, form: result }: PageProps = $props();
+	let seen = $state<unknown>(null);
+	const shown = $derived(result !== seen ? result : null);
+	const dismiss = () => (seen = result);
 	// svelte-ignore state_referenced_locally
 	let editing = $state<CardId | null>(
 		data.edit ?? (result && !('saved' in result) ? result.card : null)
@@ -25,9 +28,17 @@
 	title="Barcodes"
 	note="Only the barcode is sent."
 	editing={editing === 'barcodes'}
-	onedit={() => (editing = 'barcodes')}
-	oncancel={() => (editing = null)}
-	saved={result?.card === 'barcodes' && 'saved' in result}
+	onedit={() => {
+		dismiss();
+		barcodeLookup = data.settings?.barcodeLookup ?? false;
+		editing = 'barcodes';
+	}}
+	oncancel={() => {
+		dismiss();
+		editing = null;
+	}}
+	onsaved={() => (editing = null)}
+	saved={shown?.card === 'barcodes' && 'saved' in shown}
 >
 	{#snippet read()}
 		<div class="row">

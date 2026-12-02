@@ -80,6 +80,21 @@ describe('settings cards', () => {
 		expect(getSettings(db)!.costWindow).toBe(3);
 	});
 
+	it('a bad tax rate fails in the tax card', () => {
+		const r = saveSettingsCard(db, 'tax', form({ taxMode: 'added', taxRatePercent: 'abc' })) as any;
+		expect(r.status).toBe(400);
+		expect(r.data.card).toBe('tax');
+		expect(r.data.fields.taxRateBps).toBeTruthy();
+		expect(getSettings(db)!.taxMode).toBe('off');
+	});
+
+	it('an invalid tax mode fails in the tax card', () => {
+		const r = saveSettingsCard(db, 'tax', form({ taxMode: 'bogus', taxRatePercent: '5' })) as any;
+		expect(r.status).toBe(400);
+		expect(r.data.card).toBe('tax');
+		expect(r.data.fields.taxMode).toBeTruthy();
+	});
+
 	it('tax Off keeps the stored rate', () => {
 		updateSettings(db, { taxMode: 'added', taxRateBps: 825 });
 		saveSettingsCard(db, 'tax', form({ taxMode: 'off', taxRatePercent: '8.25' }));

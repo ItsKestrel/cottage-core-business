@@ -9,7 +9,11 @@
 	let editing = $state<CardId | null>(
 		data.edit ?? (result && !('saved' in result) ? result.card : null)
 	);
-	const err = $derived(result && 'fields' in result ? result : null);
+	// Feedback from the last save shows until a card's Edit or Cancel is used.
+	let seen = $state<unknown>(null);
+	const shown = $derived(result !== seen ? result : null);
+	const dismiss = () => (seen = result);
+	const err = $derived(shown && 'fields' in shown ? shown : null);
 	const s = $derived({ ...data.settings });
 	const tax = $derived({ ...s, ...(err?.card === 'tax' ? err.values : {}) });
 	const cost = $derived({ ...s, ...(err?.card === 'cost' ? err.values : {}) });
@@ -48,9 +52,18 @@
 	title="Sales tax"
 	note="Events can use their own rate. Not required in every state. Check with a tax professional."
 	editing={editing === 'tax'}
-	onedit={() => (editing = 'tax')}
-	oncancel={() => (editing = null)}
-	saved={result?.card === 'tax' && 'saved' in result}
+	onedit={() => {
+		dismiss();
+		taxMode = s.taxMode ?? 'off';
+		taxRatePercent = bpsToPercent(s.taxRateBps ?? 0);
+		editing = 'tax';
+	}}
+	oncancel={() => {
+		dismiss();
+		editing = null;
+	}}
+	onsaved={() => (editing = null)}
+	saved={shown?.card === 'tax' && 'saved' in shown}
 >
 	{#snippet read()}
 		<div class="row"><span>Sales tax</span><span>{taxLabels[s.taxMode ?? 'off']}</span></div>
@@ -91,9 +104,18 @@
 	title="Cost and margin"
 	note="Prices never change on their own."
 	editing={editing === 'cost'}
-	onedit={() => (editing = 'cost')}
-	oncancel={() => (editing = null)}
-	saved={result?.card === 'cost' && 'saved' in result}
+	onedit={() => {
+		dismiss();
+		costWindow = s.costWindow ?? 3;
+		margin = s.marginWarningPercent ?? 30;
+		editing = 'cost';
+	}}
+	oncancel={() => {
+		dismiss();
+		editing = null;
+	}}
+	onsaved={() => (editing = null)}
+	saved={shown?.card === 'cost' && 'saved' in shown}
 >
 	{#snippet read()}
 		<div class="row"><span>Cost averages</span><span>last {s.costWindow} purchases</span></div>

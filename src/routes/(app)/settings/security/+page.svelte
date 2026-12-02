@@ -8,7 +8,11 @@
 	let editing = $state<CardId | null>(
 		data.edit ?? (result && !('saved' in result) ? result.card : null)
 	);
-	const err = $derived(result && 'fields' in result ? result : null);
+	// Feedback from the last save shows until a card's Edit or Cancel is used.
+	let seen = $state<unknown>(null);
+	const shown = $derived(result !== seen ? result : null);
+	const dismiss = () => (seen = result);
+	const err = $derived(shown && 'fields' in shown ? shown : null);
 	const s = $derived({ ...data.settings, ...(err?.card === 'locks' ? err.values : {}) });
 	// svelte-ignore state_referenced_locally
 	let baking = $state<number | string>(
@@ -26,9 +30,17 @@
 	title="Auto-lock"
 	note="The baking view shows no money, so it can stay open longer."
 	editing={editing === 'locks'}
-	onedit={() => (editing = 'locks')}
-	oncancel={() => (editing = null)}
-	saved={result?.card === 'locks' && 'saved' in result}
+	onedit={() => {
+		dismiss();
+		baking = data.settings?.bakingLockMinutes ?? 60;
+		editing = 'locks';
+	}}
+	oncancel={() => {
+		dismiss();
+		editing = null;
+	}}
+	onsaved={() => (editing = null)}
+	saved={shown?.card === 'locks' && 'saved' in shown}
 >
 	{#snippet read()}
 		<div class="row">

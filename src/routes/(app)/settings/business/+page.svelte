@@ -8,7 +8,11 @@
 	let editing = $state<CardId | null>(
 		data.edit ?? (result && !('saved' in result) ? result.card : null)
 	);
-	const err = $derived(result && 'fields' in result ? result : null);
+	// Feedback from the last save shows until a card's Edit or Cancel is used.
+	let seen = $state<unknown>(null);
+	const shown = $derived(result !== seen ? result : null);
+	const dismiss = () => (seen = result);
+	const err = $derived(shown && 'fields' in shown ? shown : null);
 	const s = $derived({ ...data.settings, ...(err?.card === 'business' ? err.values : {}) });
 	// Keep the saved zone selectable even if the runtime list omits it (e.g. "UTC").
 	const zones = $derived(
@@ -27,9 +31,16 @@
 	id="business"
 	title="Business"
 	editing={editing === 'business'}
-	onedit={() => (editing = 'business')}
-	oncancel={() => (editing = null)}
-	saved={result?.card === 'business' && 'saved' in result}
+	onedit={() => {
+		dismiss();
+		editing = 'business';
+	}}
+	oncancel={() => {
+		dismiss();
+		editing = null;
+	}}
+	onsaved={() => (editing = null)}
+	saved={shown?.card === 'business' && 'saved' in shown}
 >
 	{#snippet read()}
 		<div class="row"><span>Business name</span><span>{data.settings?.businessName}</span></div>

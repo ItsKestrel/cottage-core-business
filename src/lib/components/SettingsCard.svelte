@@ -1,19 +1,32 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
+	import type { CardId } from '../server/settings-form';
 
 	type Props = {
-		id: 'business' | 'tax' | 'cost' | 'locks' | 'barcodes';
+		id: CardId;
 		title: string;
 		editing: boolean;
 		onedit: () => void;
 		oncancel: () => void;
+		onsaved?: () => void;
 		read: Snippet;
 		form: Snippet;
 		note?: string;
 		saved?: boolean;
 	};
-	let { id, title, editing, onedit, oncancel, read, form, note, saved = false }: Props = $props();
+	let {
+		id,
+		title,
+		editing,
+		onedit,
+		oncancel,
+		onsaved,
+		read,
+		form,
+		note,
+		saved = false
+	}: Props = $props();
 </script>
 
 <section class="card" aria-labelledby="{id}-h">
@@ -24,6 +37,7 @@
 				class="link"
 				href="?edit={id}"
 				onclick={(e) => {
+					if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
 					e.preventDefault();
 					onedit();
 				}}
@@ -40,7 +54,7 @@
 			use:enhance={() =>
 				async ({ result, update }) => {
 					await update({ reset: false });
-					if (result.type === 'success') oncancel();
+					if (result.type === 'success') (onsaved ?? oncancel)();
 				}}
 		>
 			{@render form()}
