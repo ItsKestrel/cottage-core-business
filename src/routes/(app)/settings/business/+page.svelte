@@ -9,7 +9,7 @@
 		data.edit ?? (result && !('saved' in result) ? result.card : null)
 	);
 	// Feedback from the last save shows until a card's Edit or Cancel is used.
-	let seen = $state<unknown>(null);
+	let seen = $state.raw<unknown>(null);
 	const shown = $derived(result !== seen ? result : null);
 	const dismiss = () => (seen = result);
 	const err = $derived(shown && 'fields' in shown ? shown : null);
