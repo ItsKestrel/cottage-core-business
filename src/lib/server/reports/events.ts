@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { events, expenses, sales, writeOffs } from '../db/schema';
 import { boothFeeExpense, getEvent, type EventRow } from '../events/events';
@@ -22,6 +22,9 @@ export type EventSummary = {
 	costsMissing: boolean;
 };
 
+/** A sale's amount for an event: what was charged, without the tax. */
+const saleNetCents = (s: { totalCents: number; taxCents: number }) => s.totalCents - s.taxCents;
+
 function summarize(db: AppDb, e: EventRow): EventSummary {
 	let salesCents = 0;
 	let discountCents = 0;
@@ -34,7 +37,7 @@ function summarize(db: AppDb, e: EventRow): EventSummary {
 		.from(sales)
 		.where(and(eq(sales.eventId, e.id), isNull(sales.voidedAt)))
 		.all()) {
-		salesCents += s.totalCents - s.taxCents;
+		salesCents += saleNetCents(s);
 		discountCents += s.discountCents;
 		taxCents += s.taxCents;
 		cogsCents += s.costCents;
@@ -106,4 +109,17 @@ export function eventsInRange(db: AppDb, r: Range): EventSummary[] {
 		.orderBy(asc(events.date), asc(events.startTime), asc(events.createdAt))
 		.all()
 		.map((e) => summarize(db, e));
+}
+
+/** Each event's sales (as `eventSummary` counts them) in one query; an event with none reads 0. */
+export function eventSalesByIds(db: AppDb, ids: string[]): Map<string, number> {
+	const out = new Map<string, number>(ids.map((id) => [id, 0]));
+	if (ids.length === 0) return out;
+	for (const s of db
+		.select()
+		.from(sales)
+		.where(and(inArray(sales.eventId, ids), isNull(sales.voidedAt)))
+		.all())
+		out.set(s.eventId!, (out.get(s.eventId!) ?? 0) + saleNetCents(s));
+	return out;
 }

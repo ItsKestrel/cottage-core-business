@@ -73,4 +73,8 @@ describe('menu', () => {
 	it('has no Sales item: Booth sales live under Reports', () => {
 		expect(businessItems.map((i) => i.href)).not.toContain('/sales');
 	});
+	it('has no Events item: events live in the Calendar', () => {
+		expect(businessItems.map((i) => i.href)).not.toContain('/events');
+		expect(businessItems.map((i) => i.href)).toContain('/calendar');
+	});
 });

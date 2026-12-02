@@ -118,7 +118,7 @@ test('CSV downloads', async ({ page }) => {
 
 test('event page shows event profit', async ({ page }) => {
 	await signIn(page);
-	await page.goto('/events');
+	await page.goto('/calendar?show=events');
 	await page.getByRole('link', { name: /Or Booth Fair/ }).click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
 	await expect(page.getByText('Event profit', { exact: true })).toBeVisible();

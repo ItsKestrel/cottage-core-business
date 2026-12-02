@@ -16,6 +16,8 @@ export type CalendarEntry =
 			endTime: string | null;
 			title: string;
 			location: string | null;
+			/** The planned booth fee, or null when there is none. */
+			boothFeeCents: number | null;
 			href: string;
 	  }
 	| {
@@ -42,6 +44,7 @@ const fromEvent = (e: EventRow): CalendarEntry => ({
 	endTime: e.endTime,
 	title: e.name,
 	location: e.location,
+	boothFeeCents: e.boothFeeCents && e.boothFeeCents > 0 ? e.boothFeeCents : null,
 	href: `/events/${e.id}`
 });
 

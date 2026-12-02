@@ -12,7 +12,7 @@ import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { archiveEvent, createEvent, recordBoothFee } from '../../src/lib/server/events/events';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { eventsInRange, eventSummary } from '../../src/lib/server/reports/events';
+import { eventSalesByIds, eventsInRange, eventSummary } from '../../src/lib/server/reports/events';
 
 let db: AppDb;
 let dir: string;
@@ -159,5 +159,33 @@ describe('event page load', () => {
 		const r = (await (load as any)({ params: { id: ev.id } })) as any;
 		expect(r.summary.profitText).toBe('$15.00');
 		expect(r.summary.boothFee).toMatchObject({ recorded: true });
+	});
+});
+
+describe('eventSalesByIds', () => {
+	it('equals eventSummary for several events, with a void and a discount', () => {
+		const a = setup();
+		const b = createEvent(db, { name: 'Other', date: '2026-11-26' });
+		const none = createEvent(db, { name: 'Empty', date: '2026-11-27' });
+		const p = createProduct(db, { name: 'Pie', priceCents: 700, taxable: false, forSale: true });
+		const sell = (id: string, eventId: string) =>
+			recordSale(db, {
+				id,
+				occurredAt: NOON('2026-11-26'),
+				eventId,
+				paymentTypeId: card,
+				saleDiscount: { kind: 'percent', bps: 1000 },
+				lines: [{ kind: 'product', productId: p.id, qty: 3, discount: null }],
+				userId: null
+			});
+		sell('x1', b.id);
+		sell('x2', b.id);
+		sell('x3', a.id);
+		db.update(sales).set({ voidedAt: 1 }).where(eq(sales.id, 'x2')).run();
+		const ids = [a.id, b.id, none.id];
+		const got = eventSalesByIds(db, ids);
+		for (const id of ids) expect(got.get(id)).toBe(eventSummary(db, id)!.salesCents);
+		expect(got.get(none.id)).toBe(0);
+		expect(eventSalesByIds(db, []).size).toBe(0);
 	});
 });

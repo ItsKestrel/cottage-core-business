@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import {
 		readCalendarView,
@@ -65,7 +66,23 @@
 		['Fri', 'F'],
 		['Sat', 'S']
 	];
-	const monthHref = (m: string) => `/calendar?view=month&month=${m}`;
+	// The All | Events | Orders filter rides along in every link on the page.
+	const showQ = $derived(data.show === 'all' ? '' : `&show=${data.show}`);
+	const monthHref = (m: string) => `/calendar?view=month&month=${m}${showQ}`;
+	/** This page's own URL, with only the filter changed. */
+	function showHref(show: string) {
+		const q = new URLSearchParams(page.url.search);
+		if (show === 'all') q.delete('show');
+		else q.set('show', show);
+		const text = q.toString();
+		return `/calendar${text ? `?${text}` : ''}`;
+	}
+	const SHOWS = [
+		['all', 'All'],
+		['events', 'Events'],
+		['orders', 'Orders']
+	] as const;
+	const noneText = $derived(data.show === 'events' ? 'No events' : 'No orders');
 </script>
 
 <svelte:head><title>Calendar</title></svelte:head>
@@ -86,7 +103,7 @@
 		<div class="tools">
 			<nav class="seg" aria-label="View">
 				<a
-					href="/calendar?view=list"
+					href="/calendar?view=list{showQ}"
 					aria-current={view === 'list' ? 'page' : undefined}
 					onclick={() => writeCalendarView('list')}
 				>
@@ -103,8 +120,16 @@
 			{#if view === 'month'}
 				<a class="btn alt today-narrow" href={monthHref(data.month.thisMonth)}>Today</a>
 			{/if}
+			<a class="btn new" href={data.newEventHref} aria-label="New event">
+				<span class="wide">+ New event</span><span class="narrow">+ Event</span>
+			</a>
 		</div>
 	</div>
+	<nav class="seg filter" aria-label="Show">
+		{#each SHOWS as [value, label] (value)}
+			<a href={showHref(value)} aria-current={data.show === value ? 'page' : undefined}>{label}</a>
+		{/each}
+	</nav>
 
 	{#snippet entry(r: (typeof data.list.days)[number]['rows'][number], dateText: string | null)}
 		<a class="ln" class:hl={!!data.day && r.date === data.day} href={r.href}>
@@ -117,6 +142,11 @@
 				{#if r.sub}<span class="dim">{r.sub}</span>{/if}
 			</span>
 			<span class="tags">
+				{#if r.rightText}
+					<span class="bal">{r.rightText}</span>{#if r.rightIsSales}<span class="dim">
+							sales
+						</span>{/if}
+				{/if}
 				{#if r.overdue}<span class="overdue">Overdue</span>{/if}
 				{#if r.statusText}<span class="status {r.status}">{r.statusText}</span>{/if}
 				{#if r.balanceText}<span class="bal">{r.balanceText}</span>{/if}
@@ -141,7 +171,7 @@
 					class="d"
 					class:out={c.out}
 					class:today={c.today}
-					href="/calendar?view=list&day={c.date}"
+					href="/calendar?view=list&day={c.date}{showQ}"
 					data-date={c.date}
 					aria-current={c.today ? 'date' : undefined}
 					aria-label={c.label +
@@ -193,7 +223,7 @@
 				</section>
 			{/each}
 			{#if !data.list.overdue.length && !data.list.days.length}
-				<p class="dim">Nothing coming up.</p>
+				<p class="dim">{data.show === 'all' ? 'Nothing coming up.' : noneText}</p>
 			{/if}
 
 			{#if data.list.past.length}
@@ -243,6 +273,14 @@
 	.monthnav h1 {
 		min-width: 10ch;
 		text-align: center;
+	}
+	.filter {
+		margin-bottom: 0.75rem;
+	}
+	.new {
+		background: var(--accent);
+		color: var(--accent-text);
+		border-color: var(--accent);
 	}
 	.tools {
 		display: flex;

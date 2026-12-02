@@ -93,9 +93,9 @@ test("create today's Holiday Market with a 6.5% override", async ({ page }) => {
 	await page.getByLabel('Name').fill('Holiday Market');
 	await page.getByLabel('Tax rate for this event (%)').fill('6.5');
 	await page.getByRole('button', { name: 'Save event' }).click();
-	await expect(page).toHaveURL(/\/events$/);
+	await expect(page).toHaveURL(/\/calendar\?show=events$/);
 	const link = page.getByRole('link', { name: /Holiday Market/ });
-	await expect(link).toContainText('6.5%');
+	await expect(link).toBeVisible();
 	eventUrl = new URL((await link.getAttribute('href'))!, page.url()).pathname;
 });
 
@@ -302,7 +302,7 @@ test.afterAll(async ({ browser }) => {
 			try {
 				await page.goto(eventUrl);
 				await page.getByRole('button', { name: 'Archive event' }).click();
-				await expect(page).toHaveURL(/\/events$/);
+				await expect(page).toHaveURL(/\/calendar\?show=events$/);
 			} catch (e) {
 				console.error('cleanup: archiving Holiday Market failed', e);
 			}

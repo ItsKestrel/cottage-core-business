@@ -2,6 +2,7 @@ import { getDb } from '../../../lib/server/db';
 import { calendarEntries, monthEntries, type CalendarEntry } from '../../../lib/server/calendar';
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
+import { eventSalesByIds } from '../../../lib/server/reports/events';
 import { formatMoney } from '../../../lib/money';
 import { isMonth, monthTitle, shiftMonth } from '../../../lib/month-grid';
 import { STATUS_TEXT, balanceText, dayText, timeText } from '../../../lib/order-text';
@@ -23,6 +24,8 @@ function shortLabel(e: CalendarEntry): string {
 	return words.slice(0, e.kind === 'order' ? 2 : 1).join(' ');
 }
 
+type Show = 'all' | 'events' | 'orders';
+
 export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();
 	const s = getSettings(db);
@@ -36,6 +39,23 @@ export const load: PageServerLoad = ({ url }) => {
 	const view = day ? 'list' : viewParam === 'list' || viewParam === 'month' ? viewParam : null;
 	const monthParam = url.searchParams.get('month');
 	const month = isMonth(monthParam) ? monthParam : (day ?? today).slice(0, 7);
+
+	const showParam = url.searchParams.get('show');
+	const show: Show = showParam === 'events' || showParam === 'orders' ? showParam : 'all';
+	const shown = (e: CalendarEntry) =>
+		show === 'all' || (show === 'events') === (e.kind === 'event');
+
+	const all = calendarEntries(db, today);
+	const upcoming = all.upcoming.filter(shown);
+	const past = all.past.filter(shown);
+	const dayEntries = day
+		? (monthEntries(db, day.slice(0, 7), today).get(day) ?? []).filter(shown)
+		: [];
+	// Past events show what they sold; one query for every event row that can appear.
+	const sales = eventSalesByIds(
+		db,
+		[...past, ...dayEntries].filter((e) => e.kind === 'event' && e.date < today).map((e) => e.id)
+	);
 
 	const row = (e: CalendarEntry) => {
 		const base = {
@@ -53,7 +73,9 @@ export const load: PageServerLoad = ({ url }) => {
 				status: null,
 				statusText: null,
 				balanceText: null,
-				overdue: false
+				overdue: false,
+				rightText: eventRightText(e),
+				rightIsSales: e.date < today
 			};
 		}
 		return {
@@ -62,12 +84,20 @@ export const load: PageServerLoad = ({ url }) => {
 			status: e.status,
 			statusText: STATUS_TEXT[e.status],
 			balanceText: e.status === 'cancelled' ? null : balanceText(e.balanceCents, money),
-			overdue: e.overdue
+			overdue: e.overdue,
+			rightText: null,
+			rightIsSales: false
 		};
 	};
+	/** A past event's sales, or an upcoming event's booth fee. */
+	const eventRightText = (e: Extract<CalendarEntry, { kind: 'event' }>) =>
+		e.date < today
+			? money(sales.get(e.id) ?? 0)
+			: e.boothFeeCents
+				? `Booth ${money(e.boothFeeCents)}`
+				: null;
 	type Row = ReturnType<typeof row>;
 
-	const { upcoming, past } = calendarEntries(db, today);
 	const overdue = upcoming
 		.filter((e) => e.kind === 'order' && e.overdue)
 		.map((e) => ({ ...row(e), dateText: dayText(e.date) }));
@@ -92,9 +122,9 @@ export const load: PageServerLoad = ({ url }) => {
 
 	if (day) {
 		// Everything on the tapped day, even what the capped past list leaves out.
-		const onDay = monthEntries(db, day.slice(0, 7), today).get(day) ?? [];
-		const shown = new Set([...upcoming, ...past].map((e) => `${e.kind}:${e.id}`));
-		const missing = onDay.filter((e) => !shown.has(`${e.kind}:${e.id}`)).reverse();
+		const onDay = dayEntries;
+		const listed = new Set([...upcoming, ...past].map((e) => `${e.kind}:${e.id}`));
+		const missing = onDay.filter((e) => !listed.has(`${e.kind}:${e.id}`)).reverse();
 		const pastAt = () => {
 			const at = pastRows.findIndex((r) => r.date < day);
 			return at === -1 ? pastRows.length : at;
@@ -125,13 +155,14 @@ export const load: PageServerLoad = ({ url }) => {
 		}
 	}
 
-	const grid = [...monthEntries(db, month, today)].map(([date, entries]) => ({
+	const grid = [...monthEntries(db, month, today)].map(([date, all]) => ({
 		date,
 		day: Number(date.slice(8)),
 		out: date.slice(0, 7) !== month,
 		today: date === today,
 		label: dayText(date),
-		chips: entries
+		chips: all
+			.filter(shown)
 			.map((e) => ({
 				key: `${e.kind}:${e.id}`,
 				kind: e.kind,
@@ -148,6 +179,8 @@ export const load: PageServerLoad = ({ url }) => {
 		today,
 		day,
 		view,
+		show,
+		newEventHref: '/events/new',
 		list: { overdue, days, past: pastRows },
 		month: {
 			month,

@@ -1,5 +1,10 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
+import { isRedirect } from '@sveltejs/kit';
+import { createProduct } from '../../src/lib/server/products/products';
+import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
+import { eventSummary } from '../../src/lib/server/reports/events';
+import { formatMoney } from '../../src/lib/money';
 import { createEvent } from '../../src/lib/server/events/events';
 import { createOrder } from '../../src/lib/server/orders/orders';
 import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
@@ -14,6 +19,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { load } from '../../src/routes/(app)/calendar/+page.server';
+import { load as eventsLoad } from '../../src/routes/(app)/events/+page.server';
 
 type Fn = (e: unknown) => any;
 const page = (query = '') =>
@@ -178,5 +184,86 @@ describe('calendar page', () => {
 		// In date order, after the newer ones.
 		const dates = data.list.past.map((r: { date: string }) => r.date);
 		expect(dates).toEqual([...dates].sort().reverse());
+	});
+});
+
+describe('calendar filter and event rows', () => {
+	const titles = (rows: { title: string }[]) => rows.map((r) => r.title);
+
+	it('show=events hides orders in list and month; show=orders hides events', () => {
+		const soon = addDays(today, 2);
+		createEvent(db, { name: 'Market', date: soon });
+		order('Ana', soon);
+		order('Old', addDays(today, -3));
+		createEvent(db, { name: 'Old fair', date: addDays(today, -4) });
+		expect(page().show).toBe('all');
+		expect(page('?show=bogus').show).toBe('all');
+		const only = (q: string) => {
+			const d = page(q);
+			const chips = d.month.grid.flatMap((c: { chips: { title: string }[] }) => c.chips);
+			return {
+				d,
+				days: titles(d.list.days.flatMap((g: { rows: { title: string }[] }) => g.rows)),
+				past: titles(d.list.past),
+				overdue: titles(d.list.overdue),
+				chips: titles(chips)
+			};
+		};
+		const ev = only(`?show=events&view=month&month=${soon.slice(0, 7)}`);
+		expect(ev.d.show).toBe('events');
+		expect(ev.days).toEqual(['Market']);
+		expect(ev.overdue).toEqual([]);
+		expect(ev.past).toEqual(['Old fair']);
+		expect(ev.chips).not.toContain('#1 Ana');
+		const or = only(`?show=orders&view=month&month=${soon.slice(0, 7)}`);
+		expect(or.days).toEqual(['#1 Ana']);
+		expect(or.overdue).toEqual(['#2 Old']);
+		expect(or.past).toEqual([]);
+		expect(or.chips).not.toContain('Market');
+		expect(or.chips).toContain('#1 Ana');
+		expect(page().newEventHref).toBe('/events/new');
+	});
+
+	it('a past event row shows its sales, equal to eventSummary', () => {
+		const ev = createEvent(db, { name: 'Past fair', date: addDays(today, -2) });
+		const p = createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });
+		const card = listPaymentTypes(db)[0].id;
+		const sell = (id: string, saleDiscount: unknown) =>
+			recordSale(db, {
+				id,
+				occurredAt: Date.now(),
+				eventId: ev.id,
+				paymentTypeId: card,
+				saleDiscount: saleDiscount as never,
+				lines: [{ kind: 'product', productId: p.id, qty: 2, discount: null }],
+				userId: null
+			});
+		sell('s1', null);
+		sell('s2', { kind: 'percent', bps: 1000 });
+		sell('s3', null);
+		voidSale(db, 's3', 'oops', Date.now());
+		const want = eventSummary(db, ev.id)!.salesCents;
+		expect(want).toBeGreaterThan(0);
+		const row = page().list.past.find((r: { title: string }) => r.title === 'Past fair');
+		expect(row.rightText).toBe(formatMoney(want, 'USD', 'en-US'));
+		expect(row.rightIsSales).toBe(true);
+	});
+
+	it('an upcoming event with a booth fee reads "Booth $35.00"', () => {
+		createEvent(db, { name: 'Paid', date: addDays(today, 3), boothFeeCents: 3500 });
+		createEvent(db, { name: 'Free', date: addDays(today, 4) });
+		const rows = page().list.days.flatMap((g: { rows: unknown[] }) => g.rows);
+		expect(rows[0]).toMatchObject({ rightText: 'Booth $35.00', rightIsSales: false });
+		expect(rows[1].rightText).toBeNull();
+	});
+
+	it('/events redirects to /calendar?show=events with 308', () => {
+		try {
+			(eventsLoad as unknown as Fn)({});
+			expect.unreachable();
+		} catch (e) {
+			expect(isRedirect(e)).toBe(true);
+			expect(e).toMatchObject({ status: 308, location: '/calendar?show=events' });
+		}
 	});
 });

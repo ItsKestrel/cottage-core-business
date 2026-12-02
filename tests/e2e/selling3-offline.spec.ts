@@ -332,13 +332,13 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 				await page.getByRole('button', { name: 'Leave' }).click();
 				await expect(page).not.toHaveURL(/\/sell/);
 			}
-			await page.goto('/events');
+			await page.goto('/calendar?show=events');
 			const links = await page.getByRole('link', { name: /Pop-up/ }).all();
 			const urls = await Promise.all(links.map((l) => l.getAttribute('href')));
 			for (const href of urls) {
 				await page.goto(new URL(href!, page.url()).pathname);
 				await page.getByRole('button', { name: 'Archive event' }).click();
-				await expect(page).toHaveURL(/\/events$/);
+				await expect(page).toHaveURL(/\/calendar\?show=events$/);
 			}
 		} catch (e) {
 			console.error('cleanup: archiving the Pop-up event failed', e);

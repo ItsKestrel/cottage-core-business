@@ -640,7 +640,7 @@ test('Record booth fee makes one expense, and Add expense can be for an order', 
 	await page.getByLabel('Date').fill(daysAgo(40));
 	await page.getByLabel('Booth fee').fill('40');
 	await page.getByRole('button', { name: 'Save event' }).click();
-	await expect(page).toHaveURL(/\/events$/);
+	await expect(page).toHaveURL(/\/calendar\?show=events$/);
 	await page.getByRole('link', { name: /Or Booth Fair/ }).click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
 
