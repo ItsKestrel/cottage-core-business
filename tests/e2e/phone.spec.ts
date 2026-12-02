@@ -553,6 +553,46 @@ test('phone layout: the month grid fills the screen, and a day opens in the list
 	await expect(grid).toBeVisible();
 });
 
+test('phone layout: the calendar header and filter fit 360px with 44px controls', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	for (const url of [
+		'/calendar?view=list',
+		'/calendar?view=month',
+		'/calendar?view=list&show=events',
+		'/calendar?view=month&show=events'
+	]) {
+		await page.goto(url);
+		await expect(page.getByRole('link', { name: 'New event' })).toBeVisible();
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+			),
+			`${url} scrolls sideways`
+		).toBe(true);
+		const controls = [
+			page.getByRole('link', { name: 'New event' }),
+			...['All', 'Events', 'Orders'].map((n) =>
+				page.getByRole('navigation', { name: 'Show' }).getByRole('link', { name: n })
+			),
+			...['List', 'Month'].map((n) =>
+				page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: n })
+			)
+		];
+		for (const c of controls) {
+			const b = (await c.boundingBox())!;
+			expect(b.height, `${url}: ${await c.textContent()}`).toBeGreaterThanOrEqual(44);
+		}
+	}
+});
+
 test('phone layout: reports do not scroll sideways and lead with the hero tile', async ({
 	page
 }) => {

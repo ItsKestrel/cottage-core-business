@@ -564,7 +564,7 @@
 		}
 		/* Before the page's script measures it, roughly the screen below the bar. */
 		.grid {
-			height: calc(100dvh - 16rem);
+			height: calc(100dvh - 19rem);
 			grid-template-rows: auto repeat(var(--weeks), minmax(44px, 1fr));
 			font-size: 0.7rem;
 		}

@@ -97,6 +97,8 @@ test("create today's Holiday Market with a 6.5% override", async ({ page }) => {
 	const link = page.getByRole('link', { name: /Holiday Market/ });
 	await expect(link).toBeVisible();
 	eventUrl = new URL((await link.getAttribute('href'))!, page.url()).pathname;
+	await page.goto(eventUrl);
+	await expect(page.getByLabel('Tax rate for this event (%)')).toHaveValue('6.5');
 });
 
 test('the whole selling day: cash, discount card, undo, sample, end of day, exit', async ({

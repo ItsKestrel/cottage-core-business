@@ -155,13 +155,13 @@ export const load: PageServerLoad = ({ url }) => {
 		}
 	}
 
-	const grid = [...monthEntries(db, month, today)].map(([date, all]) => ({
+	const grid = [...monthEntries(db, month, today)].map(([date, entries]) => ({
 		date,
 		day: Number(date.slice(8)),
 		out: date.slice(0, 7) !== month,
 		today: date === today,
 		label: dayText(date),
-		chips: all
+		chips: entries
 			.filter(shown)
 			.map((e) => ({
 				key: `${e.kind}:${e.id}`,

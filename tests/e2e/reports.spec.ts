@@ -124,6 +124,30 @@ test('event page shows event profit', async ({ page }) => {
 	await expect(page.getByText('Event profit', { exact: true })).toBeVisible();
 });
 
+test('the calendar filter is kept in the view, month and day links', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/calendar?show=events');
+	const views = page.getByRole('navigation', { name: 'View' });
+	await views.getByRole('link', { name: 'Month' }).click();
+	await expect(page).toHaveURL(/view=month/);
+	await expect(page).toHaveURL(/show=events/);
+	await page
+		.getByRole('navigation', { name: 'Show' })
+		.getByRole('link', { name: 'Orders' })
+		.click();
+	await expect(page).toHaveURL(/view=month/);
+	await expect(page).toHaveURL(/month=\d{4}-\d{2}/);
+	await expect(page).toHaveURL(/show=orders/);
+	await page.getByRole('link', { name: 'Next month' }).click();
+	await expect(page).toHaveURL(/show=orders/);
+	await page.locator('.grid a[data-date]:not(.out)').first().click();
+	await expect(page).toHaveURL(/view=list/);
+	await expect(page).toHaveURL(/day=\d{4}-\d{2}-\d{2}/);
+	await expect(page).toHaveURL(/show=orders/);
+	await views.getByRole('link', { name: 'List' }).click();
+	await expect(page).toHaveURL(/show=orders/);
+});
+
 test('helper is forbidden', async ({ page }) => {
 	await signIn(page, 'helper1', 'helper pass');
 	const res = await page.goto('/reports');
