@@ -1,7 +1,46 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
+	import BarcodeScanner from '../../../lib/components/BarcodeScanner.svelte';
+	import { BAD_BARCODE } from '../../../lib/barcodes';
 
 	let { data }: PageProps = $props();
+
+	// The scanner needs JavaScript, so its button only exists once the page is running.
+	let mounted = $state(false);
+	onMount(() => (mounted = true));
+	let scanError = $state('');
+	let scanner = $state<ReturnType<typeof BarcodeScanner>>();
+
+	function onscan(code: string) {
+		void route(code);
+		return { message: 'Checking...' };
+	}
+
+	async function route(raw: string) {
+		scanError = '';
+		let target = `/inventory/new?barcode=${encodeURIComponent(raw)}`;
+		try {
+			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(raw)}`);
+			if (res.ok) {
+				const body = (await res.json()) as {
+					code: string | null;
+					known: { itemId: string } | null;
+				};
+				if (body.code === null) {
+					scanError = BAD_BARCODE;
+					return;
+				}
+				target = body.known
+					? `/inventory/${body.known.itemId}`
+					: `/inventory/new?barcode=${encodeURIComponent(body.code)}`;
+			}
+		} catch {
+			// A failed lookup still opens Add item with the code.
+		}
+		await goto(target);
+	}
 
 	const tabs = [
 		{ kind: null, label: 'All' },
@@ -31,11 +70,19 @@
 	<h1>Inventory</h1>
 	<nav class="actions" aria-label="Inventory actions">
 		<a class="btn primary" href="/inventory/new">Add item</a>
+		{#if mounted}<button type="button" class="btn" onclick={() => scanner?.openCamera()}>
+				Scan
+			</button>{/if}
 		<a class="btn" href="/inventory/count">Count</a>
 		<a class="btn" href="/inventory/shopping">Shopping list</a>
 		<a class="btn" href="/inventory/import">Import</a>
 	</nav>
 </div>
+
+{#if mounted}
+	<div class="scan"><BarcodeScanner id="inventory-scan" bind:this={scanner} {onscan} /></div>
+	{#if scanError}<p role="alert">{scanError}</p>{/if}
+{/if}
 
 {#if data.imported}<p role="status">{data.imported}</p>{/if}
 
@@ -117,6 +164,11 @@
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
+	.scan :global(.scanner label),
+	.scan :global(.scanner .row),
+	.scan :global(.scanner .status:empty) {
+		display: none;
+	}
 	.btn {
 		display: inline-flex;
 		align-items: center;
@@ -126,7 +178,10 @@
 		border-radius: 6px;
 		text-decoration: none;
 		color: var(--text);
+		background: transparent;
+		font: inherit;
 		font-weight: 600;
+		cursor: pointer;
 	}
 	.btn.primary {
 		background: var(--accent);

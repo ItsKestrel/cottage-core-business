@@ -152,6 +152,41 @@ test('the camera reads a barcode and turns off', async ({ page, browserName }) =
 		expect(wasm).toEqual([expect.stringMatching(/zxing_reader.*\.wasm$/)]);
 });
 
+test('Inventory Scan opens the item for a known code', async ({ page, browserName }) => {
+	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+	await signIn(page, 'Owner', 'correct horse');
+	// The fake camera keeps showing the barcode attached to Sugar's 10 lb package.
+	await openItem(page, 'Sugar');
+	const sugarUrl = page.url();
+	await page.goto('/inventory');
+	await page.getByRole('button', { name: 'Scan' }).click();
+	await expect(page).toHaveURL(sugarUrl, { timeout: 20_000 });
+	await expect(page.getByRole('heading', { level: 1, name: 'Sugar' })).toBeVisible();
+});
+
+test("Inventory Scan of an archived item's code opens Add item filled in", async ({
+	page,
+	browserName
+}) => {
+	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+	await signIn(page, 'Owner', 'correct horse');
+	await openItem(page, 'Sugar');
+	const sugarUrl = page.url();
+	await page.getByRole('button', { name: 'Archive item' }).click();
+	await expect(page.getByRole('button', { name: 'Restore item' })).toBeVisible();
+	try {
+		await page.goto('/inventory');
+		await page.getByRole('button', { name: 'Scan' }).click();
+		await expect(page).toHaveURL(/\/inventory\/new\?barcode=/, { timeout: 20_000 });
+		await expect(page.getByLabel('Barcode')).toHaveValue('4006381333931');
+		await expect(page.getByLabel('Barcode')).toBeVisible();
+	} finally {
+		await page.goto(sugarUrl);
+		await page.getByRole('button', { name: 'Restore item' }).click();
+		await expect(page.getByRole('button', { name: 'Archive item' })).toBeVisible();
+	}
+});
+
 test('scanning in a count jumps to the item', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/inventory/count');
