@@ -1,4 +1,12 @@
-import { index, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+	index,
+	integer,
+	primaryKey,
+	real,
+	sqliteTable,
+	text,
+	uniqueIndex
+} from 'drizzle-orm/sqlite-core';
 
 export const settings = sqliteTable('settings', {
 	id: integer('id').primaryKey(),
@@ -576,6 +584,22 @@ export const events = sqliteTable('events', {
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });
+
+export const eventMenuLines = sqliteTable(
+	'event_menu_lines',
+	{
+		id: text('id').primaryKey(),
+		eventId: text('event_id')
+			.notNull()
+			.references(() => events.id),
+		productId: text('product_id')
+			.notNull()
+			.references(() => products.id),
+		position: integer('position').notNull(),
+		qty: integer('qty').notNull()
+	},
+	(t) => [uniqueIndex('event_menu_lines_event_product').on(t.eventId, t.productId)]
+);
 
 export const sales = sqliteTable(
 	'sales',
