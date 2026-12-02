@@ -179,12 +179,30 @@ test("Inventory Scan of an archived item's code opens Add item filled in", async
 		await page.getByRole('button', { name: 'Scan' }).click();
 		await expect(page).toHaveURL(/\/inventory\/new\?barcode=/, { timeout: 20_000 });
 		await expect(page.getByLabel('Barcode')).toHaveValue('4006381333931');
-		await expect(page.getByLabel('Barcode')).toBeVisible();
+		await expect(page.locator('details.package')).toHaveAttribute('open', '');
 	} finally {
 		await page.goto(sugarUrl);
 		await page.getByRole('button', { name: 'Restore item' }).click();
 		await expect(page.getByRole('button', { name: 'Archive item' })).toBeVisible();
 	}
+});
+
+test('Inventory Scan of a code the server rejects shows only the bad-barcode message', async ({
+	page,
+	browserName
+}) => {
+	test.skip(browserName !== 'chromium', 'The fake camera is a Chromium flag');
+	await page.route('**/inventory/barcode?*', (route) =>
+		route.fulfill({ json: { code: null, known: null, name: null } })
+	);
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory');
+	await page.getByRole('button', { name: 'Scan' }).click();
+	await expect(page.getByText("That barcode didn't read right - try again")).toHaveCount(1, {
+		timeout: 20_000
+	});
+	await expect(page.getByText('Checking')).toHaveCount(0);
+	await expect(page).toHaveURL(/\/inventory$/);
 });
 
 test('scanning in a count jumps to the item', async ({ page }) => {

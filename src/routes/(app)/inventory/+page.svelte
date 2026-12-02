@@ -29,6 +29,7 @@
 					known: { itemId: string } | null;
 				};
 				if (body.code === null) {
+					scanner?.clearStatus();
 					scanError = BAD_BARCODE;
 					return;
 				}
