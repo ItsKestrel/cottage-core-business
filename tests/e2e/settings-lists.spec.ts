@@ -268,10 +268,10 @@ test('recipe categories: add, reorder, archive and restore', async ({ page, brow
 
 	const breadsSheet = await openSheet(page, breads);
 	await breadsSheet.getByRole('button', { name: 'Archive' }).click();
-	await expect(page.getByText('Archived (1)')).toBeVisible();
-	await page.getByText('Archived (1)').click();
-	await page.getByRole('button', { name: 'Restore' }).click();
-	await expect(page.getByText('Archived (1)')).toHaveCount(0);
+	// Earlier specs may have left archived categories, so go by name rather than count.
+	await page.locator('summary', { hasText: 'Archived (' }).click();
+	await page.getByRole('button', { name: `Restore ${breads}`, exact: true }).click();
+	await expect(page.getByRole('button', { name: `Restore ${breads}`, exact: true })).toHaveCount(0);
 	expect(await names(page)).toEqual([pies, cookies, breads]);
 
 	// Clean up so later specs start without active recipe categories.

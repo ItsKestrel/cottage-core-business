@@ -2162,6 +2162,9 @@
 		.schip,
 		.sb-add,
 		.step-text,
+		.catpick,
+		.catname,
+		.catcancel,
 		.rm {
 			min-height: 44px;
 		}

@@ -236,6 +236,16 @@ test('phone layout: recipe, product and Make pages fit and controls are tall eno
 	// The new page, in both views, with an extra row, a step and their add rows.
 	await check('/recipes/new');
 	await editorReady(page);
+	// The category select, and its Cancel after choosing a new category, are tall enough to tap.
+	const category = page.getByLabel('Category', { exact: true });
+	expect((await category.boundingBox())!.height, 'category select').toBeGreaterThanOrEqual(44);
+	await category.selectOption({ label: '+ New category…' });
+	await expect(page.getByLabel('New category name')).toBeVisible();
+	const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+	expect((await cancel.boundingBox())!.height, 'category Cancel').toBeGreaterThanOrEqual(44);
+	await check('/recipes/new (new category)', false);
+	await cancel.click();
+	await expect(category).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Add ingredient', exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Add extra' }).click();
 	await page.getByRole('button', { name: 'Add step' }).click();
