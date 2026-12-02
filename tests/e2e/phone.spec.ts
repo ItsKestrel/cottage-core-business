@@ -1030,3 +1030,60 @@ test('phone layout: backup page and a list sheet fit at 360px', async ({ page })
 	await expect(page.getByRole('dialog', { name: 'Add a payment type' })).toBeVisible();
 	await checkFit('/settings/payment-types (sheet)');
 });
+
+test('recipes list rows and chip row on a phone', async ({ page }) => {
+	// Names are suffixed because archived names can't be reused later in the run.
+	const [breads, cookies] = ['Breads T3p', 'Cookies T3p'];
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.setViewportSize({ width: 360, height: 740 });
+
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	for (const name of [breads, cookies]) {
+		await page.getByRole('link', { name: '+ add category' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a category' });
+		await add.getByLabel('Name', { exact: true }).fill(name);
+		await add.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(add).toHaveCount(0);
+	}
+	await page.goto('/recipes');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: /^Chocolate chip cookies/ }).click();
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await editorReady(page);
+	await page.getByLabel('Category', { exact: true }).selectOption({ label: breads });
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+
+	await page.goto('/recipes');
+	const rows = page.locator('ul.recipes a');
+	const n = await rows.count();
+	expect(n).toBeGreaterThan(0);
+	for (let i = 0; i < n; i++) {
+		const box = await rows.nth(i).boundingBox();
+		expect(box!.height).toBeGreaterThanOrEqual(44);
+	}
+	const nav = page.getByRole('navigation', { name: 'Categories' });
+	const m = await nav.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+	expect(m.sw).toBeGreaterThanOrEqual(m.cw);
+	const ys = await nav
+		.getByRole('link')
+		.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().y));
+	expect(new Set(ys).size).toBe(1);
+	const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+	expect(fits).toBe(true);
+
+	// Archive the categories again, so later specs see none.
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	for (const name of [breads, cookies]) {
+		await page.getByRole('link', { name: new RegExp(`^${name}( |$)`) }).click();
+		const sheet = page.getByRole('dialog', { name, exact: true });
+		await sheet.getByRole('button', { name: 'Archive' }).click();
+		await expect(sheet).toHaveCount(0);
+	}
+});

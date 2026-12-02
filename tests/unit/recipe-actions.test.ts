@@ -157,8 +157,13 @@ describe('edit recipe action', () => {
 });
 
 describe('recipe page and list', () => {
-	const list = (query = '') =>
-		(listLoad as unknown as Fn)({ url: new URL('http://localhost/recipes' + query) });
+	// The load returns groups; these tests read the rows flat.
+	const list = async (query = '') => {
+		const data = await (listLoad as unknown as Fn)({
+			url: new URL('http://localhost/recipes' + query)
+		});
+		return { ...data, recipes: data.groups.flatMap((g: { recipes: unknown[] }) => g.recipes) };
+	};
 
 	it('archives and restores, and the list hides archived unless archived=1', async () => {
 		const id = saveRecipe(db, draft());

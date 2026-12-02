@@ -1347,3 +1347,68 @@ test('a recipe gets a category, including a new one', async ({ page }) => {
 		await expect(sheet).toHaveCount(0);
 	}
 });
+
+test('recipes page groups by category in your order', async ({ page }) => {
+	// Names are suffixed because archived names can't be reused later in the run.
+	const [breads, cookies] = ['Breads T3', 'Cookies T3'];
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	for (const name of [breads, cookies]) {
+		await page.getByRole('link', { name: '+ add category' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a category' });
+		await add.getByLabel('Name', { exact: true }).fill(name);
+		await add.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(add).toHaveCount(0);
+	}
+
+	// One recipe in each, and the rest (other recipes exist) stay uncategorized.
+	for (const [recipe, category] of [
+		['In place bars', breads],
+		['Chocolate chip cookies', cookies]
+	]) {
+		await openRecipe(page, recipe);
+		await page.getByRole('link', { name: 'Edit' }).click();
+		await editorReady(page);
+		await page.getByLabel('Category', { exact: true }).selectOption({ label: category });
+		await page.getByRole('button', { name: 'Save recipe' }).click();
+		await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	}
+
+	await page.goto('/recipes');
+	await page.waitForLoadState('networkidle');
+	await expect(page.locator('main h2')).toHaveText([
+		new RegExp(`^${breads}`),
+		new RegExp(`^${cookies}`),
+		/^No category/
+	]);
+	await expect(page.locator('main h2').first()).toContainText('1 recipe');
+
+	const chips = page.getByRole('navigation', { name: 'Categories' });
+	await chips.getByRole('link', { name: cookies }).click();
+	await expect(page).toHaveURL(/#cat-[0-9a-f-]{36}$/);
+
+	// Archiving a category sends its recipes to No category.
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: new RegExp(`^${cookies}( |$)`) }).click();
+	const sheet = page.getByRole('dialog', { name: cookies, exact: true });
+	await sheet.getByRole('button', { name: 'Archive' }).click();
+	await expect(sheet).toHaveCount(0);
+
+	await page.goto('/recipes');
+	await expect(page.locator('main h2')).toHaveText([new RegExp(`^${breads}`), /^No category/]);
+	await expect(
+		page
+			.locator('section', { has: page.getByRole('heading', { name: /^No category/ }) })
+			.getByRole('link', { name: /^Chocolate chip cookies/ })
+	).toBeVisible();
+
+	// Archive the rest, so later specs see no active categories.
+	await page.goto('/settings/recipe-categories');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: new RegExp(`^${breads}( |$)`) }).click();
+	const last = page.getByRole('dialog', { name: breads, exact: true });
+	await last.getByRole('button', { name: 'Archive' }).click();
+	await expect(last).toHaveCount(0);
+});

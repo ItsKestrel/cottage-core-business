@@ -7,7 +7,7 @@
 <svelte:head><title>Recipes</title></svelte:head>
 
 <div class="head">
-	<h1>Recipes</h1>
+	<h1 id="top">Recipes</h1>
 	<a class="btn primary" href="/recipes/new">New recipe</a>
 </div>
 
@@ -16,7 +16,7 @@
 	<a href="/recipes?archived=1" aria-current={data.archived ? 'page' : undefined}>Archived</a>
 </nav>
 
-{#if data.recipes.length === 0}
+{#if data.count === 0}
 	<p>
 		{#if data.archived}
 			No archived recipes.
@@ -25,20 +25,41 @@
 		{/if}
 	</p>
 {:else}
-	<ul class="recipes">
-		{#each data.recipes as r (r.id)}
-			<li>
-				<a href="/recipes/{r.id}">
-					<span class="name">{r.name}</span>
-					{#if r.productName}<span class="dim">{r.productName}</span>{/if}
-					<span class="cost">
-						{r.perItemText} per item
-						{#if r.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
+	{#if data.groups.length > 1 || data.groups[0]?.name}
+		<nav class="chips" aria-label="Categories">
+			<a href="#top">All</a>
+			{#each data.groups as g (g.anchor)}
+				<a href="#{g.anchor}">{g.name}</a>
+			{/each}
+		</nav>
+	{/if}
+	{#each data.groups as g (g.anchor)}
+		<section>
+			{#if g.name}
+				<h2 id={g.anchor}>
+					{g.name}
+					<span class="count">
+						{g.recipes.length}
+						{g.recipes.length === 1 ? 'recipe' : 'recipes'}
 					</span>
-				</a>
-			</li>
-		{/each}
-	</ul>
+				</h2>
+			{/if}
+			<ul class="recipes">
+				{#each g.recipes as r (r.id)}
+					<li>
+						<a href="/recipes/{r.id}">
+							<span class="name">{r.name}</span>
+							{#if r.productName}<span class="dim">{r.productName}</span>{/if}
+							<span class="cost">
+								{r.perItemText} per item
+								{#if r.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/each}
 {/if}
 
 <style>
@@ -81,6 +102,44 @@
 		background: var(--accent-soft);
 		font-weight: 600;
 	}
+	.chips {
+		display: flex;
+		gap: 0.5rem;
+		margin: 0 0 1rem;
+	}
+	.chips a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 0.9rem;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		text-decoration: none;
+		color: var(--text);
+		white-space: nowrap;
+	}
+	@media (max-width: 639px) {
+		.chips {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+		}
+	}
+	@media (min-width: 640px) {
+		.chips {
+			flex-wrap: wrap;
+		}
+	}
+	h2 {
+		margin: 1.25rem 0 0.5rem;
+		font-size: 1.15rem;
+		scroll-margin-top: 1rem;
+	}
+	.count {
+		margin-left: 0.5rem;
+		font-size: 0.85rem;
+		font-weight: 400;
+		color: var(--text-dim);
+	}
 	.recipes {
 		list-style: none;
 		margin: 0;
@@ -101,6 +160,28 @@
 		color: var(--text);
 		text-decoration: none;
 		overflow-wrap: anywhere;
+	}
+	@media (max-width: 639px) {
+		.recipes {
+			display: block;
+		}
+		.recipes a {
+			flex-direction: row;
+			align-items: center;
+			justify-content: space-between;
+			gap: 0.75rem;
+			min-height: 44px;
+			padding: 0.5rem 0;
+			border: 0;
+			border-bottom: 1px solid var(--border);
+			border-radius: 0;
+			background: none;
+		}
+		.cost {
+			color: var(--text-dim);
+			text-align: right;
+			flex-shrink: 0;
+		}
 	}
 	.name {
 		font-weight: 700;
