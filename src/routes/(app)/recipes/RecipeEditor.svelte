@@ -2189,28 +2189,26 @@
 		@container ing (width < 46rem) {
 			.row,
 			.rc-addrow {
-				--cols: 4rem 4.75rem minmax(0, 1fr) 2rem;
+				/* Amt, Unit, then the Item; the extra tracks give the second line its own columns. */
+				--cols: 4rem 4.75rem auto auto minmax(0, 1fr) 2rem;
 				--add-col: 3 / -1;
 			}
 			.row {
-				--areas: 'amt unit item rm' '. sub sub sub' 'err err err err';
+				--areas: 'amt unit item item item rm' '. sg sg ctr cost cost' 'err err err err err err';
 				row-gap: 0.1rem;
 			}
 			.row .sg,
 			.row .ctr,
 			.row .cost {
-				grid-area: sub;
-				min-height: 0;
 				font-size: 0.85em;
 				color: var(--text-dim);
 			}
 			.row .sg {
 				justify-self: start;
-				width: 6.5rem;
+				max-width: 100%;
 			}
 			.row .ctr {
 				justify-self: start;
-				margin-left: 7rem;
 			}
 			.row .cost {
 				justify-self: end;

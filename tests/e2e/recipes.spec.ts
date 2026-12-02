@@ -1442,3 +1442,32 @@ test('ingredient rows go two-line when the section is middle-sized', async ({ pa
 	const centre = (b: { y: number; height: number }) => b.y + b.height / 2;
 	expect(Math.abs(centre(wideStage) - centre(wideItem))).toBeLessThanOrEqual(4);
 });
+
+test('two-line rows keep 44px stage and container controls on touch, without overlap', async ({
+	browser
+}) => {
+	const context = await browser.newContext({
+		viewport: { width: 1000, height: 900 },
+		hasTouch: true,
+		isMobile: true
+	});
+	const page = await context.newPage();
+	await signIn(page, 'Owner', 'correct horse');
+	expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+	await openRecipe(page, 'Chocolate chip cookies');
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await editorReady(page);
+
+	const row = ingredient(page, 1);
+	const ing = (await page.locator('section.ing').boundingBox())!;
+	expect(ing.width).toBeGreaterThanOrEqual(640);
+	expect(ing.width).toBeLessThan(736);
+	const stage = (await stageCell(row).boundingBox())!;
+	const ctr = (await containerCell(row).boundingBox())!;
+	const cost = (await row.locator('.cost').boundingBox())!;
+	expect(stage.height).toBeGreaterThanOrEqual(44);
+	expect(ctr.height).toBeGreaterThanOrEqual(44);
+	expect(stage.x + stage.width).toBeLessThanOrEqual(ctr.x);
+	expect(ctr.x + ctr.width).toBeLessThanOrEqual(cost.x);
+	await context.close();
+});
