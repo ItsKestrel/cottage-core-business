@@ -55,7 +55,7 @@
 	let open = $state(false);
 	const empty = $derived(rows.length === 0);
 
-	// ---- swiping a line left removes it; the line sheet's Remove stays the accessible path ----
+	// ---- swiping a line left or right removes it; the line sheet's Remove stays the accessible path ----
 	type Swipe = { key: string; pointer: number; x0: number; y0: number; dx: number; on: boolean };
 	let swipe = $state<Swipe | null>(null);
 	const dragging = $derived(swipe?.on ?? false);
@@ -74,14 +74,14 @@
 		if (!swipe.on) {
 			const el = e.currentTarget as HTMLElement;
 			if (swipeOutcome(dx, dy, el.offsetWidth) === 'none') {
-				// A scroll or a right swipe: this gesture is not a swipe.
-				if (Math.abs(dy) >= 10 || dx >= 10) swipe = null;
+				// A scroll: this gesture is not a swipe.
+				if (Math.abs(dy) >= 10) swipe = null;
 				return;
 			}
 			swipe.on = true;
 			el.setPointerCapture(e.pointerId);
 		}
-		swipe.dx = Math.min(0, dx);
+		swipe.dx = dx;
 	}
 	function up(e: PointerEvent) {
 		if (!swipe || e.pointerId !== swipe.pointer) return;
@@ -122,7 +122,9 @@
 				{#each rows as r (r.key)}
 					{@const sliding = swipe?.on && swipe.key === r.key}
 					<li class="swipe">
-						{#if sliding}<span class="under" aria-hidden="true">Remove</span>{/if}
+						{#if sliding}<span class="under" class:right={(swipe?.dx ?? 0) > 0} aria-hidden="true">
+								Remove
+							</span>{/if}
 						<button
 							type="button"
 							class="ln"
@@ -234,7 +236,7 @@
 		font-weight: 400;
 		text-align: left;
 	}
-	/* The line is the face; a left drag slides it over the red Remove underneath. */
+	/* The line is the face; a drag either way slides it off the red Remove underneath. */
 	.swipe {
 		position: relative;
 		overflow: hidden;
@@ -258,6 +260,11 @@
 		background: var(--danger);
 		color: var(--bg);
 		font-weight: 700;
+	}
+	.under.right {
+		justify-content: flex-start;
+		padding-right: 0;
+		padding-left: 0.75rem;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.swipe .ln {

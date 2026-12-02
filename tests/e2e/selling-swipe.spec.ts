@@ -85,6 +85,24 @@ test('a long swipe removes the line, and Undo puts it back in its place', async 
 	await expect(undoBar(page)).toHaveCount(0);
 });
 
+test('a long swipe to the right removes the line too', async ({ page }) => {
+	await openSelling(page);
+	await fillCart(page);
+	const last = lines(page).nth(1);
+	await drag(page, last, 0.7 * (await widthOf(last)), 0);
+	await expect(lines(page)).toHaveCount(1);
+	await expect(lines(page).first()).toContainText('2 × Sw tart');
+	await expect(total(page)).toContainText('$4.00');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(undoBar(page)).toContainText('Removed 1 Sw muffin');
+
+	// A short swipe to the right springs back.
+	const first = lines(page).first();
+	await drag(page, first, 0.2 * (await widthOf(first)), 0);
+	await expect(lines(page)).toHaveCount(1);
+	await expect(first.locator('.ln')).not.toHaveAttribute('style', /translateX/);
+});
+
 test('a short swipe springs back, and a vertical drag leaves the line', async ({ page }) => {
 	await openSelling(page);
 	await fillCart(page);
