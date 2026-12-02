@@ -1,6 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { recipes } from '../../src/lib/server/db/schema';
 import { updateSettings } from '../../src/lib/server/settings';
+import { createEvent } from '../../src/lib/server/events/events';
 import { createOrder } from '../../src/lib/server/orders/orders';
 import { backLabel } from '../../src/lib/server/back-label';
 import { safeBack, withBack } from '../../src/lib/back-link';
@@ -76,6 +77,11 @@ describe('backLabel', () => {
 			Date.UTC(2026, 10, 27)
 		);
 		expect(backLabel(db, `/orders/${o.id}`)).toBe(`#${o.number} Jane Doe`);
+	});
+	it('names an event, ignoring the query string', () => {
+		const e = createEvent(db, { name: 'Saturday Farmers Market', date: '2026-12-05' });
+		expect(backLabel(db, `/events/${e.id}?tab=plan`)).toBe('Saturday Farmers Market');
+		expect(backLabel(db, '/events/nope?tab=plan')).toBe('Make');
 	});
 	it('names fixed pages', () => {
 		expect(backLabel(db, '/')).toBe('Home');

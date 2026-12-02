@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { AppDb } from './db';
-import { orders, recipes } from './db/schema';
+import { events, orders, recipes } from './db/schema';
 import { orderTitle } from './orders/orders';
 
 const FIXED: Record<string, string> = {
@@ -16,9 +16,12 @@ export function backLabel(db: AppDb, path: string): string {
 	const clean = path.split(/[?#]/)[0];
 	const fixed = FIXED[clean];
 	if (fixed) return fixed;
-	const m = /^\/(recipes|orders)\/([^/]+)$/.exec(clean);
+	const m = /^\/(recipes|orders|events)\/([^/]+)$/.exec(clean);
 	if (m) {
-		if (m[1] === 'recipes') {
+		if (m[1] === 'events') {
+			const e = db.select({ name: events.name }).from(events).where(eq(events.id, m[2])).get();
+			if (e) return e.name;
+		} else if (m[1] === 'recipes') {
 			const r = db.select({ name: recipes.name }).from(recipes).where(eq(recipes.id, m[2])).get();
 			if (r) return r.name;
 		} else {

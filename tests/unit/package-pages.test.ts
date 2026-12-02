@@ -495,6 +495,43 @@ describe('Package pages', () => {
 	});
 });
 
+describe('packs and back params', () => {
+	it('prefills packs from the url when not packing for an order', () => {
+		expect(view(`?product=${dozen}&packs=18`).form.packsDefault).toBe(18);
+		expect(view(`?product=${dozen}`).form.packsDefault).toBeNull();
+	});
+	it.each(['0', '-3', '2.5', 'abc'])('ignores the bad packs param %s', (p) => {
+		expect(view(`?product=${dozen}&packs=${p}`).form.packsDefault).toBeNull();
+	});
+	it('names where it came from, and drops unsafe back', () => {
+		const back = encodeURIComponent('/events/nope?tab=plan');
+		expect(view(`?product=${dozen}&back=${back}`).back).toEqual({
+			href: '/events/nope?tab=plan',
+			label: 'Make'
+		});
+		expect(view(`?product=${dozen}&back=${encodeURIComponent('//evil.com')}`).back).toBeNull();
+		expect(view(`?product=${dozen}`).back).toBeNull();
+	});
+	it('keeps back through a pack', async () => {
+		const { location } = await pack(dozen, {
+			packs: '1',
+			location: 'fresh',
+			item: cookie,
+			[`take.${cookie}`]: '6',
+			back: '/events/E?tab=plan'
+		});
+		expect(location).toContain('back=%2Fevents%2FE%3Ftab%3Dplan');
+		const bad = await pack(dozen, {
+			packs: '1',
+			location: 'fresh',
+			item: cookie,
+			[`take.${cookie}`]: '6',
+			back: '//evil.com'
+		});
+		expect(bad.location).not.toContain('back=');
+	});
+});
+
 describe('packWord', () => {
 	it('counts packs by the kind of pack a product name ends in', () => {
 		expect(packWord('Assorted dozen', 2)).toBe('dozen');
@@ -554,6 +591,13 @@ describe('packWord', () => {
 			// A line that isn't there, or isn't this product's, is no order.
 			expect(view(`?product=${dozen}&order=${o.id}&line=nope`).form.forOrder).toBeNull();
 			expect(view(`?product=${dozen}`).form.forOrder).toBeNull();
+		});
+
+		it("the order line's default wins over the packs param", () => {
+			moreCookies();
+			const o = orderOf(4);
+			const f = view(`?product=${dozen}&packs=9&order=${o.id}&line=${o.lines[0].id}`).form;
+			expect(f.packsDefault).toBe(4);
 		});
 
 		it('sets the packs aside on the line and returns to the order', async () => {

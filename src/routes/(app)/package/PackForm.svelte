@@ -13,13 +13,15 @@
 		itemId,
 		form,
 		message,
-		errorField
+		errorField,
+		back = null
 	}: {
 		product: { id: string; name: string };
 		itemId: string;
 		form: NonNullable<PackageView['form']>;
 		message: string | null;
 		errorField: string | null;
+		back?: string | null;
 	} = $props();
 
 	type Take = NonNullable<PackageView['form']>['takes'][number];
@@ -34,7 +36,7 @@
 	onMount(() => (hydrated = true));
 
 	// Only the first load decides the starting count.
-	const startPacks = untrack(() => form.forOrder?.packsDefault ?? 1);
+	const startPacks = untrack(() => form.packsDefault ?? 1);
 	let packsText = $state(String(startPacks));
 	const packs = $derived.by(() => {
 		const n = parseAmount(packsText);
@@ -145,6 +147,7 @@
 			{#if !hydrated}<button type="submit" class="sr-only" disabled tabindex="-1">Pack</button>{/if}
 			<input type="hidden" name="product" value={product.id} />
 			<input type="hidden" name="item" value={itemId} />
+			{#if back}<input type="hidden" name="back" value={back} />{/if}
 			{#if form.forOrder}
 				<input type="hidden" name="order" value={form.forOrder.orderId} />
 				<input type="hidden" name="line" value={form.forOrder.lineId} />

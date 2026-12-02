@@ -13,6 +13,8 @@ import { todayYmd } from '../../dates';
 import { getOrder, orderTitle } from '../orders/orders';
 import { addSetAside } from '../orders/set-aside';
 import { typedBase } from '../../lot-amount';
+import { safeBack } from '../../back-link';
+import { backLabel } from '../back-label';
 
 // Everything the Package screen needs on the server, shared by /package and the old
 // /package/[productId] route. No money anywhere: every field is built here, never spread.
@@ -82,8 +84,12 @@ export type PackageView = {
 		products: { productId: string; name: string; upTo: number }[];
 	} | null;
 	product: { id: string; name: string } | null;
+	/** Where the Back link goes (a safe same-site path) and what it reads. */
+	back: { href: string; label: string } | null;
 	form: {
 		upTo: number;
+		/** The order line's default, else the `packs` param when a positive integer, else null. */
+		packsDefault: number | null;
 		today: string;
 		takes: ReturnType<typeof packContents>;
 		packaging: { itemName: string; qty: number; unitLabel: string }[];
@@ -96,9 +102,18 @@ const NONE_ON_HAND = 'none on hand';
 /** The Package screen's data for the good and product named in the url (each may be null). */
 export function packageView(
 	db: AppDb,
-	opts: { item: string | null; product: string | null; order: string | null; line: string | null }
+	opts: {
+		item: string | null;
+		product: string | null;
+		order: string | null;
+		line: string | null;
+		packs: number | null;
+		back: string | null;
+	}
 ): PackageView {
 	const timeZone = timeZoneOf(db);
+	const backPath = safeBack(opts.back);
+	const back = backPath ? { href: backPath, label: backLabel(db, backPath) } : null;
 	const opt = packOptions(db);
 	// Non-archived products with contents are exactly opt.products; what each one packs:
 	const contentOf = new Map(
@@ -146,7 +161,7 @@ export function packageView(
 	}
 	pickedGood ??= goods.find((g) => g.itemId === opts.item);
 	pickedGood ??= goods.find((g) => g.productCount > 0) ?? goods[0];
-	if (!pickedGood) return { goods, picked: null, product: null, form: null };
+	if (!pickedGood) return { goods, picked: null, product: null, back, form: null };
 
 	const using = opt.products.filter((p) => contentOf.get(p.productId)?.includes(pickedGood.itemId));
 	const picked = {
@@ -156,7 +171,7 @@ export function packageView(
 		products: using.map((p) => ({ productId: p.productId, name: p.name, upTo: p.upTo }))
 	};
 	const productRow = named && namedItems.includes(pickedGood.itemId) ? named : (using[0] ?? null);
-	if (!productRow) return { goods, picked, product: null, form: null };
+	if (!productRow) return { goods, picked, product: null, back, form: null };
 
 	const preview = packPreview(db, productRow.productId, 1);
 	const target = packLineFor(db, productRow.productId, opts.order, opts.line);
@@ -164,8 +179,14 @@ export function packageView(
 		goods,
 		picked,
 		product: { id: productRow.productId, name: productRow.name },
+		back,
 		form: {
 			upTo: productRow.upTo,
+			packsDefault: target
+				? Math.max(1, Math.min(target.line.qty - target.line.setAsideQty, productRow.upTo))
+				: opts.packs !== null && Number.isInteger(opts.packs) && opts.packs > 0
+					? opts.packs
+					: null,
 			today: todayYmd(timeZone),
 			takes: packContents(db, productRow.productId),
 			packaging: preview.packaging.map((p) => ({
@@ -260,7 +281,11 @@ export async function runPack(
 			}),
 			'/orders'
 		);
-		redirect(303, `/orders/${target.order.id}`);
+		const keep = safeBack(String(fd.get('back') ?? '') || null);
+		redirect(
+			303,
+			`/orders/${target.order.id}${keep ? `?${new URLSearchParams({ back: keep })}` : ''}`
+		);
 	}
 	setFlashCookie(
 		cookies,
@@ -273,5 +298,7 @@ export async function runPack(
 	const item = String(fd.get('item') ?? '') || contents[0]?.itemId;
 	if (item) back.set('item', item);
 	back.set('product', product.id);
+	const keep = safeBack(String(fd.get('back') ?? '') || null);
+	if (keep) back.set('back', keep);
 	redirect(303, `/package?${back}`);
 }

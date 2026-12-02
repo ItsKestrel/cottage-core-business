@@ -12,7 +12,9 @@ export const load: PageServerLoad = ({ url, cookies }) => {
 			item: q.get('item'),
 			product: q.get('product'),
 			order: q.get('order'),
-			line: q.get('line')
+			line: q.get('line'),
+			packs: Number(q.get('packs') ?? '') || null,
+			back: q.get('back')
 		}),
 		packed: takePackFlash(cookies)
 	};

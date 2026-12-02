@@ -28,9 +28,21 @@
 	const itemInUrl = $derived(page.url.searchParams.has('item'));
 
 	const picked = $derived(data.picked);
+	/** Carries the pack count and where we came from through a tap on the page. */
+	function keep(q: URLSearchParams) {
+		const packs = page.url.searchParams.get('packs');
+		if (packs) q.set('packs', packs);
+		if (data.back) q.set('back', data.back.href);
+	}
+	const goodHref = (itemId: string) => {
+		const q = new URLSearchParams({ item: itemId });
+		keep(q);
+		return `/package?${q}`;
+	};
 	/** The chip for the product already open keeps its order, so tapping it again stays "For #N". */
 	function chipHref(productId: string) {
 		const q = new URLSearchParams({ item: picked!.itemId, product: productId });
+		keep(q);
 		const o = data.product?.id === productId ? packForm?.forOrder : null;
 		if (o) {
 			q.set('order', o.orderId);
@@ -93,6 +105,7 @@
 					form={packForm}
 					message={form?.message ?? null}
 					{errorField}
+					back={data.back?.href ?? null}
 				/>
 			{/key}
 		{/if}
@@ -103,6 +116,11 @@
 
 <div class="package">
 	<div class="left">
+		{#if data.back}
+			<a class="back" href={data.back.href}>
+				<span aria-hidden="true">&larr;&nbsp;</span>{data.back.label}
+			</a>
+		{/if}
 		<div class="head">
 			<h1>Package</h1>
 			<input
@@ -134,7 +152,7 @@
 								class:on={isPicked && itemInUrl}
 								class:auto={isPicked && !itemInUrl}
 								class:off={!g.onHand || g.productCount === 0}
-								href="/package?item={g.itemId}"
+								href={goodHref(g.itemId)}
 								aria-current={on ? 'true' : undefined}
 							>
 								<div>
@@ -206,6 +224,13 @@
 			background: var(--accent-soft, var(--bg));
 			box-shadow: inset 3px 0 0 var(--accent);
 		}
+	}
+	.back {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		color: var(--accent);
+		text-decoration: none;
 	}
 	.head {
 		display: flex;
