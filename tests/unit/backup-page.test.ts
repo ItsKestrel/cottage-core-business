@@ -128,6 +128,18 @@ describe('Settings → Backup page', () => {
 		expect(data.last.ok).toBe(true);
 	});
 
+	it('load gives savedCount and the newest backup size text', async () => {
+		const empty = (await (load as unknown as Fn)({})) as any;
+		expect(empty.savedCount).toBe(0);
+		expect(empty.newestSizeText).toBeNull();
+		await createBackup('daily', { now: T2 });
+		await createBackup('manual', { now: T3 });
+		const data = (await (load as unknown as Fn)({})) as any;
+		expect(data.savedCount).toBe(2);
+		expect(data.newestSizeText).toBe(data.rows[0].sizeText);
+		expect(data.newestSizeText).toMatch(/^\d+(\.\d)? (KB|MB)$/);
+	});
+
 	it('backup action makes a manual backup', async () => {
 		const out = await act('backup', {});
 		expect(out.status ?? 200).toBe(200);

@@ -17,7 +17,7 @@ async function openBackup(page: Page) {
 	await expect(page.locator('[data-hydrated="true"]')).toBeAttached();
 }
 
-const rows = (page: Page) => page.locator('ul.list li');
+const rows = (page: Page) => page.locator('table.saved tbody tr');
 
 test('the scheduler makes a Daily backup in the built app', async ({ page }) => {
 	test.setTimeout(120_000);
@@ -34,6 +34,7 @@ test('back up now adds a Manual row', async ({ page }) => {
 	const before = await rows(page).filter({ hasText: 'Manual' }).count();
 	await page.getByRole('button', { name: 'Back up now' }).click();
 	await expect(page.getByText('Backup saved.')).toBeVisible();
+	await expect(page.getByTestId('last-backup')).toContainText('✓');
 	await expect(rows(page).filter({ hasText: 'Manual' })).toHaveCount(before + 1);
 });
 
@@ -49,11 +50,34 @@ test('download gives a zip', async ({ page }) => {
 	);
 	const [now] = await Promise.all([
 		page.waitForEvent('download'),
-		page.getByRole('button', { name: 'Download a backup now' }).click()
+		page.getByRole('button', { name: 'Download', exact: true }).click()
 	]);
 	expect(now.suggestedFilename()).toMatch(
 		/^cottage-backup-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}-\d{4}-manual(-\d+)?\.zip$/
 	);
+});
+
+test('restore from a file is folded away and still uploads', async ({ page }) => {
+	await signIn(page);
+	await openBackup(page);
+	const fold = page.locator('details', { hasText: 'Restore from a file' });
+	await expect(fold).not.toHaveAttribute('open', /.*/);
+	await expect(page.getByLabel('Backup zip file')).toBeHidden();
+	await expect(page.locator('details', { hasText: 'Where backups are kept' })).not.toHaveAttribute(
+		'open',
+		/.*/
+	);
+	await expect(page.getByText('Daily at 3:00 AM')).toBeVisible();
+	await expect(page.getByText('Last 14 kept')).toBeVisible();
+
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		rows(page).first().getByRole('link', { name: 'Download' }).click()
+	]);
+	await fold.getByText('Restore from a file').click();
+	await page.getByLabel('Backup zip file').setInputFiles(await download.path());
+	await fold.getByRole('button', { name: 'Restore…' }).click();
+	await expect(page.getByLabel('Type RESTORE to confirm')).toBeVisible();
 });
 
 test('restore needs RESTORE and signs out', async ({ page }) => {

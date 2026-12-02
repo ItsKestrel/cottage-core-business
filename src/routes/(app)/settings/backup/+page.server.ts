@@ -34,20 +34,24 @@ export const load: PageServerLoad = () => {
 	const state = readState();
 	const status = backupStatus(getDb(), tz);
 	const copyConfigured = copyDir() !== null;
+	const rows = listBackups({ allInstalls: false }).map((b) => ({
+		name: b.name,
+		dateText: nameDateText(b.ymd, b.hm),
+		kindLabel: KIND_LABEL[b.kind],
+		sizeText: sizeText(b.bytes),
+		onNas: b.where === 'nas'
+	}));
 	return {
 		last: {
+			text: status.text,
 			when: state.lastSuccessAt === null ? null : whenText(state.lastSuccessAt, tz),
 			ok: status.state !== 'failed',
 			copy: status.copy,
 			failure: status.failure
 		},
-		rows: listBackups({ allInstalls: false }).map((b) => ({
-			name: b.name,
-			dateText: nameDateText(b.ymd, b.hm),
-			kindLabel: KIND_LABEL[b.kind],
-			sizeText: sizeText(b.bytes),
-			onNas: b.where === 'nas'
-		})),
+		rows,
+		savedCount: rows.length,
+		newestSizeText: rows[0]?.sizeText ?? null,
 		localDir: backupsDir(),
 		copyDir: copyDir(),
 		copyConfigured,

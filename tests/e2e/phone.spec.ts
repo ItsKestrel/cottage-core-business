@@ -981,3 +981,42 @@ test('phone layout: settings home and a card in edit mode fit at 360px', async (
 		expect(small, `${url} controls under 44px`).toEqual([]);
 	}
 });
+
+test('phone layout: backup page and a list sheet fit at 360px', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.setViewportSize({ width: 360, height: 740 });
+
+	const checkFit = async (url: string) => {
+		const fits = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth
+		);
+		expect(fits, `${url} scrolls horizontally`).toBe(true);
+		const small = await page.evaluate(() =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					'main a[href], main button, main summary, main input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), main select, main textarea, [role="dialog"] button, [role="dialog"] input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"])'
+				)
+			]
+				.filter((el) => el.getClientRects().length > 0)
+				.map((el) => ({ el, h: el.getBoundingClientRect().height }))
+				.filter(({ h }) => h < 44)
+				.map(({ el, h }) => `${el.tagName} ${el.textContent?.trim()}: ${h}`)
+		);
+		expect(small, `${url} controls under 44px`).toEqual([]);
+	};
+
+	await page.goto('/settings/backup');
+	await expect(page.locator('[data-hydrated="true"]')).toBeAttached();
+	await expect(page.getByRole('heading', { level: 1, name: 'Backup' })).toBeVisible();
+	await checkFit('/settings/backup');
+
+	await page.goto('/settings/payment-types');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: '+ add payment type' }).click();
+	await expect(page.getByRole('dialog', { name: 'Add a payment type' })).toBeVisible();
+	await checkFit('/settings/payment-types (sheet)');
+});
