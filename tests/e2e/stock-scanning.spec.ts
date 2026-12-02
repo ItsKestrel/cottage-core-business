@@ -282,7 +282,7 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 	await page.goto('/inventory/new');
 	await page.getByLabel('Name').fill('Orange blossom water');
 	await page.getByLabel('Measured by').selectOption('volume');
-	await page.getByLabel('Unit').selectOption('cup');
+	await page.locator('select[name="displayUnit"]').selectOption('cup');
 	await page.getByLabel(/^On hand now/).fill('1');
 	await page.getByLabel(/^Cost per/).fill('3');
 	await page.getByRole('button', { name: 'Add item' }).click();

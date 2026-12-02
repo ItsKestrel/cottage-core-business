@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
+import { itemRows, addRow } from './expense-lines';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -83,7 +84,7 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await page.getByRole('link', { name: 'Add item' }).click();
 	await page.getByLabel('Name').fill('Eggs');
 	await page.getByLabel('Measured by').selectOption('count');
-	await page.getByLabel('Unit').selectOption('each');
+	await page.locator('select[name="displayUnit"]').selectOption('each');
 	await page.getByLabel(/^Minimum to keep/).fill('24');
 	await page.getByLabel(/^On hand now/).fill('12');
 	await page.getByLabel(/^Cost per/).fill('0.25');
@@ -115,7 +116,7 @@ async function addVolumeItem(page: Page, name: string, onHand: string, cost: str
 	await page.goto('/inventory/new');
 	await page.getByLabel('Name').fill(name);
 	await page.getByLabel('Measured by').selectOption('volume');
-	await page.getByLabel('Unit').selectOption('cup');
+	await page.locator('select[name="displayUnit"]').selectOption('cup');
 	await page.getByLabel(/^On hand now/).fill(onHand);
 	await page.getByLabel(/^Cost per/).fill(cost);
 	await page.getByRole('button', { name: 'Add item' }).click();
@@ -185,4 +186,62 @@ test('switch without a weight, then recount', async ({ page }) => {
 	await page.getByRole('link', { name: 'Cardamom' }).click();
 	await expect(page.getByText('Recount this item')).toHaveCount(0);
 	await expect(page.getByRole('region', { name: 'Summary' })).toContainText('50 g');
+});
+
+// The brief's 0 71012 01020 5 fails the UPC check digit, so the tests use ...02.
+const NEW_CODE = '0 71012 01020 2';
+
+test('add item with a typed barcode, then it scans onto an expense line', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name', { exact: true }).fill('Scan Rye Flour');
+	await page.getByText('+ Add a package barcode').click();
+	await page.getByLabel('Barcode', { exact: true }).fill(NEW_CODE);
+	await page.getByLabel('Size', { exact: true }).fill('5');
+	await page.locator('select[name="packageUnit"]').selectOption('lb');
+	await page.getByRole('button', { name: 'Add item', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(
+		page.locator('li', { hasText: '5 lb' }).getByText(/Barcode 071012010202/)
+	).toBeVisible();
+
+	await page.goto('/expenses/new');
+	await addRow(page).fill(NEW_CODE);
+	await addRow(page).press('Enter');
+	await expect(itemRows(page)).toHaveCount(1);
+	await expect(itemRows(page).first()).toContainText('Scan Rye Flour');
+});
+
+test('typing a known code shows Already in Inventory', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new');
+	await page.getByText('+ Add a package barcode').click();
+	const field = page.getByLabel('Barcode', { exact: true });
+	await field.fill(NEW_CODE);
+	await field.press('Enter');
+	const box = page.getByRole('status').filter({ hasText: 'Already in Inventory' });
+	await expect(box).toContainText('071012010202 is on Scan Rye Flour, 5 lb.');
+	await expect(box.getByRole('link', { name: 'Open Scan Rye Flour' })).toHaveAttribute(
+		'href',
+		/\/inventory\/[^/]+$/
+	);
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
+});
+
+test('scan after typing a name keeps the name', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.route('**/inventory/barcode?*', (route) =>
+		route.fulfill({
+			json: { code: '0036000291452', known: null, name: 'Looked Up Flour' }
+		})
+	);
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name', { exact: true }).fill('My Flour');
+	await page.getByText('+ Add a package barcode').click();
+	const field = page.getByLabel('Barcode', { exact: true });
+	await field.fill('036000291452');
+	await field.press('Enter');
+	await expect(field).toHaveValue('036000291452');
+	await expect(page.getByText('Now say what size the package is.')).toBeVisible();
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My Flour');
 });

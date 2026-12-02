@@ -2,6 +2,9 @@ import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { archiveItem, getItem, listItems } from '../../src/lib/server/inventory/items';
+import { knownBarcode } from '../../src/lib/server/inventory/barcodes';
+import { updateSettings } from '../../src/lib/server/settings';
+import { BAD_BARCODE } from '../../src/lib/barcodes';
 import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
 
 let db: AppDb;
@@ -123,7 +126,121 @@ describe('add item', () => {
 	});
 	it('load lists categories', async () => {
 		await create({ category: 'Dry goods' });
-		expect(((await (newLoad as unknown as Fn)({})) as any).categories).toEqual(['Dry goods']);
+		expect(
+			(
+				(await (newLoad as unknown as Fn)({
+					url: new URL('http://localhost/inventory/new'),
+					fetch
+				})) as any
+			).categories
+		).toEqual(['Dry goods']);
+	});
+});
+
+describe('add item with a barcode', () => {
+	const CODE = '0071012010202';
+	const createWith = (over: Record<string, string>) => {
+		const set: { name: string; value: string; opts: { path: string } }[] = [];
+		const p = outcome(
+			(newActions.default as unknown as Fn)({
+				request: form({
+					name: 'Flour',
+					kind: 'ingredient',
+					dimension: 'mass',
+					displayUnit: 'lb',
+					...over
+				}),
+				locals: { user: { id: ownerId } },
+				url: new URL('http://localhost/inventory/new'),
+				cookies: {
+					set: (name: string, value: string, opts: { path: string }) =>
+						set.push({ name, value, opts })
+				}
+			})
+		);
+		return p.then((r) => ({ ...r, set }));
+	};
+
+	it('saves item, package and barcode together', async () => {
+		const { redirect } = await createWith({
+			barcode: CODE,
+			packageSize: '5',
+			packageUnit: 'lb'
+		});
+		expect(redirect!.status).toBe(303);
+		const item = listItems(db)[0];
+		expect(knownBarcode(db, CODE)).toEqual({
+			itemId: item.id,
+			itemName: 'Flour',
+			packageLabel: '5 lb'
+		});
+	});
+	it('blank size with a barcode saves the item only and sets the flash cookie', async () => {
+		const { redirect, set } = await createWith({
+			barcode: CODE,
+			packageSize: '',
+			packageUnit: 'lb'
+		});
+		expect(redirect!.status).toBe(303);
+		expect(listItems(db)).toHaveLength(1);
+		expect(knownBarcode(db, CODE)).toBeNull();
+		expect(set).toHaveLength(1);
+		expect(set[0].name).toBe('measure-flash');
+		expect(set[0].opts.path).toBe('/inventory');
+		expect(set[0].value).toBe(
+			"Added Flour. The barcode wasn't saved because the package has no size. Add it on this page."
+		);
+	});
+	it('a size without a barcode is ignored', async () => {
+		const { redirect, set } = await createWith({ packageSize: '5', packageUnit: 'lb' });
+		expect(redirect!.status).toBe(303);
+		expect(set).toHaveLength(0);
+	});
+	it('a taken barcode saves nothing', async () => {
+		await createWith({ barcode: CODE, packageSize: '5', packageUnit: 'lb' });
+		const { result } = await createWith({
+			name: 'Other',
+			barcode: CODE,
+			packageSize: '2',
+			packageUnit: 'lb'
+		});
+		expect(result.status).toBe(400);
+		expect(listItems(db)).toHaveLength(1);
+		expect(result.data.fields.barcode).toMatch(/^This barcode is already on/);
+	});
+	it('a bad package size saves nothing', async () => {
+		const { result } = await createWith({ barcode: CODE, packageSize: '-1', packageUnit: 'lb' });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.packageSize).toBeTruthy();
+		expect(listItems(db)).toHaveLength(0);
+	});
+	it('a bad barcode gives BAD_BARCODE', async () => {
+		const { result } = await createWith({
+			barcode: '036000291453',
+			packageSize: '5',
+			packageUnit: 'lb'
+		});
+		expect(result.status).toBe(400);
+		expect(result.data.fields.barcode).toBe(BAD_BARCODE);
+		expect(listItems(db)).toHaveLength(0);
+	});
+	it('the load with ?barcode= returns scan with known or name', async () => {
+		const stub = vi.fn(async () =>
+			Response.json({ status: 1, product: { product_name: 'Looked Up Flour' } })
+		);
+		const run = (q: string) =>
+			(newLoad as unknown as Fn)({
+				url: new URL('http://localhost/inventory/new' + q),
+				fetch: stub
+			});
+		expect((await run('')).scan).toBeNull();
+		await createWith({ barcode: CODE, packageSize: '5', packageUnit: 'lb' });
+		const known = (await run('?barcode=' + CODE)).scan;
+		expect(known.code).toBe(CODE);
+		expect(known.known.itemName).toBe('Flour');
+		updateSettings(db, { barcodeLookup: true });
+		const fresh = (await run('?barcode=036000291452')).scan;
+		expect(fresh).toEqual({ code: '0036000291452', known: null, name: 'Looked Up Flour' });
 	});
 });
 

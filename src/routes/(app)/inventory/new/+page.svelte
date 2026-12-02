@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { tick } from 'svelte';
+	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
+	import { displayBarcode } from '../../../../lib/barcodes';
 	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
 	import type { PageProps } from './$types';
 
@@ -36,15 +39,116 @@
 	let gramsPerEach = $state(form?.values?.gramsPerEach ?? '');
 	const unitLabel = $derived(UNITS[unit as UnitId]?.label ?? 'unit');
 
+	// The package barcode. A scan, ?barcode= from the load, or a failed save all fill it.
+	// svelte-ignore state_referenced_locally
+	let barcode = $state(form?.values?.barcode ?? '');
+	// svelte-ignore state_referenced_locally
+	let packageSize = $state(form?.values?.packageSize ?? '');
+	// svelte-ignore state_referenced_locally
+	let packageLabel = $state(form?.values?.packageLabel ?? '');
+	// null follows the item's unit.
+	// svelte-ignore state_referenced_locally
+	let packageUnitChoice = $state<string | null>(form?.values?.packageUnit ?? null);
+	const packageUnit = $derived(packageUnitChoice ?? unit);
+	const packageUnitLabel = $derived(UNITS[packageUnit as UnitId]?.label ?? '');
+	let cardOpen = $state(false);
+	let scanner = $state<ReturnType<typeof BarcodeScanner>>();
+	let known = $state<{
+		code: string;
+		itemId: string;
+		itemName: string;
+		packageLabel: string;
+	} | null>(null);
+	let scanNote = $state('');
+
+	type Scan = {
+		code: string;
+		known: { itemId: string; itemName: string; packageLabel: string } | null;
+		name: string | null;
+	};
+
+	function applyScan(scan: Scan) {
+		if (scan.known) {
+			known = { code: scan.code, ...scan.known };
+			barcode = '';
+			scanNote = '';
+			return;
+		}
+		known = null;
+		barcode = displayBarcode(scan.code);
+		cardOpen = true;
+		if (!name.trim() && scan.name) {
+			name = scan.name;
+			scanNote = 'Name found online. Check it, then say what size the package is.';
+		} else {
+			scanNote = name.trim()
+				? 'Now say what size the package is.'
+				: 'Type the name, then say what size the package is.';
+		}
+	}
+
+	// svelte-ignore state_referenced_locally
+	if (data.scan && !form) applyScan(data.scan);
+	// svelte-ignore state_referenced_locally
+	if (form?.values?.barcode) cardOpen = true;
+
+	async function lookup(code: string) {
+		let answer: Scan = { code, known: null, name: null };
+		try {
+			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(code)}`);
+			if (res.ok) {
+				const body = (await res.json()) as Partial<Scan>;
+				answer = { code: body.code ?? code, known: body.known ?? null, name: body.name ?? null };
+			}
+		} catch {
+			// A failed lookup is the same as no name found.
+		}
+		applyScan(answer);
+		scanner?.clearStatus();
+	}
+
+	function onscan(code: string) {
+		void lookup(code);
+		return { message: 'Checking...' };
+	}
+
+	async function openScanner() {
+		cardOpen = true;
+		await tick();
+		await scanner?.openCamera();
+	}
+
+	async function scanAnother() {
+		known = null;
+		barcode = '';
+		await openScanner();
+	}
+
 	function pickDimension(e: Event) {
 		dimension = (e.currentTarget as HTMLSelectElement).value as Dimension;
 		unit = dimensions.find((d) => d.id === dimension)!.fallback;
+		packageUnitChoice = null;
 	}
 </script>
 
 <svelte:head><title>Add item</title></svelte:head>
 
-<h1>Add item</h1>
+<div class="head">
+	<h1>Add item</h1>
+	<button type="button" class="alt" onclick={openScanner}>Scan barcode</button>
+</div>
+
+{#if known}
+	<div class="found" role="status">
+		<strong>Already in Inventory</strong>
+		<p>{displayBarcode(known.code)} is on {known.itemName}, {known.packageLabel}.</p>
+		<div class="found-actions">
+			<a class="btn" href="/inventory/{known.itemId}">Open {known.itemName}</a>
+			<button type="button" class="alt" onclick={scanAnother}>Scan another</button>
+		</div>
+	</div>
+{/if}
+{#if scanNote && !known}<p class="note" role="status">{scanNote}</p>{/if}
 
 <form method="post" use:enhance>
 	<label>
@@ -81,7 +185,7 @@
 
 	<label>
 		Unit
-		<select name="displayUnit" bind:value={unit}>
+		<select name="displayUnit" bind:value={unit} onchange={() => (packageUnitChoice = null)}>
 			{#each unitsByDimension(dimension) as u (u)}
 				<option value={u}>{UNITS[u].label}</option>
 			{/each}
@@ -106,6 +210,54 @@
 		<input name="cost" inputmode="decimal" bind:value={cost} />
 	</label>
 	{#if form?.fields?.cost}<p role="alert">{form.fields.cost}</p>{/if}
+
+	<details bind:open={cardOpen} class="package">
+		<summary class="textlink">+ Add a package barcode</summary>
+		<div class="card">
+			<h2>Package with this barcode</h2>
+			<BarcodeScanner
+				id="new-item-barcode"
+				name="barcode"
+				label="Barcode"
+				bind:this={scanner}
+				bind:value={barcode}
+				{onscan}
+			/>
+			{#if form?.fields?.barcode}<p role="alert">{form.fields.barcode}</p>{/if}
+			<div class="grid3">
+				<label>
+					Size
+					<input name="packageSize" inputmode="decimal" bind:value={packageSize} />
+				</label>
+				<label>
+					Unit
+					<select
+						name="packageUnit"
+						value={packageUnit}
+						onchange={(e) => (packageUnitChoice = e.currentTarget.value)}
+					>
+						{#each unitsByDimension(dimension) as u (u)}
+							<option value={u}>{UNITS[u].label}</option>
+						{/each}
+					</select>
+				</label>
+				<label>
+					Label <small>(optional)</small>
+					<input
+						name="packageLabel"
+						autocomplete="off"
+						placeholder={`${packageSize} ${packageUnitLabel}`.trim()}
+						bind:value={packageLabel}
+					/>
+				</label>
+			</div>
+			{#if form?.fields?.packageSize}<p role="alert">{form.fields.packageSize}</p>{/if}
+			{#if form?.fields?.packageUnit}<p role="alert">{form.fields.packageUnit}</p>{/if}
+			<p class="note">
+				Leave the size blank to add the item without the barcode. You'll see a note saying so.
+			</p>
+		</div>
+	</details>
 
 	<details
 		open={!!(
@@ -141,3 +293,72 @@
 	<button type="submit">Add item</button>
 	<a class="textlink" href="/inventory">Cancel</a>
 </form>
+
+<style>
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+	}
+	.alt,
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 1rem;
+		border-radius: 6px;
+		font-weight: 600;
+		text-decoration: none;
+	}
+	.alt {
+		border: 1px solid var(--border);
+		background: var(--accent-soft);
+		color: var(--text);
+	}
+	.btn {
+		background: var(--accent);
+		color: var(--accent-text);
+	}
+	.found {
+		margin: 0.75rem 0;
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--badge-3);
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--badge-3) 14%, var(--bg));
+	}
+	.found p {
+		margin: 0.25rem 0 0.5rem;
+	}
+	.found-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.note {
+		color: var(--text-dim);
+	}
+	.package > summary {
+		cursor: pointer;
+		min-height: 44px;
+		display: flex;
+		align-items: center;
+	}
+	.card {
+		margin: 0.5rem 0 1rem;
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--surface-alt);
+	}
+	.card h2 {
+		margin: 0 0 0.5rem;
+		font-size: 1rem;
+	}
+	.grid3 {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+		gap: 0.5rem;
+	}
+</style>

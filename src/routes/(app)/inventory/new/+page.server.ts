@@ -1,9 +1,18 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { BAD_BARCODE, normalizeBarcode } from '../../../../lib/barcodes';
+import { setFlashCookie } from '../../../../lib/server/auth/cookies';
 import { getDb } from '../../../../lib/server/db';
 import type { AppDb } from '../../../../lib/server/db';
+import {
+	attachBarcode,
+	barcodeAnswer,
+	barcodeOwnerMessage
+} from '../../../../lib/server/inventory/barcodes';
+import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
 import { ValidationError } from '../../../../lib/server/errors';
 import {
 	ARCHIVED_NAME,
+	addPackage,
 	createItem,
 	findItemByName,
 	listCategories,
@@ -21,10 +30,22 @@ import {
 } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => ({ categories: listCategories(getDb()) });
+export const load: PageServerLoad = async ({ url, fetch }) => {
+	const db = getDb();
+	const raw = url.searchParams.get('barcode');
+	return {
+		categories: listCategories(db),
+		scan: raw ? await scanOf(db, raw, fetch) : null
+	};
+};
+
+async function scanOf(db: AppDb, raw: string, fetch: typeof globalThis.fetch) {
+	const { code, known, name } = await barcodeAnswer(db, raw, fetch);
+	return code ? { code, known, name } : null;
+}
 
 export const actions: Actions = {
-	default: async ({ request, locals }) => {
+	default: async ({ request, locals, cookies, url }) => {
 		const data = await request.formData();
 		const values = {
 			name: str(data, 'name'),
@@ -36,7 +57,11 @@ export const actions: Actions = {
 			gramsPerEach: str(data, 'gramsPerEach'),
 			minimum: str(data, 'minimum'),
 			onHand: str(data, 'onHand'),
-			cost: str(data, 'cost')
+			cost: str(data, 'cost'),
+			barcode: str(data, 'barcode'),
+			packageSize: str(data, 'packageSize'),
+			packageUnit: str(data, 'packageUnit'),
+			packageLabel: str(data, 'packageLabel')
 		};
 		const fields: Record<string, string> = {};
 		const onHand = num(values.onHand);
@@ -52,6 +77,18 @@ export const actions: Actions = {
 		if (gramsPerCup !== null && !(Number.isFinite(gramsPerCup) && gramsPerCup > 0))
 			fields.gramsPerCup = 'Must be greater than 0';
 
+		const db = getDb();
+		const code = values.barcode ? normalizeBarcode(values.barcode) : null;
+		if (values.barcode) {
+			if (!code) fields.barcode = BAD_BARCODE;
+			else {
+				const owner = barcodeOwnerMessage(db, code);
+				if (owner) fields.barcode = owner;
+			}
+		}
+		const packageSize = num(values.packageSize);
+		let barcodeSkipped = false;
+
 		const input: ItemInput = {
 			name: values.name,
 			kind: values.kind as ItemKind,
@@ -65,7 +102,6 @@ export const actions: Actions = {
 			gramsPerEach: num(values.gramsPerEach),
 			minimum: num(values.minimum)
 		};
-		const db = getDb();
 		try {
 			const id = db.transaction((tx) => {
 				const t = tx as unknown as AppDb;
@@ -93,8 +129,36 @@ export const actions: Actions = {
 						userId: locals.user?.id ?? null
 					});
 				}
+				if (code && packageSize === null) {
+					barcodeSkipped = true;
+				} else if (code) {
+					try {
+						const pkg = addPackage(t, item.id, {
+							size: packageSize ?? NaN,
+							unit: values.packageUnit as UnitId,
+							label: values.packageLabel || undefined
+						});
+						attachBarcode(t, pkg.id, code);
+					} catch (e) {
+						if (!(e instanceof ValidationError)) throw e;
+						const mapped = {
+							...(e.fields.size ? { packageSize: e.fields.size } : {}),
+							...(e.fields.unit ? { packageUnit: e.fields.unit } : {}),
+							...(e.fields.barcode ? { barcode: e.fields.barcode } : {})
+						};
+						throw Object.keys(mapped).length ? new ValidationError(mapped) : e;
+					}
+				}
 				return item.id;
 			});
+			if (barcodeSkipped)
+				setFlashCookie(
+					cookies,
+					url,
+					ITEM_FLASH,
+					`Added ${values.name}. The barcode wasn't saved because the package has no size. Add it on this page.`,
+					'/inventory'
+				);
 			redirect(303, `/inventory/${id}`);
 		} catch (e) {
 			if (e instanceof ValidationError) {

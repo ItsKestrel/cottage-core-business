@@ -76,11 +76,9 @@ import {
 } from '../../../../lib/server/kitchen/lots';
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { parseAmount } from '../../../../lib/amount';
+import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
 import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-
-/** Carries the toast of a measure change to the item page it redirects to. */
-const MEASURE_FLASH = 'measure-flash';
 
 const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
 	mass: 'weight',
@@ -167,8 +165,8 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 		const { unit: u, ref } = rowUnits(at);
 		return perUnitText(cents, u, ref, currency);
 	};
-	const flashRaw = cookies.get(MEASURE_FLASH);
-	if (flashRaw !== undefined) cookies.delete(MEASURE_FLASH, { path: '/inventory' });
+	const flashRaw = cookies.get(ITEM_FLASH);
+	if (flashRaw !== undefined) cookies.delete(ITEM_FLASH, { path: '/inventory' });
 
 	const movementList = listMovements(db, item.id, { includeVoided: showVoided });
 	const sources = purchaseSources(db, [
@@ -414,7 +412,7 @@ export const actions: Actions = {
 		setFlashCookie(
 			cookies,
 			url,
-			MEASURE_FLASH,
+			ITEM_FLASH,
 			converted ? now : `${now}. Recount it when you can.`,
 			'/inventory'
 		);
