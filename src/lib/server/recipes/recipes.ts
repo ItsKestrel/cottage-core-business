@@ -12,7 +12,12 @@ import {
 	recipes
 } from '../db/schema';
 import { ValidationError } from '../errors';
-import { addRecipeCategory, findRecipeCategoryByName } from './categories';
+import {
+	RECIPE_CATEGORY_NAME_ERROR,
+	addRecipeCategory,
+	findRecipeCategoryByName,
+	restoreRecipeCategory
+} from './categories';
 import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
 import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
@@ -356,14 +361,17 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 	const newCategory = clean(draft.newCategory);
 	let categoryId: string | null = null;
 	let categoryToCreate: string | null = null;
+	let categoryToRestore: string | null = null;
 	if (newCategory) {
-		if (newCategory.length > 40) errors.category = 'Name the category in 1 to 40 characters';
+		if (newCategory.length > 40) errors.category = RECIPE_CATEGORY_NAME_ERROR;
 		else {
 			const found = findRecipeCategoryByName(db, newCategory);
 			if (!found) categoryToCreate = newCategory;
-			else if (found.archived)
-				errors.category = 'An archived category has this name - restore it in Settings';
-			else categoryId = found.id;
+			else {
+				categoryId = found.id;
+				// A typed name that matches an archived category brings it back.
+				if (found.archived) categoryToRestore = found.id;
+			}
 		}
 	} else if (wanted !== '') {
 		const row = db.select().from(recipeCategories).where(eq(recipeCategories.id, wanted)).get();
@@ -548,7 +556,9 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		});
 
 		const recipeId = id ?? crypto.randomUUID();
-		if (categoryToCreate) categoryId = addRecipeCategory(t, categoryToCreate).id;
+		if (categoryToRestore) restoreRecipeCategory(t, categoryToRestore);
+		if (categoryToCreate)
+			categoryId = rekey('category', () => addRecipeCategory(t, categoryToCreate!)).id;
 		const values = {
 			categoryId,
 			name,

@@ -116,12 +116,15 @@ export function knownBarcode(db: AppDb, code: string): KnownBarcode | null {
 export async function barcodeAnswer(
 	db: AppDb,
 	raw: string,
-	fetch: typeof globalThis.fetch
+	fetch: typeof globalThis.fetch,
+	opts: { lookup?: boolean } = {}
 ): Promise<{ code: string | null; known: KnownBarcode | null; name: string | null }> {
 	const code = normalizeBarcode(raw);
 	if (!code) return { code: null, known: null, name: null };
 	const known = knownBarcode(db, code);
 	const name =
-		!known && getSettings(db)?.barcodeLookup ? await lookupBarcodeName(code, { fetch }) : null;
+		!known && opts.lookup !== false && getSettings(db)?.barcodeLookup
+			? await lookupBarcodeName(code, { fetch })
+			: null;
 	return { code, known, name };
 }

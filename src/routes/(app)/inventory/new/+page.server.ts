@@ -103,7 +103,7 @@ export const actions: Actions = {
 			minimum: num(values.minimum)
 		};
 		try {
-			const id = db.transaction((tx) => {
+			const saved = db.transaction((tx) => {
 				const t = tx as unknown as AppDb;
 				let item;
 				try {
@@ -149,17 +149,17 @@ export const actions: Actions = {
 						throw Object.keys(mapped).length ? new ValidationError(mapped) : e;
 					}
 				}
-				return item.id;
+				return { id: item.id, name: item.name };
 			});
 			if (barcodeSkipped)
 				setFlashCookie(
 					cookies,
 					url,
 					ITEM_FLASH,
-					`Added ${values.name}. The barcode wasn't saved because the package has no size. Add it on this page.`,
+					`Added ${saved.name}. The barcode wasn't saved because the package has no size. Add it on this page.`,
 					'/inventory'
 				);
-			redirect(303, `/inventory/${id}`);
+			redirect(303, `/inventory/${saved.id}`);
 		} catch (e) {
 			if (e instanceof ValidationError) {
 				const archivedId =

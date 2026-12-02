@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import { displayBarcode } from '../../../../lib/barcodes';
 	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
@@ -52,6 +52,8 @@
 	const packageUnit = $derived(packageUnitChoice ?? unit);
 	const packageUnitLabel = $derived(UNITS[packageUnit as UnitId]?.label ?? '');
 	let cardOpen = $state(false);
+	let mounted = $state(false);
+	onMount(() => (mounted = true));
 	let scanner = $state<ReturnType<typeof BarcodeScanner>>();
 	let known = $state<{
 		code: string;
@@ -88,6 +90,11 @@
 			scanNote = 'Type the name, then say what size the package is.';
 		}
 	}
+
+	// Typing a different code makes the "Already in Inventory" box stale.
+	$effect(() => {
+		if (barcode) known = null;
+	});
 
 	// svelte-ignore state_referenced_locally
 	if (data.scan && !form) applyScan(data.scan);
@@ -137,7 +144,7 @@
 
 <div class="head">
 	<h1>Add item</h1>
-	<button type="button" class="alt" onclick={openScanner}>Scan barcode</button>
+	{#if mounted}<button type="button" class="alt" onclick={openScanner}>Scan barcode</button>{/if}
 </div>
 
 {#if known}

@@ -22,7 +22,7 @@
 		scanError = '';
 		let target = `/inventory/new?barcode=${encodeURIComponent(raw)}`;
 		try {
-			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(raw)}`);
+			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(raw)}&lookup=0`);
 			if (res.ok) {
 				const body = (await res.json()) as {
 					code: string | null;

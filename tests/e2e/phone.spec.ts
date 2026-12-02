@@ -41,6 +41,30 @@ test('phone layout: inventory pages do not scroll sideways', async ({ page }) =>
 	}
 });
 
+test('phone layout: Add item package card fields are at least 44px tall', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.goto('/inventory/new');
+	await page.waitForLoadState('networkidle');
+	await page.getByText('+ Add a package barcode').click();
+	const card = page.locator('details.package');
+	for (const control of [
+		card.getByLabel('Barcode'),
+		card.getByLabel('Size'),
+		card.getByLabel('Package unit'),
+		card.getByLabel('Label'),
+		card.getByRole('button', { name: 'Scan', exact: true })
+	]) {
+		const box = await control.boundingBox();
+		expect(box, 'control is visible').not.toBeNull();
+		expect(box!.height).toBeGreaterThanOrEqual(44);
+	}
+});
+
 test('phone layout: inline text links are at least 44px tall', async ({ page }) => {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('Owner');
@@ -1068,8 +1092,9 @@ test('recipes list rows and chip row on a phone', async ({ page }) => {
 		expect(box!.height).toBeGreaterThanOrEqual(44);
 	}
 	const nav = page.getByRole('navigation', { name: 'Categories' });
-	const m = await nav.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
-	expect(m.sw).toBeGreaterThanOrEqual(m.cw);
+	// The chip row scrolls sideways on its own instead of wrapping or widening the page.
+	const overflowX = await nav.evaluate((el) => getComputedStyle(el).overflowX);
+	expect(['auto', 'scroll']).toContain(overflowX);
 	const ys = await nav
 		.getByRole('link')
 		.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().y));

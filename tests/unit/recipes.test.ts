@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { ValidationError } from '../../src/lib/server/errors';
@@ -710,16 +711,34 @@ describe('recipe category', () => {
 		expect(listRecipeCategories(db)).toHaveLength(1);
 	});
 
-	it('newCategory matching an archived category is an error', () => {
+	it('newCategory matching an archived category restores and uses it', () => {
 		const cat = addRecipeCategory(db, 'Cookies');
 		archiveRecipeCategory(db, cat.id);
-		const fields = fieldsOf(() => saveRecipe(db, draft({ newCategory: 'Cookies' })));
-		expect(fields.category).toBe('An archived category has this name - restore it in Settings');
+		const id = saveRecipe(db, draft({ newCategory: 'Cookies' }));
+		expect(get(id).category).toEqual({ id: cat.id, name: 'Cookies', archived: false });
+	});
+
+	it('a duplicate category created mid-save is reported on the category field', () => {
+		// Stand-in for a race: the category appears after the name check, before the insert.
+		db.run(
+			sql`create trigger race after insert on items begin insert into recipe_categories (id, name, name_key, sort_order, created_at) values ('r', 'Pastry', 'pastry', 1, 0); end`
+		);
+		const fields = fieldsOf(() =>
+			saveRecipe(
+				db,
+				draft({
+					newCategory: 'Pastry',
+					lines: [ing({ itemId: '', newItem: { name: 'Vanilla' }, amount: '1', unit: 'tsp' })]
+				})
+			)
+		);
+		expect(fields.category).toBe('A category with this name already exists');
+		expect(fields.name).toBeUndefined();
 	});
 
 	it('refuses a new category name over 40 characters', () => {
 		const fields = fieldsOf(() => saveRecipe(db, draft({ newCategory: 'x'.repeat(41) })));
-		expect(fields.category).toBe('Name the category in 1 to 40 characters');
+		expect(fields.category).toBe('Category name must be 1 to 40 characters');
 	});
 
 	it('keeps an archived current category when saved untouched', () => {

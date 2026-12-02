@@ -12,7 +12,7 @@ export type RecipeCategory = {
 	archived: boolean;
 };
 
-const NAME_ERROR = 'Category name must be 1 to 40 characters';
+export const RECIPE_CATEGORY_NAME_ERROR = 'Category name must be 1 to 40 characters';
 export const RECIPE_CATEGORY_DUPLICATE = 'A category with this name already exists';
 
 type Row = typeof recipeCategories.$inferSelect;
@@ -34,7 +34,8 @@ function getRow(db: AppDb, id: string): Row {
 
 function cleanName(raw: string): string {
 	const name = raw.trim().replace(/\s+/g, ' ');
-	if (name.length < 1 || name.length > 40) throw new ValidationError({ name: NAME_ERROR });
+	if (name.length < 1 || name.length > 40)
+		throw new ValidationError({ name: RECIPE_CATEGORY_NAME_ERROR });
 	return name;
 }
 

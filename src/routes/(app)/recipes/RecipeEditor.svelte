@@ -362,8 +362,9 @@
 		name,
 		yieldCount,
 		notes,
-		categoryId: makingCategory ? '' : categoryId,
-		newCategory: makingCategory ? newCategory : '',
+		// An empty new-category box keeps the selected category rather than clearing it.
+		categoryId: makingCategory && newCategory.trim() ? '' : categoryId,
+		newCategory: makingCategory && newCategory.trim() ? newCategory : '',
 		stages: stages.map((st, i) => ({
 			key: st.key,
 			name: st.name,

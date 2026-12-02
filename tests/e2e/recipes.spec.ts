@@ -1322,6 +1322,15 @@ test('a recipe gets a category, including a new one', async ({ page }) => {
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	await expect(page.getByText(`${breads} · Makes 24`, { exact: true })).toBeVisible();
 
+	// An empty "+ New category…" box leaves the recipe's category alone.
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await editorReady(page);
+	await page.getByLabel('Category', { exact: true }).selectOption({ label: '+ New category…' });
+	await page.getByRole('button', { name: 'Save recipe' }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await expect(page.getByText(`${breads} · Makes 24`, { exact: true })).toBeVisible();
+	const recipeUrl = page.url();
+
 	await page.goto('/settings/recipe-categories');
 	await page.waitForLoadState('networkidle');
 	const listed = await page.locator('a.item .name').allTextContents();
@@ -1334,6 +1343,10 @@ test('a recipe gets a category, including a new one', async ({ page }) => {
 		await sheet.getByRole('button', { name: 'Archive' }).click();
 		await expect(sheet).toHaveCount(0);
 	}
+
+	// An archived category still shows on its recipe, marked.
+	await page.goto(recipeUrl);
+	await expect(page.getByText(`${breads} (archived) · Makes 24`, { exact: true })).toBeVisible();
 });
 
 test('recipes page groups by category in your order', async ({ page }) => {

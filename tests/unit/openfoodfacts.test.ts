@@ -126,6 +126,25 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 		});
 		expect(f).not.toHaveBeenCalled();
 	});
+	it('lookup: false skips the name lookup but still finds a known item', async () => {
+		updateSettings(db, { barcodeLookup: true });
+		const f = ok();
+		const off = { lookup: false };
+		expect(await barcodeAnswer(db, '4006381333931', f as unknown as typeof fetch, off)).toEqual({
+			code: '4006381333931',
+			known: null,
+			name: null
+		});
+		expect(
+			await barcodeAnswer(db, '036000291452', f as unknown as typeof fetch, off)
+		).toMatchObject({ known: { itemName: 'Flour' }, name: null });
+		expect(await call('4006381333931&lookup=0', f)).toEqual({
+			code: '4006381333931',
+			known: null,
+			name: null
+		});
+		expect(f).not.toHaveBeenCalled();
+	});
 	it('barcodeAnswer works directly', async () => {
 		updateSettings(db, { barcodeLookup: true });
 		const f = ok();

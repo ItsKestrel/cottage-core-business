@@ -53,8 +53,9 @@
 					{#if data.recipe.archived}<span class="rc-tag">Archived</span>{/if}
 				</div>
 				<p class="rc-meta">
-					{data.recipe.category ? `${data.recipe.category.name} · ` : ''}Makes {data.recipe
-						.yieldCount}
+					{data.recipe.category
+						? `${data.recipe.category.name}${data.recipe.category.archived ? ' (archived)' : ''} · `
+						: ''}Makes {data.recipe.yieldCount}
 				</p>
 			</div>
 		</div>
