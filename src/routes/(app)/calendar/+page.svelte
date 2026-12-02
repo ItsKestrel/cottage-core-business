@@ -7,6 +7,7 @@
 		writeCalendarView,
 		type CalendarView
 	} from '../../../lib/calendar-view';
+	import EventSheet from '../events/EventSheet.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -30,6 +31,16 @@
 			document.querySelector(`[data-day="${data.day}"]`)?.scrollIntoView({ block: 'start' })
 		);
 	});
+
+	// On a phone New event opens as a sheet; the link still works without the script and on wider screens.
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
+	let creating = $state(false);
+	function openNew(e: MouseEvent) {
+		if (!hydrated || !window.matchMedia(PHONE).matches) return;
+		e.preventDefault();
+		creating = true;
+	}
 
 	// On a phone the month grid fills the screen down to the tabs, its rows sharing the height.
 	const PHONE = '(max-width: 639.98px)';
@@ -120,7 +131,7 @@
 			{#if view === 'month'}
 				<a class="btn alt today-narrow" href={monthHref(data.month.thisMonth)}>Today</a>
 			{/if}
-			<a class="btn new" href={data.newEventHref} aria-label="New event">
+			<a class="btn new" href={data.newEventHref} aria-label="New event" onclick={openNew}>
 				<span class="wide">+ New event</span><span class="narrow">+ Event</span>
 			</a>
 		</div>
@@ -130,6 +141,24 @@
 			<a href={showHref(value)} aria-current={data.show === value ? 'page' : undefined}>{label}</a>
 		{/each}
 	</nav>
+
+	<EventSheet
+		title="New event"
+		open={creating}
+		onclose={() => (creating = false)}
+		action="/events/new"
+		values={{
+			name: '',
+			date: data.today,
+			startTime: '',
+			endTime: '',
+			location: '',
+			boothFee: '',
+			taxRatePercent: '',
+			notes: ''
+		}}
+		submitLabel="Save event"
+	/>
 
 	{#snippet entry(r: (typeof data.list.days)[number]['rows'][number], dateText: string | null)}
 		<a class="ln" class:hl={!!data.day && r.date === data.day} href={r.href}>

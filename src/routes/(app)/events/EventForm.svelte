@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import type { ActionResult } from '$app/forms';
 	import { onMount } from 'svelte';
 	import type { EventFormValues } from '../../../lib/server/events/form';
 
@@ -9,7 +10,9 @@
 		fields,
 		submitLabel,
 		cancelHref,
-		pastEvents = []
+		pastEvents = [],
+		onresult,
+		oncancel
 	}: {
 		action: string;
 		values: EventFormValues;
@@ -18,6 +21,10 @@
 		cancelHref: string;
 		/** New only: events to start from; picking one fills the form with the date left blank. */
 		pastEvents?: { id: string; label: string; values: EventFormValues }[];
+		/** In a sheet: handles the action's result itself (redirect, failure) instead of the page. */
+		onresult?: (result: ActionResult) => void | Promise<void>;
+		/** In a sheet: Cancel closes it instead of following cancelHref. */
+		oncancel?: () => void;
 	} = $props();
 
 	// Bound, so what is typed before the page's script loads survives hydration.
@@ -38,9 +45,10 @@
 	{action}
 	use:enhance={() => {
 		posting = true;
-		return async ({ update }) => {
+		return async ({ result, update }) => {
 			try {
-				await update({ reset: false });
+				if (onresult) await onresult(result);
+				else await update({ reset: false });
 			} finally {
 				posting = false;
 			}
@@ -112,11 +120,21 @@
 
 	<div class="acts">
 		<button type="submit" disabled={posting}>{submitLabel}</button>
-		<a class="btn alt" href={cancelHref}>Cancel</a>
+		{#if oncancel}
+			<button type="button" class="btn alt" onclick={oncancel}>Cancel</button>
+		{:else}
+			<a class="btn alt" href={cancelHref}>Cancel</a>
+		{/if}
 	</div>
 </form>
 
 <style>
+	label input,
+	label select,
+	label textarea {
+		width: 100%;
+		min-width: 0;
+	}
 	.times {
 		display: flex;
 		gap: 0.75rem;

@@ -767,3 +767,120 @@ test('phone layout: sales reports and the sale page fit 360px with 44px controls
 		expect((await b.boundingBox())!.height, await b.innerText()).toBeGreaterThanOrEqual(44);
 	}
 });
+
+async function ownerSignIn(page: import('@playwright/test').Page) {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+}
+
+async function archiveEvent(page: import('@playwright/test').Page, path: string) {
+	await page.goto(path);
+	await page.getByLabel('More actions').click();
+	await page.getByRole('button', { name: 'Archive event' }).click();
+	await expect(page).toHaveURL(/\/calendar/);
+}
+
+test('phone: New event opens a sheet and saves to the plan', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await ownerSignIn(page);
+	await page.goto('/calendar?view=list');
+	await expect(page.getByRole('link', { name: 'New event' })).toBeVisible();
+	// Wait for the page's script, so the tap opens the sheet.
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: 'New event' }).click();
+	const dialog = page.getByRole('dialog', { name: 'New event' });
+	await expect(dialog).toBeVisible();
+	await expect(page).toHaveURL(/\/calendar/);
+
+	await dialog.getByLabel('Name').fill('Sheet Fair');
+	await dialog.getByLabel('Date').fill('2031-05-04');
+	await dialog.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Sheet Fair' })).toBeVisible();
+	await archiveEvent(page, new URL(page.url()).pathname);
+});
+
+test('phone: Edit opens a sheet; errors stay in it', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await ownerSignIn(page);
+	await page.goto('/events/new');
+	await page.getByLabel('Name').fill('Sheet Edit Fair');
+	await page.getByLabel('Date').fill('2031-05-05');
+	await page.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	const path = new URL(page.url()).pathname;
+	await page.goto(path);
+	await page.waitForLoadState('networkidle');
+
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Edit event' });
+	await expect(dialog).toBeVisible();
+	await expect(page).toHaveURL(new RegExp(`${path}$`));
+	await expect(dialog.getByLabel('Name')).toHaveValue('Sheet Edit Fair');
+
+	// Bad booth fee: the error shows inside the sheet.
+	await dialog.getByLabel('Booth fee').fill('abc');
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(page).toHaveURL(new RegExp(`${path}$`));
+
+	await dialog.getByLabel('Booth fee').fill('');
+	await dialog.getByLabel('Name').fill('Sheet Edited Fair');
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sheet Edited Fair' })).toBeVisible();
+	await archiveEvent(page, path);
+});
+
+test('tablet: New event goes to the page', async ({ page }) => {
+	await page.setViewportSize({ width: 1024, height: 768 });
+	await ownerSignIn(page);
+	await page.goto('/calendar?view=list');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: 'New event' }).click();
+	await expect(page).toHaveURL(/\/events\/new$/);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('phone layout: the event page and its edit page fit 360px with 44px header buttons', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await ownerSignIn(page);
+	await page.goto('/events/new');
+	await page.getByLabel('Name').fill('Phone Layout Fair');
+	await page.getByLabel('Date').fill('2031-05-06');
+	await page.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	const path = new URL(page.url()).pathname;
+
+	const fits = () =>
+		page.evaluate(
+			() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+		);
+	await page.goto(path);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Phone Layout Fair');
+	expect(await fits(), 'event page scrolls sideways').toBe(true);
+	for (const c of [
+		page.getByRole('link', { name: 'Edit', exact: true }),
+		page.getByLabel('More actions'),
+		page.getByRole('link', { name: /Calendar/ }).first()
+	]) {
+		expect((await c.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	}
+
+	await page.goto(`${path}/edit`);
+	await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible();
+	expect(await fits(), 'edit page scrolls sideways').toBe(true);
+	for (const c of [
+		page.getByRole('link', { name: 'Cancel', exact: true }),
+		page.getByRole('button', { name: 'Save', exact: true }),
+		page.getByRole('link', { name: /Phone Layout Fair/ })
+	]) {
+		expect((await c.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	}
+	await archiveEvent(page, path);
+});

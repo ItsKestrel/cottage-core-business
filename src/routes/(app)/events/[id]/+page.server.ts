@@ -11,6 +11,7 @@ import {
 	setMenuQty,
 	soldByProduct
 } from '../../../../lib/server/events/menu';
+import { rowValues } from '../../../../lib/server/events/form';
 import { eventPlan } from '../../../../lib/server/events/plan';
 import { eventSaleCount, eventSummary } from '../../../../lib/server/reports/events';
 import { getSettings } from '../../../../lib/server/settings';
@@ -199,6 +200,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 			backHref,
 			backLabel: backLabel(db, backHref)
 		},
+		editValues: rowValues(e),
 		phase,
 		plan,
 		addable: addableProducts(db, e.id),

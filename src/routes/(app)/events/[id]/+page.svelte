@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { withBack } from '../../../../lib/back-link';
+	import { onMount } from 'svelte';
+	import EventSheet from '../EventSheet.svelte';
 	import PlanTab from './PlanTab.svelte';
 	import type { PageProps } from './$types';
 
@@ -34,6 +36,15 @@
 			}
 		};
 	};
+	// On a phone Edit opens as a sheet; the link still works without the script and on wider screens.
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
+	let editing = $state(false);
+	function openEdit(e: MouseEvent) {
+		if (!hydrated || !window.matchMedia('(max-width: 639.98px)').matches) return;
+		e.preventDefault();
+		editing = true;
+	}
 	const showCards = $derived(data.phase !== 'after');
 </script>
 
@@ -42,7 +53,7 @@
 <div class="top">
 	<a class="textlink" href={h.backHref}>&larr; {h.backLabel}</a>
 	<span class="grow"></span>
-	<a class="btn alt" href={h.editHref}>Edit</a>
+	<a class="btn alt" href={h.editHref} onclick={openEdit}>Edit</a>
 	<details class="more">
 		<summary class="btn alt" aria-label="More actions">⋯</summary>
 		<div class="menu">
@@ -52,6 +63,14 @@
 		</div>
 	</details>
 </div>
+<EventSheet
+	title="Edit event"
+	open={editing}
+	onclose={() => (editing = false)}
+	action={h.editHref}
+	values={data.editValues}
+	submitLabel="Save"
+/>
 <h1>{h.name}</h1>
 <p class="dim sub">{h.subText}</p>
 
