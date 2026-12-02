@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { items, orderBatches, orderLines, productLines, recipeStages, recipes } from '../db/schema';
 import { listItems, type Item } from '../inventory/items';
@@ -104,6 +104,42 @@ function* outlineLines(stages: OutlineStage[]): Generator<OutlineStage['lines'][
 	}
 }
 
+type RecipeRow = typeof recipes.$inferSelect;
+
+export type ContentMake = {
+	item: ItemRow;
+	/** How much of the item one product holds, in its base unit; null when it can't convert. */
+	perBase: number | null;
+	/** The recipe and stage that make the item; null for a bought item or one nothing makes. */
+	recipe: RecipeRow | null;
+	stage: StageRow | null;
+	basePerBatch: number | null;
+};
+
+/** A product's content lines in position order, with what makes each one. */
+export function productContents(db: AppDb, productId: string): ContentMake[] {
+	return db
+		.select({ line: productLines, item: items })
+		.from(productLines)
+		.innerJoin(items, eq(items.id, productLines.itemId))
+		.where(and(eq(productLines.productId, productId), eq(productLines.kind, 'content')))
+		.orderBy(asc(productLines.position))
+		.all()
+		.map(({ line, item }) => {
+			const perBase = qtyBaseOf(line.qty, line.unit as UnitId, unitsOf(item));
+			const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
+			const recipe = producer
+				? (db.select().from(recipes).where(eq(recipes.id, producer.recipeId)).get() ?? null)
+				: null;
+			const stage = producer
+				? (db.select().from(recipeStages).where(eq(recipeStages.id, producer.stageId)).get() ??
+					null)
+				: null;
+			const basePerBatch = recipe && stage ? stageBasePerBatch(stage, recipe.yieldCount) : null;
+			return { item, perBase, recipe, stage, basePerBatch };
+		});
+}
+
 /**
  * `made` (batches made so far per recipe, from `orderProgress`) counts the ingredients for the
  * batches still to make only; without it they are counted for every batch.
@@ -173,15 +209,8 @@ export function orderNeeds(
 		}
 		if (!line.productId) continue;
 		// An archived product still has its contents.
-		const contents = db
-			.select({ line: productLines, item: items })
-			.from(productLines)
-			.innerJoin(items, eq(items.id, productLines.itemId))
-			.where(eq(productLines.productId, line.productId))
-			.all()
-			.filter((r) => r.line.kind === 'content');
-		for (const { line: pl, item } of contents) {
-			const per = qtyBaseOf(pl.qty, pl.unit as UnitId, unitsOf(item));
+		for (const c of productContents(db, line.productId)) {
+			const { item, perBase: per } = c;
 			if (per === null) {
 				if (qty > 0) cantWorkOut(item.name);
 				continue;
@@ -191,21 +220,18 @@ export function orderNeeds(
 				if (qty > 0) direct.set(item.id, (direct.get(item.id) ?? 0) + base);
 				continue;
 			}
-			const producer = producingStage(db, item.id);
-			const r = producer ? recipeOf(producer.recipeId) : undefined;
-			const stage = producer
-				? db.select().from(recipeStages).where(eq(recipeStages.id, producer.stageId)).get()
-				: undefined;
+			const { recipe: r, stage } = c;
 			if (!r || !stage) {
 				if (qty > 0) warnings.add(`${item.name}: no recipe makes it yet`);
 				continue;
 			}
+			recipeRows.set(r.id, r);
 			add(r.id, stage.id, {
 				stageId: stage.id,
 				position: stage.position,
 				base,
 				held: per * held,
-				basePerBatch: stageBasePerBatch(stage, r.yieldCount),
+				basePerBatch: c.basePerBatch,
 				shown: stageShown(stage, item)
 			});
 		}
