@@ -1087,3 +1087,24 @@ test('recipes list rows and chip row on a phone', async ({ page }) => {
 		await expect(sheet).toHaveCount(0);
 	}
 });
+
+test('recipe editor rows stay stacked cards on a phone', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/recipes');
+	await page.getByRole('link', { name: /^Chocolate chip cookies/ }).click();
+	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+	await page.goto(`${new URL(page.url()).pathname}/edit`);
+	await editorReady(page);
+
+	const row = page.getByRole('group', { name: 'Ingredient 1', exact: true });
+	const border = await row.evaluate((el) => getComputedStyle(el).borderTopWidth);
+	expect(border).toBe('1px');
+	const card = (await row.boundingBox())!;
+	const stage = (await row.locator('.sg').boundingBox())!;
+	// The stage cell spans the card's width, less its padding.
+	expect(stage.width).toBeGreaterThanOrEqual(card.width - 24);
+});

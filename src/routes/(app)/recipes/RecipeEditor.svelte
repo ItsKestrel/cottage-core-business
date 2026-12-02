@@ -1772,6 +1772,8 @@
 		--areas: 'sg amt unit item ctr cost rm' 'err err err err err err err';
 		/* The add row's text lines up with the Item column, as in the mockup. */
 		--add-col: 4 / -1;
+		/* A size container, so the rows can switch to two lines when the section is middle-sized. */
+		container: ing / inline-size;
 	}
 	.ext {
 		--cols: 6.5rem minmax(0, 1fr) 6.5rem 6rem 2rem;
@@ -2174,6 +2176,48 @@
 		.rm {
 			min-width: 44px;
 			opacity: 1;
+		}
+	}
+
+	/*
+	 * Middle widths (a tablet, or a desktop with the side panel stacked): the row's first line is
+	 * Amount, Unit, Item and Remove. Stage, container and cost sit on a small second line under Unit.
+	 * The cells keep their DOM order, so keyboard movement is unchanged. The min-width media query
+	 * keeps the phone card rules below in charge on phones.
+	 */
+	@media (min-width: 640px) {
+		@container ing (width < 46rem) {
+			.row,
+			.rc-addrow {
+				--cols: 4rem 4.75rem minmax(0, 1fr) 2rem;
+				--add-col: 3 / -1;
+			}
+			.row {
+				--areas: 'amt unit item rm' '. sub sub sub' 'err err err err';
+				row-gap: 0.1rem;
+			}
+			.row .sg,
+			.row .ctr,
+			.row .cost {
+				grid-area: sub;
+				min-height: 0;
+				font-size: 0.85em;
+				color: var(--text-dim);
+			}
+			.row .sg {
+				justify-self: start;
+				width: 6.5rem;
+			}
+			.row .ctr {
+				justify-self: start;
+				margin-left: 7rem;
+			}
+			.row .cost {
+				justify-self: end;
+			}
+			.row .item {
+				flex-wrap: wrap;
+			}
 		}
 	}
 

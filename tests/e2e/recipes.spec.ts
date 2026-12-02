@@ -880,6 +880,8 @@ test('Make link opens the Make starting screen', async ({ page }) => {
 });
 
 test('a link in a later stage sits inside it and takes no stage number', async ({ page }) => {
+	// Wide enough for one-line rows; narrower sections put the stage on a second line.
+	await page.setViewportSize({ width: 1400, height: 900 });
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/recipes/new');
 	await editorReady(page);
@@ -1411,4 +1413,32 @@ test('recipes page groups by category in your order', async ({ page }) => {
 	const last = page.getByRole('dialog', { name: breads, exact: true });
 	await last.getByRole('button', { name: 'Archive' }).click();
 	await expect(last).toHaveCount(0);
+});
+
+test('ingredient rows go two-line when the section is middle-sized', async ({ page }) => {
+	await page.setViewportSize({ width: 1000, height: 900 });
+	await signIn(page, 'Owner', 'correct horse');
+	await openRecipe(page, 'Chocolate chip cookies');
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await editorReady(page);
+
+	const section = page.locator('section.ing');
+	const sectionWidth = (await section.boundingBox())!.width;
+	expect(sectionWidth).toBeGreaterThanOrEqual(640);
+	expect(sectionWidth).toBeLessThanOrEqual(735);
+
+	const row = ingredient(page, 1);
+	const item = (await itemCell(row).boundingBox())!;
+	const stage = (await stageCell(row).boundingBox())!;
+	expect(item.width).toBeGreaterThanOrEqual(300);
+	// The stage sits on the second line, under the Item input.
+	expect(stage.y).toBeGreaterThan(item.y + item.height);
+
+	// Wide enough for one line again: stage and Item share a top.
+	await page.setViewportSize({ width: 1400, height: 900 });
+	const wideItem = (await itemCell(row).boundingBox())!;
+	const wideStage = (await stageCell(row).boundingBox())!;
+	// Same line: the badge is shorter than the input, so compare centres rather than tops.
+	const centre = (b: { y: number; height: number }) => b.y + b.height / 2;
+	expect(Math.abs(centre(wideStage) - centre(wideItem))).toBeLessThanOrEqual(4);
 });
