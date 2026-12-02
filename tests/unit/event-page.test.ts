@@ -275,15 +275,18 @@ describe('the Plan tab', () => {
 	it('setQty with a bad amount fails 400 with "Enter 0 to 9999"', async () => {
 		const p = product('Cookie', 300);
 		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 7) });
+		setMenuQty(db, ev.id, p.id, 12);
+		const saved = () => menuLines(db, ev.id).map((l) => [l.productId, l.qty]);
 		for (const qty of ['', '-1', '1.5', '10000', 'abc']) {
 			const r = await post(actions.setQty, { product: p.id, qty }, ev.id);
 			expect(r.status).toBe(400);
 			expect(r.data).toMatchObject({ planError: 'Enter 0 to 9999', product: p.id });
+			expect(saved()).toEqual([[p.id, 12]]);
 		}
 		const r = await post(actions.setQty, { product: 'nope', qty: '3' }, ev.id);
 		expect(r.status).toBe(400);
 		expect(r.data.planError).toBe('Product not found');
-		expect(menuLines(db, ev.id)).toEqual([]);
+		expect(saved()).toEqual([[p.id, 12]]);
 	});
 
 	it("copyLast copies last time's amounts", async () => {

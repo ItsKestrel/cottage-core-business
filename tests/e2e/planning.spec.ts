@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { editorReady } from './editor';
 import { addStockByHand, expectStock } from './stock';
 
@@ -76,7 +76,9 @@ async function newProduct(page: Page, name: string): Promise<string> {
 async function saveProduct(page: Page): Promise<string> {
 	await page.getByRole('button', { name: 'Save product' }).click();
 	await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
-	return page.url().split('/').pop()!;
+	const id = page.url().split('/').pop()!;
+	products.push(id);
+	return id;
 }
 
 async function newEvent(page: Page, name: string): Promise<string> {
@@ -102,6 +104,7 @@ async function addProduct(page: Page, name: string) {
 }
 
 const events: string[] = [];
+const products: string[] = [];
 let recipeId = '';
 let planUrl = '';
 
@@ -152,6 +155,43 @@ test('plan from scratch: add a product, step and type Bring', async ({ page }) =
 	await expect(menu(page).getByRole('heading')).toContainText('Menu · 1 product · 36 items');
 	await page.reload();
 	await expect(menu(page).getByLabel('Bring Pl cookie', { exact: true })).toHaveValue('36');
+});
+
+test('rapid + taps save in order: the last one wins', async ({ page }) => {
+	await signIn(page);
+	await page.goto(planUrl);
+	await planReady(page);
+	const bring = menu(page).getByLabel('Bring Pl cookie', { exact: true });
+	await expect(bring).toHaveValue('36');
+	// One save in flight per row: count overlapping setQty posts.
+	let open = 0;
+	let most = 0;
+	const isSave = (r: Request) => r.method() === 'POST' && r.url().includes('/setQty');
+	page.on('request', (r) => {
+		if (isSave(r)) most = Math.max(most, ++open);
+	});
+	const done = (r: Request) => {
+		if (isSave(r)) open--;
+	};
+	page.on('requestfinished', done);
+	page.on('requestfailed', done);
+	const plus = menu(page).getByRole('button', { name: 'One more Pl cookie' });
+	// Five taps in one go, without waiting between them.
+	await plus.evaluate((b: HTMLButtonElement) => {
+		for (let i = 0; i < 5; i++) b.click();
+	});
+	await expect(bring).toHaveValue('41');
+	await expect(menu(page).getByRole('heading')).toContainText('Menu · 1 product · 41 items');
+	await page.waitForLoadState('networkidle');
+	expect(most).toBe(1);
+	await page.reload();
+	await expect(menu(page).getByLabel('Bring Pl cookie', { exact: true })).toHaveValue('41');
+	// Back to 36 for the tests that follow.
+	await planReady(page);
+	await menu(page).getByLabel('Bring Pl cookie', { exact: true }).fill('36');
+	await menu(page).getByLabel('Bring Pl cookie', { exact: true }).press('Enter');
+	await expect(menu(page).getByRole('heading')).toContainText('Menu · 1 product · 36 items');
+	await page.waitForLoadState('networkidle');
 });
 
 test("what's short and To make link to Make and Package", async ({ page }) => {
@@ -224,6 +264,12 @@ test.afterAll(async ({ browser }) => {
 			await page.getByLabel('More actions').click();
 			await page.getByRole('button', { name: 'Archive event' }).click();
 			await expect(page).toHaveURL(/\/calendar$/);
+		}
+		// The "Pl …" products too, so later specs never see them.
+		for (const id of products) {
+			await page.goto(`/products/${id}/edit`);
+			await page.getByRole('button', { name: 'Archive', exact: true }).click();
+			await expect(page).toHaveURL(new RegExp(`/products/${id}$`));
 		}
 	} finally {
 		await page.close();

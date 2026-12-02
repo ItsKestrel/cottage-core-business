@@ -34,7 +34,6 @@
 	// What a row shows while its save is in flight, so the server's earlier answers don't undo
 	// clicks and typing that came after.
 	let pending = $state<Record<string, number>>({});
-	const inflight: Record<string, number> = {};
 	let expanded = $state(false);
 	let picking = $state(false);
 	let filter = $state('');
@@ -102,16 +101,32 @@
 		};
 	}
 
+	// One save in flight per row, latest wins: taps made while a save is out only move `pending`,
+	// and when the save comes back the form posts again if the newest amount differs from what
+	// was sent. The server applies amounts in the order they were made.
+	const inflight: Record<string, boolean> = {};
+	const queued: Record<string, boolean> = {};
+	const resending: Record<string, boolean> = {};
+	const sent: Record<string, number | null> = {};
+
 	/** Posts a Bring amount; the server stays the source of truth. */
-	function track(id: string, q: number | null) {
+	function send(id: string, q: number | null) {
 		if (q !== null) pending[id] = q;
-		inflight[id] = (inflight[id] ?? 0) + 1;
+		inflight[id] = true;
+		sent[id] = q;
 		return async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
 			try {
 				await update({ reset: false });
 			} finally {
-				inflight[id]--;
-				if (!inflight[id]) delete pending[id];
+				inflight[id] = false;
+				const form = queued[id]
+					? (document.getElementById(`bring-${id}`) as HTMLInputElement | null)?.form
+					: null;
+				queued[id] = false;
+				if (form) {
+					resending[id] = true;
+					form.requestSubmit();
+				} else delete pending[id];
 			}
 		};
 	}
@@ -121,11 +136,21 @@
 		(id: string): SubmitFunction =>
 		({ formData, cancel }) => {
 			const q = whole(formData.get('qty'));
-			// Enter then blur posts the same amount twice; once is enough.
-			if (q !== null && inflight[id] && pending[id] === q) return cancel();
 			const r = rows.find((x) => x.productId === id);
 			if (q === 0 && r) keep({ ...r, bring: 0, short: 0 });
-			return track(id, q);
+			if (inflight[id]) {
+				if (q !== null) pending[id] = q;
+				queued[id] = true;
+				return cancel();
+			}
+			const again = resending[id];
+			resending[id] = false;
+			// The newest amount is what was just saved (Enter then blur, or + then −): done.
+			if (again && q === sent[id]) {
+				delete pending[id];
+				return cancel();
+			}
+			return send(id, q);
 		};
 
 	const pick =
@@ -138,7 +163,7 @@
 			void tick().then(() => document.getElementById(`bring-${p.id}`)?.focus());
 			// Nothing to bring yet: the row is only on screen until an amount above 0 is saved.
 			if (!p.soldLast) return cancel();
-			return track(p.id, p.soldLast);
+			return send(p.id, p.soldLast);
 		};
 
 	function step(e: MouseEvent, r: Row, by: number) {
@@ -205,7 +230,7 @@
 				</thead>
 				<tbody>
 					{#each rows as r, i (r.productId)}
-						<tr class:extra={i >= PHONE_ROWS && !expanded}>
+						<tr class:extra={hydrated && i >= PHONE_ROWS && !expanded}>
 							<td class="name">
 								<span class="nm">{r.name}</span>
 								{#if r.archived || !r.forSale}<span class="dim">(not for sale)</span>{/if}
@@ -262,7 +287,7 @@
 							</td>
 						</tr>
 					{/each}
-					{#if rows.length > PHONE_ROWS && !expanded}
+					{#if hydrated && rows.length > PHONE_ROWS && !expanded}
 						<tr class="more">
 							<td colspan="6">
 								<button type="button" class="linkbtn" onclick={() => (expanded = true)}>
@@ -288,7 +313,8 @@
 											<li>
 												<form method="post" action={act('setQty')} use:enhance={pick(p)}>
 													<input type="hidden" name="product" value={p.id} />
-													<input type="hidden" name="qty" value={p.soldLast ?? 0} />
+													<!-- Without JavaScript a product that sold nothing is added at 1; with it, pick() adds a 0 row on screen and posts nothing. -->
+													<input type="hidden" name="qty" value={p.soldLast || 1} />
 													<button type="submit" class="opt" aria-label="Add {p.name}">
 														<span>{p.name}</span>
 														{#if p.soldLast !== null}
