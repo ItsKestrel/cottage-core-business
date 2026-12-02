@@ -776,12 +776,16 @@ async function ownerSignIn(page: import('@playwright/test').Page) {
 	await expect(page).toHaveURL(/\/$/);
 }
 
-async function archiveEvent(page: import('@playwright/test').Page, path: string) {
-	await page.goto(path);
-	await page.getByLabel('More actions').click();
-	await page.getByRole('button', { name: 'Archive event' }).click();
-	await expect(page).toHaveURL(/\/calendar/);
-}
+// Events these tests make, archived afterwards even when a test fails midway.
+const made: string[] = [];
+test.afterEach(async ({ page }) => {
+	for (const path of made.splice(0)) {
+		await page.goto(path);
+		await page.getByLabel('More actions').click();
+		await page.getByRole('button', { name: 'Archive event' }).click();
+		await expect(page).toHaveURL(/\/calendar/);
+	}
+});
 
 test('phone: New event opens a sheet and saves to the plan', async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 740 });
@@ -795,12 +799,19 @@ test('phone: New event opens a sheet and saves to the plan', async ({ page }) =>
 	await expect(dialog).toBeVisible();
 	await expect(page).toHaveURL(/\/calendar/);
 
+	// A blank name (spaces get past the browser's own check): the error shows inside the sheet.
+	await dialog.getByLabel('Name').fill('   ');
+	await dialog.getByLabel('Date').fill('2031-05-04');
+	await dialog.getByRole('button', { name: 'Save event' }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(page).toHaveURL(/\/calendar/);
+
 	await dialog.getByLabel('Name').fill('Sheet Fair');
 	await dialog.getByLabel('Date').fill('2031-05-04');
 	await dialog.getByRole('button', { name: 'Save event' }).click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	made.push(new URL(page.url()).pathname);
 	await expect(page.getByRole('heading', { level: 1, name: 'Sheet Fair' })).toBeVisible();
-	await archiveEvent(page, new URL(page.url()).pathname);
 });
 
 test('phone: Edit opens a sheet; errors stay in it', async ({ page }) => {
@@ -812,6 +823,7 @@ test('phone: Edit opens a sheet; errors stay in it', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save event' }).click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
 	const path = new URL(page.url()).pathname;
+	made.push(path);
 	await page.goto(path);
 	await page.waitForLoadState('networkidle');
 
@@ -832,7 +844,6 @@ test('phone: Edit opens a sheet; errors stay in it', async ({ page }) => {
 	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(dialog).toBeHidden();
 	await expect(page.getByRole('heading', { level: 1, name: 'Sheet Edited Fair' })).toBeVisible();
-	await archiveEvent(page, path);
 });
 
 test('tablet: New event goes to the page', async ({ page }) => {
@@ -856,6 +867,7 @@ test('phone layout: the event page and its edit page fit 360px with 44px header 
 	await page.getByRole('button', { name: 'Save event' }).click();
 	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
 	const path = new URL(page.url()).pathname;
+	made.push(path);
 
 	const fits = () =>
 		page.evaluate(
@@ -882,5 +894,31 @@ test('phone layout: the event page and its edit page fit 360px with 44px header 
 	]) {
 		expect((await c.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 	}
-	await archiveEvent(page, path);
+});
+
+test('phone: saving the Edit sheet stays on the same tab and back link', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await ownerSignIn(page);
+	await page.goto('/events/new');
+	await page.getByLabel('Name').fill('Sheet Stay Fair');
+	await page.getByLabel('Date').fill('2031-05-07');
+	await page.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	const path = new URL(page.url()).pathname;
+	made.push(path);
+
+	const url = `${path}?tab=plan&back=${encodeURIComponent('/calendar?view=month')}`;
+	await page.goto(url);
+	await page.waitForLoadState('networkidle');
+	const before = page.url();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Edit event' });
+	await dialog.getByLabel('Name').fill('Sheet Stayed Fair');
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sheet Stayed Fair' })).toBeVisible();
+	expect(page.url()).toBe(before);
+	await expect(
+		page.getByRole('navigation', { name: 'Event' }).getByRole('link', { name: 'Plan' })
+	).toHaveAttribute('aria-current', 'page');
 });

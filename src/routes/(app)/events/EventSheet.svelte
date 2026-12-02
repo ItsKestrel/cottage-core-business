@@ -12,7 +12,8 @@
 		onclose,
 		action,
 		values,
-		submitLabel
+		submitLabel,
+		stay = false
 	}: {
 		title: string;
 		open: boolean;
@@ -21,6 +22,8 @@
 		action: string;
 		values: EventFormValues;
 		submitLabel: string;
+		/** Edit: after saving, stay on this page (and its tab and back link) and reload its data. */
+		stay?: boolean;
 	} = $props();
 
 	let fields = $state<Record<string, string> | undefined>();
@@ -34,9 +37,9 @@
 
 	async function result(r: ActionResult) {
 		if (r.type === 'redirect') {
-			// Saved: go to where the page would have gone (Edit lands on the same page, so it refreshes).
 			close();
-			await goto(r.location, { invalidateAll: true });
+			if (stay) await invalidateAll();
+			else await goto(r.location, { invalidateAll: true });
 		} else if (r.type === 'failure') {
 			fields = r.data?.fields as Record<string, string> | undefined;
 			typed = r.data?.values as EventFormValues | undefined;

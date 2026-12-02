@@ -70,6 +70,7 @@
 	action={h.editHref}
 	values={data.editValues}
 	submitLabel="Save"
+	stay
 />
 <h1>{h.name}</h1>
 <p class="dim sub">{h.subText}</p>
