@@ -6,6 +6,8 @@ import { eventSalesByIds } from '../../../lib/server/reports/events';
 import { formatMoney } from '../../../lib/money';
 import { isMonth, monthTitle, shiftMonth } from '../../../lib/month-grid';
 import { STATUS_TEXT, balanceText, dayText, timeText } from '../../../lib/order-text';
+import { withBack } from '../../../lib/back-link';
+import { pastEventChoices } from '../../../lib/server/events/past';
 import type { PageServerLoad } from './$types';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,6 +46,9 @@ export const load: PageServerLoad = ({ url }) => {
 	const show: Show = showParam === 'events' || showParam === 'orders' ? showParam : 'all';
 	const shown = (e: CalendarEntry) =>
 		show === 'all' || (show === 'events') === (e.kind === 'event');
+	// A filtered calendar is where an event's back link returns to.
+	const back = (href: string) =>
+		show === 'all' ? href : withBack(href, url.pathname + url.search);
 
 	const all = calendarEntries(db, today);
 	const upcoming = all.upcoming.filter(shown);
@@ -63,7 +68,7 @@ export const load: PageServerLoad = ({ url }) => {
 			kind: e.kind,
 			date: e.date,
 			title: e.title,
-			href: e.href
+			href: e.kind === 'event' ? back(e.href) : e.href
 		};
 		if (e.kind === 'event') {
 			const time = e.time ? timeText(e.time) + (e.endTime ? `–${timeText(e.endTime)}` : '') : null;
@@ -155,6 +160,12 @@ export const load: PageServerLoad = ({ url }) => {
 		}
 	}
 
+	// What an empty upcoming list reads; with past ones listed below, it says "upcoming".
+	const noneText =
+		show === 'all'
+			? 'Nothing coming up.'
+			: `No ${pastRows.length ? 'upcoming ' : ''}${show === 'events' ? 'events' : 'orders'}`;
+
 	const grid = [...monthEntries(db, month, today)].map(([date, entries]) => ({
 		date,
 		day: Number(date.slice(8)),
@@ -180,8 +191,9 @@ export const load: PageServerLoad = ({ url }) => {
 		day,
 		view,
 		show,
-		newEventHref: '/events/new',
-		list: { overdue, days, past: pastRows },
+		newEventHref: back('/events/new'),
+		pastEvents: pastEventChoices(db, today),
+		list: { overdue, days, past: pastRows, noneText },
 		month: {
 			month,
 			title: monthTitle(month),

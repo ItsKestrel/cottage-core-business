@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import { withBack } from '../../../../lib/back-link';
 	import { onMount } from 'svelte';
 	import EventSheet from '../EventSheet.svelte';
@@ -18,6 +19,13 @@
 		return h.backHref === '/calendar' ? base : withBack(base, h.backHref);
 	};
 	const planHref = $derived(tabHref('plan'));
+	// An action URL that keeps the page's own params (tab, back), so a no-JS post stays put.
+	const ownParams = $derived(
+		[...page.url.searchParams]
+			.filter(([k]) => !k.startsWith('/'))
+			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+	);
+	const act = (name: string) => `?${[...ownParams, `/${name}`].join('&')}`;
 	const boothError = $derived(form && 'boothFeeError' in form ? form.boothFeeError : null);
 	const planError = $derived(
 		form && 'planError' in form && form.planError
@@ -84,7 +92,7 @@
 {#if boothError}<p role="alert">{boothError}</p>{/if}
 
 {#snippet recordButton()}
-	<form method="post" action="?/boothFee" use:enhance={track('boothFee')}>
+	<form method="post" action={act('boothFee')} use:enhance={track('boothFee')}>
 		<button
 			type="submit"
 			class="btn alt"
@@ -190,7 +198,7 @@
 				</h2>
 				<div class="ln"><span>Sales</span><span>{w.salesText}</span></div>
 				{#if w.discountText}
-					<div class="ln dim"><span>Discounts</span><span>−{w.discountText}</span></div>
+					<div class="ln dim"><span>Discounts</span><span>{w.discountText}</span></div>
 				{/if}
 				<div class="ln"><span>Cost of goods sold</span><span>−{w.cogsText}</span></div>
 				<div class="ln">
@@ -210,7 +218,7 @@
 					{#if w.boothFee.recorded}
 						<span>−{w.boothFee.text}</span>
 					{:else if w.boothFee.text && !showCards}
-						<span class="fee">{w.boothFee.text} {@render recordButton()}</span>
+						<div class="fee"><span>{w.boothFee.text}</span>{@render recordButton()}</div>
 					{:else}
 						<span>{w.boothFee.text ?? 'None'}</span>
 					{/if}

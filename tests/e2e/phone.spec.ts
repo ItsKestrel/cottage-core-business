@@ -814,6 +814,35 @@ test('phone: New event opens a sheet and saves to the plan', async ({ page }) =>
 	await expect(page.getByRole('heading', { level: 1, name: 'Sheet Fair' })).toBeVisible();
 });
 
+test('phone: the New event sheet starts from a past event, with the date blank', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await ownerSignIn(page);
+	await page.goto('/events/new');
+	await page.getByLabel('Name').fill('Ph Past Fair');
+	await page.getByLabel('Date').fill('2020-01-04');
+	await page.getByLabel('Location').fill('Old Mill');
+	await page.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	made.push(new URL(page.url()).pathname);
+
+	await page.goto('/calendar?view=list');
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('link', { name: 'New event' }).click();
+	const dialog = page.getByRole('dialog', { name: 'New event' });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByLabel('Date')).not.toHaveValue('');
+	await dialog
+		.getByLabel('Start from a past event')
+		.selectOption({ label: 'Ph Past Fair (Jan 4)' });
+	await expect(dialog.getByLabel('Name')).toHaveValue('Ph Past Fair');
+	await expect(dialog.getByLabel('Location')).toHaveValue('Old Mill');
+	await expect(dialog.getByLabel('Date')).toHaveValue('');
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(dialog).toBeHidden();
+});
+
 test('phone: Edit opens a sheet; errors stay in it', async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 740 });
 	await ownerSignIn(page);

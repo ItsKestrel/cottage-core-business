@@ -93,7 +93,6 @@
 		['events', 'Events'],
 		['orders', 'Orders']
 	] as const;
-	const noneText = $derived(data.show === 'events' ? 'No events' : 'No orders');
 </script>
 
 <svelte:head><title>Calendar</title></svelte:head>
@@ -158,6 +157,7 @@
 			notes: ''
 		}}
 		submitLabel="Save event"
+		pastEvents={data.pastEvents}
 	/>
 
 	{#snippet entry(r: (typeof data.list.days)[number]['rows'][number], dateText: string | null)}
@@ -252,7 +252,7 @@
 				</section>
 			{/each}
 			{#if !data.list.overdue.length && !data.list.days.length}
-				<p class="dim">{data.show === 'all' ? 'Nothing coming up.' : noneText}</p>
+				<p class="dim">{data.list.noneText}</p>
 			{/if}
 
 			{#if data.list.past.length}

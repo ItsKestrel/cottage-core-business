@@ -224,6 +224,41 @@ describe('calendar filter and event rows', () => {
 		expect(page().newEventHref).toBe('/events/new');
 	});
 
+	it('a filtered calendar sends its own URL as back on event rows and New event', () => {
+		const soon = addDays(today, 2);
+		const ev = createEvent(db, { name: 'Market', date: soon });
+		const old = createEvent(db, { name: 'Old fair', date: addDays(today, -4) });
+		const all = page();
+		expect(all.list.days[0].rows[0].href).toBe(`/events/${ev.id}`);
+		const q = '?show=events&view=list';
+		const back = encodeURIComponent(`/calendar${q}`);
+		const d = page(q);
+		expect(d.newEventHref).toBe(`/events/new?back=${back}`);
+		expect(d.list.days[0].rows[0].href).toBe(`/events/${ev.id}?back=${back}`);
+		expect(d.list.past[0].href).toBe(`/events/${old.id}?back=${back}`);
+	});
+
+	it('an empty filtered upcoming list says "No upcoming" when past ones are listed', () => {
+		expect(page().list.noneText).toBe('Nothing coming up.');
+		expect(page('?show=events').list.noneText).toBe('No events');
+		expect(page('?show=orders').list.noneText).toBe('No orders');
+		createEvent(db, { name: 'Old fair', date: addDays(today, -4) });
+		const old = order('Old', addDays(today, -40));
+		cancelOrder(db, old.id, null, null, Date.now());
+		expect(page('?show=events').list.noneText).toBe('No upcoming events');
+		expect(page('?show=orders').list.noneText).toBe('No upcoming orders');
+	});
+
+	it('offers past events to start a new one from, as /events/new does', () => {
+		createEvent(db, { name: 'Holiday Fair', date: addDays(today, -3), location: 'Hall' });
+		createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
+		const d = page();
+		expect(d.pastEvents.map((p: { values: { name: string } }) => p.values.name)).toEqual([
+			'Holiday Fair'
+		]);
+		expect(d.pastEvents[0].values).toMatchObject({ location: 'Hall', date: '' });
+	});
+
 	it('a past event row shows its sales, equal to eventSummary', () => {
 		const ev = createEvent(db, { name: 'Past fair', date: addDays(today, -2) });
 		const p = createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });

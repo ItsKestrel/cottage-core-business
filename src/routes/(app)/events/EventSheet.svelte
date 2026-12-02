@@ -13,7 +13,8 @@
 		action,
 		values,
 		submitLabel,
-		stay = false
+		stay = false,
+		pastEvents = []
 	}: {
 		title: string;
 		open: boolean;
@@ -24,6 +25,8 @@
 		submitLabel: string;
 		/** Edit: after saving, stay on this page (and its tab and back link) and reload its data. */
 		stay?: boolean;
+		/** New only: past events to start from. */
+		pastEvents?: { id: string; label: string; values: EventFormValues }[];
 	} = $props();
 
 	let fields = $state<Record<string, string> | undefined>();
@@ -56,6 +59,7 @@
 		values={{ ...values, ...typed }}
 		{fields}
 		{submitLabel}
+		{pastEvents}
 		cancelHref="/calendar"
 		onresult={result}
 		oncancel={close}

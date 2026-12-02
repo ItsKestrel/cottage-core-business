@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { lots, orderLines, orders } from '../../src/lib/server/db/schema';
+import { lots, orderLines, orders, products } from '../../src/lib/server/db/schema';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
@@ -276,6 +276,28 @@ describe('eventPlan what to make', () => {
 		});
 	});
 
+	it('an archived or not-for-sale product stays on the menu but is not asked to be made', () => {
+		const { cookie } = cookies(6);
+		const gone = product('Old cookie', cookie);
+		const hidden = product('Staff cookie', cookie);
+		const live = product('Cookie', cookie);
+		const e = event();
+		setMenuQty(db, e, gone, 4);
+		setMenuQty(db, e, hidden, 3);
+		setMenuQty(db, e, live, 2);
+		archiveProduct(db, gone);
+		// Taken off sale after it was put on the menu.
+		db.update(products).set({ forSale: false }).where(eq(products.id, hidden)).run();
+		const plan = eventPlan(db, e);
+		expect(plan.rows.map((r) => [r.name, r.short])).toEqual([
+			['Old cookie', 4],
+			['Staff cookie', 3],
+			['Cookie', 2]
+		]);
+		expect(plan.toMake.map((t) => t.name)).toEqual(['Cookie']);
+		expect(plan).toMatchObject({ productCount: 3, itemCount: 9, readyCount: 0 });
+	});
+
 	it('custom-line holds come off made, not packaged', () => {
 		const { recipeId, cookie } = cookies(6);
 		const p = product('Cookie', cookie);
@@ -317,6 +339,7 @@ describe('eventPlan counts', () => {
 			['A', false, 0],
 			['B', true, 7]
 		]);
+		expect(plan.toMake).toEqual([]);
 		expect(plan).toMatchObject({
 			productCount: 2,
 			itemCount: 12,

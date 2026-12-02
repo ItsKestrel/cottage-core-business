@@ -153,7 +153,9 @@ export function eventPlan(db: AppDb, eventId: string): EventPlan {
 			archived: l.archived,
 			forSale: l.forSale
 		});
-		if (short > 0) toMake.push(whatToMake(pid, l.name, short, madeFree, first, back));
+		// An archived or not-for-sale product stays on the menu, but nobody is asked to make it.
+		if (short > 0 && !l.archived && l.forSale)
+			toMake.push(whatToMake(pid, l.name, short, madeFree, first, back));
 	}
 
 	return {
