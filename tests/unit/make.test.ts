@@ -28,6 +28,7 @@ import {
 	voidSession,
 	type SaveInput
 } from '../../src/lib/server/kitchen/make';
+import { makeStage, type MakeStage } from '../../src/lib/server/kitchen/make-view';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
@@ -197,6 +198,21 @@ function message(fn: () => unknown): string {
 }
 
 describe('planSession', () => {
+	it('marks the kit stage for the session view', () => {
+		const recipeId = chocolateChip();
+		const plan = planSession(db, { recipeId, from: { kind: 'scratch', batches: 3 } });
+		const all: MakeStage[] = [];
+		const walk = (list: MakeStage[]) => {
+			for (const s of list) {
+				all.push(s);
+				for (const l of s.links) walk(l.stages);
+			}
+		};
+		walk(plan.blocks.map(makeStage));
+		expect(all.find((s) => s.name === 'Prep')?.kit).toBe(true);
+		expect(all.find((s) => s.name === 'Bulk dough')?.kit).toBe(false);
+	});
+
 	it('expects yield x batches for a fractional scratch session', () => {
 		const id = chocolateChip();
 		const plan = planSession(db, { recipeId: id, from: { kind: 'scratch', batches: 1.5 } });

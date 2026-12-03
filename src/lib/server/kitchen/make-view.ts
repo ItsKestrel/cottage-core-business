@@ -71,6 +71,8 @@ export type MakeStage = {
 	name: string;
 	recipeName: string;
 	done: boolean;
+	/** Stores a kit: its session view starts on 1 batch. */
+	kit: boolean;
 	containers: { number: number; name: string; lines: MakeLine[] }[];
 	lines: MakeLine[];
 	steps: string[];
@@ -104,6 +106,7 @@ export function makeStage(s: PlanStage): MakeStage {
 		name: s.name,
 		recipeName: s.recipeName,
 		done: s.done,
+		kit: s.stores && s.kit,
 		containers: s.containers.map((c) => ({
 			number: c.number,
 			name: c.name,
