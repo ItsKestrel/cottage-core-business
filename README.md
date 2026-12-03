@@ -128,30 +128,6 @@ A Cloudflare Tunnel can reach your server without opening any ports, but Cloudfl
 
 Use the plain `http://` address from the section above. This works for selling and the app itself, but offline selling and the camera will not work.
 
-### Optional: Tailscale
-
-Tailscale is another way to get an `https://` address, where only your own devices can reach the app. Helpers' phones need the Tailscale app too.
-
-1. In the Tailscale admin console (login.tailscale.com), open the DNS page and turn on MagicDNS and HTTPS.
-2. Under Settings, then Keys, make an auth key.
-3. Add these lines to your `.env` file, using your own key and tailnet name (shown on the DNS page):
-
-   ```
-   TS_AUTHKEY=tskey-auth-xxxxxxxxxxxx
-   TS_HOSTNAME=cottage
-   ORIGIN=https://cottage.your-tailnet.ts.net
-   ```
-
-4. Start the app with:
-
-   ```
-   docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
-   ```
-
-5. On a phone with the Tailscale app, signed in to the same account, open `https://cottage.your-tailnet.ts.net`.
-
-**Already run Tailscale on the server?** Run `tailscale serve --bg 3000`, set `ORIGIN` in `.env` to the `https://` name it prints, and start the app the usual way with `docker compose up -d`.
-
 ### Offline selling
 
 Open Selling mode once while you are online. After that the phone keeps selling without signal, and sends the sales when it is back online. If a phone is lost before its sales were sent, those sales are lost with it. On iPhone, the installed app and Safari keep separate copies, so sell from the one you installed.

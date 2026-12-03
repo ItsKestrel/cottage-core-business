@@ -189,7 +189,7 @@ it('cookieSecure', () => {
 	expect(cookieSecure(new URL('http://192.168.1.5:3000'), true)).toBe(false);
 	expect(cookieSecure(new URL('http://localhost:3000'), false)).toBe(false);
 	expect(cookieSecure(new URL('http://127.0.0.1:3000'), false)).toBe(false);
-	expect(cookieSecure(new URL('https://x.ts.net'), true)).toBe(true);
+	expect(cookieSecure(new URL('https://x.example.com'), true)).toBe(true);
 });
 
 it('the manifest is public', () => {

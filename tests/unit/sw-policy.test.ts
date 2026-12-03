@@ -8,7 +8,7 @@ import {
 	useCachedInstead
 } from '../../src/lib/offline/sw-policy';
 
-const origin = 'https://shop.example.ts.net';
+const origin = 'https://shop.example.com';
 const assets = new Set(['/_app/immutable/x.js', '/offline.html']);
 const at = (path: string, method = 'GET', mode = 'cors', from = origin) =>
 	routeOf(new URL(path, from), { method, mode }, origin, assets);
