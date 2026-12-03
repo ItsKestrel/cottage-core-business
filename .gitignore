@@ -28,3 +28,4 @@ test-results
 # App
 .superpowers/
 /data/
+/dist/

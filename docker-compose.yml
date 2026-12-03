@@ -1,6 +1,6 @@
 services:
   app:
-    build: .
+    image: ghcr.io/itskestrel/cottage-core-business:1
     ports:
       - '${APP_PORT:-3000}:3000'
     volumes:

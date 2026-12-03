@@ -9,3 +9,5 @@ test-results
 .git
 docs
 .env*
+dist
+.github

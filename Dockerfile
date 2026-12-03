@@ -10,6 +10,9 @@ COPY . .
 RUN npm ci && npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim
+LABEL org.opencontainers.image.title="Cottage Core Business" \
+      org.opencontainers.image.source="https://github.com/itskestrel/cottage-core-business" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data PORT=3000 BODY_SIZE_LIMIT=12M
 COPY --from=build /app/build ./build
