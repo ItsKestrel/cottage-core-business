@@ -992,9 +992,10 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await expect(page.getByText('check before baking')).toHaveCount(0);
 	await expect(beforeYouBake(page)).toContainText(FLOUR_CUP);
 
+	// Conversions live on the item's Edit page, so the warning goes straight there.
 	await beforeYouBake(page).getByRole('link', { name: FLOUR_CUP }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Flour, all-purpose' })).toBeVisible();
-	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}\/edit$/);
+	await expect(page.getByRole('link', { name: '← Flour, all-purpose' })).toBeVisible();
 	await page.getByLabel('1 cup weighs (g)').fill('120');
 	const saved = page.waitForResponse((r) => r.url().includes('/save') && r.ok());
 	await page.getByRole('button', { name: 'Save', exact: true }).click();

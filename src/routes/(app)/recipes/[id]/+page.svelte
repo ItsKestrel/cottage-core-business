@@ -38,7 +38,7 @@
 	const warnings = $derived(
 		data.warnings.map((w) => ({
 			message: w.message,
-			href: w.kind === 'conversion' ? `/inventory/${w.itemId}` : undefined
+			href: w.kind === 'conversion' ? `/inventory/${w.itemId}/edit` : undefined
 		}))
 	);
 </script>

@@ -57,7 +57,7 @@
 					{:else if m.packId}
 						<a class="textlink" href="/sessions/pack/{m.packId}">View pack</a>
 					{:else if m.lotId}
-						<a class="textlink" href="#lot-{m.lotId}">View lot</a>
+						<a class="textlink" href="?tab=lots#lot-{m.lotId}">View lot</a>
 					{/if}
 				</span>
 				{#if !m.voided && !m.expenseId && !m.sessionId && !m.packId && !m.lotId}

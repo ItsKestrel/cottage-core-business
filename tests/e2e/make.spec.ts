@@ -361,26 +361,105 @@ test('toss a lot from the item page', async ({ page }) => {
 	await page.goto('/inventory?kind=made');
 	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Mk iced cookies', exact: true })).toBeVisible();
-	await expect(page.getByText('On hand: 12 cookies')).toBeVisible();
+	const onHand = page.getByRole('group', { name: 'On hand' });
+	await expect(onHand).toContainText('12 cookies');
 	await expect(page.getByRole('heading', { name: 'Packages' })).toHaveCount(0);
 	await expect(page.getByRole('heading', { name: 'Add stock or set cost' })).toHaveCount(0);
 	await expect(page.getByLabel('Kind')).toHaveCount(0);
+	const tabs = page.getByRole('navigation', { name: 'Item' });
+	await expect(tabs.getByRole('link', { name: 'Lots' })).toHaveAttribute('aria-current', 'page');
+	await expect(tabs.getByRole('link', { name: 'History' })).toBeVisible();
+	await expect(page.getByText('Made', { exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: '+ Add stock' })).toHaveCount(0);
 
-	const lots = page.getByRole('region', { name: 'Lots' });
-	await expect(lots.getByRole('link', { name: 'Mk iced cookies' })).toBeVisible();
-	const lot = lots.locator('li[id^="lot-"]').first();
+	const open = page.getByRole('region', { name: 'Open lots' });
+	const lot = open.locator('li[id^="lot-"]').first();
 	await expect(lot).toContainText('12 cookies');
-	await lot.locator('summary', { hasText: /^Toss$/ }).click();
-	await lot.getByRole('button', { name: 'Toss', exact: true }).click();
-	await expect(lot.getByRole('alert')).toHaveText('Give a reason');
-	await lot.getByLabel('Why?').first().fill('Dropped');
-	await lot.getByRole('button', { name: 'Toss', exact: true }).click();
-	await expect(lots).toContainText('None on hand');
-	await expect(page.getByText('On hand: 0 cookies')).toBeVisible();
-	await lots.getByText('Undo...').click();
-	await lots.getByLabel('Reason').fill('Mis-tap');
-	await lots.getByRole('button', { name: 'Undo', exact: true }).click();
-	await expect(page.getByText('On hand: 12 cookies')).toBeVisible();
+	await lot.getByRole('link', { name: /^12 cookies/ }).click();
+	const lotSheet = page.getByRole('dialog');
+	await expect(lotSheet).toContainText('12 cookies');
+	await lotSheet.getByRole('radio', { name: 'Toss' }).check();
+	await lotSheet.getByRole('button', { name: 'Toss', exact: true }).click();
+	await expect(lotSheet.getByRole('alert')).toHaveText('Give a reason');
+	await lotSheet.getByRole('textbox', { name: 'Why?' }).fill('Dropped');
+	await lotSheet.getByRole('button', { name: 'Toss', exact: true }).click();
+	await expect(lotSheet).toHaveCount(0);
+	await expect(open).toContainText('None on hand');
+	await expect(onHand).toContainText('0 cookies');
+	await page.getByText('Closed lots (1)').click();
+	await expect(page.getByText(/^12 cookies - Tossed or given away/)).toBeVisible();
+});
+
+test('a link to a closed lot opens the Closed fold', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+	const itemPath = new URL(page.url()).pathname;
+	const closed = page.locator('details', { hasText: 'Closed lots (1)' });
+	const lotId = await closed.locator('li[id^="lot-"]').first().getAttribute('id');
+	await expect(closed.locator(`#${lotId}`)).toBeHidden();
+
+	await page.goto(`${itemPath}#${lotId}`);
+	const lot = page.locator(`#${lotId}`);
+	await expect(lot).toBeVisible();
+	await expect(closed).toHaveAttribute('open', '');
+
+	// History's View lot goes to the Lots tab and the lot, open or closed.
+	await page.goto(`${itemPath}?tab=history`);
+	const viewLot = page.getByRole('link', { name: 'View lot' }).first();
+	await expect(viewLot).toHaveAttribute('href', `?tab=lots#${lotId}`);
+	await viewLot.click();
+	await expect(page.locator(`#${lotId}`)).toBeVisible();
+
+	await lot.getByText('Undo...').click();
+	await lot.getByLabel('Reason').fill('Mis-tap');
+	await lot.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('12 cookies');
+});
+
+test('lot sheet: move and count', async ({ page, browser }) => {
+	await signIn(page);
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+	const itemPath = new URL(page.url()).pathname;
+	const open = page.getByRole('region', { name: 'Open lots' });
+	const lot = open.locator('li[id^="lot-"]').first();
+	const lotId = (await lot.getAttribute('id'))!.slice('lot-'.length);
+	const row = lot.getByRole('link', { name: /^12 cookies/ });
+	await expect(row).toHaveAttribute('href', `?sheet=lot&lot=${lotId}`);
+
+	await row.click();
+	const lotSheet = page.getByRole('dialog');
+	await expect(lotSheet.getByRole('radio', { name: 'Move' })).toBeChecked();
+	await expect(lotSheet.getByRole('button', { name: 'Return to stock' })).toHaveCount(0);
+	await lotSheet.getByRole('combobox', { name: /^To/ }).selectOption('freezer');
+	await lotSheet.getByRole('button', { name: 'Move', exact: true }).click();
+	await expect(lotSheet).toHaveCount(0);
+	await expect(lot).toContainText('Freezer');
+
+	await lot.getByRole('link', { name: /^12 cookies/ }).click();
+	await lotSheet.getByRole('radio', { name: 'Count' }).check();
+	await lotSheet.getByLabel('How much is left?').fill('10');
+	await lotSheet.getByRole('button', { name: 'Save count' }).click();
+	await expect(lotSheet).toHaveCount(0);
+	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('10 cookies');
+
+	// Without JavaScript the row's link opens the sheet, and a failed count reopens it.
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const noJs = await context.newPage();
+	await signIn(noJs);
+	await noJs.goto(`${itemPath}?sheet=lot&lot=${lotId}`);
+	const staticSheet = noJs.getByRole('dialog');
+	await expect(staticSheet).toContainText('10 cookies');
+	await staticSheet.getByRole('radio', { name: 'Count' }).check();
+	await staticSheet.getByLabel('How much is left?').fill('lots');
+	await staticSheet.getByRole('button', { name: 'Save count' }).click();
+	await expect(staticSheet).toBeVisible();
+	await expect(staticSheet.getByRole('alert')).toHaveText('Enter how much is left');
+	await expect(staticSheet.getByLabel('How much is left?')).toHaveValue('lots');
+	await context.close();
 });
 
 test('Make pages request no app-area data', async ({ page }) => {

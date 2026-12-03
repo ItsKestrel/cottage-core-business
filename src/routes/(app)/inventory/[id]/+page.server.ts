@@ -44,7 +44,7 @@ import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
 import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../../../lib/units';
 import { safeBack } from '../../../../lib/back-link';
-import { recipes } from '../../../../lib/server/db/schema';
+import { recipeStages, recipes } from '../../../../lib/server/db/schema';
 import { producingStage } from '../../../../lib/server/recipes/links';
 import {
 	closedLots,
@@ -174,9 +174,17 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 					.where(eq(recipes.id, producing.recipeId))
 					.get()
 			: undefined;
+		const stage = producing
+			? db
+					.select({ name: recipeStages.name })
+					.from(recipeStages)
+					.where(eq(recipeStages.id, producing.stageId))
+					.get()
+			: undefined;
 		made = {
 			recipeId: producing?.recipeId ?? null,
 			recipeName: recipe?.name ?? null,
+			stageName: stage?.name ?? null,
 			lots: openLots(db, { itemIds: [item.id] }).map((l) => lotRow(l, timezone)),
 			closed: closedLots(db, item.id).map((l) => lotRow(l, timezone))
 		};

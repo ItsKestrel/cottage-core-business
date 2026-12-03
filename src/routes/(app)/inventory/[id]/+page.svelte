@@ -7,6 +7,7 @@
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import { withBack } from '../../../../lib/back-link';
 	import {
+		LOT_ACTIONS,
 		SHEET_ACTION,
 		asItemSheet,
 		itemTabHref,
@@ -16,8 +17,10 @@
 	import { toast } from '../../../../lib/toast.svelte';
 	import { UNITS, type UnitId } from '../../../../lib/units';
 	import ItemHistory from './ItemHistory.svelte';
+	import ItemLots from './ItemLots.svelte';
 	import ItemOverview from './ItemOverview.svelte';
 	import ItemPackages from './ItemPackages.svelte';
+	import LotSheet from './LotSheet.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -81,6 +84,30 @@
 	sheet = data.made
 		? null
 		: (sheetWithErrors() ?? asBoughtSheet(page.url.searchParams.get('sheet')));
+
+	// Made items: one lot sheet, for the lot a ?sheet=lot&lot= link names or a lot post failed on.
+	const isLotAction = (a: unknown) => (LOT_ACTIONS as readonly unknown[]).includes(a);
+	/** The lot whose post failed validation, so its sheet reopens (without JavaScript too). */
+	const lotWithErrors = () =>
+		form && 'action' in form && isLotAction(form.action) && 'values' in form
+			? ((form.values as Record<string, string>).lotId ?? null)
+			: null;
+	const linkedLot = () =>
+		asItemSheet(page.url.searchParams.get('sheet')) === 'lot'
+			? page.url.searchParams.get('lot')
+			: null;
+	// svelte-ignore state_referenced_locally
+	let lotSheet = $state<string | null>(data.made ? (lotWithErrors() ?? linkedLot()) : null);
+	const sheetLot = $derived(data.made?.lots.find((l) => l.id === lotSheet) ?? null);
+	/** A lot's errors from its last failed post, for one action. */
+	const lotErrs = (lotId: string, action: string) =>
+		form && 'values' in form && (form.values as Record<string, string>).lotId === lotId
+			? errs(action)
+			: ({} as Record<string, string>);
+	const lotTyped = (lotId: string, action: string) =>
+		form && 'values' in form && (form.values as Record<string, string>).lotId === lotId
+			? typed(action)
+			: ({} as Record<string, string>);
 	// Each link is handled once: a save that refreshes the page must not reopen the sheet.
 	// svelte-ignore state_referenced_locally
 	let handledLink = page.url.search;
@@ -90,22 +117,34 @@
 		handledLink = link;
 		const wanted = asBoughtSheet(page.url.searchParams.get('sheet'));
 		if (!data.made && wanted) untrack(() => (sheet = wanted));
+		const lot = linkedLot();
+		if (data.made && lot) untrack(() => (lotSheet = lot));
 	});
 	$effect(() => {
 		const failed = sheetWithErrors();
 		if (failed) untrack(() => (sheet = failed));
+	});
+	$effect(() => {
+		const failed = data.made ? lotWithErrors() : null;
+		if (failed) untrack(() => (lotSheet = failed));
 	});
 	/** Opens a sheet in place of following its no-JS `?sheet=` link. */
 	const openSheet = (e: MouseEvent, which: BoughtSheet) => {
 		e.preventDefault();
 		sheet = which;
 	};
+	const openLot = (e: MouseEvent, lotId: string) => {
+		e.preventDefault();
+		lotSheet = lotId;
+	};
 	/** Closes the sheet, and takes `sheet` out of the link so a reload doesn't reopen it. */
 	const closeSheet = () => {
 		sheet = null;
+		lotSheet = null;
 		if (!page.url.searchParams.has('sheet')) return;
 		const url = new URL(page.url.href);
 		url.searchParams.delete('sheet');
+		url.searchParams.delete('lot');
 		goto(url, { state: page.state, shallow: true, replace: true });
 	};
 
@@ -124,6 +163,8 @@
 				}
 			};
 		};
+	/** A lot post: a success closes the lot sheet, a failure keeps it open with its error. */
+	const lotSubmit = (action: string) => track(action, closeSheet);
 
 	// Add stock: today's opening form, its values kept through a failed post.
 	// svelte-ignore state_referenced_locally
@@ -158,32 +199,7 @@
 		seenMeasure = measureKey;
 		stockUnit = data.item.displayUnit;
 		packageUnit = data.item.displayUnit;
-		costUnit = data.item.displayUnit;
 	});
-
-	// Made items keep today's layout until their own redesign.
-	const lotErrs = (lotId: string) =>
-		form && 'values' in form && (form.values as Record<string, string>).lotId === lotId
-			? errs(String((form as { action: string }).action))
-			: ({} as Record<string, string>);
-	let busy = $state(false);
-	const lotEnhance = () => {
-		busy = true;
-		return async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => {
-			await update();
-			busy = false;
-		};
-	};
-	const LOCATIONS = [
-		{ id: 'pantry', label: 'Pantry' },
-		{ id: 'fridge', label: 'Fridge' },
-		{ id: 'freezer', label: 'Freezer' }
-	];
-	// svelte-ignore state_referenced_locally
-	let costUnit = $state<string>(data.item.displayUnit);
-	const costShown = $derived(
-		data.costPerUnit.find((c) => c.unit === costUnit)?.text ?? data.item.costText
-	);
 </script>
 
 <svelte:head><title>{data.item.name}</title></svelte:head>
@@ -207,154 +223,48 @@
 		<a class="button" href="?sheet=stock" onclick={(e) => openSheet(e, 'stock')}>+ Add stock</a>
 	{/if}
 </div>
+{#if data.made?.recipeId}
+	<p class="from">
+		From recipe <a class="textlink" href="/recipes/{data.made.recipeId}">
+			{data.made.recipeName}
+		</a>{#if data.made.stageName}
+			&middot; {data.made.stageName} stage{/if}
+	</p>
+{/if}
+
+<nav class="tabs" aria-label="Item">
+	{#each itemTabs(!!data.made) as t (t.id)}
+		<a href={tabHref(t.id)} aria-current={data.tab === t.id ? 'page' : undefined}>
+			{t.label}
+			{#if t.id === 'packages' && needsSize}
+				<span class="badge" role="img" aria-label="Needs a size">!</span>
+			{/if}
+		</a>
+	{/each}
+</nav>
+
+{#if data.tab === 'history'}
+	<ItemHistory movements={data.movements} showVoided={data.showVoided} errors={errs('void')} />
+{:else if data.made}
+	<ItemLots {data} busy={pending !== null} {lotErrs} onsubmit={lotSubmit} onlot={openLot} />
+{:else if data.tab === 'packages'}
+	<ItemPackages {data} {form} onsheet={openSheet} />
+{:else}
+	<ItemOverview {data} packagesHref={tabHref('packages')} onsheet={openSheet} />
+{/if}
 
 {#if data.made}
-	<section aria-labelledby="summary">
-		<h2 id="summary">Summary</h2>
-		<p>
-			On hand: <strong>{data.item.onHandText}</strong>
-			{#if data.item.isNegative}<span class="badge">Below zero</span>{/if}
-			{#if data.item.isLow}<span class="badge">Low</span>{/if}
-		</p>
-		{#if data.item.needsCount}<p class="recount">Recount this item</p>{/if}
-		<p>Minimum: {data.item.minimumText ?? 'none'}</p>
-		<p>Cost: {data.costExplanation}</p>
-		<label>
-			Cost per
-			<select bind:value={costUnit}>
-				{#each data.costPerUnit as c (c.unit)}
-					<option value={c.unit}>{c.label}</option>
-				{/each}
-			</select>
-		</label>
-		<p>{costShown}</p>
-	</section>
-
-	<section aria-labelledby="lots">
-		<h2 id="lots">Lots</h2>
-		{#if data.made.recipeId}
-			<p>
-				Made by <a class="textlink" href="/recipes/{data.made.recipeId}">{data.made.recipeName}</a>
-			</p>
-		{/if}
-		{#if data.made.lots.length === 0}
-			<p>None on hand.</p>
-		{:else}
-			<ul class="lots">
-				{#each data.made.lots as l (l.id)}
-					<li id="lot-{l.id}">
-						<strong>{l.amountText}</strong> - {l.locationText}, made {l.date}
-						{#if l.kit}<span class="badge">Prep kit</span>{/if}
-						{#if l.sessionId}
-							<a class="textlink" href="/sessions/{l.sessionId}">View make session</a>
-						{/if}
-						{#each Object.values(lotErrs(l.id)) as msg (msg)}<p role="alert">{msg}</p>{/each}
-						<details>
-							<summary>Move</summary>
-							<form method="post" action="?/moveLot" use:enhance={lotEnhance}>
-								<input type="hidden" name="lotId" value={l.id} />
-								<label>
-									To
-									<select name="to">
-										{#each LOCATIONS as loc (loc.id)}
-											<option value={loc.id} selected={loc.id === l.location}>{loc.label}</option>
-										{/each}
-									</select>
-								</label>
-								<button type="submit" disabled={busy}>Move</button>
-							</form>
-						</details>
-						<details>
-							<summary>Count</summary>
-							<form method="post" action="?/countLot" use:enhance={lotEnhance}>
-								<input type="hidden" name="lotId" value={l.id} />
-								<label>
-									How much is left?
-									<input name="qty" inputmode="decimal" autocomplete="off" required />
-								</label>
-								<button type="submit" disabled={busy}>Save count</button>
-							</form>
-						</details>
-						<details>
-							<summary>Toss</summary>
-							<form method="post" action="?/toss" use:enhance={lotEnhance}>
-								<input type="hidden" name="lotId" value={l.id} />
-								<label>
-									Why?
-									<input name="reason" autocomplete="off" />
-								</label>
-								<button type="submit" disabled={busy}>Toss</button>
-							</form>
-						</details>
-						<details>
-							<summary>Give away</summary>
-							<form method="post" action="?/giveAway" use:enhance={lotEnhance}>
-								<input type="hidden" name="lotId" value={l.id} />
-								<label>
-									Why?
-									<input name="reason" autocomplete="off" />
-								</label>
-								<button type="submit" disabled={busy}>Give away</button>
-							</form>
-						</details>
-						{#if l.kit}
-							<form method="post" action="?/returnLot" use:enhance={lotEnhance}>
-								<input type="hidden" name="lotId" value={l.id} />
-								<button type="submit" disabled={busy}>Return to stock</button>
-							</form>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		{#if data.made.closed.length}
-			<h3>Closed</h3>
-			<ul class="lots">
-				{#each data.made.closed as l (l.id)}
-					<li id="lot-{l.id}">
-						{l.madeText} - {l.status === 'returned' ? 'Returned' : 'Tossed or given away'}, made {l.date}
-						{#each Object.values(lotErrs(l.id)) as msg (msg)}<p role="alert">{msg}</p>{/each}
-						<details>
-							<summary>Undo...</summary>
-							<form method="post" action="?/undoClose" use:enhance={lotEnhance}>
-								<input type="hidden" name="lotId" value={l.id} />
-								<label>
-									Reason
-									<input name="reason" autocomplete="off" />
-								</label>
-								<button type="submit" disabled={busy}>Undo</button>
-							</form>
-						</details>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
-
-	<section aria-labelledby="history">
-		<h2 id="history">History</h2>
-		<ItemHistory movements={data.movements} showVoided={data.showVoided} errors={errs('void')} />
-	</section>
-{:else}
-	<nav class="tabs" aria-label="Item">
-		{#each itemTabs(false) as t (t.id)}
-			<a href={tabHref(t.id)} aria-current={data.tab === t.id ? 'page' : undefined}>
-				{t.label}
-				{#if t.id === 'packages' && needsSize}
-					<span class="badge" role="img" aria-label="Needs a size">!</span>
-				{/if}
-			</a>
-		{/each}
-	</nav>
-
-	{#if data.tab === 'packages'}
-		<ItemPackages {data} {form} onsheet={openSheet} />
-	{:else if data.tab === 'history'}
-		<ItemHistory movements={data.movements} showVoided={data.showVoided} errors={errs('void')} />
-	{:else}
-		<ItemOverview {data} packagesHref={tabHref('packages')} onsheet={openSheet} />
+	{#if sheetLot}
+		<LotSheet
+			lot={sheetLot}
+			busy={pending !== null}
+			errs={(action) => lotErrs(sheetLot.id, action)}
+			typed={(action) => lotTyped(sheetLot.id, action)}
+			onsubmit={lotSubmit}
+			onclose={closeSheet}
+		/>
 	{/if}
-
+{:else}
 	<Sheet title="Add stock" open={sheet === 'stock'} onclose={closeSheet}>
 		<form
 			method="post"
@@ -555,10 +465,10 @@
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
-	.recount {
-		margin: 0;
-		color: var(--warn);
-		font-weight: 600;
+	.from {
+		margin: 0.35rem 0 0;
+		color: var(--text-dim);
+		font-size: 0.9rem;
 	}
 	@media (max-width: 640px) {
 		.tabs {
