@@ -32,7 +32,10 @@ describe('lookupBarcodeName', () => {
 		);
 		expect(calls[0].url).toBe(URL_OK);
 		const headers = Object.fromEntries(new Headers(calls[0].init?.headers).entries());
-		expect(headers).toEqual({ 'user-agent': 'CottageFoodApp/1.0 (self-hosted)' });
+		expect(headers).toEqual({
+			'user-agent':
+				'CottageCoreBusiness/1.0.0 (self-hosted; +https://github.com/itskestrel/cottage-core-business)'
+		});
 	});
 
 	it('uses the name alone without a brand, cut to 80 characters', async () => {

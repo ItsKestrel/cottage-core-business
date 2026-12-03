@@ -1,4 +1,4 @@
-# Cottage Food Business App
+# Cottage Core Business
 
 A small app you run on your own computer to manage your home baking business. Your data stays on your own machine.
 

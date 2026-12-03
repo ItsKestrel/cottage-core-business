@@ -4,6 +4,8 @@ import type { User } from './lib/server/users';
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 declare global {
+	/** package.json's version, set by Vite's define. */
+	const __APP_VERSION__: string;
 	namespace App {
 		interface Error {
 			message: string;

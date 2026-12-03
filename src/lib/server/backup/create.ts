@@ -106,7 +106,7 @@ function copyOut(path: string, name: string, bytes: number, install: string): st
 		wrote = false;
 
 		if (!existsSync(sentinel))
-			writeFileSync(sentinel, 'Cottage Food backups are copied to this folder.\n');
+			writeFileSync(sentinel, 'Cottage Core Business backups are copied to this folder.\n');
 		if (!hadSentinel) writeState({ copySentinelDir: here });
 		prune(folder, install, name);
 		return '';

@@ -12,7 +12,10 @@ export async function lookupBarcodeName(
 		const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands`;
 		const res = await opts.fetch(url, {
 			method: 'GET',
-			headers: { 'User-Agent': 'CottageFoodApp/1.0 (self-hosted)' },
+			headers: {
+				'User-Agent':
+					'CottageCoreBusiness/1.0.0 (self-hosted; +https://github.com/itskestrel/cottage-core-business)'
+			},
 			signal: AbortSignal.timeout(opts.timeoutMs ?? 3000)
 		});
 		if (res.status !== 200) return null;

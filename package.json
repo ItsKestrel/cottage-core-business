@@ -1,6 +1,6 @@
 {
-	"name": "cottage-food-business-app",
-	"version": "0.0.1",
+	"name": "cottage-core-business",
+	"version": "1.0.0",
 	"private": true,
 	"type": "module",
 	"imports": {
