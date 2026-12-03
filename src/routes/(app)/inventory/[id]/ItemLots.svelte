@@ -2,12 +2,14 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import ItemTiles from './ItemTiles.svelte';
+	import { LOT_ACTIONS } from '../../../../lib/item-page';
 	import type { PageData } from './$types';
 
 	let {
 		data,
 		busy,
 		lotErrs,
+		failedLot,
 		onsubmit,
 		onlot
 	}: {
@@ -16,6 +18,8 @@
 		busy: boolean;
 		/** A lot's field errors from its last failed post, for one action. */
 		lotErrs: (lotId: string, action: string) => Record<string, string>;
+		/** The lot whose lot-action post last failed, if any. */
+		failedLot: string | null;
 		onsubmit: (action: string) => SubmitFunction;
 		/** Opens the lot sheet in place; without JavaScript the row's link goes to `?sheet=lot` instead. */
 		onlot: (e: MouseEvent, lotId: string) => void;
@@ -23,10 +27,21 @@
 
 	const made = $derived(data.made!);
 
+	/** Errors a failed lot-action post gave for a lot (the lot sheet shows them for an open lot). */
+	const actionMsgs = (lotId: string) => [
+		...new Set(LOT_ACTIONS.flatMap((a) => Object.values(lotErrs(lotId, a))))
+	];
+	/** The lot a failed lot post named; if it is no longer open there is no sheet, so its error shows here. */
+	const goneMsgs = $derived(
+		failedLot && !made.lots.some((l) => l.id === failedLot) ? actionMsgs(failedLot) : []
+	);
+
 	// A link to a closed lot (#lot-…) opens the fold so the lot shows; so does an Undo that failed.
 	// svelte-ignore state_referenced_locally
 	let closedOpen = $state(
-		data.made!.closed.some((l) => Object.keys(lotErrs(l.id, 'undoClose')).length > 0)
+		data.made!.closed.some(
+			(l) => Object.keys(lotErrs(l.id, 'undoClose')).length > 0 || actionMsgs(l.id).length > 0
+		)
 	);
 	onMount(() => {
 		const showHashed = () => {
@@ -43,6 +58,10 @@
 
 <ItemTiles {data} />
 <p class="dim cost">{data.costExplanation}</p>
+
+{#each goneMsgs as msg (msg)}
+	<p role="alert">{msg}</p>
+{/each}
 
 <section class="card" aria-labelledby="open-lots-h">
 	<h2 id="open-lots-h">Open lots</h2>
@@ -79,7 +98,7 @@
 						{l.madeText} - {l.status === 'returned' ? 'Returned' : 'Tossed or given away'}, made
 						{l.date}
 					</span>
-					{#each Object.values(lotErrs(l.id, 'undoClose')) as msg (msg)}
+					{#each [...Object.values(lotErrs(l.id, 'undoClose')), ...actionMsgs(l.id)] as msg (msg)}
 						<p role="alert">{msg}</p>
 					{/each}
 					<details>

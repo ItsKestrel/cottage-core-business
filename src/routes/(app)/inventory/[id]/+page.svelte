@@ -99,6 +99,10 @@
 	// svelte-ignore state_referenced_locally
 	let lotSheet = $state<string | null>(data.made ? (lotWithErrors() ?? linkedLot()) : null);
 	const sheetLot = $derived(data.made?.lots.find((l) => l.id === lotSheet) ?? null);
+	// A sheet for a lot that isn't open (closed elsewhere, or undone later) must not stay armed.
+	$effect(() => {
+		if (data.made && lotSheet && !sheetLot) untrack(() => (lotSheet = null));
+	});
 	/** A lot's errors from its last failed post, for one action. */
 	const lotErrs = (lotId: string, action: string) =>
 		form && 'values' in form && (form.values as Record<string, string>).lotId === lotId
@@ -246,7 +250,14 @@
 {#if data.tab === 'history'}
 	<ItemHistory movements={data.movements} showVoided={data.showVoided} errors={errs('void')} />
 {:else if data.made}
-	<ItemLots {data} busy={pending !== null} {lotErrs} onsubmit={lotSubmit} onlot={openLot} />
+	<ItemLots
+		{data}
+		busy={pending !== null}
+		{lotErrs}
+		failedLot={lotWithErrors()}
+		onsubmit={lotSubmit}
+		onlot={openLot}
+	/>
 {:else if data.tab === 'packages'}
 	<ItemPackages {data} {form} onsheet={openSheet} />
 {:else}

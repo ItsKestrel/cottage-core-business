@@ -462,6 +462,50 @@ test('lot sheet: move and count', async ({ page, browser }) => {
 	await context.close();
 });
 
+test('a lot action on a lot closed elsewhere shows its error without JavaScript', async ({
+	page,
+	browser
+}) => {
+	await signIn(page);
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+	const itemPath = new URL(page.url()).pathname;
+	const open = page.getByRole('region', { name: 'Open lots' });
+	const lot = open.locator('li[id^="lot-"]').first();
+	const lotId = (await lot.getAttribute('id'))!.slice('lot-'.length);
+
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const noJs = await context.newPage();
+	await signIn(noJs);
+	await noJs.goto(`${itemPath}?sheet=lot&lot=${lotId}`);
+	const staticSheet = noJs.getByRole('dialog');
+	await staticSheet.getByRole('radio', { name: 'Count' }).check();
+	await staticSheet.getByLabel('How much is left?').fill('5');
+
+	// The lot is tossed from the other page while this one is still open.
+	await lot.getByRole('link', { name: /^10 cookies/ }).click();
+	const lotSheet = page.getByRole('dialog');
+	await lotSheet.getByRole('radio', { name: 'Toss' }).check();
+	await lotSheet.getByRole('textbox', { name: 'Why?' }).fill('Dropped');
+	await lotSheet.getByRole('button', { name: 'Toss', exact: true }).click();
+	await expect(lotSheet).toHaveCount(0);
+
+	await staticSheet.getByRole('button', { name: 'Save count' }).click();
+	await expect(
+		noJs.getByRole('alert').filter({ hasText: 'This lot is no longer available' }).first()
+	).toBeVisible();
+	await context.close();
+
+	// Put the lot back for the tests after this one.
+	await page.getByText('Closed lots (1)').click();
+	const closed = page.locator('li.closed-lot').first();
+	await closed.getByText('Undo...').click();
+	await closed.getByLabel('Reason').fill('Test cleanup');
+	await closed.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('10 cookies');
+});
+
 test('Make pages request no app-area data', async ({ page }) => {
 	await signIn(page);
 	const appData: string[] = [];
