@@ -8,6 +8,7 @@
 	import { amountNumber, shownText, typedBase, unitPlural } from '../../../../lib/lot-amount';
 	import { toast } from '../../../../lib/toast.svelte';
 	import { formatQty } from '../../../../lib/units';
+	import { perBatchCount } from '../../../../lib/make-batches';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -47,6 +48,8 @@
 
 	// Ticks live only on this page: leaving records nothing.
 	let ticked = $state<Record<string, boolean>>({});
+	// Each stage's view of 2+ whole batches: 1 batch (a box per batch) or all. Unset: kits on 1.
+	let oneBatch = $state<Record<string, boolean>>({});
 
 	const stopsById = $derived(new Map(data.stops.map((s) => [s.stageId, s])));
 	const choicesByKey = $derived(new Map(data.linkChoices.map((c) => [c.lineKey, c])));
@@ -202,6 +205,24 @@
 	</li>
 {/snippet}
 
+{#snippet batchRow(key: string, text: string, n: number, word: string)}
+	{@const keys = Array.from({ length: n }, (_, i) => `${key}#${i + 1}`)}
+	<li class="batch-row" class:all-done={keys.every((k) => ticked[k])}>
+		<span class="batch-text">{text}</span>
+		<span class="boxes">
+			{#each keys as k, i (k)}
+				<label class="box">
+					<input
+						type="checkbox"
+						aria-label="{text}, {word} {i + 1} of {n}"
+						bind:checked={ticked[k]}
+					/>
+				</label>
+			{/each}
+		</span>
+	</li>
+{/snippet}
+
 {#snippet stopButton(st: Stage)}
 	{@const s = stopsById.get(st.stageId)}
 	{#if s && st.stageId !== lastStageId}
@@ -263,7 +284,12 @@
 				</label>
 				<div class="inline">
 					{#each link.stages as inner (inner.stageId)}
-						{@render stageBlock(inner, makeScale(link, scale), true)}
+						{@render stageBlock(
+							inner,
+							makeScale(link, scale),
+							true,
+							link.batches * makeScale(link, scale)
+						)}
 					{/each}
 				</div>
 			{/if}
@@ -271,14 +297,17 @@
 	</div>
 {/snippet}
 
-{#snippet stageBlock(st: Stage, scale: number, nested: boolean)}
+{#snippet stageBlock(st: Stage, scale: number, nested: boolean, batches: number)}
+	{@const n = st.done ? null : perBatchCount(batches)}
+	{@const per = n !== null && (oneBatch[st.stageId] ?? st.kit)}
+	{@const word = st.kit ? 'kit' : 'batch'}
 	{#each st.links.filter((l) => l.chain) as link (link.lineKey)}
 		{@const c = choicesByKey.get(link.lineKey)}
 		{#if c && !st.done}
 			{@render choiceBlock(link, c, scale)}
 		{:else}
 			{#each link.stages as inner (inner.stageId)}
-				{@render stageBlock(inner, scale, nested)}
+				{@render stageBlock(inner, scale, nested, link.batches * scale)}
 			{/each}
 		{/if}
 	{/each}
@@ -293,16 +322,49 @@
 				{#if st.number !== null}{st.number}&nbsp;&middot;&nbsp;{/if}{st.name}
 			</span>{#if st.done}<span class="ok"> &#10003; done </span>{/if}
 		</h2>
+		{#if n !== null}
+			<span class="seg per-switch" role="radiogroup" aria-label="{st.name} amounts">
+				<label>
+					<input
+						type="radio"
+						name="view-{st.stageId}"
+						checked={per}
+						onchange={() => (oneBatch[st.stageId] = true)}
+					/>1 batch
+				</label>
+				<label>
+					<input
+						type="radio"
+						name="view-{st.stageId}"
+						checked={!per}
+						onchange={() => (oneBatch[st.stageId] = false)}
+					/>All {n}
+				</label>
+			</span>
+			{#if per}
+				<p class="per-note">
+					Amounts for 1 batch &middot; {n}
+					{word === 'kit' ? 'kits' : 'batches'}
+				</p>
+			{/if}
+		{/if}
+		{#snippet ingredient(l: Line)}
+			{#if per && n !== null}
+				{@render batchRow(`l${l.key}`, lineText(l, scale / n), n, word)}
+			{:else}
+				{@render lineRow(`l${l.key}`, lineText(l, scale))}
+			{/if}
+		{/snippet}
 		{#if !st.done}
 			{#if st.lines.length}
 				<ul class="rows">
-					{#each st.lines as l (l.key)}{@render lineRow(`l${l.key}`, lineText(l, scale))}{/each}
+					{#each st.lines as l (l.key)}{@render ingredient(l)}{/each}
 				</ul>
 			{/if}
 			{#each st.containers as ctr (ctr.number)}
 				<h3 class="ctr">{ctr.number}: {ctr.name}</h3>
 				<ul class="rows">
-					{#each ctr.lines as l (l.key)}{@render lineRow(`l${l.key}`, lineText(l, scale))}{/each}
+					{#each ctr.lines as l (l.key)}{@render ingredient(l)}{/each}
 				</ul>
 			{/each}
 			{#each st.links.filter((l) => !l.chain) as link (link.lineKey)}
@@ -318,7 +380,7 @@
 						</p>
 						<div class="inline">
 							{#each link.stages as inner (inner.stageId)}
-								{@render stageBlock(inner, scale, true)}
+								{@render stageBlock(inner, scale, true, link.batches * scale)}
 							{/each}
 						</div>
 					</div>
@@ -347,7 +409,7 @@
 		<img class="photo" src="/make/{data.recipe.id}/photo" alt="Photo of {data.recipe.name}" />
 	{/if}
 
-	{#each data.stages as st (st.stageId)}{@render stageBlock(st, 1, false)}{/each}
+	{#each data.stages as st (st.stageId)}{@render stageBlock(st, 1, false, data.batches)}{/each}
 
 	{#if finish}
 		<button type="button" class="btn" onclick={() => openStop(finish)}>{finish.label}</button>
@@ -538,6 +600,50 @@
 	.chk:has(input:checked) span {
 		color: var(--text-dim);
 		text-decoration: line-through;
+	}
+	.per-switch {
+		margin: 0.25rem 0;
+	}
+	.per-note {
+		margin: 0.25rem 0 0.4rem;
+		font-size: 0.75em;
+		color: var(--text-dim);
+	}
+	.batch-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.6rem;
+		min-height: 44px;
+		padding: 0.2rem 0;
+	}
+	.batch-text {
+		flex: 1 1 12rem;
+	}
+	.all-done .batch-text {
+		color: var(--text-dim);
+		text-decoration: line-through;
+	}
+	.boxes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+	}
+	.box {
+		display: inline-flex;
+		cursor: pointer;
+	}
+	.box input {
+		width: 28px;
+		height: 28px;
+		margin: 0;
+		accent-color: var(--accent);
+	}
+	@media (pointer: coarse) {
+		.box input {
+			width: 44px;
+			height: 44px;
+		}
 	}
 	.choice {
 		margin: 0.5rem 0;

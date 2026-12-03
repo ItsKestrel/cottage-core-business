@@ -26,13 +26,15 @@ async function addStage(
 	page: Page,
 	name: string,
 	unit: 'Batches' | 'Items' | 'Weight',
-	extra?: string
+	extra?: string,
+	opts: { kit?: boolean } = {}
 ) {
 	await page.getByRole('button', { name: '+ add stage' }).click();
 	const settings = stageSettings(page);
 	await expect(settings.getByLabel('Name', { exact: true })).toBeFocused();
 	await page.keyboard.type(name);
 	await settings.getByRole('switch', { name: 'Stores something' }).check();
+	if (opts.kit) await settings.getByRole('switch', { name: 'Kit' }).check();
 	await settings.getByLabel('Counted in').selectOption({ label: unit });
 	if (unit === 'Items' && extra) await settings.getByLabel('Item name').fill(extra);
 	await settings.getByRole('button', { name: 'Done' }).click();
@@ -201,6 +203,8 @@ test('start from scratch, stop at bulk dough, lot appears in Bulk dough', async 
 	await expect(check).toContainText('Short on Mk flour: need 750 g, have 0 g');
 	const bulk = page.getByRole('region', { name: '1 Bulk dough' });
 	await expect(bulk.getByRole('checkbox', { name: '750 g Mk flour' })).toBeVisible();
+	// A fraction of a batch shows totals only: no 1-batch switch.
+	await expect(bulk.getByRole('radiogroup', { name: /amounts$/ })).toHaveCount(0);
 	await expect(bulk.getByRole('checkbox', { name: 'Cream the butter' })).toBeVisible();
 	await bulk.getByRole('checkbox', { name: 'Cream the butter' }).check();
 
@@ -570,4 +574,67 @@ test('Make keeps the menu and Back returns to where you came from', async ({ pag
 
 	await page.goto(`/make/${recipeIds.cookies}?back=https://evil.example`);
 	await expect(page.locator('main a.back').first()).toHaveText('← Make');
+});
+
+test('per-batch amounts: a kit prepped 3 times, measured across kits', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/recipes/new');
+	await editorReady(page);
+	await page.getByLabel('Name', { exact: true }).fill('Mk kit cookies');
+	await page.getByLabel('Makes how many (yield)').fill('24');
+	await addStage(page, 'Prep', 'Batches', undefined, { kit: true });
+	await addStage(page, 'Mix', 'Batches');
+	await finishedStage(page, /^3 Make · finished$/, 'Bake', 'Items', 'cookie');
+	await line(page, 1, '1 Prep', '250', 'Mk flour');
+	await line(page, 2, '2 Mix', '100', 'Mk butter');
+	await stepIn(page, 1, '1 Prep', 'Sift');
+	await saveRecipe(page);
+	const id = page.url().split('/').pop()!;
+
+	await page.goto(`/make/${id}/session?from=scratch&batches=3`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	const prep = page.getByRole('region', { name: '1 Prep' });
+	const mix = page.getByRole('region', { name: '2 Mix' });
+	const flour = (i: number) =>
+		prep.getByRole('checkbox', { name: `250 g Mk flour, kit ${i} of 3` });
+
+	// The kit stage starts on 1 batch, a box per kit; its step keeps one tick.
+	await expect(prep.getByText('Amounts for 1 batch · 3 kits')).toBeVisible();
+	const prepView = prep.getByRole('radiogroup', { name: 'Prep amounts' });
+	await expect(prepView.getByRole('radio', { name: '1 batch' })).toBeChecked();
+	for (const i of [1, 2, 3]) await expect(flour(i)).toBeVisible();
+	await expect(prep.getByRole('checkbox', { name: 'Sift' })).toHaveCount(1);
+	// Other stages start on the total.
+	await expect(mix.getByRole('radio', { name: 'All 3' })).toBeChecked();
+	await expect(mix.getByRole('checkbox', { name: '300 g Mk butter' })).toBeVisible();
+
+	// Switching views keeps each view's ticks apart.
+	await flour(2).check();
+	await prepView.getByRole('radio', { name: 'All 3' }).check();
+	await expect(prep.getByRole('checkbox', { name: '750 g Mk flour' })).not.toBeChecked();
+	await prepView.getByRole('radio', { name: '1 batch' }).check();
+	await expect(flour(2)).toBeChecked();
+	await expect(flour(1)).not.toBeChecked();
+
+	// A stage that isn't a kit can be shown per batch too.
+	await mix.getByRole('radio', { name: '1 batch' }).check();
+	await expect(mix.getByText('Amounts for 1 batch · 3 batches')).toBeVisible();
+	await expect(mix.getByRole('checkbox', { name: '100 g Mk butter, batch 1 of 3' })).toBeVisible();
+
+	// Saving a kit starts on one set per batch.
+	await prep.getByRole('button', { name: 'Stop here - store Mk kit cookies - Prep' }).click();
+	await expect(sheet(page).getByRole('radio', { name: 'One set per batch' })).toBeChecked();
+	await sheet(page).getByRole('button', { name: 'Cancel' }).click();
+
+	// Six kits on a phone: the boxes wrap and stay on screen.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/make/${id}/session?from=scratch&batches=6`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	const boxes = prep.getByRole('checkbox', { name: /^250 g Mk flour, kit \d of 6$/ });
+	await expect(boxes).toHaveCount(6);
+	for (const b of await boxes.all()) {
+		const r = (await b.boundingBox())!;
+		expect(r.x).toBeGreaterThanOrEqual(0);
+		expect(r.x + r.width).toBeLessThanOrEqual(390);
+	}
 });
