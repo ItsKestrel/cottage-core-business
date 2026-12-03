@@ -118,6 +118,16 @@
 	const lineText = (l: Line, scale: number) =>
 		`${formatQty(l.qty * scale)} ${l.unitLabel} ${l.itemName}`;
 
+	/** A stage shown per batch: how many batches, and what one is called (kit or batch). */
+	type Per = { n: number; word: string } | null;
+	/** A linked item's amount: the total, plus one batch's share when the stage is per batch. */
+	const needText = (link: Link, scale: number, per: Per) => {
+		const total = `${formatQty(link.qty * scale)} ${link.unitLabel} ${link.itemName}`;
+		if (!per) return total;
+		const one = `${formatQty((link.qty * scale) / per.n)} ${link.unitLabel}`;
+		return `${total} for all ${per.n} (${one} per ${per.word})`;
+	};
+
 	// The save posts to this page with its start (from, batches, lot) kept in the query.
 	const saveAction = $derived(page.url.search ? `${page.url.search}&/save` : '?/save');
 
@@ -230,14 +240,12 @@
 	{/if}
 {/snippet}
 
-{#snippet choiceBlock(link: Link, c: Choice, scale: number)}
+{#snippet choiceBlock(link: Link, c: Choice, scale: number, per: Per)}
 	{@const st = choices[c.lineKey]}
 	<div class="choice" role="group" aria-label={link.itemName}>
 		<p class="need">
 			<span aria-hidden="true">&#128279;</span>
-			{formatQty(link.qty * scale)}
-			{link.unitLabel}
-			{link.itemName}
+			{needText(link, scale, per)}
 		</p>
 		{#if st}
 			{#if c.lots.length}
@@ -301,10 +309,11 @@
 	{@const n = st.done ? null : perBatchCount(batches)}
 	{@const per = n !== null && (oneBatch[st.stageId] ?? st.kit)}
 	{@const word = st.kit ? 'kit' : 'batch'}
+	{@const perOf = per && n !== null ? { n, word } : null}
 	{#each st.links.filter((l) => l.chain) as link (link.lineKey)}
 		{@const c = choicesByKey.get(link.lineKey)}
 		{#if c && !st.done}
-			{@render choiceBlock(link, c, scale)}
+			{@render choiceBlock(link, c, scale, null)}
 		{:else}
 			{#each link.stages as inner (inner.stageId)}
 				{@render stageBlock(inner, scale, nested, link.batches * scale)}
@@ -370,13 +379,11 @@
 			{#each st.links.filter((l) => !l.chain) as link (link.lineKey)}
 				{@const c = choicesByKey.get(link.lineKey)}
 				{#if c}
-					{@render choiceBlock(link, c, scale)}
+					{@render choiceBlock(link, c, scale, perOf)}
 				{:else}
 					<div class="choice" role="group" aria-label={link.itemName}>
 						<p class="need">
-							{formatQty(link.qty * scale)}
-							{link.unitLabel}
-							{link.itemName} &middot; made now
+							{needText(link, scale, perOf)} &middot; made now
 						</p>
 						<div class="inline">
 							{#each link.stages as inner (inner.stageId)}

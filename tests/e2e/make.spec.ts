@@ -638,3 +638,19 @@ test('per-batch amounts: a kit prepped 3 times, measured across kits', async ({ 
 		expect(r.x + r.width).toBeLessThanOrEqual(390);
 	}
 });
+
+test('per-batch view gives a linked ingredient its amount per batch', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/make/${recipeIds.iced}/session?from=scratch&batches=3`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	const decorate = page.getByRole('region', { name: '2 Decorate' });
+	const icing = decorate.getByRole('group', { name: 'Mk icing' });
+	await expect(icing).toContainText('750 g Mk icing');
+	await expect(icing).not.toContainText('per batch');
+	await decorate
+		.getByRole('radiogroup', { name: 'Decorate amounts' })
+		.getByRole('radio', { name: '1 batch' })
+		.check();
+	// The total stays (lots and batches below are for all of it), with the 1-batch amount beside it.
+	await expect(icing.locator('.need')).toContainText('750 g Mk icing for all 3 (250 g per batch)');
+});
