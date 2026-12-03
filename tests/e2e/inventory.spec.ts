@@ -297,6 +297,18 @@ test('add item shows its cards', async ({ page }) => {
 // The brief's 0 71012 01020 5 fails the UPC check digit, so the tests use ...02.
 const NEW_CODE = '0 71012 01020 2';
 
+test('add item keeps Conversions folded after an error elsewhere', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new');
+	// A typed category and a bad minimum: the post fails, but nothing in Conversions was touched.
+	await page.getByLabel('Name', { exact: true }).fill('Fold check flour');
+	await page.getByLabel('Category').fill('Baking');
+	await page.locator('input[name="minimum"]').fill('lots');
+	await page.getByRole('button', { name: 'Add item', exact: true }).click();
+	await expect(page.getByRole('alert').first()).toBeVisible();
+	await expect(page.getByLabel('1 cup weighs (g)')).toBeHidden();
+});
+
 test('add item with a typed barcode, then it scans onto an expense line', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/inventory/new');

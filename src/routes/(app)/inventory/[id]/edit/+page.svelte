@@ -159,7 +159,22 @@
 				</label>
 			</section>
 
-			{#if !data.made}
+			{#if data.made}
+				<section class="card" aria-labelledby="c-measure">
+					<h2 id="c-measure">Measure</h2>
+					<p>
+						Measured by
+						<strong>
+							{dimensions.find((d) => d.id === data.edit.dimension)?.label ?? 'Batch'}
+						</strong>
+						· Shown in
+						<strong>
+							{UNITS[data.edit.displayUnit as UnitId]?.label ?? data.edit.displayUnit}
+						</strong>
+					</p>
+					<small>Made items are measured the way their recipe stage stores them.</small>
+				</section>
+			{:else}
 				<section class="card" aria-labelledby="c-measure">
 					<h2 id="c-measure">Measure</h2>
 					<div class="measure" role="group" aria-labelledby="measured-by">

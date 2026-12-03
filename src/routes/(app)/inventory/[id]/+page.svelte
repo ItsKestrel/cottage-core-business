@@ -447,6 +447,8 @@
 		gap: 0.25rem;
 		margin: 0.75rem 0 1rem;
 		border-bottom: 1px solid var(--border);
+		/* Never wider than the phone: a long tab row scrolls on its own. */
+		overflow-x: auto;
 	}
 	.tabs a {
 		display: flex;

@@ -58,6 +58,31 @@ test('inventory item page fits at 360px', async ({ page }) => {
 	expect(width, 'Overview scrolls horizontally').toBeLessThanOrEqual(360);
 });
 
+test('item tabs with a size-needed badge stay on screen at 360px', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	// A package with a barcode and no size needs a size, so the Packages tab carries its badge.
+	await page.goto('/inventory/new');
+	await page.getByLabel('Name', { exact: true }).fill('Phone tab flour');
+	await page.getByText('+ Add a package barcode').click();
+	await page.getByLabel('Barcode', { exact: true }).fill('071012010301');
+	await page.getByRole('button', { name: 'Add item', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+
+	const tabs = page.getByRole('navigation', { name: 'Item' });
+	const packages = tabs.getByRole('link', { name: /Packages/ });
+	await expect(packages).toContainText('!');
+	const box = (await packages.boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(360);
+	const width = await page.evaluate(() => document.documentElement.scrollWidth);
+	expect(width, 'the item page scrolls horizontally').toBeLessThanOrEqual(360);
+});
+
 test('add item fits at 360px', async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/login');

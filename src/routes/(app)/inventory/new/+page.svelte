@@ -138,16 +138,9 @@
 		{ id: 'packaging', label: 'Packaging' },
 		{ id: 'supply', label: 'Supply' }
 	];
-	// The conversions fold opens when something in it was typed or failed.
+	// The conversions fold opens when one of its own fields was typed or failed.
 	const conversionsOpen = $derived(
-		!!(
-			v?.category ||
-			v?.gramsPerCup ||
-			v?.gramsPerEach ||
-			form?.fields?.displayUnit ||
-			form?.fields?.gramsPerCup ||
-			form?.fields?.gramsPerEach
-		)
+		!!(v?.gramsPerCup || v?.gramsPerEach || form?.fields?.gramsPerCup || form?.fields?.gramsPerEach)
 	);
 
 	function pickDimension(e: Event) {

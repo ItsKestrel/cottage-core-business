@@ -788,6 +788,19 @@ test('a kit returns to stock from the lot sheet', async ({ page }) => {
 	await expect(page.locator('li.closed-lot').first()).toContainText('Returned');
 });
 
+test("a made item's Edit page shows its measure as fixed text", async ({ page }) => {
+	await signIn(page);
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	const measure = page.getByRole('region', { name: 'Measure' });
+	await expect(measure).toContainText('Measured by');
+	await expect(measure).toContainText(
+		'Made items are measured the way their recipe stage stores them.'
+	);
+	await expect(measure.getByRole('combobox')).toHaveCount(0);
+});
+
 test('per-batch view gives a linked ingredient its amount per batch', async ({ page }) => {
 	await signIn(page);
 	await page.goto(`/make/${recipeIds.iced}/session?from=scratch&batches=3`);
