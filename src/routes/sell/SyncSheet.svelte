@@ -5,10 +5,15 @@
 
 	let {
 		now,
-		role,
+		canDiscard,
 		names,
 		onclose
-	}: { now: number; role: string; names: Map<string, string>; onclose: () => void } = $props();
+	}: {
+		now: number;
+		canDiscard: boolean;
+		names: Map<string, string>;
+		onclose: () => void;
+	} = $props();
 
 	const oldestAt = $derived(
 		seller.entries.length ? Math.min(...seller.entries.map((e) => e.createdAt)) : null
@@ -92,7 +97,7 @@
 							<button type="button" disabled={busy === e.id} onclick={() => retry(e.id)}>
 								Try again
 							</button>
-							{#if role === 'owner'}
+							{#if canDiscard}
 								<button
 									type="button"
 									class="plain"

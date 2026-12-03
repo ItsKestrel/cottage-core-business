@@ -36,9 +36,11 @@ import {
 
 type Fn = (e: unknown) => Promise<any>;
 
-function form(values: Record<string, string>) {
+function form(values: Record<string, string | string[]>) {
 	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
+	for (const [k, v] of Object.entries(values))
+		if (Array.isArray(v)) for (const one of v) fd.append(k, one);
+		else fd.set(k, v);
 	return new Request('http://localhost/x', { method: 'POST', body: fd });
 }
 
@@ -158,20 +160,20 @@ describe('barcode lookup setting', () => {
 });
 
 describe('users', () => {
-	const create = (over: Record<string, string> = {}) =>
+	const create = (over: Record<string, string | string[]> = {}) =>
 		outcome(
 			(userActions.create as unknown as Fn)({
 				request: form({
 					username: 'sam',
 					displayName: 'Sam',
 					password: 'helperpass1',
-					role: 'helper',
+					areas: 'selling',
 					...over
 				})
 			})
 		);
 
-	it('creates a helper who appears with hasPin false', async () => {
+	it('creates a Selling user who appears with hasPin false', async () => {
 		const { result } = await create();
 		expect(result).toMatchObject({ success: true });
 		const data = (await (usersLoad as unknown as Fn)({
@@ -180,22 +182,34 @@ describe('users', () => {
 		})) as any;
 		const sam = data.items.find((u: any) => u.username === 'sam');
 		expect(sam).toMatchObject({
-			role: 'Helper',
-			detail: 'Helper · No PIN yet',
+			areas: 'Selling',
+			detail: 'Selling · No PIN yet',
 			canDisable: true,
 			disabled: false
 		});
 	});
-	it('defaults an unknown role to helper', async () => {
-		await create({ role: 'bogus' });
-		expect(listUsers(db).find((u) => u.username === 'sam')!.role).toBe('helper');
+	it('keeps the ticked areas, in order', async () => {
+		await create({ areas: ['money', 'bogus', 'kitchen'] });
+		expect(listUsers(db).find((u) => u.username === 'sam')!.areas).toEqual(['kitchen', 'money']);
+	});
+	it('needs at least one area, and keeps what was typed', async () => {
+		const { result } = await create({ areas: ['bogus'] });
+		expect(result.status).toBe(400);
+		expect(result.data.fields.areas).toBe('Tick at least one area.');
+		expect(result.data.values).toEqual({ username: 'sam', displayName: 'Sam', areas: '' });
+		expect(listUsers(db).some((u) => u.username === 'sam')).toBe(false);
+	});
+	it('a failed post sends the ticked areas back', async () => {
+		const { result } = await create({ password: 'short', areas: ['orders', 'selling'] });
+		expect(result.status).toBe(400);
+		expect(result.data.values.areas).toBe('selling,orders');
 	});
 	it('returns field errors for a bad password', async () => {
 		const { result } = await create({ password: 'short' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.password).toBeTruthy();
 	});
-	it('disable on the only owner fails with fields.user', async () => {
+	it('disable on the only Admin fails with fields.user', async () => {
 		const { result } = await outcome(
 			(userActions.disable as unknown as Fn)({ request: form({ userId: ownerId }) })
 		);
@@ -236,7 +250,7 @@ describe('resetPassword sessions', () => {
 			username: 'sam',
 			displayName: 'Sam',
 			password: 'helperpass1',
-			role: 'helper'
+			areas: ['selling']
 		});
 		const h1 = createSession(db, helper.id, { userAgent: 'A', now: Date.now() });
 		const h2 = createSession(db, helper.id, { userAgent: 'B', now: Date.now() });

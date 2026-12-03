@@ -1,3 +1,4 @@
+import { AREAS } from '../../src/lib/areas';
 import { openDb } from '../../src/lib/server/db';
 import { sessions } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
@@ -27,7 +28,7 @@ it('createOwner normalizes username and writes settings', async () => {
 	const d = openDb(':memory:');
 	const u = await createOwner(d, owner);
 	expect(u.username).toBe('quinn');
-	expect(u.role).toBe('owner');
+	expect(u.areas).toEqual([...AREAS]);
 	expect(u.hasPin).toBe(true);
 	expect(u).not.toHaveProperty('passwordHash');
 	expect(getSettings(d)).toMatchObject({ businessName: 'Quinn Bakes', currency: 'USD' });
@@ -63,7 +64,12 @@ it('createUser rejects duplicate username', async () => {
 	const d = openDb(':memory:');
 	await createOwner(d, owner);
 	await expect(
-		createUser(d, { username: 'Quinn', displayName: 'X', password: 'password123', role: 'helper' })
+		createUser(d, {
+			username: 'Quinn',
+			displayName: 'X',
+			password: 'password123',
+			areas: ['selling']
+		})
 	).rejects.toMatchObject({ fields: { username: expect.any(String) } });
 });
 
@@ -79,15 +85,55 @@ it('setPin validates', async () => {
 	await expect(setPin(d, u.id, '12')).rejects.toBeInstanceOf(ValidationError);
 });
 
-it('cannot disable the last owner', async () => {
+it('createUser needs at least one area', async () => {
+	const d = openDb(':memory:');
+	await createOwner(d, owner);
+	await expect(
+		createUser(d, { username: 'sam', displayName: 'Sam', password: 'password123', areas: [] })
+	).rejects.toMatchObject({ fields: { areas: 'Tick at least one area.' } });
+});
+
+it('createUser keeps known areas, in order, once', async () => {
+	const d = openDb(':memory:');
+	await createOwner(d, owner);
+	const u = await createUser(d, {
+		username: 'sam',
+		displayName: 'Sam',
+		password: 'password123',
+		areas: ['money', 'kitchen', 'money']
+	});
+	expect(u.areas).toEqual(['kitchen', 'money']);
+	expect(getUser(d, u.id)?.areas).toEqual(['kitchen', 'money']);
+});
+
+it('cannot disable the last Admin', async () => {
 	const d = openDb(':memory:');
 	const u = await createOwner(d, owner);
+	await createUser(d, {
+		username: 'sam',
+		displayName: 'Sam',
+		password: 'password123',
+		areas: ['selling', 'orders', 'kitchen', 'inventory', 'money']
+	});
 	expect(() => disableUser(d, u.id)).toThrow(ValidationError);
 	try {
 		disableUser(d, u.id);
 	} catch (e) {
-		expect((e as ValidationError).fields.user).toBeDefined();
+		expect((e as ValidationError).fields.user).toBe('Cannot disable the last Admin');
 	}
+});
+
+it('can disable one of two Admins', async () => {
+	const d = openDb(':memory:');
+	const u = await createOwner(d, owner);
+	await createUser(d, {
+		username: 'sam',
+		displayName: 'Sam',
+		password: 'password123',
+		areas: ['admin']
+	});
+	disableUser(d, u.id);
+	expect(getUser(d, u.id)?.disabled).toBe(true);
 });
 
 it('disabling a helper blocks login and deletes sessions', async () => {
@@ -97,7 +143,7 @@ it('disabling a helper blocks login and deletes sessions', async () => {
 		username: 'helper',
 		displayName: 'Helper',
 		password: 'password123',
-		role: 'helper'
+		areas: ['selling']
 	});
 	expect(h.hasPin).toBe(false);
 	d.insert(sessions)

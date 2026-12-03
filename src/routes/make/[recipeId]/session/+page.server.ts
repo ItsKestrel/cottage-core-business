@@ -26,6 +26,7 @@ import {
 import { parseOccurredAt } from '../../../../lib/server/inventory/form';
 import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
+import { can } from '../../../../lib/areas';
 import { amountNumber, lotAmountText, shownText, typedBase } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -71,12 +72,12 @@ function findStage(stages: PlanStage[], id: string): PlanStage | null {
 }
 
 /**
- * The order the session is made for, from `?order=<id>`: only an open order, and only for the
- * owner (helpers never see orders). Anything else is ignored.
+ * The order the session is made for, from `?order=<id>`: only an open order, and only for a user
+ * who can open Orders. Anything else is ignored.
  */
 function orderFor(db: AppDb, url: URL, user: App.Locals['user']) {
 	const id = url.searchParams.get('order');
-	if (!id || user?.role !== 'owner') return null;
+	if (!id || !user || !can(user.areas, 'orders')) return null;
 	const o = db
 		.select({
 			id: orders.id,

@@ -85,29 +85,29 @@ describe('settings home', () => {
 		expect(value).toMatch(/^[^,]+, [^,]+, [^,]+ \+\d+$/);
 	});
 
-	it('counts active users by role and devices as signed in', async () => {
+	it('counts active users and devices as signed in', async () => {
 		await createUser(db, {
 			username: 'amy',
 			displayName: 'A',
 			password: 'helperpass1',
-			role: 'helper'
+			areas: ['selling']
 		});
 		const b = await createUser(db, {
 			username: 'bob',
 			displayName: 'B',
 			password: 'helperpass1',
-			role: 'helper'
+			areas: ['selling']
 		});
 		await createUser(db, {
 			username: 'cal',
 			displayName: 'C',
 			password: 'helperpass1',
-			role: 'helper'
+			areas: ['selling']
 		});
 		disableUser(db, b.id);
 		createSession(db, ownerId, { userAgent: 'A', now: Date.now() });
 		const g = await home();
-		expect(row(g, 'Users').value).toBe('1 owner · 2 helpers');
+		expect(row(g, 'Users').value).toBe('3 users');
 		expect(row(g, 'Devices').value).toBe('1 signed in');
 	});
 

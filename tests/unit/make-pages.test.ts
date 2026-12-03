@@ -130,11 +130,11 @@ const start = (id: string, query = '', cookies = cookieJar()) =>
 		cookies
 	});
 
-const session = (id: string, query: string, role: 'owner' | 'helper' = 'owner') =>
+const session = (id: string, query: string, areas: string[] = ['kitchen', 'orders']) =>
 	(sessionLoad as unknown as Fn)({
 		params: { recipeId: id },
 		url: new URL(`http://localhost/make/${id}/session${query}`),
-		locals: { user: { id: 'u', role } }
+		locals: { user: { id: 'u', areas } }
 	});
 
 function status(fn: () => unknown): number | null {
@@ -518,8 +518,8 @@ describe('Make pages', () => {
 		);
 		const q = `?from=scratch&batches=1&order=${o.id}`;
 		expect(session(id, q).order).toEqual({ id: o.id, title: `#${o.number} Jane Order` });
-		// Helpers never see orders; an unknown or closed order is ignored, with no banner.
-		expect(session(id, q, 'helper').order).toBeNull();
+		// Without Orders there is no order; an unknown or closed order is ignored, with no banner.
+		expect(session(id, q, ['kitchen']).order).toBeNull();
 		expect(session(id, '?from=scratch&batches=1&order=nope').order).toBeNull();
 
 		const url = new URL(`http://localhost/make/${id}/session${q}`);
@@ -533,7 +533,12 @@ describe('Make pages', () => {
 				params: { recipeId: id },
 				url,
 				request: new Request(url, { method: 'POST', body: fd }),
-				locals: { user: { id: ownerId, role: 'owner' } },
+				locals: {
+					user: {
+						id: ownerId,
+						areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
+					}
+				},
 				cookies: cookieJar()
 			});
 		const thrown = await save().catch((e: unknown) => e);

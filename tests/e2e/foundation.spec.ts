@@ -66,7 +66,9 @@ test('helper: create, sign in, set PIN, forbidden from settings', async ({ page 
 	await add.getByLabel('Username').fill('helper1');
 	await add.getByLabel('Display name').fill('Helper One');
 	await add.getByLabel('Password', { exact: true }).fill('helper pass');
-	await add.getByLabel('Role').selectOption('helper');
+	// Selling alone is ticked at first
+	await expect(add.getByRole('checkbox', { name: /^Selling/ })).toBeChecked();
+	await expect(add.getByRole('checkbox', { name: /^Admin/ })).not.toBeChecked();
 	await add.getByRole('button', { name: 'Add user' }).click();
 	await expect(add).toHaveCount(0);
 	await expect(page.getByRole('link', { name: /^Helper One/ })).toBeVisible();

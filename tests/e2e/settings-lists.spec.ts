@@ -213,7 +213,7 @@ test('users: add a helper, reset their password, disable them', async ({ page })
 	await add.getByLabel('Password', { exact: true }).fill('helper pass');
 	await add.getByRole('button', { name: 'Add user' }).click();
 	await expect(add).toHaveCount(0);
-	await expect(row(page, 'Helper Two')).toContainText('Helper · No PIN yet');
+	await expect(row(page, 'Helper Two')).toContainText('Selling · No PIN yet');
 
 	let sheet = await openSheet(page, 'Helper Two');
 	await sheet.getByLabel('New password').fill('x');

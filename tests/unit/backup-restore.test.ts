@@ -62,7 +62,7 @@ beforeEach(async () => {
 		timezone: 'America/Chicago'
 	});
 	ownerId = (
-		rawClient(getDb()).prepare("SELECT id FROM users WHERE role = 'owner'").get() as {
+		rawClient(getDb()).prepare('SELECT id FROM users WHERE areas LIKE \'%"admin"%\'').get() as {
 			id: string;
 		}
 	).id;

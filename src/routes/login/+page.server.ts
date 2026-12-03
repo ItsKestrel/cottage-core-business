@@ -8,6 +8,7 @@ import { createSession } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
 import { getSettings } from '../../lib/server/settings';
 import { authenticate } from '../../lib/server/users';
+import { landingPath } from '../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The restored backup's date (an ISO time) in the business time zone, or null. */
@@ -60,6 +61,6 @@ export const actions: Actions = {
 			now
 		});
 		setSessionCookie(cookies, url, token, session.expiresAt);
-		redirect(303, user.role === 'owner' ? '/' : '/sell');
+		redirect(303, landingPath(user.areas));
 	}
 };

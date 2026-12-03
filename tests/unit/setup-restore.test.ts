@@ -174,7 +174,9 @@ describe('restore on a fresh install', () => {
 		);
 		expect(hasOwner(getDb())).toBe(true);
 		// the owner signs in with the old username and password
-		expect(await authenticate(getDb(), 'baker', 'password123')).toMatchObject({ role: 'owner' });
+		expect(await authenticate(getDb(), 'baker', 'password123')).toMatchObject({
+			areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
+		});
 		expect(listBackups({ allInstalls: true }).map((b) => b.kind)).not.toContain('before-restore');
 		// this server keeps its own install ID
 		expect(readState().installId).not.toBe(oldInstall);
@@ -225,7 +227,7 @@ describe('restore on a fresh install', () => {
 		// nothing was restored: the new owner is still the only one
 		expect(await authenticate(getDb(), 'baker', 'password123')).toBeNull();
 		expect(await authenticate(getDb(), 'newbaker', 'password123')).toMatchObject({
-			role: 'owner'
+			areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
 		});
 	});
 });

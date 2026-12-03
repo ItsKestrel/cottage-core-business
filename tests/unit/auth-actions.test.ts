@@ -101,12 +101,12 @@ beforeEach(async () => {
 		currency: 'USD',
 		timezone: 'UTC'
 	});
-	expect(owner.role).toBe('owner');
+	expect(owner.areas).toEqual(['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']);
 	const helper = await createUser(db, {
 		username: 'sam',
 		displayName: 'Sam',
 		password: 'helperpass1',
-		role: 'helper'
+		areas: ['selling']
 	});
 	await setPin(db, helper.id, '5678');
 });
@@ -138,7 +138,7 @@ it('wrong PIN returns 400 with remaining 4', async () => {
 	expect(res.data).toMatchObject({ message: 'Wrong PIN', remaining: 4 });
 });
 
-it('correct PIN unlocks and redirects by role', async () => {
+it('correct PIN unlocks and redirects a Selling-only user to /sell', async () => {
 	const { locals } = await seedSession('sam');
 	expect((await unlock(locals, '5678').out).redirect).toMatchObject({ location: '/sell' });
 });

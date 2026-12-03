@@ -71,7 +71,7 @@
 	// Sales saved on this device count at once, before they reach the server.
 	const count = $derived(screen && ev ? todaySales(screen, ev.stale) : 0);
 
-	// Today's total, after an owner's PIN: shown for 60 s, or until the count changes (a sale
+	// Today's total, after the PIN of a user with Money: shown for 60 s, or until the count changes (a sale
 	// or an Undo), and never kept anywhere.
 	const SHOW_MS = 60_000;
 	let totalText = $state<string | null>(null);
@@ -188,7 +188,7 @@
 			<span class="brk"></span>
 			<span class="pill today">
 				<span>Today: {count} {count === 1 ? 'sale' : 'sales'}</span>
-				{#if data.role === 'owner'}
+				{#if data.canSeeTotal}
 					<span aria-hidden="true">·</span>
 					<button
 						type="button"
@@ -219,11 +219,11 @@
 		<form method="post" action="/lock" onsubmit={offline}>
 			<button type="submit" class="pill">Lock</button>
 		</form>
-		{#if data.role === 'owner'}<a class="pill" href="/sell/exit" onclick={offline}>Exit</a>{/if}
+		{#if !data.sellingOnly}<a class="pill" href="/sell/exit" onclick={offline}>Exit</a>{/if}
 	</header>
 	{#if needsConnection}<p class="needs" role="status">Needs a connection</p>{/if}
 	{#if syncOpen}
-		<SyncSheet {now} role={data.role} {names} onclose={() => (syncOpen = false)} />
+		<SyncSheet {now} canDiscard={data.canSeeTotal} {names} onclose={() => (syncOpen = false)} />
 	{/if}
 	<main class:pad={page.route.id !== '/sell'}>{@render children()}</main>
 </div>

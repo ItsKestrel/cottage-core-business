@@ -3,6 +3,7 @@ import { clearSessionCookie } from '../../lib/server/auth/cookies';
 import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
 import { safeMakeReturn } from '../../lib/return-to';
+import { can, landingPath } from '../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => ({
@@ -33,9 +34,10 @@ export const actions: Actions = {
 		// A device in Selling mode goes back to selling, never into the app.
 		if (locals.session.selling) redirect(303, '/sell');
 		// Helpers cannot use Make pages, so they never get a return target.
-		const back =
-			locals.user.role === 'owner' ? safeMakeReturn(url.searchParams.get('returnTo')) : null;
+		const back = can(locals.user.areas, 'kitchen')
+			? safeMakeReturn(url.searchParams.get('returnTo'))
+			: null;
 		if (back) redirect(303, back);
-		redirect(303, locals.user.role === 'owner' ? '/' : '/sell');
+		redirect(303, landingPath(locals.user.areas));
 	}
 };

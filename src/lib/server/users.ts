@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { AREAS, can, parseAreas, type Area } from '../areas';
 import {
 	hashSecret,
 	isValidPassword,
@@ -19,7 +20,7 @@ export type User = {
 	id: string;
 	username: string;
 	displayName: string;
-	role: 'owner' | 'helper';
+	areas: Area[];
 	hasPin: boolean;
 	disabled: boolean;
 };
@@ -31,7 +32,7 @@ function toUser(r: Row): User {
 		id: r.id,
 		username: r.username,
 		displayName: r.displayName,
-		role: r.role,
+		areas: parseAreas(JSON.parse(r.areas)),
 		hasPin: r.pinHash !== null,
 		disabled: r.disabledAt !== null
 	};
@@ -91,7 +92,7 @@ export async function createOwner(
 		id: randomUUID(),
 		username: normalizeUsername(input.username),
 		displayName: input.displayName.trim(),
-		role: 'owner' as const,
+		areas: JSON.stringify(AREAS),
 		passwordHash,
 		pinHash,
 		createdAt: Date.now()
@@ -112,13 +113,15 @@ export async function createOwner(
 
 export async function createUser(
 	db: AppDb,
-	input: { username: string; displayName: string; password: string; role: 'owner' | 'helper' }
+	input: { username: string; displayName: string; password: string; areas: Area[] }
 ): Promise<User> {
 	const errors: Record<string, string> = {};
 	checkUserFields(errors, input.username, input.displayName, input.password);
 	const username = normalizeUsername(input.username);
 	if (!errors.username && usernameTaken(db, username))
 		errors.username = 'Username is already taken';
+	const areas = parseAreas(input.areas);
+	if (areas.length === 0) errors.areas = 'Tick at least one area.';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 
 	const passwordHash = await hashSecret(input.password);
@@ -130,7 +133,7 @@ export async function createUser(
 			id: randomUUID(),
 			username,
 			displayName: input.displayName.trim(),
-			role: input.role,
+			areas: JSON.stringify(areas),
 			passwordHash,
 			createdAt: Date.now()
 		})
@@ -198,16 +201,20 @@ export function disableUser(db: AppDb, userId: string): void {
 		const t = tx as unknown as AppDb;
 		const target = t.select().from(users).where(eq(users.id, userId)).get();
 		if (!target) throw new ValidationError({ user: 'User not found' });
-		if (target.role === 'owner' && target.disabledAt === null) {
+		if (can(toUser(target).areas, 'admin') && target.disabledAt === null) {
 			const others = t
 				.select({ n: sql<number>`count(*)` })
 				.from(users)
 				.where(
-					and(eq(users.role, 'owner'), isNull(users.disabledAt), sql`${users.id} <> ${userId}`)
+					and(
+						sql`${users.areas} LIKE '%"admin"%'`,
+						isNull(users.disabledAt),
+						sql`${users.id} <> ${userId}`
+					)
 				)
 				.get();
 			if (!others || others.n === 0)
-				throw new ValidationError({ user: 'Cannot disable the last owner' });
+				throw new ValidationError({ user: 'Cannot disable the last Admin' });
 		}
 		t.update(users).set({ disabledAt: Date.now() }).where(eq(users.id, userId)).run();
 		t.delete(sessions).where(eq(sessions.userId, userId)).run();

@@ -1,3 +1,5 @@
+import { areaOfPath, can, isSellingOnly, landingPath, type Area } from '../../areas';
+
 export type Access = { kind: 'allow' } | { kind: 'redirect'; to: string } | { kind: 'forbidden' };
 
 const ALLOW: Access = { kind: 'allow' };
@@ -12,10 +14,11 @@ export const isSyncPost = (path: string, method: string) =>
 export function decideAccess(input: {
 	path: string;
 	method: string;
+	/** Any user exists, so setup is done. */
 	hasOwner: boolean;
-	user: { role: 'owner' | 'helper'; hasPin: boolean } | null;
+	user: { areas: Area[]; hasPin: boolean } | null;
 	locked: boolean;
-	/** The session is in Selling mode (an owner opened /sell and has not exited with the PIN). */
+	/** The session is in Selling mode (a user opened /sell and has not exited with the PIN). */
 	selling: boolean;
 }): Access {
 	const { path, method, hasOwner, user, locked, selling } = input;
@@ -29,7 +32,7 @@ export function decideAccess(input: {
 
 	if (is(path, '/login')) {
 		if (!user) return ALLOW;
-		return redirect(user.role === 'owner' ? '/' : '/sell');
+		return redirect(landingPath(user.areas));
 	}
 	if (!user) return redirect('/login');
 
@@ -40,7 +43,8 @@ export function decideAccess(input: {
 	if (is(path, '/keepalive')) return ALLOW;
 	if (!user.hasPin) return is(path, '/account/pin') ? ALLOW : redirect('/account/pin');
 
-	if (user.role === 'helper') {
+	// A Selling-only user stays on /sell: there is nothing else for them.
+	if (isSellingOnly(user.areas)) {
 		if (is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/account/pin'))
 			return ALLOW;
 		if (path === '/') return redirect('/sell');
@@ -52,6 +56,8 @@ export function decideAccess(input: {
 		!(is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/logout'))
 	)
 		return redirect(`/sell/exit?to=${encodeURIComponent(path)}`);
+	const area = areaOfPath(path);
+	if (area && !can(user.areas, area)) return { kind: 'forbidden' };
 	return ALLOW;
 }
 

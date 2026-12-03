@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { AppDb } from './db';
 import { settings, users } from './db/schema';
 import { ValidationError } from './errors';
@@ -45,12 +45,9 @@ export function getSettings(db: AppDb): Settings | null {
 	};
 }
 
+/** Any user exists: setup is done. (The first user, made at setup, has every area.) */
 export function hasOwner(db: AppDb): boolean {
-	return !!db
-		.select({ id: users.id })
-		.from(users)
-		.where(and(eq(users.role, 'owner'), isNull(users.disabledAt)))
-		.get();
+	return !!db.select({ id: users.id }).from(users).get();
 }
 
 function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings {

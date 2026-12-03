@@ -20,7 +20,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions as exitActions } from '../../src/routes/sell/exit/+page.server';
+import { actions as exitActions, load as exitLoad } from '../../src/routes/sell/exit/+page.server';
 import { actions as sellActions } from '../../src/routes/sell/+page.server';
 import { load as sellLayoutLoad } from '../../src/routes/sell/+layout.server';
 import { GET as enterGet } from '../../src/routes/sell/enter/+server';
@@ -46,7 +46,7 @@ beforeEach(async () => {
 			username: 'sam',
 			displayName: 'Sam',
 			password: 'helperpass1',
-			role: 'helper'
+			areas: ['selling']
 		})
 	).id;
 	await setPin(db, helperId, '5678');
@@ -241,9 +241,36 @@ describe('/sell/exit', () => {
 		expect(cleared).toContain('session');
 	});
 
-	it('a helper cannot exit', async () => {
+	it('a Selling-only user cannot exit', async () => {
 		const { session } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 		expect(await exit(session, '5678')).toEqual({ status: 403 });
+	});
+
+	it('a Selling-only user opening /sell/exit goes back to /sell', async () => {
+		const { session } = createSession(db, helperId, { userAgent: '', now: Date.now() });
+		let to: string | undefined;
+		try {
+			await exitLoad({ locals: { session, user: getUser(db, helperId) } } as never);
+		} catch (e) {
+			if (isRedirect(e)) to = e.location;
+			else throw e;
+		}
+		expect(to).toBe('/sell');
+	});
+
+	it('a Selling and Orders user with the right PIN exits', async () => {
+		const id = (
+			await createUser(db, {
+				username: 'joan',
+				displayName: 'Jo',
+				password: 'password123',
+				areas: ['selling', 'orders']
+			})
+		).id;
+		await setPin(db, id, '4321');
+		const s = sellingSession(id);
+		expect(await exit(s, '4321', '/orders')).toEqual({ redirect: '/orders' });
+		expect(row(s.id)!.sellingAt).toBeNull();
 	});
 });
 

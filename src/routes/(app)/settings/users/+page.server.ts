@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { areasText, parseAreas } from '../../../../lib/areas';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
 import { createUser, disableUser, listUsers, setPassword } from '../../../../lib/server/users';
@@ -11,12 +12,12 @@ const str = (data: FormData, key: string) => {
 
 export const load: PageServerLoad = ({ url, locals }) => {
 	const all = listUsers(getDb()).map((u) => {
-		const role = u.role === 'owner' ? 'Owner' : 'Helper';
+		const areas = areasText(u.areas);
 		return {
 			id: u.id,
 			name: u.displayName,
-			role,
-			detail: u.hasPin ? role : `${role} · No PIN yet`,
+			areas,
+			detail: u.hasPin ? areas : `${areas} · No PIN yet`,
 			username: u.username,
 			canDisable: u.id !== locals.user?.id,
 			disabled: u.disabled
@@ -35,13 +36,20 @@ export const load: PageServerLoad = ({ url, locals }) => {
 export const actions: Actions = {
 	create: async ({ request }) => {
 		const data = await request.formData();
+		const areas = parseAreas(data.getAll('areas'));
+		// Typed values go back as text: the ticked areas joined with commas.
 		const values = {
 			username: str(data, 'username'),
 			displayName: str(data, 'displayName'),
-			role: str(data, 'role') === 'owner' ? ('owner' as const) : ('helper' as const)
+			areas: areas.join(',')
 		};
 		try {
-			await createUser(getDb(), { ...values, password: str(data, 'password') });
+			await createUser(getDb(), {
+				username: values.username,
+				displayName: values.displayName,
+				password: str(data, 'password'),
+				areas
+			});
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'create', id: null, fields: e.fields, values });

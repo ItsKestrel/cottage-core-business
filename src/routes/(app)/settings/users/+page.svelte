@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { AREAS, AREA_HINTS, AREA_LABELS } from '../../../../lib/areas';
 	import ListRows from '../../../../lib/components/ListRows.svelte';
 	import ListSheet from '../../../../lib/components/ListSheet.svelte';
 	import { createListSheet } from '../../../../lib/components/list-sheet.svelte';
@@ -15,6 +16,9 @@
 		adding: data.adding,
 		form
 	});
+
+	/** The ticked areas: Selling alone at first, or what a failed post sent back. */
+	const ticked = $derived(sheet.typed('create')?.areas?.split(',') ?? ['selling']);
 </script>
 
 <svelte:head><title>Users</title></svelte:head>
@@ -56,13 +60,18 @@
 			{#if sheet.errorFor('create', 'password', null)}<p role="alert">
 					{sheet.errorFor('create', 'password', null)}
 				</p>{/if}
-			<label>
-				Role
-				<select name="role">
-					<option value="helper" selected={sheet.typed('create')?.role !== 'owner'}>Helper</option>
-					<option value="owner" selected={sheet.typed('create')?.role === 'owner'}>Owner</option>
-				</select>
-			</label>
+			<fieldset class="areas">
+				<legend>Can open</legend>
+				{#each AREAS as a (a)}
+					<label class="check">
+						<input type="checkbox" name="areas" value={a} checked={ticked.includes(a)} />
+						<span>{AREA_LABELS[a]} <span class="dim">{AREA_HINTS[a]}</span></span>
+					</label>
+				{/each}
+			</fieldset>
+			{#if sheet.errorFor('create', 'areas', null)}<p role="alert">
+					{sheet.errorFor('create', 'areas', null)}
+				</p>{/if}
 			<button type="submit" disabled={sheet.posting}>Add user</button>
 		</form>
 	{:else if sheet.current}
@@ -71,8 +80,8 @@
 			<dd>{sheet.current.name}</dd>
 			<dt>Username</dt>
 			<dd>{sheet.current.username}</dd>
-			<dt>Role</dt>
-			<dd>{sheet.current.role}</dd>
+			<dt>Can open</dt>
+			<dd>{sheet.current.areas}</dd>
 		</dl>
 		{#if sheet.current.canDisable}
 			<form method="post" action="?/resetPassword" use:enhance={sheet.submit}>
@@ -115,6 +124,18 @@
 	}
 	.dim {
 		color: var(--text-dim);
+	}
+	.areas {
+		border: 0;
+		padding: 0;
+		margin: 0 0 0.75rem;
+	}
+	.areas legend {
+		padding: 0;
+		margin-bottom: 0.25rem;
+	}
+	.areas .check {
+		margin: 0;
 	}
 	.facts {
 		display: grid;

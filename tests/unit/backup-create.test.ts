@@ -115,7 +115,9 @@ describe('createBackup', () => {
 		const dbFile = join(dir, 'extracted.db');
 		writeFileSync(dbFile, entries['app.db']);
 		const snap = new Database(dbFile, { readonly: true });
-		const owner = snap.prepare("SELECT username FROM users WHERE role = 'owner'").get() as {
+		const owner = snap
+			.prepare('SELECT username FROM users WHERE areas LIKE \'%"admin"%\'')
+			.get() as {
 			username: string;
 		};
 		snap.close();

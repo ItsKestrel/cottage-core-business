@@ -1,6 +1,6 @@
 import { withBack } from '../../lib/back-link';
 import { getDb, type AppDb } from '../../lib/server/db';
-import { asc, eq, isNotNull } from 'drizzle-orm';
+import { asc, isNotNull } from 'drizzle-orm';
 import { products, recipes, users } from '../../lib/server/db/schema';
 import { producingStage } from '../../lib/server/recipes/links';
 import { getSettings } from '../../lib/server/settings';
@@ -86,10 +86,9 @@ function backupWarnings(db: AppDb, timezone: string): string[] {
 	}
 	const now = Date.now();
 	const out: string[] = [];
-	const owner = db
+	const firstUser = db
 		.select({ createdAt: users.createdAt })
 		.from(users)
-		.where(eq(users.role, 'owner'))
 		.orderBy(asc(users.createdAt))
 		.get();
 	if (state.lastSuccessAt !== null) {
@@ -98,7 +97,7 @@ function backupWarnings(db: AppDb, timezone: string): string[] {
 			const ymd = `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
 			out.push(`Backups haven't run since ${ymdText(ymd, LOCALE)}`);
 		}
-	} else if (owner && now - owner.createdAt > BACKUP_STALE_MS) {
+	} else if (firstUser && now - firstUser.createdAt > BACKUP_STALE_MS) {
 		out.push("Backups haven't run yet");
 	}
 	// a failed before-update backup records the same failure twice; it is told once, below

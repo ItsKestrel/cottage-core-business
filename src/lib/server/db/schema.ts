@@ -29,7 +29,8 @@ export const users = sqliteTable('users', {
 	id: text('id').primaryKey(),
 	username: text('username').notNull().unique(),
 	displayName: text('display_name').notNull(),
-	role: text('role', { enum: ['owner', 'helper'] }).notNull(),
+	/** JSON text: the user's areas (see src/lib/areas.ts). */
+	areas: text('areas').notNull().default('[]'),
 	passwordHash: text('password_hash').notNull(),
 	pinHash: text('pin_hash'),
 	createdAt: integer('created_at').notNull(),

@@ -57,7 +57,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		path: event.url.pathname,
 		method: event.request.method,
 		hasOwner: hasOwner(db),
-		user: found ? { role: found.user.role, hasPin: found.user.hasPin } : null,
+		user: found ? { areas: found.user.areas, hasPin: found.user.hasPin } : null,
 		locked: found?.session.locked ?? false,
 		selling: found?.session.selling ?? false
 	});

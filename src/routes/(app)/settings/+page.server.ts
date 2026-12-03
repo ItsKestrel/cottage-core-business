@@ -29,14 +29,8 @@ function categoriesText(n: number): string {
 	return n === 0 ? 'None' : n === 1 ? '1 category' : `${n} categories`;
 }
 
-function usersText(users: { role: 'owner' | 'helper' }[]): string {
-	if (users.length <= 1) return 'Just you';
-	const owners = users.filter((u) => u.role === 'owner').length;
-	const helpers = users.length - owners;
-	const parts = [];
-	if (owners > 0) parts.push(`${owners} ${owners === 1 ? 'owner' : 'owners'}`);
-	if (helpers > 0) parts.push(`${helpers} ${helpers === 1 ? 'helper' : 'helpers'}`);
-	return parts.join(' · ');
+function usersText(users: unknown[]): string {
+	return users.length <= 1 ? 'Just you' : `${users.length} users`;
 }
 
 /** The backup status, or null when the state file can't be read (the Backup page shows why). */

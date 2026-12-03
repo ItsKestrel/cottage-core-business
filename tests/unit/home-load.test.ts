@@ -635,7 +635,7 @@ describe('backup warnings', () => {
 				id: 'u1',
 				username: 'owner',
 				displayName: 'Owner',
-				role: 'owner',
+				areas: JSON.stringify(['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']),
 				passwordHash: 'x',
 				createdAt
 			})

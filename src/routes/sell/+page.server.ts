@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { clearSessionCookie } from '../../lib/server/auth/cookies';
 import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
+import { can } from '../../lib/areas';
 import { formatMoney } from '../../lib/money';
 import { taxFor, todayEvents } from '../../lib/server/events/events';
 import { menuProductIds } from '../../lib/server/events/menu';
@@ -60,12 +61,12 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 
 export const actions: Actions = {
 	/**
-	 * Today's total, for this response only: nothing is stored, and a helper can never see it.
+	 * Today's total, for this response only: nothing is stored, and only a user with Money can see it.
 	 * The PIN counts toward the same 5-attempt limit as unlocking.
 	 */
 	reveal: async ({ request, locals, cookies }) => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
-		if (locals.user.role !== 'owner') error(403, 'Not allowed for this account');
+		if (!can(locals.user.areas, 'money')) error(403, 'Not allowed for this account');
 		const pin = (await request.formData()).get('pin');
 		const db = getDb();
 		const now = Date.now();

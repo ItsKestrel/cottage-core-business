@@ -57,7 +57,7 @@ beforeEach(async () => {
 			username: 'sam',
 			displayName: 'Sam',
 			password: 'helperpass1',
-			role: 'helper'
+			areas: ['selling']
 		})
 	).id;
 	await setPin(db, helperId, '5678');
@@ -202,7 +202,7 @@ it('a locked session whose user has no PIN is signed out and sent to /login', as
 		username: 'kim',
 		displayName: 'Kim',
 		password: 'helperpass2',
-		role: 'helper'
+		areas: ['selling']
 	});
 	const { token, session } = createSession(db, noPin.id, { userAgent: '', now: Date.now() });
 	lockSession(db, session.id, Date.now());

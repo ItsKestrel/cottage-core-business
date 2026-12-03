@@ -1,7 +1,7 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, lockSession } from '../../src/lib/server/auth/session';
-import { createOwner, createUser, setPin } from '../../src/lib/server/users';
+import { createOwner, createUser, getUser, setPin } from '../../src/lib/server/users';
 import { makeReturnOf, safeMakeReturn, unlockUrl } from '../../src/lib/return-to';
 
 let db: AppDb;
@@ -106,7 +106,7 @@ describe('lock and unlock actions', () => {
 				username: 'sam',
 				displayName: 'Sam',
 				password: 'helperpass1',
-				role: 'helper'
+				areas: ['selling']
 			})
 		).id;
 		await setPin(db, helperId, '5678');
@@ -115,14 +115,14 @@ describe('lock and unlock actions', () => {
 	async function unlock(userId: string, pin: string, search: string) {
 		const { session } = createSession(db, userId, { userAgent: '', now: Date.now() });
 		lockSession(db, session.id, Date.now());
-		const user = db.query.users.findFirst({ where: (u, { eq }) => eq(u.id, userId) }).sync()!;
+		const user = getUser(db, userId)!;
 		const fd = new FormData();
 		fd.set('pin', pin);
 		try {
 			await actions_default(unlockActions)({
 				request: new Request('http://localhost/unlock' + search, { method: 'POST', body: fd }),
 				url: new URL('http://localhost/unlock' + search),
-				locals: { session: { ...session, locked: true }, user: { ...user, role: user.role } },
+				locals: { session: { ...session, locked: true }, user },
 				cookies: { delete: () => {}, set: () => {} }
 			});
 		} catch (e) {
@@ -148,9 +148,20 @@ describe('lock and unlock actions', () => {
 		}
 	);
 
-	it('no returnTo goes Home; a helper never gets a Make target', async () => {
+	it('no returnTo goes Home; a Selling-only user never gets a Make target', async () => {
 		expect(await unlock(ownerId, '1234', '')).toBe('/');
 		expect(await unlock(helperId, '5678', q('/make/abc'))).toBe('/sell');
+	});
+
+	it('only a user with Kitchen gets a Make target', async () => {
+		const money = await createUser(db, {
+			username: 'mona',
+			displayName: 'Mona',
+			password: 'password123',
+			areas: ['money']
+		});
+		await setPin(db, money.id, '2468');
+		expect(await unlock(money.id, '2468', q('/make/abc'))).toBe('/');
 	});
 
 	it('the lock action carries a valid target to /unlock and drops a bad one', async () => {

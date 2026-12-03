@@ -119,7 +119,7 @@ it('unlockWithPin on missing session or user without PIN is signed_out', async (
 		username: 'helper1',
 		displayName: 'H',
 		password: 'password123',
-		role: 'helper'
+		areas: ['selling']
 	});
 	const h = createSession(db, helper.id, { userAgent: UA, now: T0 });
 	expect(await unlockWithPin(db, h.session.id, '1234', T0)).toBe('signed_out');
@@ -140,7 +140,7 @@ it('disabling the user invalidates the token', async () => {
 		username: 'owner2',
 		displayName: 'O',
 		password: 'password123',
-		role: 'owner'
+		areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
 	});
 	const { user } = validateSessionToken(db, token, opts(T0))!;
 	disableUser(db, user.id);
@@ -161,7 +161,7 @@ it('listSessions excludes expired sessions and sessions of disabled users', asyn
 		username: 'sam',
 		displayName: 'Sam',
 		password: 'helperpass1',
-		role: 'helper'
+		areas: ['selling']
 	});
 	const gone = createSession(db, helper.id, { userAgent: 'x', now: T0 });
 	// Disabled by direct write so its session row survives (disableUser would delete it).

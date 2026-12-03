@@ -117,13 +117,13 @@ describe('settings list pages', () => {
 			username: 'meowner',
 			displayName: 'Me',
 			password: 'password123',
-			role: 'owner'
+			areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
 		});
 		const gone = await createUser(db, {
 			username: 'goneuser',
 			displayName: 'Gone',
 			password: 'password123',
-			role: 'helper'
+			areas: ['selling']
 		});
 		disableUser(db, gone.id);
 		const d = (await (usersLoad as unknown as (e: unknown) => unknown)({
@@ -132,8 +132,8 @@ describe('settings list pages', () => {
 		})) as ListData & { items: (Item & { canDisable: boolean })[] };
 		expect(d.items.find((i) => i.id === me.id)).toMatchObject({
 			name: 'Me',
-			detail: 'Owner · No PIN yet',
-			role: 'Owner',
+			detail: 'Everything · Admin · No PIN yet',
+			areas: 'Everything · Admin',
 			canDisable: false
 		});
 		await setPin(db, me.id, '1234');
@@ -141,7 +141,7 @@ describe('settings list pages', () => {
 			url: new URL('http://localhost/settings/users'),
 			locals: { user: listUsers(db).find((u) => u.id === me.id) }
 		})) as ListData;
-		expect(after.items.find((i) => i.id === me.id)!.detail).toBe('Owner');
+		expect(after.items.find((i) => i.id === me.id)!.detail).toBe('Everything · Admin');
 		expect(d.items.some((i) => i.id === gone.id)).toBe(false);
 		expect(d.archived.map((i) => i.name)).toEqual(['Gone']);
 	});

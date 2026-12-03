@@ -558,3 +558,47 @@ it('adds the orders tables and keeps lots and make sessions through the Stage 8 
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('turns Owner and Helper roles into areas', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'cottage-migrate-'));
+	try {
+		const file = join(dir, 'app.db');
+		const sqlite = new Database(file);
+		migrate(drizzle(sqlite), { migrationsFolder: foldersThrough(dir, 'old', 19) });
+		const run = (sql: string) => sqlite.prepare(sql).run();
+		run(
+			`insert into users (id, username, display_name, role, password_hash, created_at)
+			 values ('u1', 'quinn', 'Quinn', 'owner', 'x', 1)`
+		);
+		run(
+			`insert into users (id, username, display_name, role, password_hash, created_at)
+			 values ('u2', 'sam', 'Sam', 'helper', 'x', 2)`
+		);
+		run(
+			`insert into users (id, username, display_name, role, password_hash, created_at, disabled_at)
+			 values ('u3', 'old', 'Old', 'owner', 'x', 3, 4)`
+		);
+		try {
+			migrate(drizzle(sqlite), { migrationsFolder: MIGRATIONS });
+			const row = (id: string) =>
+				sqlite.prepare('select areas, disabled_at from users where id = ?').get(id) as {
+					areas: string;
+					disabled_at: number | null;
+				};
+			const all = ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin'];
+			expect(JSON.parse(row('u1').areas)).toEqual(all);
+			expect(JSON.parse(row('u2').areas)).toEqual(['selling']);
+			expect(JSON.parse(row('u3').areas)).toEqual(all);
+			expect(row('u3').disabled_at).toBe(4);
+			const cols = (sqlite.prepare('pragma table_info(users)').all() as { name: string }[]).map(
+				(c) => c.name
+			);
+			expect(cols).toContain('areas');
+			expect(cols).not.toContain('role');
+		} finally {
+			sqlite.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

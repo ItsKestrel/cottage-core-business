@@ -4,6 +4,7 @@ import { loginGuard } from '../../../lib/server/auth/rate-limit';
 import { getDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/server/errors';
 import { authenticate, isValidPin, setPin } from '../../../lib/server/users';
+import { landingPath } from '../../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => ({ hasPin: locals.user?.hasPin ?? false });
@@ -42,6 +43,6 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return fail(400, { message: Object.values(e.fields)[0] });
 			throw e;
 		}
-		redirect(303, user.role === 'owner' ? '/' : '/sell');
+		redirect(303, landingPath(user.areas));
 	}
 };

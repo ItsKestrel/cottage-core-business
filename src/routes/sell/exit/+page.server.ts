@@ -7,18 +7,19 @@ import {
 } from '../../../lib/server/auth/session';
 import { getDb } from '../../../lib/server/db';
 import { safeExitTarget } from '../../../lib/return-to';
+import { isSellingOnly } from '../../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
-	// Helpers stay in Selling mode; there is nothing for them to exit to.
-	if (locals.user?.role !== 'owner') redirect(303, '/sell');
+	// Selling-only users stay in Selling mode; there is nothing for them to exit to.
+	if (!locals.user || isSellingOnly(locals.user.areas)) redirect(303, '/sell');
 	return { displayName: locals.user.displayName };
 };
 
 export const actions: Actions = {
 	default: async ({ request, locals, cookies, url }) => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
-		if (locals.user.role !== 'owner') error(403, 'Not allowed for this account');
+		if (isSellingOnly(locals.user.areas)) error(403, 'Not allowed for this account');
 		const pin = (await request.formData()).get('pin');
 		const db = getDb();
 		// The same counter as /unlock: five wrong PINs sign the device out.

@@ -29,6 +29,15 @@ function migratedToSecondNewest(dir: string): string {
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /**
+ * Columns the older schema requires but the current one dropped, with an SQL expression over the
+ * current row that gives their old value. Only a column missing from the current table is used.
+ */
+const DROPPED: Record<string, Record<string, string>> = {
+	// 0019 turned users.role into users.areas
+	users: { role: `CASE WHEN areas LIKE '%"admin"%' THEN 'owner' ELSE 'helper' END` }
+};
+
+/**
  * Puts the database back to the schema before the newest migration, keeping its rows, so that
  * migration is pending and runs again on the next open. Works for whichever migration is newest:
  * the older schema comes from migrating a fresh file without it.
@@ -73,11 +82,16 @@ export function makePending(raw: Database.Database): void {
 			// the older migration history comes from the fresh file; every other row from the copy
 			const from = name === '__drizzle_migrations' ? 'p' : 'o';
 			const old = new Set(columns(from, name));
-			const shared = columns('main', name).filter((c) => old.has(c));
+			const mine = columns('main', name);
+			const shared = mine.filter((c) => old.has(c));
 			if (shared.length === 0) continue;
-			const list = shared.map(quote).join(', ');
+			const derived = Object.entries(from === 'o' ? (DROPPED[name] ?? {}) : {}).filter(
+				([c]) => mine.includes(c) && !old.has(c)
+			);
+			const list = [...shared, ...derived.map(([c]) => c)].map(quote).join(', ');
+			const values = [...shared.map(quote), ...derived.map(([, sql]) => sql)].join(', ');
 			raw.exec(
-				`INSERT INTO main.${quote(name)} (${list}) SELECT ${list} FROM ${from}.${quote(name)}`
+				`INSERT INTO main.${quote(name)} (${list}) SELECT ${values} FROM ${from}.${quote(name)}`
 			);
 		}
 		for (const o of schema.filter((o) => o.type !== 'table')) raw.exec(o.sql);
