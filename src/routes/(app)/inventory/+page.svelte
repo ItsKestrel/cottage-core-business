@@ -226,11 +226,19 @@
 		grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 	}
 	.card {
+		position: relative;
 		border: 1px solid var(--border);
 		border-radius: 8px;
 		padding: 0.75rem 1rem;
 		background: var(--surface-alt);
 		min-width: 0;
+	}
+	.card:hover {
+		border-color: var(--accent);
+	}
+	.card:has(.name:focus-visible) {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 	.top {
 		display: flex;
@@ -245,6 +253,16 @@
 		align-items: center;
 		min-height: 44px;
 		overflow-wrap: anywhere;
+	}
+	/* The name's link covers the whole tile, so a tap anywhere on it opens the item. */
+	.name::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+	}
+	.name:focus-visible {
+		outline: none;
 	}
 	.dim {
 		color: var(--text-dim);

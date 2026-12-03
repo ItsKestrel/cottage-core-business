@@ -268,6 +268,18 @@ test('edit page keeps typed values on an error', async ({ page }) => {
 	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Dark molasses');
 });
 
+test('tapping anywhere on an inventory tile opens the item', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory');
+	const tile = page.locator('ul.items > li').first();
+	const name = (await tile.locator('a.name').textContent())!.trim();
+	// Away from the name: low on the tile, where On hand, Minimum and Cost sit.
+	const box = (await tile.boundingBox())!;
+	await tile.click({ position: { x: box.width - 12, y: box.height - 12 } });
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+});
+
 test('add item shows its cards', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/inventory/new');
