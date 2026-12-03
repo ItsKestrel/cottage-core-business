@@ -1,3 +1,4 @@
+import { APP_VERSION, SOURCE_URL } from '../../../lib/app-info';
 import { BackupStateError } from '../../../lib/server/backup/state';
 import { backupStatus } from '../../../lib/server/backup/status';
 import { listSessions } from '../../../lib/server/auth/session';
@@ -153,7 +154,11 @@ export const load: PageServerLoad = () => {
 				{ label: 'Change my PIN', value: '', href: '/account/pin' }
 			]
 		},
-		{ title: 'Backup', rows: [backupRow] }
+		{ title: 'Backup', rows: [backupRow] },
+		{
+			title: 'About',
+			rows: [{ label: 'Source code', value: `Version ${APP_VERSION}`, href: SOURCE_URL }]
+		}
 	];
 	return { groups };
 };

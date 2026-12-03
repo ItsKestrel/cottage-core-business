@@ -9,6 +9,7 @@ import { createOwner, createUser, disableUser } from '../../src/lib/server/users
 import { saveSavedDiscount, savePaymentType } from '../../src/lib/server/selling/setup';
 import { addRecipeCategory } from '../../src/lib/server/recipes/categories';
 import { updateSettings } from '../../src/lib/server/settings';
+import { APP_VERSION, SOURCE_URL } from '../../src/lib/app-info';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -127,7 +128,8 @@ describe('settings home', () => {
 			'Auto-lock': '/settings/security',
 			Devices: '/settings/devices',
 			'Change my PIN': '/account/pin',
-			'Last backup': '/settings/backup'
+			'Last backup': '/settings/backup',
+			'Source code': SOURCE_URL
 		});
 		expect(g.map((x) => x.title)).toEqual([
 			'Business',
@@ -136,8 +138,17 @@ describe('settings home', () => {
 			'Selling',
 			'Expenses',
 			'People and security',
-			'Backup'
+			'Backup',
+			'About'
 		]);
+	});
+
+	it('About is last, with the version and a Source code link', async () => {
+		const g = await home();
+		expect(g.at(-1)).toEqual({
+			title: 'About',
+			rows: [{ label: 'Source code', value: `Version ${APP_VERSION}`, href: SOURCE_URL }]
+		});
 	});
 
 	it('Kitchen row counts active recipe categories', async () => {

@@ -16,7 +16,12 @@
 			<ul>
 				{#each group.rows as row (row.label)}
 					<li>
-						<a href={row.href} class:failed={row.state === 'failed'}>
+						<a
+							href={row.href}
+							class:failed={row.state === 'failed'}
+							target={row.href.startsWith('https://') ? '_blank' : undefined}
+							rel={row.href.startsWith('https://') ? 'noopener noreferrer' : undefined}
+						>
 							<span class="label">{row.label}</span>
 							<span class="value">{row.value}</span>
 							<span class="chev" aria-hidden="true">›</span>

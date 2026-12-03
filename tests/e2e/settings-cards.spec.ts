@@ -118,3 +118,16 @@ test('cards save and cancel without JavaScript', async ({ browser }) => {
 	await expect(cost(page).getByRole('link', { name: 'Edit' })).toBeVisible();
 	await context.close();
 });
+
+test('Settings shows the version and a Source code link that opens in a new tab', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/settings');
+	const about = page.getByRole('region', { name: 'About' });
+	const link = about.getByRole('link', { name: /Source code/ });
+	await expect(link).toContainText('Version 1.0.0');
+	await expect(link).toHaveAttribute('href', 'https://github.com/itskestrel/cottage-core-business');
+	await expect(link).toHaveAttribute('target', '_blank');
+	await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+});
