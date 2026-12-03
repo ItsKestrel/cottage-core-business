@@ -2,6 +2,13 @@
 	"name": "cottage-core-business",
 	"version": "1.0.0",
 	"private": true,
+	"license": "AGPL-3.0-only",
+	"author": "Ryan Welford",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/itskestrel/cottage-core-business.git"
+	},
+	"homepage": "https://github.com/itskestrel/cottage-core-business",
 	"type": "module",
 	"imports": {
 		"#lib": "./src/lib/index.js",
