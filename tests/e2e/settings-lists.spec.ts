@@ -273,6 +273,34 @@ test("users: an admin changes a user's areas", async ({ page }) => {
 	await expect(sheet.getByLabel('Admin')).toBeChecked();
 });
 
+test('users: saving with no areas ticked is refused and keeps every box unticked', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/settings/users');
+	await page.waitForLoadState('networkidle');
+
+	await page.getByRole('link', { name: '+ add user' }).click();
+	const add = page.getByRole('dialog', { name: 'Add a user' });
+	await add.getByLabel('Username').fill('emptyuser');
+	await add.getByLabel('Display name').fill('Empty User');
+	await add.getByLabel('Password', { exact: true }).fill('empty pass 1');
+	await add.getByRole('button', { name: 'Add user' }).click();
+	await expect(add).toHaveCount(0);
+
+	const sheet = await openSheet(page, 'Empty User');
+	const areas = ['Selling', 'Orders', 'Kitchen', 'Inventory', 'Money', 'Admin'];
+	const box = (a: string) => sheet.getByRole('checkbox', { name: new RegExp(`^${a}`) });
+	for (const a of areas) await box(a).uncheck();
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet.getByRole('alert')).toHaveText('Tick at least one area.');
+	for (const a of areas) await expect(box(a)).not.toBeChecked();
+	await expect(row(page, 'Empty User')).toContainText('Selling');
+
+	await sheet.getByRole('button', { name: 'Disable' }).click();
+	await expect(sheet).toHaveCount(0);
+});
+
 test('recipe categories: add, reorder, archive and restore', async ({ page, browser }) => {
 	// Names are suffixed because archived names can't be reused later in the run.
 	const [cookies, breads, pies] = ['Cookies T1', 'Breads T1', 'Pies T1'];

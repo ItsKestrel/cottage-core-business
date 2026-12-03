@@ -170,4 +170,112 @@ describe('who made it', () => {
 		});
 		expect(page.made.lots[0].byName).toBe('Cook One');
 	});
+
+	describe('one user, or no creator', () => {
+		const expense = (userId: string | null) =>
+			recordExpense(
+				db,
+				{
+					spentOn: '2026-12-01',
+					amountCents: 500,
+					categoryId: listExpenseCategories(db)[0].id,
+					payee: 'Shop',
+					lines: [],
+					receipt: null,
+					userId
+				},
+				{ timeZone: 'UTC', receiptsDir: '.' }
+			);
+		const order = (userId: string | null) =>
+			createOrder(
+				db,
+				{
+					customer: { name: 'Jane Doe' },
+					dueDate: '2026-12-13',
+					fulfilment: 'pickup',
+					discount: null,
+					taxRateOverrideBps: null,
+					lines: [
+						{
+							kind: 'custom',
+							description: 'Cake',
+							qty: 1,
+							priceCents: 500,
+							recipeId: null,
+							taxable: false,
+							discount: null
+						}
+					]
+				},
+				userId,
+				NOW
+			);
+		const expenses = () =>
+			(expenseList as unknown as Fn)({
+				url: new URL('http://localhost/expenses?p=month&d=2026-12-01')
+			});
+		const orders = () => (orderList as unknown as Fn)({ url: new URL('http://localhost/orders') });
+
+		it('the Expenses list hides names with one user', async () => {
+			expense(ana);
+			const list = await expenses();
+			expect(list.showBy).toBe(false);
+		});
+
+		it('the Orders list hides names with one user', async () => {
+			order(ana);
+			const list = await orders();
+			expect(list.showBy).toBe(false);
+		});
+
+		it('an expense with no creator has no name', async () => {
+			await addUser();
+			const e = expense(null);
+			const page = await (expensePage as unknown as Fn)({
+				params: { id: e.id },
+				url: new URL('http://localhost/expenses/' + e.id)
+			});
+			expect(page.byName).toBeNull();
+			expect((await expenses()).days[0].rows[0].byName).toBeNull();
+		});
+
+		it('an order with no creator has no name', async () => {
+			await addUser();
+			const o = order(null);
+			const page = await (orderPage as unknown as Fn)({
+				params: { id: o.id },
+				url: new URL('http://localhost/orders/' + o.id),
+				cookies
+			});
+			expect(page.order.byName).toBeNull();
+			expect((await orders()).orders[0].byName).toBeNull();
+		});
+
+		it('a lot with no creator has no name', async () => {
+			const dough = createItem(db, {
+				name: 'Dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			}).id;
+			createLot(db, {
+				itemId: dough,
+				sessionId: insertSession(db, recipeId),
+				madeBase: 1,
+				basePerBatch: 1,
+				unitLabel: 'batch',
+				unitCostCents: 100,
+				location: 'fridge',
+				kit: false,
+				occurredAt: NOW,
+				userId: null
+			});
+			const page = await (itemPage as unknown as Fn)({
+				params: { id: dough },
+				url: new URL('http://localhost/inventory/' + dough),
+				cookies
+			});
+			expect(page.made.lots[0].byName).toBeNull();
+		});
+	});
 });
