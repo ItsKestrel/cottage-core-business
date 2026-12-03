@@ -235,6 +235,39 @@ test('users: add a helper, reset their password, disable them', async ({ page })
 	await expect(sheet.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
 });
 
+test("users: an admin changes a user's areas", async ({ page }) => {
+	await signIn(page);
+	await page.goto('/settings/users');
+	await page.waitForLoadState('networkidle');
+
+	await page.getByRole('link', { name: '+ add user' }).click();
+	const add = page.getByRole('dialog', { name: 'Add a user' });
+	await add.getByLabel('Username').fill('areauser');
+	await add.getByLabel('Display name').fill('Area User');
+	await add.getByLabel('Password', { exact: true }).fill('area pass 1');
+	await add.getByRole('button', { name: 'Add user' }).click();
+	await expect(add).toHaveCount(0);
+
+	let sheet = await openSheet(page, 'Area User');
+	await expect(sheet.getByText('areauser')).toBeVisible();
+	await sheet.getByLabel('Kitchen').check();
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(row(page, 'Area User')).toContainText('Selling, Kitchen');
+
+	sheet = await openSheet(page, 'Area User');
+	await expect(sheet.getByLabel('Kitchen')).toBeChecked();
+	await sheet.getByRole('button', { name: 'Disable' }).click();
+	await expect(sheet).toHaveCount(0);
+
+	// Your own sheet: the only Admin can't give Admin up.
+	sheet = await openSheet(page, 'Owner');
+	await sheet.getByLabel('Admin').uncheck();
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet.getByRole('alert')).toHaveText('Someone else needs Admin first.');
+	await expect(sheet.getByLabel('Admin')).toBeChecked();
+});
+
 test('recipe categories: add, reorder, archive and restore', async ({ page, browser }) => {
 	// Names are suffixed because archived names can't be reused later in the run.
 	const [cookies, breads, pies] = ['Cookies T1', 'Breads T1', 'Pies T1'];

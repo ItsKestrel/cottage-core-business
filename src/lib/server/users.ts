@@ -221,6 +221,44 @@ export function disableUser(db: AppDb, userId: string): void {
 	});
 }
 
+/** Replaces what a user can open. The last active Admin can't lose Admin. */
+export function setAreas(db: AppDb, userId: string, input: Area[]): User {
+	const areas = parseAreas(input);
+	if (areas.length === 0) throw new ValidationError({ areas: 'Tick at least one area.' });
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const target = t.select().from(users).where(eq(users.id, userId)).get();
+		if (!target) throw new ValidationError({ user: 'User not found' });
+		if (
+			target.disabledAt === null &&
+			can(toUser(target).areas, 'admin') &&
+			!areas.includes('admin')
+		) {
+			const others = t
+				.select({ n: sql<number>`count(*)` })
+				.from(users)
+				.where(
+					and(
+						sql`${users.areas} LIKE '%"admin"%'`,
+						isNull(users.disabledAt),
+						sql`${users.id} <> ${userId}`
+					)
+				)
+				.get();
+			if (!others || others.n === 0)
+				throw new ValidationError({ areas: 'Someone else needs Admin first.' });
+		}
+		return toUser(
+			t
+				.update(users)
+				.set({ areas: JSON.stringify(areas) })
+				.where(eq(users.id, userId))
+				.returning()
+				.get()
+		);
+	});
+}
+
 export function listUsers(db: AppDb): User[] {
 	return db.select().from(users).orderBy(users.createdAt).all().map(toUser);
 }

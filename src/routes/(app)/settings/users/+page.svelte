@@ -17,9 +17,31 @@
 		form
 	});
 
-	/** The ticked areas: Selling alone at first, or what a failed post sent back. */
+	/** The ticked areas of the add form: Selling alone at first, or what a failed post sent back. */
 	const ticked = $derived(sheet.typed('create')?.areas?.split(',') ?? ['selling']);
+	/**
+	 * The ticked areas of the open user: theirs, or what a failed post sent back. A refused Admin
+	 * removal goes back to theirs, so Admin stays ticked while it is still theirs.
+	 */
+	const userTicked = $derived.by(() => {
+		const typed = sheet.typed('setAreas');
+		if (!typed || sheet.errorFor('setAreas', 'areas') === 'Someone else needs Admin first.')
+			return sheet.current?.areaIds ?? [];
+		return typed.areas.split(',').filter(Boolean);
+	});
 </script>
+
+{#snippet areaBoxes(checked: string[])}
+	<fieldset class="areas">
+		<legend>Can open</legend>
+		{#each AREAS as a (a)}
+			<label class="check">
+				<input type="checkbox" name="areas" value={a} checked={checked.includes(a)} />
+				<span>{AREA_LABELS[a]} <span class="dim">{AREA_HINTS[a]}</span></span>
+			</label>
+		{/each}
+	</fieldset>
+{/snippet}
 
 <svelte:head><title>Users</title></svelte:head>
 
@@ -60,15 +82,7 @@
 			{#if sheet.errorFor('create', 'password', null)}<p role="alert">
 					{sheet.errorFor('create', 'password', null)}
 				</p>{/if}
-			<fieldset class="areas">
-				<legend>Can open</legend>
-				{#each AREAS as a (a)}
-					<label class="check">
-						<input type="checkbox" name="areas" value={a} checked={ticked.includes(a)} />
-						<span>{AREA_LABELS[a]} <span class="dim">{AREA_HINTS[a]}</span></span>
-					</label>
-				{/each}
-			</fieldset>
+			{@render areaBoxes(ticked)}
 			{#if sheet.errorFor('create', 'areas', null)}<p role="alert">
 					{sheet.errorFor('create', 'areas', null)}
 				</p>{/if}
@@ -76,13 +90,19 @@
 		</form>
 	{:else if sheet.current}
 		<dl class="facts">
-			<dt>Display name</dt>
-			<dd>{sheet.current.name}</dd>
 			<dt>Username</dt>
 			<dd>{sheet.current.username}</dd>
-			<dt>Can open</dt>
-			<dd>{sheet.current.areas}</dd>
 		</dl>
+		<form method="post" action="?/setAreas" use:enhance={sheet.submit}>
+			<input type="hidden" name="userId" value={sheet.current.id} />
+			{#key sheet.current.id + (sheet.err?.action ?? '')}
+				{@render areaBoxes(userTicked)}
+			{/key}
+			{#if sheet.errorFor('setAreas', 'areas')}<p role="alert">
+					{sheet.errorFor('setAreas', 'areas')}
+				</p>{/if}
+			<button type="submit" disabled={sheet.posting}>Save</button>
+		</form>
 		{#if sheet.current.canDisable}
 			<form method="post" action="?/resetPassword" use:enhance={sheet.submit}>
 				<input type="hidden" name="userId" value={sheet.current.id} />

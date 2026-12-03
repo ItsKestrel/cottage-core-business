@@ -139,6 +139,11 @@ describe('areas', () => {
 		expect(at('/sell', sellOrders, 'GET', true)).toEqual(allow);
 	});
 
+	it('a user who lost Selling is not trapped by a stale Selling mode', () => {
+		const ordersOnly: U = { areas: ['orders'], hasPin: true };
+		expect(at('/orders', ordersOnly, 'GET', true)).toEqual(allow);
+	});
+
 	it('a Selling-only user is kept on /sell', () => {
 		expect(at('/', sellOnly)).toEqual(redir('/sell'));
 		expect(at('/orders', sellOnly)).toEqual(forbidden);

@@ -1,4 +1,4 @@
-import { AREAS } from '../../src/lib/areas';
+import { AREAS, type Area } from '../../src/lib/areas';
 import { openDb } from '../../src/lib/server/db';
 import { sessions, users } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
@@ -11,6 +11,7 @@ import {
 	getUser,
 	isValidPin,
 	listUsers,
+	setAreas,
 	setPin
 } from '../../src/lib/server/users';
 
@@ -176,4 +177,62 @@ it('a user whose areas are not readable loads with none', async () => {
 	const u = await createOwner(d, owner);
 	d.update(users).set({ areas: 'not json' }).run();
 	expect(getUser(d, u.id)?.areas).toEqual([]);
+});
+
+describe('setAreas', () => {
+	const mk = (d: ReturnType<typeof openDb>, username: string, areas: Area[]) =>
+		createUser(d, { username, displayName: username, password: 'password123', areas });
+	const msg = (fn: () => unknown) => {
+		try {
+			fn();
+		} catch (e) {
+			return (e as ValidationError).fields;
+		}
+		return null;
+	};
+
+	it('sets the areas and getUser agrees', async () => {
+		const d = openDb(':memory:');
+		const u = await mk(d, 'sam', ['selling']);
+		const out = setAreas(d, u.id, ['selling', 'kitchen']);
+		expect(out.areas).toEqual(['selling', 'kitchen']);
+		expect(getUser(d, u.id)?.areas).toEqual(['selling', 'kitchen']);
+	});
+
+	it('needs at least one area', async () => {
+		const d = openDb(':memory:');
+		const u = await mk(d, 'sam', ['selling']);
+		expect(msg(() => setAreas(d, u.id, []))).toEqual({ areas: 'Tick at least one area.' });
+	});
+
+	it('an unknown user is not found', () => {
+		const d = openDb(':memory:');
+		expect(msg(() => setAreas(d, 'nope', ['selling']))).toEqual({ user: 'User not found' });
+	});
+
+	it('the only active Admin cannot lose Admin', async () => {
+		const d = openDb(':memory:');
+		const a = await mk(d, 'ann', ['selling', 'admin']);
+		expect(msg(() => setAreas(d, a.id, ['selling']))).toEqual({
+			areas: 'Someone else needs Admin first.'
+		});
+		expect(getUser(d, a.id)?.areas).toEqual(['selling', 'admin']);
+	});
+
+	it('with a second active Admin it succeeds', async () => {
+		const d = openDb(':memory:');
+		const a = await mk(d, 'ann', ['admin']);
+		await mk(d, 'bob', ['admin']);
+		expect(setAreas(d, a.id, ['selling']).areas).toEqual(['selling']);
+	});
+
+	it('a disabled Admin does not count as someone else', async () => {
+		const d = openDb(':memory:');
+		const a = await mk(d, 'ann', ['admin']);
+		const b = await mk(d, 'bob', ['admin']);
+		disableUser(d, b.id);
+		expect(msg(() => setAreas(d, a.id, ['selling']))).toEqual({
+			areas: 'Someone else needs Admin first.'
+		});
+	});
 });

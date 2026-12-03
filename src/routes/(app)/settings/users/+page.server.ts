@@ -2,7 +2,13 @@ import { fail } from '@sveltejs/kit';
 import { areasText, parseAreas } from '../../../../lib/areas';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { createUser, disableUser, listUsers, setPassword } from '../../../../lib/server/users';
+import {
+	createUser,
+	disableUser,
+	listUsers,
+	setAreas,
+	setPassword
+} from '../../../../lib/server/users';
 import type { Actions, PageServerLoad } from './$types';
 
 const str = (data: FormData, key: string) => {
@@ -17,6 +23,7 @@ export const load: PageServerLoad = ({ url, locals }) => {
 			id: u.id,
 			name: u.displayName,
 			areas,
+			areaIds: u.areas,
 			detail: u.hasPin ? areas : `${areas} · No PIN yet`,
 			username: u.username,
 			canDisable: u.id !== locals.user?.id,
@@ -53,6 +60,24 @@ export const actions: Actions = {
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'create', id: null, fields: e.fields, values });
+			throw e;
+		}
+		return { success: true };
+	},
+	setAreas: async ({ request }) => {
+		const data = await request.formData();
+		const userId = str(data, 'userId');
+		const areas = parseAreas(data.getAll('areas'));
+		try {
+			setAreas(getDb(), userId, areas);
+		} catch (e) {
+			if (e instanceof ValidationError)
+				return fail(400, {
+					action: 'setAreas',
+					id: userId,
+					fields: e.fields,
+					values: { areas: areas.join(',') }
+				});
 			throw e;
 		}
 		return { success: true };

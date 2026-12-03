@@ -3,7 +3,7 @@ import {
 	addExpenseCategory,
 	listExpenseCategories
 } from '../../src/lib/server/expenses/categories';
-import { createUser, disableUser, listUsers, setPin } from '../../src/lib/server/users';
+import { createUser, disableUser, getUser, listUsers, setPin } from '../../src/lib/server/users';
 import {
 	archivePaymentType,
 	archiveSavedDiscount,
@@ -22,7 +22,10 @@ import { load as sellingLoad } from '../../src/routes/(app)/settings/selling/+pa
 import { load as payLoad } from '../../src/routes/(app)/settings/payment-types/+page.server';
 import { load as discLoad } from '../../src/routes/(app)/settings/discounts/+page.server';
 import { load as catLoad } from '../../src/routes/(app)/settings/categories/+page.server';
-import { load as usersLoad } from '../../src/routes/(app)/settings/users/+page.server';
+import {
+	actions as usersActions,
+	load as usersLoad
+} from '../../src/routes/(app)/settings/users/+page.server';
 
 type Item = { id: string; name: string; detail: string };
 type ListData = { items: Item[]; archived: Item[]; selected: string | null; adding: boolean };
@@ -144,5 +147,37 @@ describe('settings list pages', () => {
 		expect(after.items.find((i) => i.id === me.id)!.detail).toBe('Everything · Admin');
 		expect(d.items.some((i) => i.id === gone.id)).toBe(false);
 		expect(d.archived.map((i) => i.name)).toEqual(['Gone']);
+	});
+
+	it('users: a failed setAreas returns the error and the posted list; a good one saves', async () => {
+		const me = await createUser(db, {
+			username: 'meowner',
+			displayName: 'Me',
+			password: 'password123',
+			areas: ['selling', 'admin']
+		});
+		const post = (userId: string, areas: string[]) => {
+			const fd = new FormData();
+			fd.set('userId', userId);
+			for (const a of areas) fd.append('areas', a);
+			return (usersActions.setAreas as unknown as (e: unknown) => Promise<unknown>)({
+				request: { formData: async () => fd }
+			});
+		};
+		expect(await post(me.id, ['selling'])).toMatchObject({
+			status: 400,
+			data: {
+				action: 'setAreas',
+				id: me.id,
+				fields: { areas: 'Someone else needs Admin first.' },
+				values: { areas: 'selling' }
+			}
+		});
+		expect(await post(me.id, [])).toMatchObject({
+			status: 400,
+			data: { fields: { areas: 'Tick at least one area.' }, values: { areas: '' } }
+		});
+		expect(await post(me.id, ['admin', 'kitchen'])).toEqual({ success: true });
+		expect(getUser(db, me.id)?.areas).toEqual(['kitchen', 'admin']);
 	});
 });

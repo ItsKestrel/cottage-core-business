@@ -21,7 +21,10 @@ export function decideAccess(input: {
 	/** The session is in Selling mode (a user opened /sell and has not exited with the PIN). */
 	selling: boolean;
 }): Access {
-	const { path, method, hasOwner, user, locked, selling } = input;
+	const { path, method, hasOwner, user, locked } = input;
+
+	// A user who lost Selling can't be held in Selling mode: /sell/exit is forbidden to them.
+	const selling = input.selling && !!user && can(user.areas, 'selling');
 
 	if (is(path, '/health')) return ALLOW;
 	// The install manifest: public, so the browser can fetch it before sign-in.
