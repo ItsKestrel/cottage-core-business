@@ -298,3 +298,10 @@ test('an owner adds a saved discount and sees it listed', async ({ page }) => {
 	await expect(sheet).toHaveCount(0);
 	await expect(page.getByRole('link', { name: /^Regulars 10% 10%/ })).toBeVisible();
 });
+
+test("the browser tab uses the app's own icon, and only that one", async ({ page }) => {
+	await page.goto('/login');
+	const icons = page.locator('link[rel="icon"]');
+	await expect(icons).toHaveCount(1);
+	await expect(icons).toHaveAttribute('href', /\/icons\/icon-192\.png$/);
+});

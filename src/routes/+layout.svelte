@@ -1,6 +1,5 @@
 <script lang="ts">
 	import '../app.css';
-	import favicon from '#lib/assets/favicon.svg';
 	import { page } from '$app/state';
 	import IdleLock from '../lib/components/IdleLock.svelte';
 	import { isBakingPath } from '../lib/bake-path';
@@ -15,10 +14,6 @@
 		if (hasUser) return startSync();
 	});
 </script>
-
-<svelte:head>
-	<link rel="icon" href={favicon} />
-</svelte:head>
 
 <!-- Make pages run their own IdleLock: this one would ping app activity and lock on the
      main time. -->
