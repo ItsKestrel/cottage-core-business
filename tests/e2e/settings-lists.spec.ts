@@ -266,6 +266,11 @@ test("users: an admin changes a user's areas", async ({ page }) => {
 	await sheet.getByRole('button', { name: 'Save' }).click();
 	await expect(sheet.getByRole('alert')).toHaveText('Someone else needs Admin first.');
 	await expect(sheet.getByLabel('Admin')).toBeChecked();
+	// Refused again: still shown, still ticked.
+	await sheet.getByLabel('Admin').uncheck();
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet.getByRole('alert')).toHaveText('Someone else needs Admin first.');
+	await expect(sheet.getByLabel('Admin')).toBeChecked();
 });
 
 test('recipe categories: add, reorder, archive and restore', async ({ page, browser }) => {

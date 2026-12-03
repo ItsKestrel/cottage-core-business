@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { AREAS, AREA_HINTS, AREA_LABELS } from '../../../../lib/areas';
+	import { AREAS, AREA_HINTS, AREA_LABELS, NEEDS_ADMIN_ERROR } from '../../../../lib/areas';
 	import ListRows from '../../../../lib/components/ListRows.svelte';
 	import ListSheet from '../../../../lib/components/ListSheet.svelte';
 	import { createListSheet } from '../../../../lib/components/list-sheet.svelte';
@@ -25,7 +25,7 @@
 	 */
 	const userTicked = $derived.by(() => {
 		const typed = sheet.typed('setAreas');
-		if (!typed || sheet.errorFor('setAreas', 'areas') === 'Someone else needs Admin first.')
+		if (!typed || sheet.errorFor('setAreas', 'areas') === NEEDS_ADMIN_ERROR)
 			return sheet.current?.areaIds ?? [];
 		return typed.areas.split(',').filter(Boolean);
 	});
@@ -95,9 +95,9 @@
 		</dl>
 		<form method="post" action="?/setAreas" use:enhance={sheet.submit}>
 			<input type="hidden" name="userId" value={sheet.current.id} />
-			{#key sheet.current.id + (sheet.err?.action ?? '')}
-				{@render areaBoxes(userTicked)}
-			{/key}
+			{#key sheet.current.id}{#key sheet.err}
+					{@render areaBoxes(userTicked)}
+				{/key}{/key}
 			{#if sheet.errorFor('setAreas', 'areas')}<p role="alert">
 					{sheet.errorFor('setAreas', 'areas')}
 				</p>{/if}

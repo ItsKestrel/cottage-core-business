@@ -56,6 +56,9 @@ export function pageName(path: string): string {
 }
 
 /** Known area ids, in AREAS order, once each. Accepts an array or its JSON text. */
+/** Shown when a save would leave no active user with Admin. */
+export const NEEDS_ADMIN_ERROR = 'Someone else needs Admin first.';
+
 export function parseAreas(raw: unknown): Area[] {
 	let list = raw;
 	if (typeof raw === 'string') {

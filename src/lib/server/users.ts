@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { AREAS, can, parseAreas, type Area } from '../areas';
+import { AREAS, NEEDS_ADMIN_ERROR, can, parseAreas, type Area } from '../areas';
 import {
 	hashSecret,
 	isValidPassword,
@@ -245,8 +245,7 @@ export function setAreas(db: AppDb, userId: string, input: Area[]): User {
 					)
 				)
 				.get();
-			if (!others || others.n === 0)
-				throw new ValidationError({ areas: 'Someone else needs Admin first.' });
+			if (!others || others.n === 0) throw new ValidationError({ areas: NEEDS_ADMIN_ERROR });
 		}
 		return toUser(
 			t
