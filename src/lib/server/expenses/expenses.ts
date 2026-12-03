@@ -116,6 +116,7 @@ export type ExpenseDetail = {
 	voidReason: string | null;
 	eventId: string | null;
 	orderId: string | null;
+	createdBy: string | null;
 	lines: ExpenseLineDetail[];
 };
 
@@ -133,6 +134,7 @@ export type ExpenseRow = {
 	matchCents: number | null;
 	hasReceipt: boolean;
 	voided: boolean;
+	createdBy: string | null;
 };
 
 const KINDS: BoughtKind[] = ['ingredient', 'packaging', 'supply'];
@@ -838,6 +840,7 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 		voidReason: e.voidReason,
 		eventId: e.eventId,
 		orderId: e.orderId,
+		createdBy: e.createdBy,
 		lines
 	};
 }
@@ -908,7 +911,8 @@ export function listExpenses(
 			itemCount: ls.length,
 			matchCents,
 			hasReceipt: e.receiptFile !== null,
-			voided: e.voidedAt !== null
+			voided: e.voidedAt !== null,
+			createdBy: e.createdBy
 		});
 	}
 	return out;

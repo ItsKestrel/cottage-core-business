@@ -127,3 +127,68 @@ test('a Selling-only user opening a page with no area sees the no-access page', 
 	await expect(page.getByRole('heading', { name: "You don't have access to this" })).toBeVisible();
 	await expect(page.getByRole('link', { name: '← Selling' })).toBeVisible();
 });
+
+// By now there are several users, so list rows show names. cook1's display name is "cook1".
+test('records show who made them, and list rows show names', async ({ page }) => {
+	await signIn(page, 'cook1', 'access pass');
+
+	// A make session, which stores a lot
+	await page.goto('/make');
+	await page.getByRole('link', { name: 'Mk cookies', exact: true }).click();
+	await expect(page.locator('.start[data-hydrated="true"]')).toBeAttached();
+	await page.getByRole('button', { name: 'Start from scratch' }).click();
+	const batches = page.getByRole('dialog');
+	await batches.getByLabel('Batches').fill('1');
+	await batches.getByRole('button', { name: 'Continue' }).click();
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await page.getByRole('button', { name: 'Stop here - store Mk cookies - Bulk dough' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('status').locator('.message')).toHaveText(
+		'Stored 1 batch Mk cookies - Bulk dough'
+	);
+
+	// An order (saved with no items, with a warning)
+	await page.goto('/orders/new');
+	await expect(page.locator('.order-steps[data-hydrated="true"]')).toBeAttached();
+	await page.getByLabel('Customer name').fill('Who Took');
+	await page.getByRole('button', { name: 'Next: Items' }).click();
+	await page.getByRole('button', { name: 'Next: When' }).click();
+	const due = new Date(Date.now() + 24 * 60 * 60 * 1000);
+	await page
+		.getByLabel('Due date')
+		.fill(
+			`${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`
+		);
+	await page.getByRole('button', { name: 'Next: Review' }).click();
+	await page.getByRole('button', { name: 'Save order', exact: true }).click();
+	await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+
+	// An expense (cook1 has Money from the test above)
+	await page.goto('/expenses/new');
+	await page.getByLabel('Amount').fill('7');
+	await page.getByLabel('Category').selectOption({ label: 'Booth & event fees' });
+	await page.getByLabel('Paid to').fill('Who Paid');
+	await page.getByRole('button', { name: 'Save expense' }).click();
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.getByText('Added by cook1')).toBeVisible();
+	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+
+	// The Owner sees who did each
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/sessions');
+	await page.getByRole('link', { name: 'Mk cookies' }).first().click();
+	await expect(page.getByText('Made by cook1')).toBeVisible();
+	await page
+		.getByRole('link', { name: /Mk cookies - Bulk dough/ })
+		.first()
+		.click();
+	await expect(page.getByText(/Made .+ by cook1/).first()).toBeVisible();
+
+	await page.goto('/orders');
+	await expect(page.getByRole('link', { name: /Who Took/ })).toContainText('cook1');
+	await page.getByRole('link', { name: /Who Took/ }).click();
+	await expect(page.getByText(/^Taken by cook1 on /)).toBeVisible();
+
+	await page.goto('/expenses');
+	await expect(page.getByRole('link', { name: /Who Paid/ })).toContainText('cook1');
+});

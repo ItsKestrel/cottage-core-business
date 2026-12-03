@@ -116,7 +116,9 @@
 						<a class="row" href="/expenses/{r.id}">
 							<span class="who">
 								<strong>{r.payeeName}</strong>
-								<span class="dim">{r.categoryText} · {r.itemCount}</span>
+								<span class="dim">
+									{r.categoryText} · {r.itemCount}{data.showBy && r.byName ? ` · ${r.byName}` : ''}
+								</span>
 							</span>
 							<span class="amt">
 								{#if r.hasReceipt}<span role="img" aria-label="Receipt">📎</span>{/if}

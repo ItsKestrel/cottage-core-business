@@ -9,6 +9,7 @@ import { dayText } from '../../../../lib/order-text';
 import { todayYmd } from '../../../../lib/dates';
 import { getExpense, voidExpense } from '../../../../lib/server/expenses/expenses';
 import { str } from '../../../../lib/server/inventory/form';
+import { creatorNames } from '../../../../lib/server/users';
 import { getSettings } from '../../../../lib/server/settings';
 import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatMoney } from '../../../../lib/money';
@@ -63,6 +64,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const currency = settings?.currency ?? 'USD';
 	const thisYear = todayYmd(settings?.timezone ?? 'UTC').slice(0, 4);
 	const money = (c: number) => formatMoney(c, currency, LOCALE);
+	const byName = (e.createdBy && creatorNames(db).names.get(e.createdBy)) || null;
 	return {
 		id: e.id,
 		saved: url.searchParams.get('saved') === '1',
@@ -73,7 +75,14 @@ export const load: PageServerLoad = ({ params, url }) => {
 			orders: count(url, 'orders')
 		}),
 		// "Fri Nov 28 · Visa", with the year when it isn't this year: "Fri Nov 28, 2025 · Visa"
-		subtitle: [spentText(e.spentOn, thisYear), e.paymentMethod].filter(Boolean).join(' · '),
+		subtitle: [
+			spentText(e.spentOn, thisYear),
+			e.paymentMethod,
+			byName ? `Added by ${byName}` : null
+		]
+			.filter(Boolean)
+			.join(' · '),
+		byName,
 		payeeName: e.payee.name,
 		note: e.note,
 		totalText: money(e.businessCents),

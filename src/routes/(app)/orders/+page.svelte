@@ -29,7 +29,9 @@
 						<span class="status {o.status}">{o.statusText}</span>
 					</span>
 					<span class="l2">
-						<span class="dim">{o.dueText}</span>
+						<span class="dim">
+							{o.dueText}{data.showBy && o.byName ? ` · ${o.byName}` : ''}
+						</span>
 						{#if o.balanceText}<span class="bal">{o.balanceText}</span>{/if}
 					</span>
 				</a>

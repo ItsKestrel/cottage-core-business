@@ -61,6 +61,7 @@ import {
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { parseAmount } from '../../../../lib/amount';
 import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
+import { creatorNames } from '../../../../lib/server/users';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOCALE = 'en-US';
@@ -99,8 +100,9 @@ const LOCATION_LABELS: Record<LotLocation, string> = {
 };
 
 /** A lot as the item page shows it: no costs, with a closed lot's original size. */
-function lotRow(l: LotView, timezone: string) {
+function lotRow(l: LotView, timezone: string, names: Map<string, string>) {
 	return {
+		byName: (l.createdBy && names.get(l.createdBy)) || null,
 		id: l.id,
 		amountText: l.amountText,
 		madeText: lotAmountText(l.madeBase, l.unitLabel),
@@ -118,6 +120,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 	const item = getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
 	const { currency, timezone } = settingsOrDefault();
+	const { names } = creatorNames(db);
 	const view = itemView(item, currency);
 	const units = unitsFor(item);
 	const state = costState(db, item.id);
@@ -185,8 +188,8 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			recipeId: producing?.recipeId ?? null,
 			recipeName: recipe?.name ?? null,
 			stageName: stage?.name ?? null,
-			lots: openLots(db, { itemIds: [item.id] }).map((l) => lotRow(l, timezone)),
-			closed: closedLots(db, item.id).map((l) => lotRow(l, timezone))
+			lots: openLots(db, { itemIds: [item.id] }).map((l) => lotRow(l, timezone, names)),
+			closed: closedLots(db, item.id).map((l) => lotRow(l, timezone, names))
 		};
 	}
 

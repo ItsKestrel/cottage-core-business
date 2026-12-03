@@ -3,6 +3,7 @@ import { getDb } from '../../../lib/server/db';
 import { listExpenseCategories } from '../../../lib/server/expenses/categories';
 import { expenseTotals, listExpenses } from '../../../lib/server/expenses/expenses';
 import { categoryChanges, monthlyTotals, priceWatch } from '../../../lib/server/expenses/trends';
+import { creatorNames } from '../../../lib/server/users';
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
@@ -47,6 +48,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const hrefFor = (p: Period) => `/expenses?${periodQuery(p)}`;
 	const q = periodQuery(period);
 
+	const { names, many } = creatorNames(db);
 	const totals = expenseTotals(db, period);
 	const cmp = comparison(period, today);
 	const rows = listExpenses(db, period);
@@ -117,6 +119,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		hasReceipt: boolean;
 		amountText: string;
 		ofText: string | null;
+		byName: string | null;
 	};
 	const days: { date: string; label: string; rows: DayRow[] }[] = [];
 	for (const r of shown) {
@@ -143,7 +146,8 @@ export const load: PageServerLoad = async ({ url }) => {
 			ofText:
 				r.matchCents !== null && r.matchCents !== r.businessCents
 					? `of ${money(r.businessCents)}`
-					: null
+					: null,
+			byName: (r.createdBy && names.get(r.createdBy)) || null
 		});
 	}
 
@@ -160,6 +164,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		categories,
 		rises,
 		allRises,
+		showBy: many,
 		days,
 		categoryOptions: listExpenseCategories(db, { includeArchived: true }).map((c) => ({
 			id: c.id,

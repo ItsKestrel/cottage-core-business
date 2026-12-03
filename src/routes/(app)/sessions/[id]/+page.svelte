@@ -17,7 +17,7 @@
 <p><a class="textlink" href="/sessions">Back to Make history</a></p>
 <h1>{s.recipeName}</h1>
 <p>
-	{s.date} - Stage: {s.stageText} - Cost: {s.costText}
+	{s.date} - Stage: {s.stageText} - Cost: {s.costText}{s.byName ? ` · Made by ${s.byName}` : ''}
 	{#if s.costIncomplete}<span class="badge">Cost incomplete</span>{/if}
 	{#if s.voided}<span class="badge">Voided: {s.voidReason}</span>{/if}
 </p>

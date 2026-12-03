@@ -345,6 +345,7 @@ export type SessionDetail = {
 	costIncomplete: boolean;
 	occurredAt: number;
 	createdAt: number;
+	createdBy: string | null;
 	voided: boolean;
 	voidReason: string | null;
 	lines: SessionLine[];
@@ -388,6 +389,7 @@ function detailOf(db: AppDb, s: typeof makeSessions.$inferSelect): SessionDetail
 		costIncomplete: s.costIncomplete,
 		occurredAt: s.occurredAt,
 		createdAt: s.createdAt,
+		createdBy: s.createdBy,
 		voided: s.voidedAt !== null,
 		voidReason: s.voidReason,
 		lines,

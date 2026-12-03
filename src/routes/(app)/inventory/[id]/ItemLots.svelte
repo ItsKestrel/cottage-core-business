@@ -75,7 +75,9 @@
 						<span class="what">
 							<strong>{l.amountText}</strong>
 							{#if l.kit}<span class="pill">Prep kit</span>{/if}
-							<span class="dim">Made {l.date} &middot; {l.locationText}</span>
+							<span class="dim">
+								Made {l.date}{l.byName ? ` by ${l.byName}` : ''} &middot; {l.locationText}
+							</span>
 						</span>
 						<span class="more" aria-hidden="true">&rsaquo;</span>
 					</a>

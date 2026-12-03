@@ -33,6 +33,7 @@ export type LotView = {
 	status: LotStatus;
 	occurredAt: number;
 	sessionId: string | null;
+	createdBy: string | null;
 	voided: boolean;
 };
 
@@ -91,6 +92,7 @@ function toView(row: LotRow, recipeId: string | null): LotView {
 		status: row.status,
 		occurredAt: row.occurredAt,
 		sessionId: row.sessionId,
+		createdBy: row.createdBy,
 		voided: row.voidedAt !== null
 	};
 }

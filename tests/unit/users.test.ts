@@ -7,6 +7,7 @@ import {
 	authenticate,
 	createOwner,
 	createUser,
+	creatorNames,
 	disableUser,
 	getUser,
 	isValidPin,
@@ -234,5 +235,24 @@ describe('setAreas', () => {
 		expect(msg(() => setAreas(d, a.id, ['selling']))).toEqual({
 			areas: 'Someone else needs Admin first.'
 		});
+	});
+});
+
+describe('creatorNames', () => {
+	it('maps ids to names, and says many only with more than one user row', async () => {
+		const d = openDb(':memory:');
+		const a = await createOwner(d, owner);
+		expect(creatorNames(d)).toEqual({ names: new Map([[a.id, 'Quinn']]), many: false });
+		const b = await createUser(d, {
+			username: 'cook1',
+			displayName: 'Cook One',
+			password: 'password123',
+			areas: ['kitchen']
+		});
+		expect(creatorNames(d).many).toBe(true);
+		disableUser(d, b.id);
+		const { names, many } = creatorNames(d);
+		expect(many).toBe(true);
+		expect(names.get(b.id)).toBe('Cook One');
 	});
 });

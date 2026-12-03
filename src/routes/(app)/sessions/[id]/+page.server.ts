@@ -1,6 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
+import { creatorNames } from '../../../../lib/server/users';
 import { getSettings } from '../../../../lib/server/settings';
 import { formatMoney, formatUnitPrice } from '../../../../lib/money';
 import { lotAmountText } from '../../../../lib/lot-amount';
@@ -14,6 +15,7 @@ export const load: PageServerLoad = ({ params }) => {
 	const s = getSession(db, params.id);
 	if (!s) error(404, 'Session not found');
 	const { currency, timezone } = getSettings(db) ?? { currency: 'USD', timezone: 'UTC' };
+	const { names } = creatorNames(db);
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
 	const date = (ms: number) =>
 		new Intl.DateTimeFormat(LOCALE, {
@@ -36,6 +38,7 @@ export const load: PageServerLoad = ({ params }) => {
 			parentSessionId: s.parentSessionId,
 			stageText: s.stopStageName ?? 'Finished',
 			date: date(s.occurredAt),
+			byName: (s.createdBy && names.get(s.createdBy)) || null,
 			costText: money(s.costCents),
 			costIncomplete: s.costIncomplete,
 			voided: s.voided,

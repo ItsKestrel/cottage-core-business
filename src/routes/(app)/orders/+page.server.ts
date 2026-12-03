@@ -1,5 +1,6 @@
 import { getDb } from '../../../lib/server/db';
 import { listOrders, orderTitle } from '../../../lib/server/orders/orders';
+import { creatorNames } from '../../../lib/server/users';
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
@@ -12,8 +13,10 @@ export const load: PageServerLoad = ({ url }) => {
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const show = url.searchParams.get('show') === 'all' ? 'all' : 'open';
 	const money = (c: number) => formatMoney(c, s?.currency ?? 'USD', 'en-US');
+	const { names, many } = creatorNames(db);
 	return {
 		show,
+		showBy: many,
 		orders: listOrders(db, { status: show, today }).map((o) => ({
 			id: o.id,
 			title: orderTitle(o),
@@ -21,7 +24,8 @@ export const load: PageServerLoad = ({ url }) => {
 			status: o.status,
 			statusText: STATUS_TEXT[o.status],
 			balanceText: o.status === 'cancelled' ? null : balanceText(o.balanceCents, money),
-			overdue: o.overdue
+			overdue: o.overdue,
+			byName: (o.createdBy && names.get(o.createdBy)) || null
 		}))
 	};
 };

@@ -32,7 +32,9 @@
 			</div>
 		{:else}
 			<a class="name" href={e.href}>{e.recipeName}</a>
-			<span class="dim">{e.date}</span>
+			<span class="dim">
+				{e.date}{data.showBy && e.byName ? ` · ${e.byName}` : ''}
+			</span>
 			{#if e.voided}<span class="badge">Voided</span>{/if}
 			<div>
 				Stage: {e.stageText} - Stored: {e.storedText} - Cost: {e.costText}

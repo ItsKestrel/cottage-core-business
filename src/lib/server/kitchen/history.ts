@@ -14,6 +14,8 @@ type RowBase = {
 	voided: boolean;
 	/** When it happened, for ordering sessions and packs together. */
 	at: number;
+	/** Who recorded it; null when unknown. */
+	byName: string | null;
 };
 
 /** One row on the history page: a make session (with the sessions made inside it) or a pack. */
@@ -40,7 +42,12 @@ const dateText = (ms: number, timezone: string) =>
 		year: 'numeric'
 	}).format(new Date(ms));
 
-export function sessionRow(s: SessionDetail, currency: string, timezone: string): HistoryRow {
+export function sessionRow(
+	s: SessionDetail,
+	currency: string,
+	timezone: string,
+	names: Map<string, string> = new Map()
+): HistoryRow {
 	return {
 		type: 'session',
 		id: s.id,
@@ -55,7 +62,8 @@ export function sessionRow(s: SessionDetail, currency: string, timezone: string)
 		date: dateText(s.occurredAt, timezone),
 		voided: s.voided,
 		at: s.occurredAt,
-		children: s.children.map((c) => sessionRow(c, currency, timezone))
+		byName: (s.createdBy && names.get(s.createdBy)) || null,
+		children: s.children.map((c) => sessionRow(c, currency, timezone, names))
 	};
 }
 
@@ -70,7 +78,8 @@ export function packRow(p: PackDetail, currency: string, timezone: string): Hist
 		costIncomplete: p.costIncomplete,
 		date: dateText(p.occurredAt, timezone),
 		voided: p.voided,
-		at: p.occurredAt
+		at: p.occurredAt,
+		byName: null
 	};
 }
 

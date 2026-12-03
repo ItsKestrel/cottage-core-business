@@ -155,6 +155,7 @@
 	<span class="grow"></span>
 	<span class="bal">{o.balanceText}</span>
 </div>
+{#if o.takenText}<p class="dim">{o.takenText}</p>{/if}
 
 <nav class="tabs" aria-label="Order">
 	{#each tabs as t (t.id)}
