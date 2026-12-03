@@ -189,6 +189,7 @@ test("Inventory Scan of an archived item's code opens Add item filled in", async
 		await page.getByText('⋯').click();
 		await page.getByText('Restore item').click();
 		await page.getByRole('button', { name: 'Confirm' }).click();
+		await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
 		await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
 	}
 });
