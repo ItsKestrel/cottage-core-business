@@ -22,8 +22,8 @@ const form = (values: Record<string, string>) => {
 beforeEach(async () => {
 	db = openDb(':memory:');
 	await createOwner(db, {
-		username: 'quinn',
-		displayName: 'Quinn',
+		username: 'sam',
+		displayName: 'Sam',
 		password: 'password123',
 		pin: '1234',
 		businessName: 'A',

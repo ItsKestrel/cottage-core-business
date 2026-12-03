@@ -31,13 +31,13 @@ async function run(fields: Record<string, string>) {
 
 beforeEach(async () => {
 	db = openDb(':memory:');
-	loginGuard.reset('quinn', '1.2.3.4');
+	loginGuard.reset('sam', '1.2.3.4');
 	await createOwner(db, {
-		username: 'quinn',
-		displayName: 'Quinn',
+		username: 'sam',
+		displayName: 'Sam',
 		password: 'password123',
 		pin: '1234',
-		businessName: 'Quinn Bakes',
+		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'UTC'
 	});

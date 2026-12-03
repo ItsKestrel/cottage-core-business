@@ -66,7 +66,7 @@ beforeEach(() => {
 	delete process.env.BACKUP_COPY_DIR;
 	db = openDb(':memory:');
 	updateSettings(db, {
-		businessName: 'Quinn Bakes',
+		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'UTC'
 	});
@@ -134,7 +134,7 @@ describe('business time zone near a month boundary', () => {
 
 	it('uses the business month, not the UTC month', async () => {
 		updateSettings(db, {
-			businessName: 'Quinn Bakes',
+			businessName: 'Sam Bakes',
 			currency: 'USD',
 			timezone: 'America/Los_Angeles'
 		});
@@ -443,7 +443,7 @@ it("this month's sales exclude tax and voided sales", async () => {
 		});
 	// No tax set up: set a store rate so the sale carries some.
 	updateSettings(db, {
-		businessName: 'Quinn Bakes',
+		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'UTC',
 		taxMode: 'added',

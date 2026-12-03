@@ -11,12 +11,12 @@ it('starts with no settings and no owner', () => {
 it('updateSettings creates row with autoLock default 5', () => {
 	const d = db();
 	const s = updateSettings(d, {
-		businessName: 'Quinn Bakes',
+		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'America/Chicago'
 	});
 	expect(s).toEqual({
-		businessName: 'Quinn Bakes',
+		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'America/Chicago',
 		autoLockMinutes: 5,

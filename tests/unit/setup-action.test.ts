@@ -13,9 +13,9 @@ import { actions } from '../../src/routes/setup/+page.server';
 const fill = (over: Record<string, string> = {}) => {
 	const fd = new FormData();
 	const base = {
-		businessName: 'Quinn Bakes',
-		displayName: 'Quinn',
-		username: 'quinn',
+		businessName: 'Sam Bakes',
+		displayName: 'Sam',
+		username: 'sam',
 		password: 'password123',
 		pin: '1234',
 		currency: 'USD',

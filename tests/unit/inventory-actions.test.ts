@@ -40,11 +40,11 @@ let ownerId: string;
 beforeEach(async () => {
 	db = openDb(':memory:');
 	const owner = await createOwner(db, {
-		username: 'quinn',
-		displayName: 'Quinn',
+		username: 'sam',
+		displayName: 'Sam',
 		password: 'password123',
 		pin: '1234',
-		businessName: 'Quinn Bakes',
+		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'UTC'
 	});
