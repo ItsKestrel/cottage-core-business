@@ -1,7 +1,7 @@
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { noAccessError } from './lib/server/auth/no-access';
-import { decideAccess, isSyncPost } from './lib/server/auth/access';
+import { decideAccess, decodePath, isSyncPost } from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
 import {
 	SESSION_COOKIE,
@@ -33,6 +33,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			status: 503,
 			headers: { 'Cache-Control': 'no-store', 'Retry-After': '5' }
 		});
+	// Decide on the path SvelteKit routes by, so an encoded path can't dodge an area check.
+	const path = decodePath(event.url.pathname);
+	if (path === null) error(400, 'Bad request');
 	const db = getDb();
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	const now = Date.now();
@@ -44,9 +47,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 				now,
 				autoLockMinutes: s?.autoLockMinutes ?? 5,
 				bakingLockMinutes: s?.bakingLockMinutes ?? 60,
-				area: isBakingPath(event.url.pathname) ? 'baking' : 'app',
+				area: isBakingPath(path) ? 'baking' : 'app',
 				// Background syncing must never keep a session awake.
-				passive: isSyncPost(event.url.pathname, event.request.method)
+				passive: isSyncPost(path, event.request.method)
 			})
 		: null;
 	// A locked session with no PIN could never be unlocked: sign it out instead.
@@ -62,7 +65,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.session = found?.session ?? null;
 
 	const access = decideAccess({
-		path: event.url.pathname,
+		path,
 		method: event.request.method,
 		hasOwner: hasOwner(db),
 		user: found ? { areas: found.user.areas, hasPin: found.user.hasPin } : null,
@@ -80,17 +83,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 				: null;
 		redirect(303, back ? unlockUrl(back) : access.to);
 	}
-	if (access.kind === 'forbidden' && found) {
+	if (access.kind === 'forbidden') {
+		const areas = found?.user.areas ?? [];
 		// A page opened in the browser is drawn by SvelteKit's error page, through /no-access.
 		const page = isPageRequest(event)
-			? await event.fetch(`/no-access?path=${encodeURIComponent(event.url.pathname)}`)
+			? await event.fetch(`/no-access?path=${encodeURIComponent(path)}`)
 			: null;
 		if (page?.status === 403)
 			return new Response(page.body, {
 				status: 403,
-				headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }
+				headers: {
+					'Content-Type': page.headers.get('content-type') ?? 'text/html; charset=utf-8',
+					'Cache-Control': 'no-store'
+				}
 			});
-		const { message, ...rest } = noAccessError(event.url.pathname, found.user.areas);
+		const { message, ...rest } = noAccessError(path, areas);
 		error(403, message, rest);
 	}
 

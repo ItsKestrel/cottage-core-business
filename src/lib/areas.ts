@@ -55,10 +55,34 @@ export function pageName(path: string): string {
 	return pageOf(path)?.name ?? '';
 }
 
-/** Known area ids, in AREAS order, once each. Accepts an array or its JSON text. */
+/**
+ * First path segments open to every signed-in user who isn't Selling-only (Home is `/` itself), and
+ * the paths decided before a user's areas are looked at. Access fails closed: a segment that is
+ * neither here nor in an area is refused.
+ */
+export const OPEN_SEGMENTS: readonly string[] = [
+	'more',
+	'account',
+	'lock',
+	'unlock',
+	'logout',
+	'keepalive',
+	'no-access',
+	'health',
+	'setup',
+	'login',
+	'manifest.webmanifest'
+];
+
+/** Home, or a path under an open segment. Expects a decoded path. */
+export function isOpenPath(path: string): boolean {
+	return path === '/' || OPEN_SEGMENTS.includes(firstSegment(path));
+}
+
 /** Shown when a save would leave no active user with Admin. */
 export const NEEDS_ADMIN_ERROR = 'Someone else needs Admin first.';
 
+/** Known area ids, in AREAS order, once each. Accepts an array or its JSON text. */
 export function parseAreas(raw: unknown): Area[] {
 	let list = raw;
 	if (typeof raw === 'string') {

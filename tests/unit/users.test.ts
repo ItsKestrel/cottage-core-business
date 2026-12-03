@@ -1,8 +1,10 @@
+import { eq } from 'drizzle-orm';
 import { AREAS, type Area } from '../../src/lib/areas';
 import { openDb } from '../../src/lib/server/db';
 import { sessions, users } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
 import { getSettings } from '../../src/lib/server/settings';
+import { createSession, enterSelling } from '../../src/lib/server/auth/session';
 import {
 	authenticate,
 	createOwner,
@@ -198,6 +200,23 @@ describe('setAreas', () => {
 		const out = setAreas(d, u.id, ['selling', 'kitchen']);
 		expect(out.areas).toEqual(['selling', 'kitchen']);
 		expect(getUser(d, u.id)?.areas).toEqual(['selling', 'kitchen']);
+	});
+
+	it("taking Selling away ends that user's Selling mode, and only theirs", async () => {
+		const d = openDb(':memory:');
+		const u = await mk(d, 'sam', ['selling', 'orders']);
+		const v = await mk(d, 'val', ['selling', 'orders']);
+		const a = createSession(d, u.id, { userAgent: '', now: Date.now() }).session;
+		const b = createSession(d, v.id, { userAgent: '', now: Date.now() }).session;
+		enterSelling(d, a.id, Date.now());
+		enterSelling(d, b.id, Date.now());
+		const sellingAt = (id: string) =>
+			d.select().from(sessions).where(eq(sessions.id, id)).get()!.sellingAt;
+		setAreas(d, u.id, ['selling', 'orders', 'kitchen']);
+		expect(sellingAt(a.id)).not.toBeNull();
+		setAreas(d, u.id, ['orders']);
+		expect(sellingAt(a.id)).toBeNull();
+		expect(sellingAt(b.id)).not.toBeNull();
 	});
 
 	it('needs at least one area', async () => {

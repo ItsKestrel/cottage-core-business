@@ -32,3 +32,11 @@ it('a page the user can open is sent home instead', () => {
 	expect(run('/more', ['kitchen'])).toMatchObject({ status: 303, location: '/' });
 	expect(run('/recipes', ['kitchen'])).toMatchObject({ status: 303, location: '/' });
 });
+
+it('a path in no area and not open is refused, as the hook refuses it', () => {
+	for (const path of ['/zzz', '//expenses'])
+		expect(run(path, ['kitchen']), path).toMatchObject({
+			status: 403,
+			body: { message: "You don't have access to this", back: { href: '/', label: 'Home' } }
+		});
+});

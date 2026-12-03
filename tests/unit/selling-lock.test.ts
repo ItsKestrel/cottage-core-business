@@ -328,4 +328,24 @@ describe('unlock while selling', () => {
 		expect(out).toEqual({ redirect: '/sell' });
 		expect(row(s.id)!.sellingAt).not.toBeNull();
 	});
+	it('a user who lost Selling goes to Home after unlocking, not /sell', async () => {
+		const { id } = await createUser(db, {
+			username: 'ord',
+			displayName: 'Ord',
+			password: 'helperpass2',
+			areas: ['orders']
+		});
+		await setPin(db, id, '2468');
+		const s = sellingSession(id);
+		lockSession(db, s.id, Date.now());
+		const out = await post(
+			unlockActions.default as never,
+			'/unlock',
+			{ ...s, locked: true },
+			{
+				pin: '2468'
+			}
+		);
+		expect(out).toEqual({ redirect: '/' });
+	});
 });

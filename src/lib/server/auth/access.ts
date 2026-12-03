@@ -1,4 +1,4 @@
-import { areaOfPath, can, isSellingOnly, landingPath, type Area } from '../../areas';
+import { areaOfPath, can, isOpenPath, isSellingOnly, landingPath, type Area } from '../../areas';
 
 export type Access = { kind: 'allow' } | { kind: 'redirect'; to: string } | { kind: 'forbidden' };
 
@@ -11,7 +11,20 @@ const is = (path: string, base: string) => path === base || path.startsWith(base
 export const isSyncPost = (path: string, method: string) =>
 	path === '/sell/sync' && method === 'POST';
 
+/**
+ * The pathname as SvelteKit decodes it to match a route (its `decode_pathname`): access must be
+ * decided on the same path, or `/%65xpenses` would slip past the Expenses check. Null when malformed.
+ */
+export function decodePath(pathname: string): string | null {
+	try {
+		return pathname.split('%25').map(decodeURI).join('%25');
+	} catch {
+		return null;
+	}
+}
+
 export function decideAccess(input: {
+	/** Decoded, see decodePath. */
 	path: string;
 	method: string;
 	/** Any user exists, so setup is done. */
@@ -41,7 +54,11 @@ export function decideAccess(input: {
 
 	if (is(path, '/logout')) return ALLOW;
 
-	if (locked) return is(path, '/unlock') || isSyncPost(path, method) ? ALLOW : redirect('/unlock');
+	// Only a user who can sell has a sync queue to drain.
+	if (locked)
+		return is(path, '/unlock') || (isSyncPost(path, method) && can(user.areas, 'selling'))
+			? ALLOW
+			: redirect('/unlock');
 	// Before the PIN gate: a user still setting a PIN must not be bounced by the ping.
 	if (is(path, '/keepalive')) return ALLOW;
 	if (!user.hasPin) return is(path, '/account/pin') ? ALLOW : redirect('/account/pin');
@@ -66,8 +83,9 @@ export function decideAccess(input: {
 	)
 		return redirect(`/sell/exit?to=${encodeURIComponent(path)}`);
 	const area = areaOfPath(path);
-	if (area && !can(user.areas, area)) return { kind: 'forbidden' };
-	return ALLOW;
+	if (area) return can(user.areas, area) ? ALLOW : { kind: 'forbidden' };
+	// Fail closed: a path in no area and not open (an unknown page, `//expenses`) is refused.
+	return isOpenPath(path) ? ALLOW : { kind: 'forbidden' };
 }
 
 export function cookieSecure(url: URL, allowInsecureHttp: boolean): boolean {

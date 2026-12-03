@@ -2,8 +2,10 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
 	AREAS,
+	OPEN_SEGMENTS,
 	areaOfPath,
 	areasText,
+	isOpenPath,
 	isSellingOnly,
 	landingPath,
 	pageName,
@@ -34,13 +36,31 @@ it.each([
 	expect(areaOfPath(path)).toBe(area);
 });
 
-it('every (app) page belongs to an area, except More', () => {
-	const dir = resolve(process.cwd(), 'src/routes/(app)');
-	const pages = readdirSync(dir, { withFileTypes: true })
-		.filter((d) => d.isDirectory() && d.name !== 'more')
-		.map((d) => d.name);
-	expect(pages.length).toBeGreaterThan(0);
-	for (const p of pages) expect(areaOfPath(`/${p}`), p).not.toBeNull();
+// Access fails closed: a first segment that is neither in an area nor open is refused, so every
+// route folder must be one or the other.
+it('every top-level route is in an area or open, and every open segment is a route', () => {
+	const folders = (dir: string) =>
+		readdirSync(resolve(process.cwd(), dir), { withFileTypes: true })
+			.filter((d) => d.isDirectory() && !d.name.startsWith('('))
+			.map((d) => d.name);
+	const pages = [...folders('src/routes'), ...folders('src/routes/(app)')];
+	expect(pages.length).toBeGreaterThan(10);
+	for (const p of pages) expect(areaOfPath(`/${p}`) !== null || isOpenPath(`/${p}`), p).toBe(true);
+	for (const seg of OPEN_SEGMENTS) {
+		expect(pages, seg).toContain(seg);
+		expect(areaOfPath(`/${seg}`), seg).toBeNull();
+	}
+});
+
+it('isOpenPath', () => {
+	expect(isOpenPath('/')).toBe(true);
+	expect(isOpenPath('/more')).toBe(true);
+	expect(isOpenPath('/account/pin')).toBe(true);
+	expect(isOpenPath('//')).toBe(false);
+	expect(isOpenPath('//expenses')).toBe(false);
+	expect(isOpenPath('/zzz')).toBe(false);
+	expect(isOpenPath('/expenses')).toBe(false);
+	expect(isOpenPath('/%6Dore')).toBe(false);
 });
 
 it('parseAreas keeps known ids, in order, once', () => {

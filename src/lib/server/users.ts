@@ -247,6 +247,9 @@ export function setAreas(db: AppDb, userId: string, input: Area[]): User {
 				.get();
 			if (!others || others.n === 0) throw new ValidationError({ areas: NEEDS_ADMIN_ERROR });
 		}
+		// Without Selling, the user's devices can't stay in Selling mode.
+		if (!areas.includes('selling'))
+			t.update(sessions).set({ sellingAt: null }).where(eq(sessions.userId, userId)).run();
 		return toUser(
 			t
 				.update(users)

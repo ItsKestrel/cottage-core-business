@@ -31,8 +31,8 @@ export const actions: Actions = {
 				message: 'Wrong PIN',
 				remaining: pinAttemptsRemaining(db, locals.session.id)
 			});
-		// A device in Selling mode goes back to selling, never into the app.
-		if (locals.session.selling) redirect(303, '/sell');
+		// A device in Selling mode goes back to selling, never into the app (unless Selling was taken away).
+		if (locals.session.selling && can(locals.user.areas, 'selling')) redirect(303, '/sell');
 		// Helpers cannot use Make pages, so they never get a return target.
 		const back = can(locals.user.areas, 'kitchen')
 			? safeMakeReturn(url.searchParams.get('returnTo'))

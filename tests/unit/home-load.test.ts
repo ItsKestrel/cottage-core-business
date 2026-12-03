@@ -366,6 +366,23 @@ describe('kitchen cards', () => {
 		]);
 	});
 
+	it('running low links a make line to its item page for a user without Kitchen', async () => {
+		const dough = stageOf('Bulk dough').outputItem!;
+		updateItem(db, dough.id, {
+			name: dough.name,
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch',
+			minimum: 2
+		});
+		const data = (await runAs(['inventory'])) as {
+			runningLow: { name: string; action: string; href: string }[];
+		};
+		expect(data.runningLow).toMatchObject([
+			{ name: 'Sugar cookie dough - Bulk dough', action: 'make', href: `/inventory/${dough.id}` }
+		]);
+	});
+
 	it('running low puts make lines first so the cap never hides them', async () => {
 		const dough = stageOf('Bulk dough').outputItem!;
 		updateItem(db, dough.id, {
@@ -628,6 +645,12 @@ describe('orders due and upcoming events', () => {
 		};
 		expect(data.runningLowCount).toBe(1);
 		expect(data.runningLow[0]).toMatchObject({ name: 'Flour', href: '/inventory/shopping' });
+		// The order's name (a customer) is shown only to a user with Orders.
+		const named = (await runAs(['inventory', 'orders'])) as { runningLow: { shortText: string }[] };
+		expect(named.runningLow[0].shortText).toContain('Jane Doe');
+		const unnamed = (await runAs(['inventory'])) as { runningLow: { shortText: string }[] };
+		expect(unnamed.runningLow[0].shortText).not.toContain('Jane');
+		expect(unnamed.runningLow[0].shortText).toMatch(/^short .+ for an order$/);
 	});
 });
 

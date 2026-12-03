@@ -181,7 +181,8 @@ export const load: PageServerLoad = ({ locals }) => {
 					item,
 					action: 'buy',
 					recipeId: null,
-					shortText: `short ${amount} for ${o.orders.join(', ')}`
+					// Order names can be customers': only a user with Orders sees them.
+					shortText: `short ${amount} for ${orders ? o.orders.join(', ') : o.orders.length === 1 ? 'an order' : `${o.orders.length} orders`}`
 				}
 			];
 		}),
@@ -243,11 +244,14 @@ export const load: PageServerLoad = ({ locals }) => {
 		upcoming,
 		runningLow: lowShown.map((l) => {
 			const v = itemView(l.item, currency);
+			// Make pages are Kitchen's: without it a make line opens the item instead.
 			const href =
 				l.action === 'make'
-					? l.recipeId
-						? withBack(`/make/${l.recipeId}`, '/')
-						: '/make'
+					? !kitchen
+						? `/inventory/${l.item.id}`
+						: l.recipeId
+							? withBack(`/make/${l.recipeId}`, '/')
+							: '/make'
 					: '/inventory/shopping';
 			return {
 				id: v.id,

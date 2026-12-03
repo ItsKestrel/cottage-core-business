@@ -1,5 +1,5 @@
 import { AREAS, type Area } from '../../src/lib/areas';
-import { cookieSecure, decideAccess } from '../../src/lib/server/auth/access';
+import { cookieSecure, decideAccess, decodePath } from '../../src/lib/server/auth/access';
 
 type U = { areas: Area[]; hasPin: boolean } | null;
 const all: U = { areas: [...AREAS], hasPin: true };
@@ -109,8 +109,36 @@ const rows: [string, string, boolean, U, boolean, object][] = [
 	// rule 10
 	['/', 'GET', true, all, false, allow],
 	['/reports', 'GET', true, all, false, allow],
-	['/settings/users', 'POST', true, all, false, allow]
+	['/settings/users', 'POST', true, all, false, allow],
+	// the path is decided as SvelteKit routes it: encoded, doubled or unknown paths fail closed
+	['/%65xpenses', 'GET', true, kitchenOnly, false, forbidden],
+	['/%65xpenses/new', 'POST', true, kitchenOnly, false, forbidden],
+	['/%73ettings/users', 'POST', true, kitchenOnly, false, forbidden],
+	['//expenses', 'GET', true, kitchenOnly, false, forbidden],
+	['/expenses/', 'GET', true, kitchenOnly, false, forbidden],
+	['/zzz', 'GET', true, kitchenOnly, false, forbidden],
+	['/zzz', 'GET', true, all, false, forbidden],
+	['//', 'GET', true, all, false, forbidden],
+	// open pages stay open to every user who isn't Selling-only
+	['/more', 'GET', true, kitchenOnly, false, allow],
+	['/account/pin', 'GET', true, kitchenOnly, false, allow],
+	['/lock', 'POST', true, kitchenOnly, false, allow],
+	['/logout', 'POST', true, kitchenOnly, false, allow],
+	['/no-access', 'GET', true, kitchenOnly, false, allow],
+	['/keepalive', 'POST', true, kitchenOnly, false, allow],
+	['/health', 'GET', true, kitchenOnly, false, allow],
+	['/manifest.webmanifest', 'GET', true, kitchenOnly, false, allow],
+	// the locked sync exemption is only for users who can sell
+	['/sell/sync', 'POST', true, kitchenOnly, true, redir('/unlock')]
 ];
+
+it('decodePath decodes as SvelteKit does, and gives null for a malformed path', () => {
+	expect(decodePath('/%65xpenses')).toBe('/expenses');
+	expect(decodePath('/%73ettings/users')).toBe('/settings/users');
+	expect(decodePath('/a%2540b')).toBe('/a%2540b');
+	expect(decodePath('/caf%C3%A9')).toBe('/café');
+	expect(decodePath('/%E0%A4%A')).toBeNull();
+});
 
 it.each(rows)(
 	'%s %s hasOwner=%s user=%j locked=%s',

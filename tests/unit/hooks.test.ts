@@ -116,6 +116,62 @@ it('a Kitchen-only user requesting /expenses is told which area it is part of', 
 	});
 });
 
+describe('the decoded path is what is checked', () => {
+	async function cookToken() {
+		const cook = await createUser(db, {
+			username: 'cook',
+			displayName: 'Cook',
+			password: 'cookpass123',
+			areas: ['kitchen']
+		});
+		await setPin(db, cook.id, '2468');
+		return createSession(db, cook.id, { userAgent: '', now: Date.now() }).token;
+	}
+
+	it('an encoded /expenses is refused as Expenses', async () => {
+		const token = await cookToken();
+		for (const [path, method] of [
+			['/%65xpenses', 'GET'],
+			['/%65xpenses/new', 'POST']
+		]) {
+			const { res, resolve } = call(path, token, method);
+			expect(await res.catch((e) => e)).toMatchObject({
+				status: 403,
+				body: {
+					detail: 'Expenses is part of Money. An Admin can give you access in Settings › Users.'
+				}
+			});
+			expect(resolve).not.toHaveBeenCalled();
+		}
+	});
+
+	it('an encoded /settings/users post is refused as Settings', async () => {
+		const token = await cookToken();
+		const { res, resolve } = call('/%73ettings/users', token, 'POST');
+		expect(await res.catch((e) => e)).toMatchObject({
+			status: 403,
+			body: {
+				detail: 'Settings is part of Admin. An Admin can give you access in Settings › Users.'
+			}
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('an encoded allowed path still opens', async () => {
+		const token = await cookToken();
+		const { res, resolve } = call('/r%65cipes', token);
+		await res;
+		expect(resolve).toHaveBeenCalled();
+	});
+
+	it('a malformed path is a bad request', async () => {
+		const token = await cookToken();
+		const { res, resolve } = call('/%E0%A4%A', token);
+		expect(await res.catch((e) => e)).toMatchObject({ status: 400 });
+		expect(resolve).not.toHaveBeenCalled();
+	});
+});
+
 it('a Selling-only user requesting /orders goes back to Selling', async () => {
 	const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 	const thrown = await call('/orders', token).res.catch((e) => e);
@@ -391,6 +447,21 @@ it("a locked session's sync post reaches the endpoint", async () => {
 	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
 	expect(row.lockedAt).not.toBeNull();
 	expect(row.lastSeenAt).toBe(old);
+});
+
+it("a locked session of a user without Selling can't sync", async () => {
+	const cook = await createUser(db, {
+		username: 'cook',
+		displayName: 'Cook',
+		password: 'cookpass123',
+		areas: ['kitchen']
+	});
+	await setPin(db, cook.id, '2468');
+	const { token, session } = createSession(db, cook.id, { userAgent: '', now: Date.now() });
+	lockSession(db, session.id, Date.now());
+	const { res, resolve } = call('/sell/sync', token, 'POST');
+	expect(await res.catch((e) => e)).toMatchObject({ status: 303, location: '/unlock' });
+	expect(resolve).not.toHaveBeenCalled();
 });
 
 it('an idle session syncing is neither locked nor kept awake', async () => {

@@ -377,4 +377,17 @@ describe('POST /sell/sync', () => {
 		expect(await res.json()).toEqual({ results: [{ id: 's1', status: 'ok' }] });
 		expect(getSale(db, 's1')!.createdBy).toBe(ownerId);
 	});
+
+	it('403 and nothing recorded for a user without Selling', async () => {
+		const res = await POST({
+			request: new Request('http://localhost/sell/sync', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ ops: [saleOp('s1')] })
+			}),
+			locals: { user: { ...getUser(db, ownerId)!, areas: ['kitchen'] }, session: { id: 's' } }
+		} as never);
+		expect(res.status).toBe(403);
+		expect(saleCount()).toBe(0);
+	});
 });
