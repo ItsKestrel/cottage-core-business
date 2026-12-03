@@ -1109,7 +1109,7 @@ test('an ingredient with no cost marks the cost incomplete', async ({ page }) =>
 	await page.getByLabel('Name', { exact: true }).fill('Vanilla');
 	await page.getByLabel('Measured by').selectOption('volume');
 	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Vanilla');
-	await page.getByRole('combobox', { name: 'Unit' }).selectOption('tsp');
+	await page.getByLabel('Shown in').selectOption('tsp');
 	await page.getByRole('button', { name: 'Add item' }).click();
 	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
 
@@ -1215,7 +1215,7 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 	// A packaging item with a cost.
 	await page.goto('/inventory/new');
 	await page.getByLabel('Name').fill('Kraft box');
-	await page.getByLabel('Kind').selectOption('packaging');
+	await page.getByRole('radio', { name: 'Packaging' }).check();
 	await page.getByLabel('Measured by').selectOption('count');
 	await page.getByLabel(/^On hand now/).fill('10');
 	await page.getByLabel(/^Cost per/).fill('0.50');

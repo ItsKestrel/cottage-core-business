@@ -58,6 +58,44 @@ test('inventory item page fits at 360px', async ({ page }) => {
 	expect(width, 'Overview scrolls horizontally').toBeLessThanOrEqual(360);
 });
 
+test('add item fits at 360px', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.goto('/inventory/new');
+	await expect(page.getByRole('heading', { level: 1, name: 'Add item' })).toBeVisible();
+	const width = await page.evaluate(() => document.documentElement.scrollWidth);
+	expect(width, 'Add item scrolls horizontally').toBeLessThanOrEqual(360);
+	const y = async (name: string) =>
+		(await page.getByRole('heading', { name, exact: true }).boundingBox())!.y;
+	const [item, stock, conversions] = [await y('Item'), await y('Stock'), await y('Conversions')];
+	expect(item, 'Item above Stock').toBeLessThan(stock);
+	expect(stock, 'Stock above Conversions').toBeLessThan(conversions);
+});
+
+test('a made item page fits at 360px', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	// make.spec.ts leaves made items (Mk iced cookies and others) behind.
+	await page.goto('/inventory?kind=made');
+	await page.locator('ul.items a.name').first().click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	const tabs = page.getByRole('navigation', { name: 'Item' });
+	await expect(tabs.getByRole('link', { name: 'Lots' })).toHaveAttribute('aria-current', 'page');
+	await expect(tabs.getByRole('link', { name: 'History' })).toBeVisible();
+	const width = await page.evaluate(() => document.documentElement.scrollWidth);
+	expect(width, 'Lots tab scrolls horizontally').toBeLessThanOrEqual(360);
+});
+
 test('phone layout: Add item package card fields are at least 44px tall', async ({ page }) => {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('Owner');

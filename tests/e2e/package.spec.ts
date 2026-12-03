@@ -61,7 +61,7 @@ async function bakeCookies(page: Page, name: string, yieldCount: string) {
 async function packagingItem(page: Page, name: string) {
 	await page.goto('/inventory/new');
 	await page.getByLabel('Name').fill(name);
-	await page.getByLabel('Kind').selectOption('packaging');
+	await page.getByRole('radio', { name: 'Packaging' }).check();
 	await page.getByLabel('Measured by').selectOption('count');
 	await page.getByLabel(/^On hand now/).fill('20');
 	await page.getByLabel(/^Cost per/).fill('0.40');

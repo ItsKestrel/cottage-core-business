@@ -99,7 +99,7 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await page.getByLabel(/^Minimum to keep/).fill('24');
 	await page.getByLabel(/^On hand now/).fill('12');
 	await page.getByLabel(/^Cost per/).fill('0.25');
-	await page.getByText('More options').click();
+	await page.getByText('Conversions', { exact: true }).click();
 	await page.getByLabel('One weighs (g)').fill('50');
 	await page.getByRole('button', { name: 'Add item' }).click();
 	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
@@ -266,6 +266,20 @@ test('edit page keeps typed values on an error', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByRole('alert').first()).toContainText('Must be greater than 0');
 	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Dark molasses');
+});
+
+test('add item shows its cards', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto('/inventory/new');
+	for (const name of ['Item', 'Stock', 'Conversions']) {
+		await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+	}
+	const kind = page.getByRole('radiogroup', { name: 'Kind' });
+	await expect(kind.getByRole('radio', { name: 'Ingredient' })).toBeChecked();
+	await expect(page.getByRole('link', { name: 'Cancel', exact: true })).toHaveAttribute(
+		'href',
+		'/inventory'
+	);
 });
 
 // The brief's 0 71012 01020 5 fails the UPC check digit, so the tests use ...02.
