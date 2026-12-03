@@ -1,20 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
-	import MeasureSheet from './MeasureSheet.svelte';
 	import { toast } from '../../../../lib/toast.svelte';
-	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
+	import { UNITS, type UnitId } from '../../../../lib/units';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const dimensions: { id: Dimension; label: string }[] = [
-		{ id: 'count', label: 'Count' },
-		{ id: 'mass', label: 'Weight' },
-		{ id: 'volume', label: 'Volume' }
-	];
-	const unitsByDimension = (d: Dimension) =>
-		(Object.keys(UNITS) as UnitId[]).filter((u) => UNITS[u].dimension === d);
 
 	// A backdated opening, a set cost or a void that re-costed later make sessions and packs.
 	$effect(() => {
@@ -27,18 +21,14 @@
 		if (data.measureFlash) toast.show({ message: data.measureFlash, tone: 'info' });
 	});
 
-	// The dimension the switch sheet is asking about, while it is open.
-	let sheetTo = $state<Dimension | null>(null);
-	function pickMeasure(d: Dimension) {
-		if (d === data.edit.dimension) return;
-		if (data.measureSheet) {
-			sheetTo = d;
-			return;
-		}
-		// Nothing recorded yet, so the normal Save switches it.
-		editDimension = d;
-		editUnit = unitsByDimension(d)[0];
-	}
+	// After a save: say so once, then drop ?saved=1 so a reload doesn't repeat it.
+	onMount(() => {
+		if (!page.url.searchParams.has('saved')) return;
+		toast.show({ message: 'Saved', tone: 'info' });
+		const url = new URL(page.url.href);
+		url.searchParams.delete('saved');
+		goto(url, { state: page.state, shallow: true, replace: true });
+	});
 
 	// Errors show only next to the form that produced them.
 	const errs = (action: string) =>
@@ -82,12 +72,6 @@
 	];
 
 	// svelte-ignore state_referenced_locally
-	let editDimension = $state<Dimension>(data.edit.dimension);
-	// svelte-ignore state_referenced_locally
-	let editUnit = $state<string>(data.edit.displayUnit);
-	const unitLabel = $derived(UNITS[editUnit as UnitId]?.label ?? 'unit');
-
-	// svelte-ignore state_referenced_locally
 	let stockUnit = $state<string>(data.edit.displayUnit);
 	const stockUnitLabel = $derived(UNITS[stockUnit as UnitId]?.label ?? 'unit');
 
@@ -101,8 +85,6 @@
 	$effect(() => {
 		if (measureKey === seenMeasure) return;
 		seenMeasure = measureKey;
-		editDimension = data.edit.dimension;
-		editUnit = data.edit.displayUnit;
 		stockUnit = data.edit.displayUnit;
 		costUnit = data.item.displayUnit;
 	});
@@ -114,7 +96,10 @@
 <svelte:head><title>{data.item.name}</title></svelte:head>
 
 <p><a class="textlink" href="/inventory">Back to Inventory</a></p>
-<h1>{data.item.name}</h1>
+<div class="head">
+	<h1>{data.item.name}</h1>
+	<a class="edit" href="/inventory/{data.item.id}/edit">Edit</a>
+</div>
 
 <section aria-labelledby="summary">
 	<h2 id="summary">Summary</h2>
@@ -422,114 +407,6 @@
 	</section>
 {/if}
 
-<section aria-labelledby="details">
-	<h2 id="details">Details</h2>
-	<form
-		method="post"
-		action="?/save"
-		use:enhance={() =>
-			async ({ update }) => {
-				await update({ reset: false });
-			}}
-	>
-		<label>
-			Name
-			<input name="name" required autocomplete="off" value={data.item.name} />
-		</label>
-		{#if errs('save').name}<p role="alert">{errs('save').name}</p>{/if}
-
-		{#if !data.made}
-			<label>
-				Kind
-				<select name="kind" value={data.item.kind}>
-					<option value="ingredient">Ingredient</option>
-					<option value="packaging">Packaging</option>
-					<option value="supply">Supply</option>
-				</select>
-			</label>
-
-			<div class="measure" role="group" aria-labelledby="measured-by">
-				<span id="measured-by">Measured by</span>
-				{#if data.canChangeMeasure}
-					<div class="seg">
-						{#each dimensions as d (d.id)}
-							<button
-								type="button"
-								aria-pressed={editDimension === d.id}
-								onclick={() => pickMeasure(d.id)}
-							>
-								{d.label}
-							</button>
-						{/each}
-					</div>
-					<input type="hidden" name="dimension" value={editDimension} />
-				{:else}
-					<input type="hidden" name="dimension" value={data.edit.dimension} />
-					<strong>{dimensions.find((d) => d.id === data.edit.dimension)?.label ?? 'Batch'}</strong>
-					<small>Made items are measured the way their recipe stage stores them.</small>
-				{/if}
-			</div>
-			{#if errs('save').dimension}<p role="alert">{errs('save').dimension}</p>{/if}
-
-			<label>
-				Unit
-				<select name="displayUnit" bind:value={editUnit}>
-					{#each unitsByDimension(editDimension) as u (u)}
-						<option value={u}>{UNITS[u].label}</option>
-					{/each}
-				</select>
-			</label>
-			{#if errs('save').displayUnit}<p role="alert">{errs('save').displayUnit}</p>{/if}
-		{/if}
-
-		<label>
-			Minimum to keep ({unitLabel}) <small>(optional)</small>
-			<input name="minimum" inputmode="decimal" value={data.edit.minimum} />
-		</label>
-		{#if errs('save').minimum}<p role="alert">{errs('save').minimum}</p>{/if}
-
-		<label>
-			Category <small>(optional)</small>
-			<input
-				name="category"
-				list="categories"
-				autocomplete="off"
-				value={data.item.category ?? ''}
-			/>
-			<datalist id="categories">
-				{#each data.categories as c (c)}<option value={c}></option>{/each}
-			</datalist>
-		</label>
-
-		<label>
-			1 cup weighs (g) <small>(optional)</small>
-			<input name="gramsPerCup" inputmode="decimal" value={data.edit.gramsPerCup} />
-		</label>
-		{#if errs('save').gramsPerCup}<p role="alert">{errs('save').gramsPerCup}</p>{/if}
-		{#if errs('save').gramsPerMl}<p role="alert">{errs('save').gramsPerMl}</p>{/if}
-
-		<label>
-			One weighs (g) <small>(optional)</small>
-			<input name="gramsPerEach" inputmode="decimal" value={data.edit.gramsPerEach} />
-		</label>
-		{#if errs('save').gramsPerEach}<p role="alert">{errs('save').gramsPerEach}</p>{/if}
-
-		<label>
-			Purchases averaged for cost <small>(optional)</small>
-			<input
-				name="costWindow"
-				inputmode="numeric"
-				placeholder={String(data.edit.defaultWindow)}
-				value={data.edit.costWindow}
-			/>
-			<small>Leave blank to use the business setting ({data.edit.defaultWindow})</small>
-		</label>
-		{#if errs('save').costWindow}<p role="alert">{errs('save').costWindow}</p>{/if}
-
-		<button type="submit">Save</button>
-	</form>
-</section>
-
 <section aria-labelledby="history">
 	<h2 id="history">History</h2>
 	<p>
@@ -578,52 +455,26 @@
 	{/if}
 </section>
 
-{#if sheetTo}
-	<MeasureSheet
-		name={data.item.name}
-		from={data.edit.dimension}
-		to={sheetTo}
-		gramsPerCup={data.edit.gramsPerCup}
-		gramsPerEach={data.edit.gramsPerEach}
-		onclose={() => (sheetTo = null)}
-	/>
-{/if}
-
-<section aria-labelledby="archive">
-	<h2 id="archive">Archive</h2>
-	{#if data.item.archived}
-		<form method="post" action="?/restore" use:enhance>
-			<button type="submit">Restore item</button>
-		</form>
-	{:else}
-		<form method="post" action="?/archive" use:enhance>
-			<button type="submit">Archive item</button>
-		</form>
-	{/if}
-</section>
-
 <style>
-	.measure {
-		margin: 0.75rem 0;
-	}
-	.seg {
+	.head {
 		display: flex;
-		gap: 0.25rem;
-		margin: 0.25rem 0;
+		align-items: center;
+		gap: 0.75rem;
 	}
-	.seg button {
-		flex: 1;
+	.head h1 {
+		margin: 0;
+	}
+	.edit {
+		display: inline-flex;
+		align-items: center;
 		min-height: 44px;
-		background: var(--surface-alt);
-		color: var(--text);
+		padding: 0 1rem;
 		border: 1px solid var(--border);
 		border-radius: 6px;
+		background: var(--surface-alt);
+		color: var(--text);
 		font-weight: 600;
-	}
-	.seg button[aria-pressed='true'] {
-		background: var(--accent);
-		color: var(--accent-text);
-		border-color: var(--accent);
+		text-decoration: none;
 	}
 	.recount {
 		margin: 0;

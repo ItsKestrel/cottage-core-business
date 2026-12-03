@@ -1,9 +1,9 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { isRedirect } from '@sveltejs/kit';
-import { addPackage, createItem, getItem, listItems } from '../../src/lib/server/inventory/items';
+import { createItem, getItem, listItems } from '../../src/lib/server/inventory/items';
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
+import { recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -188,11 +188,10 @@ describe('save', () => {
 	});
 
 	it('keeps the kind and dimension of a made item', async () => {
-		const recipeId = saveRecipe(
+		saveRecipe(
 			db,
 			recipeDraft({ name: 'Cookies', stages: [stageDraft({ countLabel: 'cookie' })] })
 		);
-		void recipeId;
 		const m = listItems(db).find((i) => i.kind === 'made')!;
 		await redirectOf(
 			act(

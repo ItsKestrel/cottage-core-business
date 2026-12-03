@@ -15,7 +15,6 @@ import {
 import { itemTab } from '../../../../lib/item-page';
 import {
 	addPackage,
-	archiveItem,
 	archivePackage,
 	getItem,
 	hasStockOrPackages,
@@ -23,12 +22,8 @@ import {
 	isDimensionLocked,
 	listCategories,
 	listPackages,
-	restoreItem,
 	setPackageSize,
-	updateItem,
-	type Item,
-	type ItemInput,
-	type ItemKind
+	type Item
 } from '../../../../lib/server/inventory/items';
 import {
 	costState,
@@ -39,14 +34,7 @@ import {
 	voidMovement,
 	type MovementType
 } from '../../../../lib/server/inventory/ledger';
-import {
-	canChangeMeasure,
-	changeMeasure,
-	measurePreview,
-	unitForRowAt,
-	type MeasureInput
-} from '../../../../lib/server/inventory/measure';
-import { setFlashCookie } from '../../../../lib/server/auth/cookies';
+import { canChangeMeasure, unitForRowAt } from '../../../../lib/server/inventory/measure';
 import { purchaseSources } from '../../../../lib/server/expenses/expenses';
 import { itemView } from '../../../../lib/server/inventory/present';
 import {
@@ -59,9 +47,7 @@ import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
 import {
 	UNITS,
-	UnitConversionError,
 	cupGramsFromDensity,
-	densityFromCupGrams,
 	formatQty,
 	fromBase,
 	toBase,
@@ -86,14 +72,7 @@ import {
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { parseAmount } from '../../../../lib/amount';
 import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
-import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-
-const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
-	mass: 'weight',
-	volume: 'volume',
-	count: 'count'
-};
 
 const LOCALE = 'en-US';
 const TYPE_LABELS: Record<MovementType, string> = {

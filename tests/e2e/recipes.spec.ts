@@ -994,6 +994,7 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 
 	await beforeYouBake(page).getByRole('link', { name: FLOUR_CUP }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Flour, all-purpose' })).toBeVisible();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await page.getByLabel('1 cup weighs (g)').fill('120');
 	const saved = page.waitForResponse((r) => r.url().includes('/save') && r.ok());
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1067,6 +1068,7 @@ test('a new ingredient asks how it is bought and keeps the weight of a teaspoon'
 
 	await page.goto('/inventory');
 	await page.getByRole('link', { name: 'Mahlab', exact: true }).click();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await expect(
 		page.getByRole('group', { name: 'Measured by' }).getByRole('button', { name: 'Weight' })
 	).toHaveAttribute('aria-pressed', 'true');

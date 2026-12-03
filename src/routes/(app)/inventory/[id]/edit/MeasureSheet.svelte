@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { deserialize, enhance } from '$app/forms';
-	import type { Dimension } from '../../../../lib/units';
+	import type { Dimension } from '../../../../../lib/units';
 
 	let {
 		name,

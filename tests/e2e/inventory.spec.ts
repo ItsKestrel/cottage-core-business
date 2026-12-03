@@ -4,6 +4,11 @@ import { itemRows, addRow } from './expense-lines';
 
 test.describe.configure({ mode: 'serial' });
 
+async function openEdit(page: Page) {
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+\/edit$/);
+}
+
 async function signIn(page: Page, username: string, password: string) {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill(username);
@@ -34,11 +39,14 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 
 	// 2. Sugar: minimum, then stock
 	await page.getByRole('link', { name: 'Sugar' }).click();
+	await openEdit(page);
 	await page.getByLabel(/^Minimum to keep/).fill('4');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByText('Minimum: 4 lb')).toBeVisible();
+	await openEdit(page);
 	await expect(page.getByLabel(/^Minimum to keep/)).toHaveValue('4');
 	await expect(page.getByLabel('Name')).toHaveValue('Sugar');
+	await page.getByRole('link', { name: /^← Sugar/ }).click();
 
 	await page.getByLabel('Quantity').fill('2');
 	const stockForm = page.locator('form[action="?/opening"]');
@@ -129,6 +137,7 @@ test('switch an item from volume to weight, converting its stock', async ({ page
 	const summary = page.getByRole('region', { name: 'Summary' });
 	await expect(summary).toContainText('2 cup');
 
+	await openEdit(page);
 	await page
 		.getByRole('group', { name: 'Measured by' })
 		.getByRole('button', { name: 'Weight' })
@@ -146,6 +155,7 @@ test('switch an item from volume to weight, converting its stock', async ({ page
 
 	// The sheet is done and the edit form follows the new measure.
 	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await openEdit(page);
 	await expect(
 		page.getByRole('group', { name: 'Measured by' }).getByRole('button', { name: 'Weight' })
 	).toHaveAttribute('aria-pressed', 'true');
@@ -159,6 +169,7 @@ test('switch without a weight, then recount', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await addVolumeItem(page, 'Cardamom', '1', '3');
 
+	await openEdit(page);
 	await page
 		.getByRole('group', { name: 'Measured by' })
 		.getByRole('button', { name: 'Weight' })
@@ -186,6 +197,70 @@ test('switch without a weight, then recount', async ({ page }) => {
 	await page.getByRole('link', { name: 'Cardamom' }).click();
 	await expect(page.getByText('Recount this item')).toHaveCount(0);
 	await expect(page.getByRole('region', { name: 'Summary' })).toContainText('50 g');
+});
+
+test('edit page saves details and returns to the item', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Saffron', '1', '9');
+	await openEdit(page);
+	const itemUrl = new URL(page.url()).pathname.replace(/\/edit$/, '');
+	await page.getByLabel('Name', { exact: true }).fill('Saffron threads');
+	await page.getByLabel(/^Minimum to keep/).fill('2');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page).toHaveURL((u) => u.pathname === itemUrl && u.search === '');
+	await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toContainText('Saved');
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Saffron threads');
+});
+
+test('edit page switches measure through the sheet', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Vanilla paste', '2', '4');
+	await openEdit(page);
+	await page
+		.getByRole('group', { name: 'Measured by' })
+		.getByRole('button', { name: 'Weight' })
+		.click();
+	const sheet = page.getByRole('dialog', { name: 'Measure Vanilla paste by weight?' });
+	await sheet.getByLabel(/^1 cup of Vanilla paste weighs/).fill('250');
+	await expect(sheet).toContainText('Converts 2 cup on hand to 500 g');
+	await sheet.getByRole('button', { name: 'Switch to weight' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page.getByRole('status').filter({ hasText: 'is now measured' })).toContainText(
+		'Vanilla paste is now measured by weight'
+	);
+	await expect(page.getByRole('region', { name: 'Summary' })).toContainText('500 g');
+	await openEdit(page);
+	await expect(
+		page.getByRole('group', { name: 'Measured by' }).getByRole('button', { name: 'Weight' })
+	).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('edit page archives and restores an item', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Tahini', '1', '5');
+	await openEdit(page);
+	await page.getByText('⋯').click();
+	await page.getByText('Archive item').click();
+	await page.getByRole('button', { name: 'Confirm' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+	await openEdit(page);
+	await page.getByText('⋯').click();
+	await page.getByText('Restore item').click();
+	await page.getByRole('button', { name: 'Confirm' }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
+});
+
+test('edit page keeps typed values on an error', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Molasses', '1', '5');
+	await openEdit(page);
+	await page.getByLabel('Name', { exact: true }).fill('Dark molasses');
+	await page.getByLabel('1 cup weighs (g)').fill('-5');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByRole('alert').first()).toContainText('Must be greater than 0');
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Dark molasses');
 });
 
 // The brief's 0 71012 01020 5 fails the UPC check digit, so the tests use ...02.

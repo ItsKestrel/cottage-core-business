@@ -172,8 +172,11 @@ test("Inventory Scan of an archived item's code opens Add item filled in", async
 	await signIn(page, 'Owner', 'correct horse');
 	await openItem(page, 'Sugar');
 	const sugarUrl = page.url();
-	await page.getByRole('button', { name: 'Archive item' }).click();
-	await expect(page.getByRole('button', { name: 'Restore item' })).toBeVisible();
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByText('⋯').click();
+	await page.getByText('Archive item').click();
+	await page.getByRole('button', { name: 'Confirm' }).click();
+	await expect(page.getByText('Archived', { exact: true })).toBeVisible();
 	try {
 		await page.goto('/inventory');
 		await page.getByRole('button', { name: 'Scan' }).click();
@@ -182,8 +185,11 @@ test("Inventory Scan of an archived item's code opens Add item filled in", async
 		await expect(page.locator('details.package')).toHaveAttribute('open', '');
 	} finally {
 		await page.goto(sugarUrl);
-		await page.getByRole('button', { name: 'Restore item' }).click();
-		await expect(page.getByRole('button', { name: 'Archive item' })).toBeVisible();
+		await page.getByRole('link', { name: 'Edit', exact: true }).click();
+		await page.getByText('⋯').click();
+		await page.getByText('Restore item').click();
+		await page.getByRole('button', { name: 'Confirm' }).click();
+		await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
 	}
 });
 
@@ -347,6 +353,7 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 	await addForm.getByRole('button', { name: 'Add package' }).click();
 	await expect(page.getByText('Barcode 012345678905')).toBeVisible();
 
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await page
 		.getByRole('group', { name: 'Measured by' })
 		.getByRole('button', { name: 'Weight' })
