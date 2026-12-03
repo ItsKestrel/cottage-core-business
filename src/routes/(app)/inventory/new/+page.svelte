@@ -141,9 +141,9 @@
 	// The conversions fold opens when something in it was typed or failed.
 	const conversionsOpen = $derived(
 		!!(
-			form?.values?.category ||
-			form?.values?.gramsPerCup ||
-			form?.values?.gramsPerEach ||
+			v?.category ||
+			v?.gramsPerCup ||
+			v?.gramsPerEach ||
 			form?.fields?.displayUnit ||
 			form?.fields?.gramsPerCup ||
 			form?.fields?.gramsPerEach
