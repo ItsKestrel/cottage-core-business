@@ -66,17 +66,32 @@ test('item tabs with a size-needed badge stay on screen at 360px', async ({ page
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/$/);
 
-	// A package with a barcode and no size needs a size, so the Packages tab carries its badge.
+	// A volume package switched to weight without a weight needs a size, so the Packages tab
+	// carries its badge.
 	await page.goto('/inventory/new');
-	await page.getByLabel('Name', { exact: true }).fill('Phone tab flour');
+	await page.waitForLoadState('networkidle');
+	await page.getByLabel('Name', { exact: true }).fill('Phone tab syrup');
+	await page.getByLabel('Measured by').selectOption('volume');
+	await page.locator('select[name="displayUnit"]').selectOption('cup');
 	await page.getByText('+ Add a package barcode').click();
 	await page.getByLabel('Barcode', { exact: true }).fill('071012010301');
+	await page.getByLabel('Size', { exact: true }).fill('1');
+	await expect(page.locator('select[name="packageUnit"]')).toHaveValue('cup');
 	await page.getByRole('button', { name: 'Add item', exact: true }).click();
-	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}$/);
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await page
+		.getByRole('group', { name: 'Measured by' })
+		.getByRole('button', { name: 'Weight' })
+		.click();
+	await page
+		.getByRole('dialog', { name: 'Measure Phone tab syrup by weight?' })
+		.getByRole('button', { name: 'Switch anyway' })
+		.click();
 
 	const tabs = page.getByRole('navigation', { name: 'Item' });
 	const packages = tabs.getByRole('link', { name: /Packages/ });
-	await expect(packages).toContainText('!');
+	await expect(tabs.getByRole('img', { name: 'Needs a size' })).toBeVisible();
 	const box = (await packages.boundingBox())!;
 	expect(box.x + box.width).toBeLessThanOrEqual(360);
 	const width = await page.evaluate(() => document.documentElement.scrollWidth);
