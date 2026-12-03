@@ -41,6 +41,23 @@ test('phone layout: inventory pages do not scroll sideways', async ({ page }) =>
 	}
 });
 
+test('inventory item page fits at 360px', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.goto('/inventory');
+	await page.getByRole('link', { name: 'Sugar', exact: true }).click();
+	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page.getByRole('navigation', { name: 'Item' })).toBeVisible();
+	await expect(page.getByRole('group', { name: 'On hand' })).toBeVisible();
+	const width = await page.evaluate(() => document.documentElement.scrollWidth);
+	expect(width, 'Overview scrolls horizontally').toBeLessThanOrEqual(360);
+});
+
 test('phone layout: Add item package card fields are at least 44px tall', async ({ page }) => {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('Owner');
@@ -189,6 +206,10 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	await page.goto('/inventory');
 	await page.getByRole('link', { name: 'Sugar', exact: true }).click();
 	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await page
+		.getByRole('navigation', { name: 'Item' })
+		.getByRole('link', { name: 'Packages' })
+		.click();
 	await expect(page.getByLabel('Add barcode to 4 lb')).toBeVisible();
 	expect(await page.getByRole('button', { name: 'Scan' }).count()).toBeGreaterThan(1);
 	await check(new URL(page.url()).pathname);

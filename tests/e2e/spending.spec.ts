@@ -93,10 +93,8 @@ test('itemized mixed trip with a receipt', async ({ page }) => {
 	expect(width).toBeLessThanOrEqual(2000);
 
 	await page.getByRole('link', { name: 'Pecans' }).click();
-	await expect(page.getByText('On hand:')).toContainText('2 lb');
-	await expect(page.locator('details', { hasText: 'Purchases in the average' })).toContainText(
-		'Costco'
-	);
+	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('2 lb');
+	await expect(page.getByRole('region', { name: 'Cost' })).toContainText('Costco');
 });
 
 test('amount paid is only a check when there are items', async ({ page }) => {
@@ -413,7 +411,7 @@ test('correcting an expense replaces it and keeps stock right', async ({ page })
 
 	await page.goto('/inventory');
 	await page.getByRole('link', { name: 'Pecans' }).click();
-	await expect(page.getByText('On hand:')).toContainText('2 lb');
+	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('2 lb');
 });
 
 test('expenses screen: period, trends, search and category filter', async ({ page }) => {

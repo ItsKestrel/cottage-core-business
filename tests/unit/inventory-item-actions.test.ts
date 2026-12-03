@@ -116,6 +116,12 @@ describe('made items have no opening or set cost', () => {
 });
 
 describe('item detail', () => {
+	it('keeps a same-site back link and drops any other', async () => {
+		expect((await page()).back).toBeNull();
+		expect((await page('?back=%2Frecipes%2Fr1')).back).toBe('/recipes/r1');
+		expect((await page('?back=https%3A%2F%2Fevil.example')).back).toBeNull();
+	});
+
 	it('404s for an unknown id', async () => {
 		await expect(page('', 'nope')).rejects.toMatchObject({ status: 404 });
 	});
@@ -150,7 +156,6 @@ describe('item detail', () => {
 		expect(d.movements).toHaveLength(2);
 		expect(d.movements[0].type).toBe('Cost set by hand');
 		expect(d.movements[1].type).toBe('Opening stock');
-		expect(d.dimensionLocked).toBe(false);
 		expect(d.costBasis).toHaveLength(2);
 	});
 
@@ -584,13 +589,5 @@ describe('change measure', () => {
 		const r = await act('packageSize', { packageId: pkg.id, size: '999' }, vanilla);
 		expect(r.status).toBe(400);
 		expect((await page('', vanilla)).packages[0].sizeText).toBe('250 ml');
-	});
-
-	it('goes through the sheet only once there is stock or packages', async () => {
-		expect((await page('', vanilla)).measureSheet).toBe(false);
-		await stock();
-		const d = await page('', vanilla);
-		expect(d.measureSheet).toBe(true);
-		expect(d.canChangeMeasure).toBe(true);
 	});
 });

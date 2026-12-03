@@ -17,10 +17,7 @@ import {
 	addPackage,
 	archivePackage,
 	getItem,
-	hasStockOrPackages,
 	isAutoLabel,
-	isDimensionLocked,
-	listCategories,
 	listPackages,
 	setPackageSize,
 	type Item
@@ -34,7 +31,7 @@ import {
 	voidMovement,
 	type MovementType
 } from '../../../../lib/server/inventory/ledger';
-import { canChangeMeasure, unitForRowAt } from '../../../../lib/server/inventory/measure';
+import { unitForRowAt } from '../../../../lib/server/inventory/measure';
 import { purchaseSources } from '../../../../lib/server/expenses/expenses';
 import { itemView } from '../../../../lib/server/inventory/present';
 import {
@@ -45,16 +42,8 @@ import {
 import { displayBarcode } from '../../../../lib/barcodes';
 import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
-import {
-	UNITS,
-	cupGramsFromDensity,
-	formatQty,
-	fromBase,
-	toBase,
-	unitsFor,
-	type Dimension,
-	type UnitId
-} from '../../../../lib/units';
+import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../../../lib/units';
+import { safeBack } from '../../../../lib/back-link';
 import { recipes } from '../../../../lib/server/db/schema';
 import { producingStage } from '../../../../lib/server/recipes/links';
 import {
@@ -128,11 +117,10 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 	const db = getDb();
 	const item = getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
-	const { currency, timezone, costWindow } = settingsOrDefault();
+	const { currency, timezone } = settingsOrDefault();
 	const view = itemView(item, currency);
 	const units = unitsFor(item);
 	const state = costState(db, item.id);
-	const dimensionLocked = isDimensionLocked(db, item.id);
 	const showVoided = url?.searchParams.get('voided') === '1';
 	const unit = item.displayUnit;
 	const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
@@ -198,17 +186,9 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 		made,
 		tab: itemTab(item.kind === 'made', url?.searchParams.get('tab') ?? null),
 		item: view,
-		edit: {
-			dimension: item.dimension as Dimension,
-			displayUnit: unit,
-			gramsPerCup: item.gramsPerMl === null ? '' : formatQty(cupGramsFromDensity(item.gramsPerMl)),
-			gramsPerEach: item.gramsPerEach === null ? '' : String(item.gramsPerEach),
-			minimum: item.minimumBase === null ? '' : formatQty(fromBase(item.minimumBase, unit, item)),
-			costWindow: item.costWindow === null ? '' : String(item.costWindow),
-			defaultWindow: costWindow
-		},
+		// A link from elsewhere can say where Back goes; tab links keep it.
+		back: safeBack(url?.searchParams.get('back') ?? null),
 		units: units.map((u) => ({ id: u, label: UNITS[u].label })),
-		categories: listCategories(db),
 		costPerUnit: units.map((u) => ({
 			unit: u,
 			label: UNITS[u].label,
@@ -248,10 +228,6 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			voidReason: m.voidReason
 		})),
 		showVoided,
-		dimensionLocked,
-		canChangeMeasure: canChangeMeasure(item),
-		// With stock or packages the switch has to convert them, so it goes through the sheet.
-		measureSheet: hasStockOrPackages(db, item.id),
 		measureFlash: flashRaw ?? null
 	};
 };

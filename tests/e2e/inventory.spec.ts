@@ -9,6 +9,8 @@ async function openEdit(page: Page) {
 	await expect(page).toHaveURL(/\/inventory\/[^/]+\/edit$/);
 }
 
+const itemTabs = (page: Page) => page.getByRole('navigation', { name: 'Item' });
+
 async function signIn(page: Page, username: string, password: string) {
 	await page.goto('/login');
 	await page.getByLabel('Username').fill(username);
@@ -42,12 +44,13 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	await openEdit(page);
 	await page.getByLabel(/^Minimum to keep/).fill('4');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(page.getByText('Minimum: 4 lb')).toBeVisible();
+	await expect(page.getByRole('group', { name: 'Minimum' })).toContainText('4 lb');
 	await openEdit(page);
 	await expect(page.getByLabel(/^Minimum to keep/)).toHaveValue('4');
 	await expect(page.getByLabel('Name')).toHaveValue('Sugar');
 	await page.getByRole('link', { name: /^← Sugar/ }).click();
 
+	await page.getByRole('link', { name: '+ Add stock' }).click();
 	await page.getByLabel('Quantity').fill('2');
 	const stockForm = page.locator('form[action="?/opening"]');
 	await stockForm.locator('select[name="unit"]').selectOption('oz');
@@ -107,6 +110,7 @@ test('import the cost list, track stock, count, shopping list', async ({ page })
 	// 6. Cup without a density
 	await page.goto('/inventory');
 	await page.getByRole('link', { name: 'Flour, all-purpose' }).click();
+	await page.getByRole('link', { name: '+ Add stock' }).click();
 	const opening = page.locator('form[action="?/opening"]');
 	await opening.getByLabel('Quantity').fill('1');
 	await opening.getByLabel('Cost per lb').fill('1');
@@ -129,6 +133,7 @@ async function addVolumeItem(page: Page, name: string, onHand: string, cost: str
 	await page.getByLabel(/^Cost per/).fill(cost);
 	await page.getByRole('button', { name: 'Add item' }).click();
 	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 
 test('switch an item from volume to weight, converting its stock', async ({ page }) => {
@@ -161,7 +166,7 @@ test('switch an item from volume to weight, converting its stock', async ({ page
 	).toHaveAttribute('aria-pressed', 'true');
 	await page.getByLabel(/^Minimum to keep \(g\)/).fill('100');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(summary).toContainText('Minimum: 100 g');
+	await expect(summary.getByRole('group', { name: 'Minimum' })).toContainText('100 g');
 	await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -276,6 +281,7 @@ test('add item with a typed barcode, then it scans onto an expense line', async 
 	await page.locator('select[name="packageUnit"]').selectOption('lb');
 	await page.getByRole('button', { name: 'Add item', exact: true }).click();
 	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
+	await itemTabs(page).getByRole('link', { name: 'Packages' }).click();
 	await expect(
 		page.locator('li', { hasText: '5 lb' }).getByText(/Barcode 071012010202/)
 	).toBeVisible();
@@ -348,4 +354,146 @@ test('the new-barcode note says whether the name was found', async ({ page }) =>
 	await expect(note).toHaveText(
 		'New barcode 036000291452 · Type the name, then say what size the package is.'
 	);
+});
+
+let honeyPath = '';
+
+test('item page shows tabs and opens each from its link', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Sheet honey', '1', '2');
+	honeyPath = new URL(page.url()).pathname;
+	const tab = (name: string) => itemTabs(page).getByRole('link', { name });
+
+	await page.goto(`${honeyPath}?tab=packages`);
+	await expect(tab('Packages')).toHaveAttribute('aria-current', 'page');
+	await expect(tab('Overview')).not.toHaveAttribute('aria-current', 'page');
+	await page.goto(`${honeyPath}?tab=history`);
+	await expect(tab('History')).toHaveAttribute('aria-current', 'page');
+	await page.goto(honeyPath);
+	await expect(tab('Overview')).toHaveAttribute('aria-current', 'page');
+	await expect(tab('Overview')).toHaveAttribute('href', honeyPath);
+	await expect(tab('Packages')).toHaveAttribute('href', `${honeyPath}?tab=packages`);
+});
+
+test('add stock from a sheet', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto(honeyPath);
+	await page.getByRole('link', { name: '+ Add stock' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Add stock' });
+	await sheet.getByLabel('Quantity').fill('3');
+	await sheet.getByLabel('Unit').selectOption('cup');
+	await sheet.getByLabel('Cost per cup').fill('2');
+	await sheet.getByRole('button', { name: 'Add stock' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('4 cup');
+});
+
+test('add stock without JavaScript keeps the sheet open on an error', async ({ browser }) => {
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const page = await context.newPage();
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto(`${honeyPath}?sheet=stock`);
+	const sheet = page.getByRole('dialog', { name: 'Add stock' });
+	await sheet.getByLabel('Quantity').fill('5');
+	await sheet.getByLabel('Cost per cup').fill('abc');
+	await sheet.getByRole('button', { name: 'Add stock' }).click();
+	await expect(sheet).toBeVisible();
+	await expect(sheet.getByRole('alert')).toHaveText('Cost must be 0 or more');
+	await expect(sheet.getByLabel('Quantity')).toHaveValue('5');
+	await expect(sheet.getByLabel('Cost per cup')).toHaveValue('abc');
+	await context.close();
+});
+
+test('set cost by hand from the Cost card', async ({ page }) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto(honeyPath);
+	const tile = page.getByRole('group', { name: 'Cost' });
+	await expect(tile).toContainText('$2.00 / cup');
+	await page
+		.getByRole('region', { name: 'Cost' })
+		.getByRole('link', { name: 'Set by hand' })
+		.click();
+	const sheet = page.getByRole('dialog', { name: 'Set cost by hand' });
+	await sheet.getByLabel('Cost per cup').fill('5');
+	await sheet.getByRole('button', { name: 'Set cost' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(tile).not.toContainText('$2.00 / cup');
+	await expect(page.getByRole('region', { name: 'Cost' })).toContainText('Cost set by hand');
+});
+
+test('packages tab: add a package, add and remove a barcode, set a size, archive', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await addVolumeItem(page, 'Pkg rosewater', '1', '3');
+	await itemTabs(page).getByRole('link', { name: 'Packages' }).click();
+	await expect(page).toHaveURL(/\?tab=packages$/);
+
+	await page.getByRole('link', { name: '+ Add package' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Add package' });
+	await sheet.getByLabel('Size').fill('2');
+	await sheet.getByLabel('Unit').selectOption('cup');
+	await sheet.getByLabel('Label').fill('Small bottle');
+	await sheet.getByRole('button', { name: 'Add package' }).click();
+	await expect(sheet).toHaveCount(0);
+	const card = page.locator('li.card', { hasText: 'Small bottle' });
+	await expect(card).toContainText('2 cup');
+	await expect(card.locator('form').first()).toHaveAttribute('action', /^\?tab=packages&\//);
+
+	const field = card.getByLabel('Add barcode to Small bottle');
+	await field.fill('042100005264');
+	await field.press('Enter');
+	await expect(card.getByText('Barcode 042100005264')).toBeVisible();
+	await card.getByRole('button', { name: 'Remove' }).click();
+	await expect(card.getByText('Barcode 042100005264')).toHaveCount(0);
+
+	// Switching the measure without a weight leaves the package needing a size.
+	await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	await page
+		.getByRole('group', { name: 'Measured by' })
+		.getByRole('button', { name: 'Weight' })
+		.click();
+	await page
+		.getByRole('dialog', { name: 'Measure Pkg rosewater by weight?' })
+		.getByRole('button', { name: 'Switch anyway' })
+		.click();
+	const badge = itemTabs(page).getByRole('img', { name: 'Needs a size' });
+	await expect(badge).toBeVisible();
+	await itemTabs(page).getByRole('link', { name: 'Packages' }).click();
+	await expect(card.getByText('Size needed')).toBeVisible();
+	await card.getByLabel(/^Size/).fill('400');
+	await card.getByRole('button', { name: 'Save size' }).click();
+	await expect(card).toContainText('400 g');
+	await expect(badge).toHaveCount(0);
+
+	await card.locator('summary').click();
+	await card.getByRole('button', { name: 'Archive' }).click();
+	await expect(page.locator('li.card', { hasText: 'Small bottle' })).toHaveCount(0);
+});
+
+test('history tab: void keeps you on History and the voided toggle keeps the tab', async ({
+	page
+}) => {
+	await signIn(page, 'Owner', 'correct horse');
+	await page.goto(`${honeyPath}?tab=history`);
+	const entry = page.getByRole('listitem').filter({ hasText: 'Cost set by hand' });
+	await expect(entry.locator('form')).toHaveAttribute('action', '?tab=history&/void');
+	await entry.getByText('Void...').click();
+	await entry.getByLabel('Reason').fill('Typo');
+	await entry.getByRole('button', { name: 'Void entry' }).click();
+	await expect(page.getByRole('listitem').filter({ hasText: 'Cost set by hand' })).toHaveCount(0);
+	await expect(page).toHaveURL(/\?tab=history$/);
+
+	await page.getByRole('link', { name: 'Show voided entries' }).click();
+	await expect(page).toHaveURL(/\?tab=history&voided=1$/);
+	await expect(itemTabs(page).getByRole('link', { name: 'History' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await expect(page.getByText('(Voided: Typo)')).toBeVisible();
+	await expect(
+		page.getByRole('listitem').filter({ hasText: 'Opening stock' }).first().locator('form')
+	).toHaveAttribute('action', '?tab=history&/void&voided=1');
+	await page.getByRole('link', { name: 'Hide voided entries' }).click();
+	await expect(page).toHaveURL(/\?tab=history$/);
 });

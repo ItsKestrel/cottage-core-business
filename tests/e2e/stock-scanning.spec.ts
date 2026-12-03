@@ -17,10 +17,27 @@ async function openItem(page: Page, name: string) {
 	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 
+/** The item page's Packages tab, where the barcode forms are. */
+async function openPackages(page: Page) {
+	await page
+		.getByRole('navigation', { name: 'Item' })
+		.getByRole('link', { name: 'Packages' })
+		.click();
+	await expect(page).toHaveURL(/\?tab=packages$/);
+}
+
+/** Opens the Add package sheet from the Packages tab and returns its form. */
+async function addPackageForm(page: Page) {
+	await openPackages(page);
+	await page.getByRole('link', { name: '+ Add package' }).click();
+	return page.getByRole('dialog', { name: 'Add package' }).locator('form[action$="/addPackage"]');
+}
+
 test('a package barcode is added by typing and refused on a second package', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 
 	await openItem(page, 'Flour, all-purpose');
+	await openPackages(page);
 	const flourField = page.getByLabel('Add barcode to 5 lb');
 	await flourField.fill('036000291452');
 	await flourField.press('Enter');
@@ -28,6 +45,7 @@ test('a package barcode is added by typing and refused on a second package', asy
 	await expect(flourField).toHaveValue('');
 
 	await openItem(page, 'Sugar');
+	await openPackages(page);
 	const sugarField = page.getByLabel('Add barcode to 4 lb');
 	await sugarField.fill('036000291452');
 	await sugarField.press('Enter');
@@ -36,7 +54,7 @@ test('a package barcode is added by typing and refused on a second package', asy
 	);
 	// The refusal replaces the "Adding barcode..." progress line.
 	const sugarStatus = page
-		.locator('form[action="?/addBarcode"]')
+		.locator('form[action$="/addBarcode"]')
 		.filter({ has: sugarField })
 		.getByRole('status');
 	await expect(sugarStatus).toHaveText('');
@@ -98,7 +116,7 @@ test.describe(() => {
 		await signIn(page, 'Owner', 'correct horse');
 		await openItem(page, 'Sugar');
 		test.skip(await nativeEan13(page), 'This browser decodes natively, without the wasm');
-		const addForm = page.locator('form[action="?/addPackage"]');
+		const addForm = await addPackageForm(page);
 		await addForm.getByRole('button', { name: 'Scan' }).click();
 		await expect(addForm.getByRole('alert')).toHaveText(
 			"The camera didn't start - type the barcode instead."
@@ -127,7 +145,7 @@ test('the camera reads a barcode and turns off', async ({ page, browserName }) =
 
 	await signIn(page, 'Owner', 'correct horse');
 	await openItem(page, 'Sugar');
-	const addForm = page.locator('form[action="?/addPackage"]');
+	const addForm = await addPackageForm(page);
 	await addForm.getByLabel('Size').fill('10');
 	await addForm.getByRole('button', { name: 'Scan' }).click();
 	await expect(addForm.getByLabel('Barcode (optional)')).toHaveValue('4006381333931', {
@@ -348,7 +366,7 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 	await page.getByRole('button', { name: 'Add item' }).click();
 	await expect(page).toHaveURL(/\/inventory\/[^/]+$/);
 
-	const addForm = page.locator('form[action="?/addPackage"]');
+	const addForm = await addPackageForm(page);
 	await addForm.getByLabel('Size').fill('1');
 	await addForm.getByLabel('Barcode (optional)').fill('012345678905');
 	await addForm.getByRole('button', { name: 'Add package' }).click();
@@ -391,6 +409,7 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 
 	await page.goto('/inventory');
 	await page.getByRole('link', { name: 'Orange blossom water' }).click();
+	await openPackages(page);
 	await expect(page.getByText('Size needed')).toHaveCount(0);
 	await expect(page.getByText('500 g').first()).toBeVisible();
 });
