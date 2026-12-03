@@ -47,7 +47,13 @@
 	});
 </script>
 
-<Sheet title="{lot.amountText} · Made {lot.date} · {lot.locationText}" open {onclose}>
+<Sheet
+	title="{lot.amountText} · Made {lot.date}{lot.byName
+		? ` by ${lot.byName}`
+		: ''} · {lot.locationText}"
+	open
+	{onclose}
+>
 	<div class="lot">
 		<div class="seg" role="radiogroup" aria-label="What to do">
 			{#each DOING as d (d.id)}

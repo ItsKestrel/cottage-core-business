@@ -492,9 +492,10 @@ test('a lot action on a lot closed elsewhere shows its error without JavaScript'
 	await expect(lotSheet).toHaveCount(0);
 
 	await staticSheet.getByRole('button', { name: 'Save count' }).click();
-	await expect(
-		noJs.getByRole('alert').filter({ hasText: 'This lot is no longer available' }).first()
-	).toBeVisible();
+	// Shown once: under the lot's row in Closed lots, with the fold open.
+	const gone = noJs.getByRole('alert').filter({ hasText: 'This lot is no longer available' });
+	await expect(gone).toHaveCount(1);
+	await expect(noJs.locator('li.closed-lot').getByRole('alert')).toBeVisible();
 	await context.close();
 
 	// Put the lot back for the tests after this one.
@@ -699,6 +700,9 @@ test('Make keeps the menu and Back returns to where you came from', async ({ pag
 	await expect(page.locator('main a.back').first()).toHaveText('← Make');
 });
 
+/** The kit recipe made in the per-batch test; the kit-return test after it makes a kit from it. */
+let kitRecipeId = '';
+
 test('per-batch amounts: a kit prepped 3 times, measured across kits', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/recipes/new');
@@ -713,6 +717,7 @@ test('per-batch amounts: a kit prepped 3 times, measured across kits', async ({ 
 	await stepIn(page, 1, '1 Prep', 'Sift');
 	await saveRecipe(page);
 	const id = page.url().split('/').pop()!;
+	kitRecipeId = id;
 
 	await page.goto(`/make/${id}/session?from=scratch&batches=3`);
 	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
@@ -760,6 +765,27 @@ test('per-batch amounts: a kit prepped 3 times, measured across kits', async ({ 
 		expect(r.x).toBeGreaterThanOrEqual(0);
 		expect(r.x + r.width).toBeLessThanOrEqual(390);
 	}
+});
+
+test('a kit returns to stock from the lot sheet', async ({ page }) => {
+	await signIn(page);
+	await page.goto(`/make/${kitRecipeId}/session?from=scratch&batches=1`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await page.getByRole('button', { name: 'Stop here - store Mk kit cookies - Prep' }).click();
+	await sheet(page).locator('button[type="submit"]').click();
+	await expect(toast(page)).toContainText('Stored');
+
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk kit cookies - Prep', exact: true }).click();
+	const open = page.getByRole('region', { name: 'Open lots' });
+	await expect(open.getByText('Prep kit')).toHaveCount(1);
+	await open.locator('li[id^="lot-"]').first().getByRole('link').first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Return to stock' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(open.getByText('Prep kit')).toHaveCount(0);
+	await expect(page.getByText('Closed lots (1)')).toBeVisible();
+	await page.getByText('Closed lots (1)').click();
+	await expect(page.locator('li.closed-lot').first()).toContainText('Returned');
 });
 
 test('per-batch view gives a linked ingredient its amount per batch', async ({ page }) => {

@@ -183,6 +183,13 @@ test('records show who made them, and list rows show names', async ({ page }) =>
 		.first()
 		.click();
 	await expect(page.getByText(/Made .+ by cook1/).first()).toBeVisible();
+	// The lot sheet names who made it too.
+	await page
+		.getByRole('region', { name: 'Open lots' })
+		.getByRole('link', { name: /by cook1/ })
+		.first()
+		.click();
+	await expect(page.getByRole('dialog')).toContainText(/Made .+ by cook1/);
 
 	await page.goto('/orders');
 	await expect(page.getByRole('link', { name: /Who Took/ })).toContainText('cook1');

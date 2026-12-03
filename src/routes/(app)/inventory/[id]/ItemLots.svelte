@@ -31,9 +31,14 @@
 	const actionMsgs = (lotId: string) => [
 		...new Set(LOT_ACTIONS.flatMap((a) => Object.values(lotErrs(lotId, a))))
 	];
-	/** The lot a failed lot post named; if it is no longer open there is no sheet, so its error shows here. */
+	/**
+	 * The lot a failed lot post named, when it is in neither list (voided): there is no sheet and no
+	 * row, so its error shows here. A closed lot's error shows under its row instead.
+	 */
 	const goneMsgs = $derived(
-		failedLot && !made.lots.some((l) => l.id === failedLot) ? actionMsgs(failedLot) : []
+		failedLot && ![...made.lots, ...made.closed].some((l) => l.id === failedLot)
+			? actionMsgs(failedLot)
+			: []
 	);
 
 	// A link to a closed lot (#lot-…) opens the fold so the lot shows; so does an Undo that failed.
@@ -98,7 +103,7 @@
 				<li id="lot-{l.id}" class="closed-lot">
 					<span>
 						{l.madeText} - {l.status === 'returned' ? 'Returned' : 'Tossed or given away'}, made
-						{l.date}
+						{l.byName ? `${l.date} by ${l.byName}` : l.date}
 					</span>
 					{#each [...Object.values(lotErrs(l.id, 'undoClose')), ...actionMsgs(l.id)] as msg (msg)}
 						<p role="alert">{msg}</p>
