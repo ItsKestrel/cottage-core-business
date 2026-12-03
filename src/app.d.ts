@@ -5,7 +5,13 @@ import type { User } from './lib/server/users';
 // for information about these interfaces
 declare global {
 	namespace App {
-		// interface Error {}
+		interface Error {
+			message: string;
+			/** A second line under the message. */
+			detail?: string;
+			/** The page's way out, shown as an arrow link with this label. */
+			back?: { href: string; label: string };
+		}
 		interface Locals {
 			user: User | null;
 			session: SessionInfo | null;

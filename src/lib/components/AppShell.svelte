@@ -3,17 +3,22 @@
 	import { page } from '$app/state';
 	import SignOutForm from './SignOutForm.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
-	import { topItems, kitchenItems, businessItems, settingsItem, tabItems, countText } from '../nav';
-	import type { NavItem } from '../nav';
+	import { countText, type Nav, type NavItem } from '../nav';
 	import { REPORTS, currentReport, reportHref } from '../report-links';
 
 	let {
 		businessName,
 		displayName,
 		openOrders,
+		nav,
 		children
-	}: { businessName: string; displayName: string; openOrders: number; children: Snippet } =
-		$props();
+	}: {
+		businessName: string;
+		displayName: string;
+		openOrders: number;
+		nav: Nav;
+		children: Snippet;
+	} = $props();
 
 	// Checkout enters Selling mode, so it is never preloaded: see src/routes/sell/+layout.server.ts.
 	const preload = (href: string) => (href === '/sell' ? 'off' : undefined);
@@ -40,7 +45,7 @@
 	<aside class="sidebar" aria-label="Sidebar">
 		<div class="biz">{businessName}</div>
 		<nav aria-label="Main">
-			{#each topItems as item (item.href)}
+			{#each nav.top as item (item.href)}
 				<a
 					href={item.href}
 					class:on={active(item.href)}
@@ -51,12 +56,12 @@
 					{@render badge(item.href)}
 				</a>
 			{/each}
-			<div class="grp">Kitchen</div>
-			{#each kitchenItems as item (item.href)}
+			{#if nav.kitchen.length > 0}<div class="grp">Kitchen</div>{/if}
+			{#each nav.kitchen as item (item.href)}
 				<a href={item.href} class:on={active(item.href)}>{item.label}</a>
 			{/each}
-			<div class="grp">Business</div>
-			{#each businessItems as item (item.href)}
+			{#if nav.business.length > 0}<div class="grp">Business</div>{/if}
+			{#each nav.business as item (item.href)}
 				<a
 					href={item.href}
 					class:on={active(item.href) && !(item.href === '/reports' && inReports)}
@@ -80,7 +85,9 @@
 			{/each}
 		</nav>
 		<div class="bottom">
-			<a href={settingsItem.href} class:on={active(settingsItem.href)}>{settingsItem.label}</a>
+			{#if nav.settings}
+				<a href={nav.settings.href} class:on={active(nav.settings.href)}>{nav.settings.label}</a>
+			{/if}
 			<div class="who">{displayName}</div>
 			<ThemeToggle />
 			<form method="post" action="/lock"><button type="submit" class="quiet">Lock</button></form>
@@ -91,7 +98,7 @@
 	<main class="content">{@render children()}</main>
 
 	<nav class="tabbar" aria-label="Tabs">
-		{#each tabItems as item (item.href)}
+		{#each nav.tabs as item (item.href)}
 			<a
 				href={item.href}
 				class:on={active(item.href)}

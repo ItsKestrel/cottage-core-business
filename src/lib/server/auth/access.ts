@@ -48,7 +48,13 @@ export function decideAccess(input: {
 
 	// A Selling-only user stays on /sell: there is nothing else for them.
 	if (isSellingOnly(user.areas)) {
-		if (is(path, '/sell') || is(path, '/lock') || is(path, '/unlock') || is(path, '/account/pin'))
+		if (
+			is(path, '/sell') ||
+			is(path, '/lock') ||
+			is(path, '/unlock') ||
+			is(path, '/account/pin') ||
+			is(path, '/no-access')
+		)
 			return ALLOW;
 		if (path === '/') return redirect('/sell');
 		return { kind: 'forbidden' };

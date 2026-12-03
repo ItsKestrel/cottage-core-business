@@ -21,6 +21,7 @@
 		businessName={data.businessName}
 		displayName={data.displayName}
 		openOrders={data.openOrders}
+		nav={data.nav}
 	>
 		<div class="make">
 			{@render children()}

@@ -6,7 +6,7 @@ import type { LayoutServerLoad } from './$types';
 export const load: LayoutServerLoad = ({ locals }) => {
 	const db = getDb();
 	return {
-		...shellData(db, locals.user?.displayName ?? ''),
+		...shellData(db, locals.user?.displayName ?? '', locals.user?.areas ?? []),
 		autoLockMinutes: getSettings(db)?.autoLockMinutes ?? 5
 	};
 };

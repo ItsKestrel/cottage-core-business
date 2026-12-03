@@ -83,12 +83,50 @@ it('a locked GET of a baking page is sent to /unlock with a return target', asyn
 	});
 });
 
-it('helper requesting /settings gets 403 with no-store', async () => {
+it('a Selling-only user requesting /settings is told they have no access', async () => {
 	const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
-	const res = await call('/settings', token).res;
-	expect(res.status).toBe(403);
-	expect(await res.text()).toBe('Not allowed for this account');
-	expect(res.headers.get('cache-control')).toBe('no-store');
+	const thrown = await call('/settings', token).res.catch((e) => e);
+	expect(thrown).toMatchObject({
+		status: 403,
+		body: {
+			message: "You don't have access to this",
+			detail: 'Settings is part of Admin. An Admin can give you access in Settings › Users.',
+			back: { href: '/sell', label: 'Selling' }
+		}
+	});
+});
+
+it('a Kitchen-only user requesting /expenses is told which area it is part of', async () => {
+	const cook = await createUser(db, {
+		username: 'cook',
+		displayName: 'Cook',
+		password: 'cookpass123',
+		areas: ['kitchen']
+	});
+	await setPin(db, cook.id, '2468');
+	const { token } = createSession(db, cook.id, { userAgent: '', now: Date.now() });
+	const thrown = await call('/expenses', token).res.catch((e) => e);
+	expect(thrown).toMatchObject({
+		status: 403,
+		body: {
+			message: "You don't have access to this",
+			detail: 'Expenses is part of Money. An Admin can give you access in Settings › Users.',
+			back: { href: '/', label: 'Home' }
+		}
+	});
+});
+
+it('a Selling-only user requesting /orders goes back to Selling', async () => {
+	const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
+	const thrown = await call('/orders', token).res.catch((e) => e);
+	expect(thrown.body.back).toEqual({ href: '/sell', label: 'Selling' });
+});
+
+it('a Selling-only user requesting a page with no area gets no detail line', async () => {
+	const { token } = createSession(db, helperId, { userAgent: '', now: Date.now() });
+	const thrown = await call('/more', token).res.catch((e) => e);
+	expect(thrown).toMatchObject({ status: 403, body: { message: "You don't have access to this" } });
+	expect(thrown.body.detail).toBeUndefined();
 });
 
 // Proves the hook deletes the cookie on the event and throws a real redirect, which
@@ -296,7 +334,7 @@ describe('baking area', () => {
 			['/make/abc/photo', 'GET'],
 			['/make', 'GET']
 		])
-			expect((await call(path, token, method).res).status).toBe(403);
+			expect(await call(path, token, method).res.catch((e) => e)).toMatchObject({ status: 403 });
 	});
 });
 

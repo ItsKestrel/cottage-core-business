@@ -85,7 +85,8 @@ test('helper: create, sign in, set PIN, forbidden from settings', async ({ page 
 
 	const response = await page.goto('/settings');
 	expect(response?.status()).toBe(403);
-	await expect(page.getByText('Not allowed for this account')).toBeVisible();
+	await expect(page.getByRole('heading', { name: "You don't have access to this" })).toBeVisible();
+	await expect(page.getByRole('link', { name: '← Selling' })).toBeVisible();
 });
 
 test('lock screen survives Back, PIN unlocks', async ({ page }) => {

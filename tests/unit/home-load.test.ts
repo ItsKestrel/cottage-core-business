@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AREAS, type Area } from '../../src/lib/areas';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { users } from '../../src/lib/server/db/schema';
+import { products, users } from '../../src/lib/server/db/schema';
 import { writeState } from '../../src/lib/server/backup/state';
 import { updateSettings } from '../../src/lib/server/settings';
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
@@ -31,7 +32,11 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { load } from '../../src/routes/(app)/+page.server';
 
-const run = async () => (await (load as unknown as () => unknown)()) as Record<string, unknown>;
+const runAs = async (areas: readonly Area[]) =>
+	(await (load as unknown as (e: unknown) => unknown)({
+		locals: { user: { areas } }
+	})) as Record<string, unknown>;
+const run = () => runAs(AREAS);
 
 const savedEnv = { data: process.env.DATA_DIR, copy: process.env.BACKUP_COPY_DIR };
 let dataDir: string;
@@ -708,5 +713,75 @@ describe('backup warnings', () => {
 		writeFileSync(join(dataDir, 'backups', 'state.json'), '{ not json');
 		expect(await warnings()).toEqual(['Backup state file is unreadable']);
 		expect(readFileSync(join(dataDir, 'backups', 'state.json'), 'utf8')).toBe('{ not json');
+	});
+});
+
+describe('a user with only some areas', () => {
+	beforeEach(() => {
+		createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb',
+			minimum: 10
+		});
+		createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+		createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2099-12-01',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [
+					{
+						kind: 'product',
+						productId: db.select().from(products).get()!.id,
+						qty: 1,
+						discount: null
+					}
+				]
+			},
+			null,
+			Date.now()
+		);
+		writeState({ lastFailureAt: 1, lastFailure: 'disk full' });
+	});
+
+	it('Kitchen only: no orders, running low, backups or money, and Make and Package buttons', async () => {
+		const all = await run();
+		expect((all.ordersDue as unknown[]).length).toBe(1);
+		expect(all.runningLowCount).toBe(1);
+		expect((all.backupWarnings as string[]).length).toBeGreaterThan(0);
+		expect(all.quick).toEqual([
+			{ href: '/sell', label: 'New sale' },
+			{ href: '/expenses/new', label: 'Add expense' },
+			{ href: '/make', label: 'Make' },
+			{ href: '/package', label: 'Package' },
+			{ href: '/orders/new', label: 'New order' }
+		]);
+
+		const data = await runAs(['kitchen']);
+		expect(data).toMatchObject({
+			ordersDue: [],
+			ordersDueMore: 0,
+			upcoming: [],
+			runningLow: [],
+			runningLowCount: 0,
+			runningLowMore: 0,
+			backupWarnings: [],
+			show: { orders: false, kitchen: true, inventory: false, money: false, admin: false },
+			quick: [
+				{ href: '/make', label: 'Make' },
+				{ href: '/package', label: 'Package' }
+			]
+		});
+	});
+
+	it('Admin only: backup warnings and nothing else', async () => {
+		const data = await runAs(['admin']);
+		expect((data.backupWarnings as string[]).length).toBeGreaterThan(0);
+		expect(data.quick).toEqual([]);
 	});
 });

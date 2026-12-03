@@ -5,7 +5,8 @@ import { updateSettings } from '../../src/lib/server/settings';
 import { createProduct } from '../../src/lib/server/products/products';
 import { createOrder } from '../../src/lib/server/orders/orders';
 import { openOrderCount, shellData } from '../../src/lib/server/shell';
-import { businessItems, countText } from '../../src/lib/nav';
+import { AREAS } from '../../src/lib/areas';
+import { businessItems, countText, navFor } from '../../src/lib/nav';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
 let db: AppDb;
@@ -52,10 +53,11 @@ describe('openOrderCount', () => {
 			orderIn(s, i)
 		);
 		expect(openOrderCount(db)).toBe(4);
-		expect(shellData(db, 'Owner')).toEqual({
+		expect(shellData(db, 'Owner', AREAS)).toEqual({
 			businessName: 'Bakes',
 			displayName: 'Owner',
-			openOrders: 4
+			openOrders: 4,
+			nav: navFor(AREAS)
 		});
 	});
 });

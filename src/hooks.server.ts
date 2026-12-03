@@ -1,5 +1,6 @@
-import { redirect } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { noAccessError } from './lib/server/auth/no-access';
 import { decideAccess, isSyncPost } from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
 import {
@@ -17,6 +18,13 @@ import { getSettings, hasOwner } from './lib/server/settings';
 
 // SvelteKit runs this once when the server starts.
 export const init: ServerInit = () => startScheduler();
+
+/** A browser opening a page: not a data request, form post or script fetch. */
+const isPageRequest = (event: RequestEvent) =>
+	typeof event.fetch === 'function' &&
+	event.request.method === 'GET' &&
+	!event.isDataRequest &&
+	(event.request.headers.get('accept') ?? '').includes('text/html');
 
 export const handle: Handle = async ({ event, resolve }) => {
 	// The database is closed or being swapped during a restore: answer before touching it.
@@ -72,11 +80,19 @@ export const handle: Handle = async ({ event, resolve }) => {
 				: null;
 		redirect(303, back ? unlockUrl(back) : access.to);
 	}
-	if (access.kind === 'forbidden')
-		return new Response('Not allowed for this account', {
-			status: 403,
-			headers: { 'Cache-Control': 'no-store' }
-		});
+	if (access.kind === 'forbidden' && found) {
+		// A page opened in the browser is drawn by SvelteKit's error page, through /no-access.
+		const page = isPageRequest(event)
+			? await event.fetch(`/no-access?path=${encodeURIComponent(event.url.pathname)}`)
+			: null;
+		if (page?.status === 403)
+			return new Response(page.body, {
+				status: 403,
+				headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }
+			});
+		const { message, ...rest } = noAccessError(event.url.pathname, found.user.areas);
+		error(403, message, rest);
+	}
 
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('%theme%', theme)

@@ -10,6 +10,7 @@
 	businessName={data.businessName}
 	displayName={data.displayName}
 	openOrders={data.openOrders}
+	nav={data.nav}
 >
 	{@render children()}
 </AppShell>

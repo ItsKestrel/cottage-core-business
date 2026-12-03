@@ -1,3 +1,5 @@
+import { areaOfPath, can, type Area } from './areas';
+
 export type NavItem = { href: string; label: string };
 
 export const topItems: NavItem[] = [
@@ -30,4 +32,27 @@ export const tabItems: NavItem[] = [
 export function countText(n: number): string {
 	if (n <= 0) return '';
 	return n > 99 ? '99+' : String(n);
+}
+
+export type Nav = {
+	top: NavItem[];
+	kitchen: NavItem[];
+	business: NavItem[];
+	settings: NavItem | null;
+	tabs: NavItem[];
+};
+
+/** The menu a user sees: every link whose page is in one of their areas. Home and More are for all. */
+export function navFor(areas: readonly Area[]): Nav {
+	const allowed = (item: NavItem) => {
+		const area = areaOfPath(item.href);
+		return area === null || can(areas, area);
+	};
+	return {
+		top: topItems.filter(allowed),
+		kitchen: kitchenItems.filter(allowed),
+		business: businessItems.filter(allowed),
+		settings: allowed(settingsItem) ? settingsItem : null,
+		tabs: tabItems.filter(allowed)
+	};
 }

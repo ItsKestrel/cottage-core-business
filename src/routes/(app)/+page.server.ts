@@ -1,3 +1,4 @@
+import { areaOfPath, can, type Area } from '../../lib/areas';
 import { withBack } from '../../lib/back-link';
 import { getDb, type AppDb } from '../../lib/server/db';
 import { asc, isNotNull } from 'drizzle-orm';
@@ -115,7 +116,27 @@ function backupWarnings(db: AppDb, timezone: string): string[] {
 	return out;
 }
 
-export const load: PageServerLoad = () => {
+/** The big buttons at the top of Home: those whose page is in one of the user's areas. */
+const QUICK = [
+	{ href: '/sell', label: 'New sale' },
+	{ href: '/expenses/new', label: 'Add expense' },
+	{ href: '/make', label: 'Make' },
+	{ href: '/package', label: 'Package' },
+	{ href: '/orders/new', label: 'New order' }
+];
+const quickFor = (areas: readonly Area[]) =>
+	QUICK.filter((q) => {
+		const area = areaOfPath(q.href);
+		return area !== null && can(areas, area);
+	});
+
+export const load: PageServerLoad = ({ locals }) => {
+	const areas = locals.user?.areas ?? [];
+	const orders = can(areas, 'orders');
+	const kitchen = can(areas, 'kitchen');
+	const inventory = can(areas, 'inventory');
+	const money = can(areas, 'money');
+	const admin = can(areas, 'admin');
 	const db = getDb();
 	const s = getSettings(db);
 	const timezone = s?.timezone ?? 'UTC';
@@ -125,20 +146,20 @@ export const load: PageServerLoad = () => {
 	const todayIso = `${month}-${String(today.day).padStart(2, '0')}`;
 	// The same functions Reports uses, for the month to date.
 	const range = { from: `${month}-01`, to: todayIso };
-	const summary = salesSummary(db, range);
-	const salesCents = summary.salesCents;
+	const summary = money ? salesSummary(db, range) : null;
+	const salesCents = summary?.salesCents ?? 0;
 	// Costs are real cents: round as Reports does so the two screens agree to the cent.
-	const grossProfitCents = Math.round(summary.grossProfitCents);
-	const { netCents } = cashFlow(db, range);
-	const low = lowStock(db);
+	const grossProfitCents = Math.round(summary?.grossProfitCents ?? 0);
+	const netCents = money ? cashFlow(db, range).netCents : 0;
+	const low = inventory ? lowStock(db) : [];
 	// Finished items (and anything a product packs) are ready to package. Everything not
 	// finished is in progress, even a dough a product packs: usable either way.
-	const ready = packOptions(db).ready;
-	const progress = inProgressRows(db, new Set(finishedItemIds(db)));
+	const ready = kitchen ? packOptions(db).ready : [];
+	const progress = kitchen ? inProgressRows(db, new Set(finishedItemIds(db))) : [];
 	// Make lines first (only you can make them), then items short for confirmed orders (they have a
 	// date), then the rest to buy. An item both below its minimum and short for an order shows once,
 	// as the order line.
-	const shortForOrders = orderShortfalls(db);
+	const shortForOrders = inventory ? orderShortfalls(db) : [];
 	const orderItemIds = new Set(shortForOrders.map((o) => o.itemId));
 	const items = new Map(listItems(db).map((i) => [i.id, i]));
 	type Row = {
@@ -171,7 +192,7 @@ export const load: PageServerLoad = () => {
 	const lowShown = lowRows.slice(0, LIST_MAX);
 	const runningLowCount = lowRows.length;
 	const todayDate = todayYmd(timezone);
-	const open = listOrders(db, { status: 'open', today: todayDate });
+	const open = orders ? listOrders(db, { status: 'open', today: todayDate }) : [];
 	const ordersDue = open.slice(0, LIST_MAX).map((o) => ({
 		id: o.id,
 		title: orderTitle(o),
@@ -182,8 +203,8 @@ export const load: PageServerLoad = () => {
 		balanceText: balanceText(o.balanceCents, (c) => formatMoney(c, currency, LOCALE)),
 		overdue: o.overdue
 	}));
-	const upcoming = listEvents(db)
-		.upcoming.slice(0, EVENTS_MAX)
+	const upcoming = (orders ? listEvents(db).upcoming : [])
+		.slice(0, EVENTS_MAX)
 		.map((e) => ({ id: e.id, name: e.name, dateText: shortDay(e.date) }));
 	const stock = stockByProduct(db);
 	const held = heldByProduct(db);
@@ -195,7 +216,7 @@ export const load: PageServerLoad = () => {
 			.all()
 			.map((r) => r.id)
 	);
-	const readyToSell = listProducts(db)
+	const readyToSell = (kitchen ? listProducts(db) : [])
 		.map((p) => ({ p, s: stock.get(p.id) }))
 		.filter(({ s }) => s && (s.fresh !== 0 || s.frozen !== 0))
 		.map(({ p, s }) => ({
@@ -204,7 +225,9 @@ export const load: PageServerLoad = () => {
 			text: `${p.name} - ${s!.fresh} fresh${s!.frozen !== 0 ? ` · ${s!.frozen} frozen` : ''}${heldText(held.get(p.id) ?? 0)}`
 		}));
 	return {
-		backupWarnings: backupWarnings(db, timezone),
+		quick: quickFor(areas),
+		show: { orders, kitchen, inventory, money, admin },
+		backupWarnings: admin ? backupWarnings(db, timezone) : [],
 		hasItems: listItems(db).length > 0,
 		readyToSell,
 		inProgress: progress.slice(0, LIST_MAX),

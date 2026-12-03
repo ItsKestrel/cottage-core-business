@@ -1,13 +1,22 @@
 <script lang="ts">
 	import SignOutForm from '../../../lib/components/SignOutForm.svelte';
 	import ThemeToggle from '../../../lib/components/ThemeToggle.svelte';
-	import { kitchenItems, businessItems, settingsItem } from '../../../lib/nav';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	const groups = $derived(
+		[
+			{ label: 'Kitchen', items: data.nav.kitchen },
+			{ label: 'Business', items: data.nav.business },
+			{ label: 'Account', items: data.nav.settings ? [data.nav.settings] : [] }
+		].filter((g) => g.items.length > 0)
+	);
 </script>
 
 <svelte:head><title>More</title></svelte:head>
 
 <h1>More</h1>
-{#each [{ label: 'Kitchen', items: kitchenItems }, { label: 'Business', items: businessItems }, { label: 'Account', items: [settingsItem] }] as group (group.label)}
+{#each groups as group (group.label)}
 	<h2>{group.label}</h2>
 	<ul>
 		{#each group.items as item (item.href)}
