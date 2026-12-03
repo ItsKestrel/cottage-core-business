@@ -117,3 +117,13 @@ test('a user with only Admin is told to use the menu', async ({ page }) => {
 	await setPin(page, '1357');
 	await expect(page.getByText('Use the menu to open your areas.')).toBeVisible();
 });
+
+test('a Selling-only user opening a page with no area sees the no-access page', async ({
+	page
+}) => {
+	await signIn(page, 'helper1', 'helper pass');
+	const response = await page.goto('/more');
+	expect(response?.status()).toBe(403);
+	await expect(page.getByRole('heading', { name: "You don't have access to this" })).toBeVisible();
+	await expect(page.getByRole('link', { name: '← Selling' })).toBeVisible();
+});
