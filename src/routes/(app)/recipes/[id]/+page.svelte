@@ -9,6 +9,7 @@
 	import StageBlock from '../../../../lib/components/StageBlock.svelte';
 	import { withBack } from '../../../../lib/back-link';
 	import { toast } from '../../../../lib/toast.svelte';
+	import { keepAwake } from '../../../../lib/offline/wake-lock';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -17,6 +18,8 @@
 	onMount(() => {
 		hydrated = true;
 	});
+	// Read while working: keep the screen on where the browser allows.
+	onMount(() => keepAwake());
 
 	// After a save: say so once, then drop ?saved=1 so a reload doesn't repeat it.
 	onMount(() => {

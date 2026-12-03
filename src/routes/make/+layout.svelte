@@ -3,41 +3,13 @@
 	import AppShell from '../../lib/components/AppShell.svelte';
 	import IdleLock from '../../lib/components/IdleLock.svelte';
 	import Toast from '../../lib/components/Toast.svelte';
+	import { keepAwake } from '../../lib/offline/wake-lock';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 
-	// Keep the screen on where the browser allows. Any failure is ignored.
-	onMount(() => {
-		let sentinel: WakeLockSentinel | null = null;
-		let gone = false;
-		const drop = (x: WakeLockSentinel | null | undefined) => void x?.release().catch(() => {});
-		async function request() {
-			if (gone) return;
-			// One lock at a time: let go of the old one before asking again.
-			drop(sentinel);
-			sentinel = null;
-			try {
-				const s = await navigator.wakeLock?.request('screen');
-				// A request still pending at destroy, or overtaken by a newer one, releases itself.
-				if (gone || sentinel) drop(s);
-				else sentinel = s ?? null;
-			} catch {
-				// ignore
-			}
-		}
-		function visibility() {
-			if (document.visibilityState === 'visible') void request();
-		}
-		void request();
-		document.addEventListener('visibilitychange', visibility);
-		return () => {
-			gone = true;
-			document.removeEventListener('visibilitychange', visibility);
-			drop(sentinel);
-			sentinel = null;
-		};
-	});
+	// Keep the screen on where the browser allows.
+	onMount(() => keepAwake());
 </script>
 
 <IdleLock minutes={data.lockMinutes} pingUrl="/make/keepalive" />

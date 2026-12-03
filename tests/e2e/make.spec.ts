@@ -147,6 +147,43 @@ test('set up recipes to make', async ({ page }) => {
 	recipeIds.iced = page.url().split('/').pop()!;
 });
 
+test('the recipe page and Make keep the screen on', async ({ page }) => {
+	// A stand-in wake lock that counts the locks held.
+	await page.addInitScript(() => {
+		const w = { asked: 0, held: 0 };
+		(window as unknown as { __wake: typeof w }).__wake = w;
+		Object.defineProperty(navigator, 'wakeLock', {
+			configurable: true,
+			value: {
+				request: async () => {
+					w.asked++;
+					w.held++;
+					let released = false;
+					return {
+						release: async () => {
+							if (!released) w.held--;
+							released = true;
+						},
+						addEventListener: () => {}
+					};
+				}
+			}
+		});
+	});
+	await signIn(page);
+	const held = () => page.evaluate(() => (window as any).__wake.held);
+	await page.goto(`/recipes/${recipeIds.cookies}`);
+	await expect(page.locator('.recipe-page[data-hydrated="true"]')).toBeAttached();
+	await expect.poll(held).toBe(1);
+	// Client-side navigation away releases it (a goto would reload and reset the stand-in).
+	await page.getByRole('link', { name: 'Back to Recipes' }).click();
+	await expect(page).toHaveURL(/\/recipes$/);
+	await expect.poll(held).toBe(0);
+	await page.goto(`/make/${recipeIds.cookies}/session?from=scratch&batches=1`);
+	await expect(page.locator('.making[data-hydrated="true"]')).toBeAttached();
+	await expect.poll(held).toBe(1);
+});
+
 test('start from scratch, stop at bulk dough, lot appears in Bulk dough', async ({ page }) => {
 	await signIn(page);
 	await openStart(page, 'Mk cookies');
