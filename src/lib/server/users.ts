@@ -32,7 +32,7 @@ function toUser(r: Row): User {
 		id: r.id,
 		username: r.username,
 		displayName: r.displayName,
-		areas: parseAreas(JSON.parse(r.areas)),
+		areas: parseAreas(r.areas),
 		hasPin: r.pinHash !== null,
 		disabled: r.disabledAt !== null
 	};

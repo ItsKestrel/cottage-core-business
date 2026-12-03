@@ -1,6 +1,6 @@
 import { AREAS } from '../../src/lib/areas';
 import { openDb } from '../../src/lib/server/db';
-import { sessions } from '../../src/lib/server/db/schema';
+import { sessions, users } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
 import { getSettings } from '../../src/lib/server/settings';
 import {
@@ -169,4 +169,11 @@ it('createOwner reports user and settings errors together', async () => {
 	await expect(createOwner(d, { ...owner, pin: '12', currency: 'XX' })).rejects.toMatchObject({
 		fields: { pin: expect.any(String), currency: expect.any(String) }
 	});
+});
+
+it('a user whose areas are not readable loads with none', async () => {
+	const d = openDb(':memory:');
+	const u = await createOwner(d, owner);
+	d.update(users).set({ areas: 'not json' }).run();
+	expect(getUser(d, u.id)?.areas).toEqual([]);
 });

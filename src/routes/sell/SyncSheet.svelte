@@ -107,7 +107,7 @@
 									{confirming === e.id ? "Discard - it won't be recorded" : 'Discard'}
 								</button>
 							{:else}
-								<p class="ask">Ask the owner to look at this</p>
+								<p class="ask">Ask someone with Money access to look at this</p>
 							{/if}
 						</div>
 					</li>

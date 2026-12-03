@@ -6,7 +6,7 @@ import type { RequestHandler } from './$types';
 
 /**
  * Entering Selling mode. This is an endpoint, not a page, so the client router never preloads
- * it: a hover or touch on a Checkout link can't put the owner in Selling mode, only a real visit.
+ * it: a hover or touch on a Checkout link can't put the device in Selling mode, only a real visit.
  */
 export const GET: RequestHandler = ({ locals }) => {
 	if (
