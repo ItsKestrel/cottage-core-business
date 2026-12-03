@@ -26,6 +26,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/(app)/inventory/[id]/+page.server';
+import { actions as editActions } from '../../src/routes/(app)/inventory/[id]/edit/+page.server';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -96,26 +97,6 @@ const saveValues = (over: Record<string, string> = {}) => ({
 	...over
 });
 
-describe('made items', () => {
-	it('editing a made item keeps basePerBatch and countLabel', async () => {
-		const made = createItem(db, {
-			name: 'Cookies',
-			kind: 'made',
-			dimension: 'count',
-			displayUnit: 'each',
-			basePerBatch: 48,
-			countLabel: 'cookie'
-		});
-		const r = await act(
-			'save',
-			saveValues({ name: 'Cookies', kind: 'made', dimension: 'count', displayUnit: 'each' }),
-			made.id
-		);
-		expect(r?.status).toBeUndefined();
-		expect(getItem(db, made.id)).toMatchObject({ basePerBatch: 48, countLabel: 'cookie' });
-	});
-});
-
 describe('made items have no opening or set cost', () => {
 	it('refuses opening stock and a set cost on a made item', async () => {
 		const made = createItem(db, {
@@ -179,18 +160,6 @@ describe('item detail', () => {
 		expect(row.avgCostCentsPerBase).toBeCloseTo(4.5 / 28.349523125, 10);
 	});
 
-	it('save with the cost window changes the average', async () => {
-		await opening();
-		await tick();
-		await act('setCost', { cost: '1.00' });
-		const r = await act('save', saveValues({ costWindow: '1' }));
-		expect(r?.status).toBeUndefined();
-		const d = await page();
-		expect(d.item.costText).toBe('$1.00 / lb');
-		expect(d.costExplanation).toBe('$1.00 / lb, average of the last purchase');
-		expect(d.edit.costWindow).toBe('1');
-	});
-
 	it('void needs a reason, then restores the cost and shows voided rows on request', async () => {
 		await opening();
 		await tick();
@@ -208,45 +177,13 @@ describe('item detail', () => {
 		expect(all.movements.find((m: any) => m.voided)).toMatchObject({ voidReason: 'typo' });
 	});
 
-	it('adds and archives packages, and archives the item', async () => {
+	it('adds and archives packages', async () => {
 		await act('addPackage', { size: '25', unit: 'lb', label: '' });
 		let d = await page();
 		expect(d.packages.map((p: any) => p.label)).toEqual(['25 lb']);
 		await act('archivePackage', { id: d.packages[0].id });
 		d = await page();
 		expect(d.packages).toHaveLength(0);
-		await act('archive', {});
-		expect((await page()).item.archived).toBe(true);
-		await act('restore', {});
-		expect((await page()).item.archived).toBe(false);
-	});
-
-	it('shows cost in every usable unit', async () => {
-		await act('save', saveValues({ gramsPerCup: '125' }));
-		await opening();
-		const d = await page();
-		expect(d.edit.gramsPerCup).toBe('125');
-		const by = Object.fromEntries(d.costPerUnit.map((c: any) => [c.unit, c.text]));
-		expect(by.cup).toBe('$0.22 / cup');
-		expect(by.g).toBe('$0.0018 / g');
-		expect(by.lb).toBe('$0.80 / lb');
-	});
-
-	it('refuses to change dimension after movements', async () => {
-		await opening();
-		const r = await act('save', saveValues({ dimension: 'count', displayUnit: 'each' }));
-		expect(r.status).toBe(400);
-		expect(r.data.action).toBe('save');
-		expect(r.data.fields).toHaveProperty('dimension');
-	});
-
-	it('Save refuses a dimension switch once a package exists (Change measure does it)', async () => {
-		expect((await page()).dimensionLocked).toBe(false);
-		await act('addPackage', { size: '5', unit: 'lb' });
-		expect((await page()).dimensionLocked).toBe(false);
-		const r = await act('save', saveValues({ dimension: 'count', displayUnit: 'each' }));
-		expect(r.status).toBe(400);
-		expect(r.data.fields.dimension).toBe('Use Change measure to switch how this item is measured.');
 	});
 
 	it('rejects an opening date in the future', async () => {
@@ -266,17 +203,6 @@ describe('item detail', () => {
 		expect((await opening({ date: '2026-02-30' })).data.fields).toHaveProperty('occurredAt');
 	});
 
-	it('rejects a bad density without saving anything', async () => {
-		await act('save', saveValues({ gramsPerCup: '125' }));
-		const r = await act('save', saveValues({ name: 'Renamed', gramsPerCup: 'abc', minimum: '5' }));
-		expect(r.status).toBe(400);
-		expect(r.data.fields).toHaveProperty('gramsPerCup');
-		const item = getItem(db, itemId)!;
-		expect(item.name).toBe('Sugar');
-		expect(item.minimumBase).toBeNull();
-		expect(item.gramsPerMl).not.toBeNull();
-	});
-
 	it('will not void a movement or archive a package of another item', async () => {
 		const other = createItem(db, {
 			name: 'Flour',
@@ -294,6 +220,21 @@ describe('item detail', () => {
 		expect(a.status).toBe(400);
 		expect((await page('', other)).movements).toHaveLength(1);
 		expect((await page('', other)).packages).toHaveLength(1);
+	});
+});
+
+describe('item page tabs', () => {
+	it('the item page load says which tab is shown', async () => {
+		expect((await page('?tab=packages')).tab).toBe('packages');
+		expect((await page('?tab=lots')).tab).toBe('overview');
+		expect((await page()).tab).toBe('overview');
+		const made = createItem(db, {
+			name: 'Dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		expect((await page('', made)).tab).toBe('lots');
 	});
 });
 
@@ -567,16 +508,6 @@ describe('made item page', () => {
 		expect(getLot(db, lotId)?.remainingBase).toBe(10);
 	});
 
-	it('save keeps the kind and dimension of a made item', async () => {
-		const m = madeItem();
-		await act(
-			'save',
-			saveValues({ name: 'Cookies', kind: 'supply', dimension: 'mass', displayUnit: 'g' }),
-			m.itemId
-		);
-		expect(getItem(db, m.itemId)).toMatchObject({ kind: 'made', dimension: 'count' });
-	});
-
 	it('movement rows from a lot carry the lot id', async () => {
 		const m = madeItem();
 		const lotId = lotOf(m);
@@ -599,70 +530,18 @@ describe('change measure', () => {
 	const stock = () => act('opening', { qty: '250', unit: 'ml', cost: '0.05' }, vanilla);
 	const redirected = async (values: Record<string, string>, id = vanilla) => {
 		try {
-			await act('changeMeasure', values, id);
+			await (editActions.changeMeasure as unknown as Fn)({
+				request: form(values),
+				params: { id },
+				locals: { user: { id: ownerId } },
+				cookies,
+				url: new URL('http://localhost/inventory/' + id)
+			});
 		} catch (e) {
 			return e as { status: number; location: string };
 		}
 		throw new Error('expected a redirect');
 	};
-
-	it('with a weight, converts and says so', async () => {
-		await stock();
-		const r = await redirected({ dimension: 'mass', gramsPerCup: '208', gramsPerEach: '' });
-		expect(r).toMatchObject({ status: 303, location: `/inventory/${vanilla}` });
-		expect(getItem(db, vanilla)).toMatchObject({ dimension: 'mass', displayUnit: 'g' });
-		expect(getItem(db, vanilla)!.needsCountAt).toBeNull();
-		expect((await page('', vanilla)).measureFlash).toBe('Vanilla is now measured by weight');
-		expect((await page('', vanilla)).measureFlash).toBeNull();
-	});
-
-	it('without a weight, asks for a recount', async () => {
-		await stock();
-		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
-		const d = await page('', vanilla);
-		expect(d.measureFlash).toBe('Vanilla is now measured by weight. Recount it when you can.');
-		expect(d.item.needsCount).toBe(true);
-		expect(d.item.onHandText).toBe('0 g');
-	});
-
-	it('refuses made items', async () => {
-		const made = createItem(db, {
-			name: 'Dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		}).id;
-		const r = await act(
-			'changeMeasure',
-			{ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' },
-			made
-		);
-		expect(r.status).toBe(400);
-		expect(getItem(db, made)!.dimension).toBe('batch');
-	});
-
-	it('previews what a switch does, and refuses an unchanged dimension', async () => {
-		await stock();
-		const r = await act(
-			'measurePreview',
-			{ dimension: 'mass', gramsPerCup: '208', gramsPerEach: '' },
-			vanilla
-		);
-		expect(r.preview.converted).toBe(true);
-		expect(r.preview.text).toMatch(/^Converts 250 ml on hand to /);
-		const blank = await act(
-			'measurePreview',
-			{ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' },
-			vanilla
-		);
-		expect(blank.preview.converted).toBe(false);
-		const same = await act(
-			'measurePreview',
-			{ dimension: 'volume', gramsPerCup: '', gramsPerEach: '' },
-			vanilla
-		);
-		expect(same.status).toBe(400);
-	});
 
 	it('reads older history rows in their old unit after an unconverted switch', async () => {
 		await stock();

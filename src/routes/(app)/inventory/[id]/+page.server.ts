@@ -1,9 +1,18 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { getSettings } from '../../../../lib/server/settings';
-import { num, parseOccurredAt, str } from '../../../../lib/server/inventory/form';
+import {
+	type Ctx,
+	handler,
+	centsPerBase,
+	num,
+	occurredAtFrom,
+	parseUnit,
+	settingsOrDefault,
+	str
+} from '../../../../lib/server/inventory/item-actions';
+import { itemTab } from '../../../../lib/item-page';
 import {
 	addPackage,
 	archiveItem,
@@ -100,10 +109,6 @@ const TYPE_LABELS: Record<MovementType, string> = {
 	kit_return: 'Kit returned',
 	pack: 'Packed'
 };
-
-function settingsOrDefault() {
-	return getSettings(getDb()) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
-}
 
 const dateText = (ms: number, timeZone: string) =>
 	new Intl.DateTimeFormat(LOCALE, {
@@ -212,6 +217,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 
 	return {
 		made,
+		tab: itemTab(item.kind === 'made', url?.searchParams.get('tab') ?? null),
 		item: view,
 		edit: {
 			dimension: item.dimension as Dimension,
@@ -273,38 +279,6 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 
 const MADE_BY_LOT = 'Made items are counted by lot';
 
-type Ctx = {
-	request: Request;
-	params: { id: string };
-	locals: App.Locals;
-	cookies: Cookies;
-	url: URL;
-};
-
-/** Wraps an action: validation and unit errors become fail(400, { action, fields, values }). */
-function handler(
-	action: string,
-	fn: (ctx: Ctx, data: FormData, item: Item) => void | Record<string, unknown>
-) {
-	return async (ctx: Ctx) => {
-		const data = await ctx.request.formData();
-		const db = getDb();
-		const item = getItem(db, ctx.params.id);
-		if (!item) error(404, 'Item not found');
-		const values = Object.fromEntries(
-			[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
-		);
-		try {
-			return fn(ctx, data, item) ?? { action, ok: true };
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { action, fields: e.fields, values });
-			if (e instanceof UnitConversionError)
-				return fail(400, { action, fields: { unit: e.message }, values });
-			throw e;
-		}
-	};
-}
-
 /** The package id when it is an active package of this item; otherwise fields.id = 'Not found'. */
 function ownPackage(itemId: string, packageId: string): string {
 	if (!listPackages(getDb(), itemId).some((p) => p.id === packageId))
@@ -333,104 +307,11 @@ function writeOff(
 	});
 }
 
-const parseUnit = (s: string): UnitId => (Object.hasOwn(UNITS, s) ? (s as UnitId) : ('' as UnitId));
-
-/** Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today. */
-const occurredAtFrom = (dateStr: string) => parseOccurredAt(dateStr, settingsOrDefault().timezone);
-
-/** Cents per base unit from a price typed per `unit`; not rounded. */
-function centsPerBase(costText: string, unit: UnitId, item: Item, field = 'cost'): number {
-	const cost = num(costText);
-	if (cost === null || !(Number.isFinite(cost) && cost >= 0))
-		throw new ValidationError({ [field]: 'Cost must be 0 or more' });
-	return (cost * 100) / toBase(1, unit, item);
-}
-
-/** The switch a measure form asks for: the dimension and the weights typed with it. */
-function measureInput(data: FormData): MeasureInput {
-	const gramsPerCup = num(str(data, 'gramsPerCup'));
-	return {
-		dimension: str(data, 'dimension') as MeasureInput['dimension'],
-		gramsPerMl:
-			gramsPerCup !== null && Number.isFinite(gramsPerCup) && gramsPerCup > 0
-				? densityFromCupGrams(gramsPerCup)
-				: null,
-		gramsPerEach: num(str(data, 'gramsPerEach'))
-	};
-}
-
 export const actions: Actions = {
-	save: handler('save', ({ params }, data, item) => {
-		const gramsPerCup = num(str(data, 'gramsPerCup'));
-		const errors: Record<string, string> = {};
-		if (gramsPerCup !== null && !(Number.isFinite(gramsPerCup) && gramsPerCup > 0))
-			errors.gramsPerCup = 'Must be greater than 0';
-		const input: ItemInput = {
-			name: str(data, 'name'),
-			// A made item's kind, dimension and unit follow its recipe stage; never taken from the form.
-			kind: (item.kind === 'made' ? 'made' : str(data, 'kind') || item.kind) as ItemKind,
-			category: str(data, 'category') || null,
-			dimension: (item.kind === 'made'
-				? item.dimension
-				: str(data, 'dimension') || item.dimension) as Dimension,
-			displayUnit: (item.kind === 'made'
-				? item.displayUnit
-				: str(data, 'displayUnit') || item.displayUnit) as UnitId,
-			gramsPerMl:
-				gramsPerCup !== null && Number.isFinite(gramsPerCup) && gramsPerCup > 0
-					? densityFromCupGrams(gramsPerCup)
-					: null,
-			gramsPerEach: num(str(data, 'gramsPerEach')),
-			// Made items' batch factor has no form field yet; keep what is stored.
-			basePerBatch: item.basePerBatch,
-			countLabel: item.countLabel,
-			minimum: num(str(data, 'minimum')),
-			costWindow: num(str(data, 'costWindow'))
-		};
-		// Fail before writing anything when the form-level checks found problems.
-		if (Object.keys(errors).length) throw new ValidationError(errors);
-		updateItem(getDb(), params.id, input);
-	}),
-
-	measurePreview: handler('measurePreview', (_ctx, data, item) => {
-		const input = measureInput(data);
-		if (input.dimension === item.dimension)
-			throw new ValidationError({ dimension: 'Choose a different way to measure it' });
-		return { action: 'measurePreview', preview: measurePreview(getDb(), item.id, input) };
-	}),
-
-	changeMeasure: handler('changeMeasure', ({ params, locals, cookies, url }, data, item) => {
-		const input = measureInput(data);
-		const { converted } = changeMeasure(
-			getDb(),
-			params.id,
-			input,
-			locals.user?.id ?? null,
-			Date.now()
-		);
-		const now = `${item.name} is now measured by ${DIMENSION_WORDS[input.dimension]}`;
-		setFlashCookie(
-			cookies,
-			url,
-			ITEM_FLASH,
-			converted ? now : `${now}. Recount it when you can.`,
-			'/inventory'
-		);
-		redirect(303, `/inventory/${params.id}`);
-	}),
-
 	packageSize: handler('packageSize', ({ params }, data, item) => {
 		const id = ownPackage(params.id, str(data, 'packageId'));
 		const size = num(str(data, 'size'));
 		setPackageSize(getDb(), id, { size: size ?? NaN, unit: item.displayUnit });
-	}),
-
-	archive: handler('archive', ({ params }) => {
-		archiveItem(getDb(), params.id);
-	}),
-
-	restore: handler('restore', ({ params }) => {
-		restoreItem(getDb(), params.id);
 	}),
 
 	addPackage: handler('addPackage', ({ params }, data) => {
