@@ -2,6 +2,7 @@ import { formatMoney } from '../../money';
 import { lotAmountText } from '../../lot-amount';
 import type { SessionDetail } from './make';
 import type { PackDetail } from '../products/packing';
+import { creatorName } from '../users';
 
 const LOCALE = 'en-US';
 
@@ -62,7 +63,7 @@ export function sessionRow(
 		date: dateText(s.occurredAt, timezone),
 		voided: s.voided,
 		at: s.occurredAt,
-		byName: (s.createdBy && names.get(s.createdBy)) || null,
+		byName: creatorName(names, s.createdBy),
 		children: s.children.map((c) => sessionRow(c, currency, timezone, names))
 	};
 }

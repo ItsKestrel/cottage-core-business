@@ -9,7 +9,7 @@ import { dayText } from '../../../../lib/order-text';
 import { todayYmd } from '../../../../lib/dates';
 import { getExpense, voidExpense } from '../../../../lib/server/expenses/expenses';
 import { str } from '../../../../lib/server/inventory/form';
-import { creatorNames } from '../../../../lib/server/users';
+import { creatorName, creatorNames } from '../../../../lib/server/users';
 import { getSettings } from '../../../../lib/server/settings';
 import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatMoney } from '../../../../lib/money';
@@ -64,7 +64,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const currency = settings?.currency ?? 'USD';
 	const thisYear = todayYmd(settings?.timezone ?? 'UTC').slice(0, 4);
 	const money = (c: number) => formatMoney(c, currency, LOCALE);
-	const byName = (e.createdBy && creatorNames(db).names.get(e.createdBy)) || null;
+	const byName = creatorName(creatorNames(db).names, e.createdBy);
 	return {
 		id: e.id,
 		saved: url.searchParams.get('saved') === '1',

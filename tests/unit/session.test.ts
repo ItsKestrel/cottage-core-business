@@ -1,3 +1,4 @@
+import { AREAS } from '../../src/lib/areas';
 import { eq } from 'drizzle-orm';
 import { openDb } from '../../src/lib/server/db';
 import { sessions, users } from '../../src/lib/server/db/schema';
@@ -140,7 +141,7 @@ it('disabling the user invalidates the token', async () => {
 		username: 'owner2',
 		displayName: 'O',
 		password: 'password123',
-		areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
+		areas: [...AREAS]
 	});
 	const { user } = validateSessionToken(db, token, opts(T0))!;
 	disableUser(db, user.id);

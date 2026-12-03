@@ -61,7 +61,7 @@ import {
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { parseAmount } from '../../../../lib/amount';
 import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
-import { creatorNames } from '../../../../lib/server/users';
+import { creatorName, creatorNames } from '../../../../lib/server/users';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOCALE = 'en-US';
@@ -102,7 +102,7 @@ const LOCATION_LABELS: Record<LotLocation, string> = {
 /** A lot as the item page shows it: no costs, with a closed lot's original size. */
 function lotRow(l: LotView, timezone: string, names: Map<string, string>) {
 	return {
-		byName: (l.createdBy && names.get(l.createdBy)) || null,
+		byName: creatorName(names, l.createdBy),
 		id: l.id,
 		amountText: l.amountText,
 		madeText: lotAmountText(l.madeBase, l.unitLabel),

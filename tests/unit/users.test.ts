@@ -9,6 +9,7 @@ import {
 	authenticate,
 	createOwner,
 	createUser,
+	creatorName,
 	creatorNames,
 	disableUser,
 	getUser,
@@ -273,5 +274,14 @@ describe('creatorNames', () => {
 		const { names, many } = creatorNames(d);
 		expect(many).toBe(true);
 		expect(names.get(b.id)).toBe('Cook One');
+	});
+});
+
+describe('creatorName', () => {
+	const names = new Map([['u1', 'Quinn']]);
+	it('names a known creator', () => expect(creatorName(names, 'u1')).toBe('Quinn'));
+	it('gives null for no creator or an unknown one', () => {
+		expect(creatorName(names, null)).toBeNull();
+		expect(creatorName(names, 'gone')).toBeNull();
 	});
 });

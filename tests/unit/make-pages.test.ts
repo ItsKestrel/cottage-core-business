@@ -1,3 +1,4 @@
+import { AREAS } from '../../src/lib/areas';
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
@@ -536,7 +537,7 @@ describe('Make pages', () => {
 				locals: {
 					user: {
 						id: ownerId,
-						areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
+						areas: [...AREAS]
 					}
 				},
 				cookies: cookieJar()

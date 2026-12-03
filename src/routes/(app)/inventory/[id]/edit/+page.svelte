@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SegRadio from '../../../../../lib/components/SegRadio.svelte';
+	import { actionErrors, actionValues } from '../../../../../lib/item-page';
 	import { enhance } from '$app/forms';
 	import MeasureSheet from './MeasureSheet.svelte';
 	import { UNITS, type Dimension, type UnitId } from '../../../../../lib/units';
@@ -20,18 +22,11 @@
 		(Object.keys(UNITS) as UnitId[]).filter((u) => UNITS[u].dimension === d);
 
 	// A failed save comes back with what was typed, so nothing is lost without JavaScript either.
-	const typed = $derived(
-		form && 'action' in form && form.action === 'save' && 'values' in form
-			? (form.values as Record<string, string>)
-			: {}
-	);
+	const typed = $derived(actionValues(form, 'save'));
 	const val = (name: string, fallback: string) => typed[name] ?? fallback;
 
 	// Errors show only next to the form that produced them.
-	const errs = (action: string) =>
-		(form && 'action' in form && form.action === action && 'fields' in form
-			? (form.fields as Record<string, string>)
-			: {}) as Record<string, string>;
+	const errs = (action: string) => actionErrors(form, action);
 
 	// svelte-ignore state_referenced_locally
 	let editDimension = $state<Dimension>((typed.dimension as Dimension) ?? data.edit.dimension);
@@ -129,19 +124,11 @@
 				{#if !data.made}
 					<div class="field" role="radiogroup" aria-labelledby="kind-l">
 						<span id="kind-l">Kind</span>
-						<div class="seg">
-							{#each kinds as k (k.id)}
-								<label>
-									<input
-										type="radio"
-										name="kind"
-										value={k.id}
-										checked={val('kind', data.item.kind) === k.id}
-									/>
-									<span>{k.label}</span>
-								</label>
-							{/each}
-						</div>
+						<SegRadio
+							name="kind"
+							options={kinds.map((k) => ({ value: k.id, label: k.label }))}
+							value={val('kind', data.item.kind)}
+						/>
 					</div>
 				{/if}
 
@@ -377,8 +364,7 @@
 		gap: 0.25rem;
 		margin: 0.25rem 0;
 	}
-	.seg button,
-	.seg label {
+	.seg button {
 		flex: 1;
 		min-height: 44px;
 		margin: 0;
@@ -388,33 +374,9 @@
 		border-radius: 6px;
 		font-weight: 600;
 	}
-	.seg label {
-		position: relative;
-		display: flex;
-	}
-	.seg label input {
-		position: absolute;
-		opacity: 0;
-		inset: 0;
-		width: 100%;
-		min-height: 0;
-		margin: 0;
-	}
-	.seg label span {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: 5px;
-	}
-	.seg button[aria-pressed='true'],
-	.seg label:has(input:checked) {
+	.seg button[aria-pressed='true'] {
 		background: var(--accent);
 		color: var(--accent-text);
 		border-color: var(--accent);
-	}
-	.seg label:has(input:focus-visible) {
-		outline: 2px solid var(--accent-2);
-		outline-offset: 2px;
 	}
 </style>

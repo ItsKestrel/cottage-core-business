@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pill from '../../../../lib/components/Pill.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -28,8 +29,8 @@
 			<div class="v">{item.onHandText}</div>
 			{#if item.isLow || item.isNegative}
 				<div class="s">
-					{#if item.isLow}<span class="pill">Low</span>{/if}
-					{#if item.isNegative}<span class="pill">Below zero</span>{/if}
+					{#if item.isLow}<Pill gap="after">Low</Pill>{/if}
+					{#if item.isNegative}<Pill gap="after">Below zero</Pill>{/if}
 				</div>
 			{/if}
 		</div>
@@ -90,20 +91,6 @@
 	}
 	.per select {
 		min-width: 0;
-	}
-	.pill {
-		margin-left: 0.25rem;
-		font-size: 0.75rem;
-		font-weight: 700;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--warn);
-		color: var(--warn);
-		white-space: nowrap;
-	}
-	.tile .pill {
-		margin-left: 0;
-		margin-right: 0.25rem;
 	}
 	.recount {
 		margin: 0.6rem 0 0;

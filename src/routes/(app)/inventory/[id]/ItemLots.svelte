@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pill from '../../../../lib/components/Pill.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import ItemTiles from './ItemTiles.svelte';
@@ -79,7 +80,7 @@
 					<a class="row" href="?sheet=lot&lot={l.id}" onclick={(e) => onlot(e, l.id)}>
 						<span class="what">
 							<strong>{l.amountText}</strong>
-							{#if l.kit}<span class="pill">Prep kit</span>{/if}
+							{#if l.kit}<Pill tone="muted">Prep kit</Pill>{/if}
 							<span class="dim">
 								Made {l.date}{l.byName ? ` by ${l.byName}` : ''} &middot; {l.locationText}
 							</span>
@@ -178,15 +179,6 @@
 		align-items: center;
 		min-height: 44px;
 		font-size: 0.85rem;
-	}
-	.pill {
-		font-size: 0.75rem;
-		font-weight: 700;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--border);
-		color: var(--text-dim);
-		white-space: nowrap;
 	}
 	.dim {
 		color: var(--text-dim);

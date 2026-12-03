@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pill from '../../../../lib/components/Pill.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -7,11 +8,13 @@
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import { withBack } from '../../../../lib/back-link';
 	import {
-		LOT_ACTIONS,
-		SHEET_ACTION,
+		actionErrors,
+		actionValues,
 		asItemSheet,
 		itemTabHref,
 		itemTabs,
+		LOT_ACTIONS,
+		SHEET_ACTION,
 		type ItemTab
 	} from '../../../../lib/item-page';
 	import { toast } from '../../../../lib/toast.svelte';
@@ -46,15 +49,9 @@
 	});
 
 	// Errors show only next to the form that produced them.
-	const errs = (action: string) =>
-		(form && 'action' in form && form.action === action && 'fields' in form
-			? (form.fields as Record<string, string>)
-			: {}) as Record<string, string>;
+	const errs = (action: string) => actionErrors(form, action);
 	/** What a failed post typed, so its sheet shows it again (without JavaScript too). */
-	const typed = (action: string) =>
-		(form && 'action' in form && form.action === action && 'values' in form
-			? (form.values as Record<string, string>)
-			: {}) as Record<string, string>;
+	const typed = (action: string) => actionValues(form, action);
 
 	const KIND_LABELS: Record<string, string> = {
 		ingredient: 'Ingredient',
@@ -219,8 +216,8 @@
 </p>
 <div class="head">
 	<h1>{data.item.name}</h1>
-	<span class="pill kind">{KIND_LABELS[data.item.kind] ?? data.item.kind}</span>
-	{#if data.item.archived}<span class="pill">Archived</span>{/if}
+	<Pill tone="muted">{KIND_LABELS[data.item.kind] ?? data.item.kind}</Pill>
+	{#if data.item.archived}<Pill>Archived</Pill>{/if}
 	<span class="grow"></span>
 	<a class="button alt" href="/inventory/{data.item.id}/edit">Edit</a>
 	{#if !data.made}
@@ -413,18 +410,6 @@
 	}
 	.grow {
 		flex: 1;
-	}
-	.pill {
-		font-size: 0.75rem;
-		font-weight: 700;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--warn);
-		color: var(--warn);
-	}
-	.pill.kind {
-		border-color: var(--border);
-		color: var(--text-dim);
 	}
 	.button {
 		display: inline-flex;

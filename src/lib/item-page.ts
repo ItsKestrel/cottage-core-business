@@ -39,3 +39,19 @@ export const SHEET_ACTION: Record<Exclude<ItemSheet, 'lot'>, string> = {
 };
 
 export const LOT_ACTIONS = ['moveLot', 'countLot', 'toss', 'giveAway', 'returnLot'] as const;
+
+function fromAction(
+	form: unknown,
+	action: string,
+	key: 'fields' | 'values'
+): Record<string, string> {
+	if (!form || typeof form !== 'object') return {};
+	const f = form as Record<string, unknown>;
+	return f.action === action && f[key] && typeof f[key] === 'object'
+		? (f[key] as Record<string, string>)
+		: {};
+}
+/** A failed post's field errors, only for the action that made them. */
+export const actionErrors = (form: unknown, action: string) => fromAction(form, action, 'fields');
+/** What a failed post typed, only for its own action, so its form shows it again. */
+export const actionValues = (form: unknown, action: string) => fromAction(form, action, 'values');

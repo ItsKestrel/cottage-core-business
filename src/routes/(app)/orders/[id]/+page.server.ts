@@ -21,7 +21,7 @@ import { orderProfit } from '../../../../lib/server/reports/orders';
 import { dayText } from '../../../../lib/server/kitchen/dates';
 import { WARNINGS_COOKIE, storedToast } from '../../../../lib/server/kitchen/make-view';
 import { takeOrderFlash } from '../../../../lib/server/products/pack-view';
-import { creatorNames } from '../../../../lib/server/users';
+import { creatorName, creatorNames } from '../../../../lib/server/users';
 import { getSettings } from '../../../../lib/server/settings';
 import { parseAmount } from '../../../../lib/amount';
 import { ymdText, todayYmd } from '../../../../lib/dates';
@@ -113,7 +113,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 	const closed = o.status === 'picked_up' || o.status === 'cancelled';
 	const toUse = closed ? [] : orderNeeds(db, o.id, { made }).ingredients;
 	const timeZone = s?.timezone ?? 'UTC';
-	const byName = (o.createdBy && creatorNames(db).names.get(o.createdBy)) || null;
+	const byName = creatorName(creatorNames(db).names, o.createdBy);
 	const live = o.payments.filter((p) => !p.voidedAt);
 	const payTypes = listPaymentTypes(db).map((t) => ({ id: t.id, label: t.label }));
 	const KIND_TEXT = { deposit: 'Deposit', payment: 'Payment', refund: 'Refund' } as const;

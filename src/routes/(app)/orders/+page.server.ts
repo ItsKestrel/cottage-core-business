@@ -1,6 +1,6 @@
 import { getDb } from '../../../lib/server/db';
 import { listOrders, orderTitle } from '../../../lib/server/orders/orders';
-import { creatorNames } from '../../../lib/server/users';
+import { creatorName, creatorNames } from '../../../lib/server/users';
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
@@ -25,7 +25,7 @@ export const load: PageServerLoad = ({ url }) => {
 			statusText: STATUS_TEXT[o.status],
 			balanceText: o.status === 'cancelled' ? null : balanceText(o.balanceCents, money),
 			overdue: o.overdue,
-			byName: (o.createdBy && names.get(o.createdBy)) || null
+			byName: creatorName(names, o.createdBy)
 		}))
 	};
 };

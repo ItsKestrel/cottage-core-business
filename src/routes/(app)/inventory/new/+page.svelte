@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SegRadio from '../../../../lib/components/SegRadio.svelte';
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
@@ -133,10 +134,10 @@
 		await openScanner();
 	}
 
-	const kinds = [
-		{ id: 'ingredient', label: 'Ingredient' },
-		{ id: 'packaging', label: 'Packaging' },
-		{ id: 'supply', label: 'Supply' }
+	const kindOptions = [
+		{ value: 'ingredient', label: 'Ingredient' },
+		{ value: 'packaging', label: 'Packaging' },
+		{ value: 'supply', label: 'Supply' }
 	];
 	// The conversions fold opens when one of its own fields was typed or failed.
 	const conversionsOpen = $derived(
@@ -192,14 +193,7 @@
 
 				<div class="field" role="radiogroup" aria-labelledby="kind-l">
 					<span id="kind-l">Kind</span>
-					<div class="seg">
-						{#each kinds as k (k.id)}
-							<label>
-								<input type="radio" name="kind" value={k.id} bind:group={kind} />
-								<span>{k.label}</span>
-							</label>
-						{/each}
-					</div>
+					<SegRadio name="kind" options={kindOptions} bind:value={kind} />
 				</div>
 
 				<label>
@@ -454,46 +448,5 @@
 		align-items: center;
 		justify-content: flex-end;
 		gap: 1rem;
-	}
-	.seg {
-		display: flex;
-		gap: 0.25rem;
-		margin: 0.25rem 0;
-	}
-	.seg label {
-		position: relative;
-		display: flex;
-		flex: 1;
-		min-height: 44px;
-		margin: 0;
-		background: var(--surface-alt);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		font-weight: 600;
-	}
-	.seg label input {
-		position: absolute;
-		opacity: 0;
-		inset: 0;
-		width: 100%;
-		min-height: 0;
-		margin: 0;
-	}
-	.seg label span {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: 5px;
-	}
-	.seg label:has(input:checked) {
-		background: var(--accent);
-		color: var(--accent-text);
-		border-color: var(--accent);
-	}
-	.seg label:has(input:focus-visible) {
-		outline: 2px solid var(--accent-2);
-		outline-offset: 2px;
 	}
 </style>

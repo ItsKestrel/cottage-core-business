@@ -1,4 +1,11 @@
-import { asItemSheet, itemTab, itemTabHref, itemTabs } from '../../src/lib/item-page';
+import {
+	actionErrors,
+	actionValues,
+	asItemSheet,
+	itemTab,
+	itemTabHref,
+	itemTabs
+} from '../../src/lib/item-page';
 
 describe('item tabs', () => {
 	it('picks the tab a bought item shows', () => {
@@ -32,5 +39,27 @@ describe('item sheets', () => {
 		expect(asItemSheet('cost')).toBe('cost');
 		expect(asItemSheet('x')).toBeNull();
 		expect(asItemSheet(null)).toBeNull();
+	});
+});
+
+describe('action errors and values', () => {
+	const form = {
+		action: 'opening',
+		fields: { amount: 'Enter an amount' },
+		values: { amount: 'x' }
+	};
+	it('gives the failed action its fields and values', () => {
+		expect(actionErrors(form, 'opening')).toEqual({ amount: 'Enter an amount' });
+		expect(actionValues(form, 'opening')).toEqual({ amount: 'x' });
+	});
+	it('gives any other action nothing', () => {
+		expect(actionErrors(form, 'setCost')).toEqual({});
+		expect(actionValues(form, 'setCost')).toEqual({});
+	});
+	it('gives nothing without a form, or without fields or values', () => {
+		expect(actionErrors(null, 'opening')).toEqual({});
+		expect(actionValues(undefined, 'opening')).toEqual({});
+		expect(actionErrors({ action: 'opening' }, 'opening')).toEqual({});
+		expect(actionValues({ action: 'opening' }, 'opening')).toEqual({});
 	});
 });

@@ -1,3 +1,4 @@
+import { AREAS } from '../../src/lib/areas';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import {
 	addExpenseCategory,
@@ -120,7 +121,7 @@ describe('settings list pages', () => {
 			username: 'meowner',
 			displayName: 'Me',
 			password: 'password123',
-			areas: ['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']
+			areas: [...AREAS]
 		});
 		const gone = await createUser(db, {
 			username: 'goneuser',

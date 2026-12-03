@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pill from '../../../../lib/components/Pill.svelte';
 	import ItemTiles from './ItemTiles.svelte';
 	import type { PageData } from './$types';
 
@@ -54,7 +55,7 @@
 					<li>
 						<span>
 							{p.label}
-							{#if p.needsSize}<span class="pill">Size needed</span>{/if}
+							{#if p.needsSize}<Pill gap="before">Size needed</Pill>{/if}
 						</span>
 						<span class="val">{barcodeCount(p.barcodes.length)}</span>
 					</li>
@@ -68,16 +69,6 @@
 </div>
 
 <style>
-	.pill {
-		margin-left: 0.25rem;
-		font-size: 0.75rem;
-		font-weight: 700;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--warn);
-		color: var(--warn);
-		white-space: nowrap;
-	}
 	.cards {
 		display: grid;
 		grid-template-columns: 1fr 1fr;

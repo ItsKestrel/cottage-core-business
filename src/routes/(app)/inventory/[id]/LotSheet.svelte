@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SegRadio from '../../../../lib/components/SegRadio.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import type { PageData } from './$types';
@@ -55,14 +56,12 @@
 	{onclose}
 >
 	<div class="lot">
-		<div class="seg" role="radiogroup" aria-label="What to do">
-			{#each DOING as d (d.id)}
-				<label>
-					<input type="radio" name="lot-doing" value={d.id} bind:group={doing} />
-					<span>{d.label}</span>
-				</label>
-			{/each}
-		</div>
+		<SegRadio
+			name="lot-doing"
+			label="What to do"
+			options={DOING.map((d) => ({ value: d.id, label: d.label }))}
+			bind:value={() => doing, (v) => (doing = v as Doing)}
+		/>
 
 		<form data-do="moveLot" method="post" action="?/moveLot" use:enhance={onsubmit('moveLot')}>
 			<input type="hidden" name="lotId" value={lot.id} />
@@ -132,57 +131,16 @@
 		gap: 0.5rem;
 		margin: 0;
 	}
-	/* Only the picked action's form shows; plain CSS, so it works before the script loads. */
+	/* Only the picked action's form shows; plain CSS, so it works before the script loads. The
+	   radios live in SegRadio, so the input selector is global (still bounded by .lot). */
 	.lot form[data-do] {
 		display: none;
 	}
-	.lot:has(input[value='moveLot']:checked) form[data-do='moveLot'],
-	.lot:has(input[value='countLot']:checked) form[data-do='countLot'],
-	.lot:has(input[value='toss']:checked) form[data-do='toss'],
-	.lot:has(input[value='giveAway']:checked) form[data-do='giveAway'] {
+	.lot:has(:global(input[value='moveLot']:checked)) form[data-do='moveLot'],
+	.lot:has(:global(input[value='countLot']:checked)) form[data-do='countLot'],
+	.lot:has(:global(input[value='toss']:checked)) form[data-do='toss'],
+	.lot:has(:global(input[value='giveAway']:checked)) form[data-do='giveAway'] {
 		display: flex;
-	}
-	.seg {
-		display: flex;
-		gap: 0.25rem;
-	}
-	.seg label {
-		position: relative;
-		display: flex;
-		flex: 1;
-		min-height: 44px;
-		margin: 0;
-		background: var(--surface-alt);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		font-weight: 600;
-	}
-	.seg label input {
-		position: absolute;
-		opacity: 0;
-		inset: 0;
-		width: 100%;
-		min-height: 0;
-		margin: 0;
-	}
-	.seg label span {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 0 0.25rem;
-		text-align: center;
-		border-radius: 5px;
-	}
-	.seg label:has(input:checked) {
-		background: var(--accent);
-		color: var(--accent-text);
-		border-color: var(--accent);
-	}
-	.seg label:has(input:focus-visible) {
-		outline: 2px solid var(--accent-2);
-		outline-offset: 2px;
 	}
 	.alt {
 		border: 1px solid var(--border);

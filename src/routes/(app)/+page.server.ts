@@ -161,7 +161,8 @@ export const load: PageServerLoad = ({ locals }) => {
 	// as the order line.
 	const shortForOrders = inventory ? orderShortfalls(db) : [];
 	const orderItemIds = new Set(shortForOrders.map((o) => o.itemId));
-	const items = new Map(listItems(db).map((i) => [i.id, i]));
+	const allItems = listItems(db);
+	const items = new Map(inventory ? allItems.map((i) => [i.id, i]) : []);
 	type Row = {
 		item: Item;
 		action: 'buy' | 'make';
@@ -207,15 +208,18 @@ export const load: PageServerLoad = ({ locals }) => {
 	const upcoming = (orders ? listEvents(db).upcoming : [])
 		.slice(0, EVENTS_MAX)
 		.map((e) => ({ id: e.id, name: e.name, dateText: shortDay(e.date) }));
-	const stock = stockByProduct(db);
-	const held = heldByProduct(db);
+	// Products are Kitchen's: without it none of their stock is looked up.
+	const stock = kitchen ? stockByProduct(db) : new Map<string, never>();
+	const held = kitchen ? heldByProduct(db) : new Map<string, number>();
 	const flagged = new Set(
-		db
-			.select({ id: products.id })
-			.from(products)
-			.where(isNotNull(products.needsCountAt))
-			.all()
-			.map((r) => r.id)
+		kitchen
+			? db
+					.select({ id: products.id })
+					.from(products)
+					.where(isNotNull(products.needsCountAt))
+					.all()
+					.map((r) => r.id)
+			: []
 	);
 	const readyToSell = (kitchen ? listProducts(db) : [])
 		.map((p) => ({ p, s: stock.get(p.id) }))
@@ -229,7 +233,7 @@ export const load: PageServerLoad = ({ locals }) => {
 		quick: quickFor(areas),
 		show: { orders, kitchen, inventory, money, admin },
 		backupWarnings: admin ? backupWarnings(db, timezone) : [],
-		hasItems: listItems(db).length > 0,
+		hasItems: allItems.length > 0,
 		readyToSell,
 		inProgress: progress.slice(0, LIST_MAX),
 		inProgressMore: Math.max(0, progress.length - LIST_MAX),

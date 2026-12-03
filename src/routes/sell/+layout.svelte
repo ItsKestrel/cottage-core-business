@@ -98,7 +98,7 @@
 	}
 
 	// New event: saved on this device like a sale and synced when there is a signal, so it works
-	// the same with none. The owner fills in the rest in Events.
+	// the same with none. The rest is filled in later in Events.
 	let naming = $state(false);
 	let newName = $state('');
 	let starting = $state(false);

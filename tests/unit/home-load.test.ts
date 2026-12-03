@@ -30,7 +30,18 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
+vi.mock('../../src/lib/server/products/stock', async (orig) => {
+	const m = await orig<typeof import('../../src/lib/server/products/stock')>();
+	return { ...m, stockByProduct: vi.fn(m.stockByProduct) };
+});
+vi.mock('../../src/lib/server/orders/set-aside', async (orig) => {
+	const m = await orig<typeof import('../../src/lib/server/orders/set-aside')>();
+	return { ...m, heldByProduct: vi.fn(m.heldByProduct) };
+});
+
 import { load } from '../../src/routes/(app)/+page.server';
+import { stockByProduct } from '../../src/lib/server/products/stock';
+import { heldByProduct } from '../../src/lib/server/orders/set-aside';
 
 const runAs = async (areas: readonly Area[]) =>
 	(await (load as unknown as (e: unknown) => unknown)({
@@ -663,7 +674,7 @@ describe('backup warnings', () => {
 				id: 'u1',
 				username: 'owner',
 				displayName: 'Owner',
-				areas: JSON.stringify(['selling', 'orders', 'kitchen', 'inventory', 'money', 'admin']),
+				areas: JSON.stringify([...AREAS]),
 				passwordHash: 'x',
 				createdAt
 			})
@@ -806,5 +817,22 @@ describe('a user with only some areas', () => {
 		const data = await runAs(['admin']);
 		expect((data.backupWarnings as string[]).length).toBeGreaterThan(0);
 		expect(data.quick).toEqual([]);
+	});
+});
+
+describe('cards a user cannot see', () => {
+	beforeEach(() => {
+		vi.mocked(stockByProduct).mockClear();
+		vi.mocked(heldByProduct).mockClear();
+	});
+	it('skips the product stock queries without Kitchen', async () => {
+		await runAs(['money']);
+		expect(stockByProduct).not.toHaveBeenCalled();
+		expect(heldByProduct).not.toHaveBeenCalled();
+	});
+	it('runs them with Kitchen', async () => {
+		await runAs(['kitchen']);
+		expect(stockByProduct).toHaveBeenCalled();
+		expect(heldByProduct).toHaveBeenCalled();
 	});
 });

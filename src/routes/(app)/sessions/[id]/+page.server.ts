@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { ValidationError } from '../../../../lib/server/errors';
-import { creatorNames } from '../../../../lib/server/users';
+import { creatorName, creatorNames } from '../../../../lib/server/users';
 import { getSettings } from '../../../../lib/server/settings';
 import { formatMoney, formatUnitPrice } from '../../../../lib/money';
 import { lotAmountText } from '../../../../lib/lot-amount';
@@ -38,7 +38,7 @@ export const load: PageServerLoad = ({ params }) => {
 			parentSessionId: s.parentSessionId,
 			stageText: s.stopStageName ?? 'Finished',
 			date: date(s.occurredAt),
-			byName: (s.createdBy && names.get(s.createdBy)) || null,
+			byName: creatorName(names, s.createdBy),
 			costText: money(s.costCents),
 			costIncomplete: s.costIncomplete,
 			voided: s.voided,

@@ -3,7 +3,7 @@ import { getDb } from '../../../lib/server/db';
 import { listExpenseCategories } from '../../../lib/server/expenses/categories';
 import { expenseTotals, listExpenses } from '../../../lib/server/expenses/expenses';
 import { categoryChanges, monthlyTotals, priceWatch } from '../../../lib/server/expenses/trends';
-import { creatorNames } from '../../../lib/server/users';
+import { creatorName, creatorNames } from '../../../lib/server/users';
 import { getSettings } from '../../../lib/server/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
@@ -147,7 +147,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				r.matchCents !== null && r.matchCents !== r.businessCents
 					? `of ${money(r.businessCents)}`
 					: null,
-			byName: (r.createdBy && names.get(r.createdBy)) || null
+			byName: creatorName(names, r.createdBy)
 		});
 	}
 

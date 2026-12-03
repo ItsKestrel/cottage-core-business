@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Pill from '../../../../lib/components/Pill.svelte';
+	import { actionErrors } from '../../../../lib/item-page';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import type { ActionData, PageData } from './$types';
@@ -14,10 +16,7 @@
 		onsheet: (e: MouseEvent, which: 'package') => void;
 	} = $props();
 
-	const errs = (action: string) =>
-		(form && 'action' in form && form.action === action && 'fields' in form
-			? (form.fields as Record<string, string>)
-			: {}) as Record<string, string>;
+	const errs = (action: string) => actionErrors(form, action);
 	/** Errors from a package's own form show under that package only. */
 	const forPackage = (action: string, packageId: string) =>
 		form && 'values' in form && (form.values as Record<string, string>).packageId === packageId
@@ -59,7 +58,7 @@
 					<h2>
 						{p.label}
 						{#if p.needsSize}
-							<span class="pill">Size needed</span>
+							<Pill gap="before">Size needed</Pill>
 						{:else}
 							<span class="size">({p.sizeText})</span>
 						{/if}
@@ -190,16 +189,6 @@
 	.size {
 		color: var(--text-dim);
 		font-weight: 400;
-	}
-	.pill {
-		margin-left: 0.25rem;
-		font-size: 0.75rem;
-		font-weight: 700;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--warn);
-		color: var(--warn);
-		white-space: nowrap;
 	}
 	.more {
 		position: relative;

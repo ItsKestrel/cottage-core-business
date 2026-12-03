@@ -278,3 +278,8 @@ export function creatorNames(db: AppDb): { names: Map<string, string>; many: boo
 	const rows = db.select({ id: users.id, displayName: users.displayName }).from(users).all();
 	return { names: new Map(rows.map((r) => [r.id, r.displayName])), many: rows.length > 1 };
 }
+
+/** The creator's display name, or null when there is no creator or it isn't a known user. */
+export function creatorName(names: Map<string, string>, id: string | null): string | null {
+	return (id && names.get(id)) || null;
+}
