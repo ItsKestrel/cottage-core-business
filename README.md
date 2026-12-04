@@ -53,9 +53,9 @@ It should print a version number of 2.24 or newer.
 
 1. Open the [latest release](https://github.com/itskestrel/cottage-core-business/releases/latest).
 2. Under "Assets", download the file named `cottage-core-business-v….zip`.
-3. Unzip it somewhere you'll keep it, such as your Documents folder. You get a folder named `cottage-core-business`.
+3. Unzip it somewhere you'll keep it, such as your Documents folder. You get a folder named `cottage-core-business`. On Windows, "Extract All" puts it inside another folder named after the zip: use the inner `cottage-core-business` folder, the one that holds `docker-compose.yml`.
 
-**Don't rename or move that folder later.** Docker names your data after the folder. If the name changes, the app starts empty: your data is still there, but the app can't find it.
+**Don't rename that folder later.** Docker names your data after the folder. If the name changes, the app starts empty: your data is still there, but the app can't find it.
 
 ## First run
 
@@ -73,12 +73,39 @@ It should print a version number of 2.24 or newer.
 
 The app now starts by itself whenever the computer (and Docker) starts.
 
+### Making your settings file (.env)
+
+Some settings live in a file named `.env` in the `cottage-core-business` folder. Its name starts with a dot, so Mac and Windows hide it or refuse to name it that way, and on Windows it easily ends up as `.env.txt`, which the app never reads. Make and open it from the terminal instead, in the `cottage-core-business` folder:
+
+- **Windows:**
+
+  ```
+  copy .env.example .env
+  notepad .env
+  ```
+
+- **Mac:**
+
+  ```
+  cp .env.example .env
+  open -e .env
+  ```
+
+- **Linux:**
+
+  ```
+  cp .env.example .env
+  nano .env
+  ```
+
+If you already have a `.env`, skip the first command and just open it. Save the file when you're done, then run your start command again.
+
 ### Opening it from other devices at home
 
 To open the app from a phone or tablet on your home Wi-Fi, use the server's network address, for example `http://192.168.1.50:3000`. Your router's settings list each device's address.
 
-1. In the `cottage-core-business` folder, make a copy of `.env.example` named `.env`.
-2. Open `.env` in a text editor and change the `ORIGIN` line to the address you'll type in the browser. It must match exactly:
+1. Make and open your `.env` file, as [above](#making-your-settings-file-env).
+2. Change the `ORIGIN` line to the address you'll type in the browser. It must match exactly:
 
    ```
    ORIGIN=http://192.168.1.50:3000
@@ -103,7 +130,7 @@ With a web address and HTTPS, the app works from anywhere: at home, at a market,
 1. **Get a web address that points at your home.** A free one from [DuckDNS](https://www.duckdns.org) works well, such as `yourbakery.duckdns.org`. You can also use a domain you bought. Point it at your home's public IP address. DuckDNS has a small updater that keeps the address right if your IP changes.
 2. **Forward ports 80 and 443** to the server in your router's settings. Search for "port forwarding" and your router's model if you're not sure how.
 3. **Finish the setup page first** (see [First run](#first-run)). The internet address never shows the setup page, so nobody else can take it over.
-4. **Edit `.env`.** If you don't have one yet, copy `.env.example` to `.env`. Remove the `#` from these two lines and fill them in:
+4. **Edit `.env`.** Open it, or make it first, as in [Making your settings file](#making-your-settings-file-env). Remove the `#` from these two lines and fill them in:
 
    ```
    DOMAIN=yourbakery.duckdns.org
@@ -166,7 +193,7 @@ Open the app's `https://` address in the phone's browser and sign in. Then:
 
 ### Selling without signal
 
-Open Selling mode once on each phone while it's online. After that, the phone keeps selling without signal and sends the sales when it's back online. Settings, then Payment types, shows "Offline selling: Ready on this device" when a device is set up.
+Open Selling mode once on each phone while it's online. After that, the phone keeps selling without signal and sends the sales when it's back online. Settings, then Payment types, shows "Offline selling: Ready on this device" when the address and browser can sell offline. That doesn't mean the phone is ready yet: it still needs Selling mode opened once while online.
 
 - If a phone is lost before its sales were sent, those sales are lost with it.
 - On iPhone, the installed app and Safari keep separate copies, so sell from the one you installed.
@@ -233,10 +260,18 @@ Settings, then Backup, shows whether the last copy reached the NAS.
 ### Restoring onto a new server
 
 1. On the new server, follow [Install Docker](#install-docker), [Download the app](#download-the-app) and step 2 of [First run](#first-run).
-2. If your backups are on a NAS, set it up as above and start the app with the NAS command. Your backups then show up in the list.
+2. If your backups are on a NAS, set it up as above and start the app with the NAS command **without HTTPS**, even if you normally use HTTPS:
+
+   ```
+   docker compose -f docker-compose.yml -f docker-compose.backup.yml up -d
+   ```
+
+   Your backups then show up in the list. (With HTTPS on, `localhost:3000` is closed and the restore page is blocked from outside, so the restore can't be done that way.)
+
 3. On the new server, open <http://localhost:3000>.
 4. Choose "Restore from a backup", pick one or upload a backup file, and confirm.
 5. Sign in with your old account.
+6. If you use HTTPS, start the app with your usual full command now.
 
 ## Troubleshooting
 
@@ -255,20 +290,26 @@ Anyone else with Admin can reset it in Settings, then Users. If you're the only 
 **The camera won't open.**
 The camera needs the `https://` address. Over plain `http://` it's blocked by the browser. Also check that the browser has permission to use the camera.
 
-**The app is empty after I moved or renamed its folder.**
-Move it back, or rename it back to `cottage-core-business`. Your data is kept under the folder's original name.
+**The app is empty after I renamed its folder.**
+Rename it back to `cottage-core-business`. Your data is kept under the folder's original name.
 
 ## Stopping and uninstalling
 
-To stop the app, run this in its folder:
+To stop the app, run `down` in its folder with the same `-f` files as your start command. With HTTPS:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.caddy.yml down
+```
+
+Without HTTPS:
 
 ```
 docker compose down
 ```
 
-Your data is kept. Start it again with your usual start command.
+If you also use the NAS file, add `-f docker-compose.backup.yml` too. Your data is kept. Start it again with your usual start command.
 
-**`docker compose down -v` deletes all your data**, including the backups kept on the server. Only use it to remove the app for good, after downloading a backup.
+**Adding `-v` to that command (`down -v`) deletes all your data**, including the backups kept on the server and the HTTPS certificate. Only use it to remove the app for good, after downloading a backup.
 
 ## License and contributing
 
