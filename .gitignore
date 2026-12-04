@@ -29,3 +29,9 @@ test-results
 .superpowers/
 /data/
 /dist/
+
+# Development docs and editor/assistant settings live outside this repo
+/docs/superpowers/
+.vscode/
+.claude/
+CLAUDE.md
