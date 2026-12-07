@@ -128,6 +128,7 @@ describe('settings home', () => {
 			'Auto-lock': '/settings/security',
 			Devices: '/settings/devices',
 			'Change my PIN': '/account/pin',
+			'Change my password': '/account/password',
 			'Last backup': '/settings/backup',
 			'Source code': SOURCE_URL
 		});

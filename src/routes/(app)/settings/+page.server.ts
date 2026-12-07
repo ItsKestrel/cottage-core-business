@@ -151,7 +151,8 @@ export const load: PageServerLoad = () => {
 					value: `${listSessions(db).length} signed in`,
 					href: '/settings/devices'
 				},
-				{ label: 'Change my PIN', value: '', href: '/account/pin' }
+				{ label: 'Change my PIN', value: '', href: '/account/pin' },
+				{ label: 'Change my password', value: '', href: '/account/password' }
 			]
 		},
 		{ title: 'Backup', rows: [backupRow] },

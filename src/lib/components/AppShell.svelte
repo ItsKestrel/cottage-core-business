@@ -89,6 +89,7 @@
 				<a href={nav.settings.href} class:on={active(nav.settings.href)}>{nav.settings.label}</a>
 			{/if}
 			<div class="who">{displayName}</div>
+			<a href="/account/password" class:on={active('/account/password')}>Change password</a>
 			<ThemeToggle />
 			<form method="post" action="/lock"><button type="submit" class="quiet">Lock</button></form>
 			<SignOutForm quiet />

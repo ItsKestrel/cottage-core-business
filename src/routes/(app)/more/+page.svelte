@@ -24,6 +24,7 @@
 		{/each}
 	</ul>
 {/each}
+<p><a class="textlink" href="/account/password">Change password</a></p>
 <div class="acct">
 	<ThemeToggle />
 	<form method="post" action="/lock"><button type="submit">Lock</button></form>

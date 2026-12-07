@@ -70,6 +70,7 @@ export function decideAccess(input: {
 			is(path, '/lock') ||
 			is(path, '/unlock') ||
 			is(path, '/account/pin') ||
+			is(path, '/account/password') ||
 			is(path, '/no-access')
 		)
 			return ALLOW;

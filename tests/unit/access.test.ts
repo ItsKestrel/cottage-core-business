@@ -172,6 +172,11 @@ describe('areas', () => {
 		expect(at('/orders', ordersOnly, 'GET', true)).toEqual(allow);
 	});
 
+	it('a Selling-only user can open /account/password', () => {
+		expect(at('/account/password', sellOnly)).toEqual(allow);
+		expect(at('/account/password', sellOnly, 'POST')).toEqual(allow);
+	});
+
 	it('a Selling-only user is kept on /sell', () => {
 		expect(at('/', sellOnly)).toEqual(redir('/sell'));
 		expect(at('/orders', sellOnly)).toEqual(forbidden);
