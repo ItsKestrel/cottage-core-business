@@ -39,6 +39,8 @@ export type OrderLineInput =
 			qty: number;
 			priceCents: number;
 			recipeId: string | null;
+			/** Each; kept only when there is no recipe. Missing means none. */
+			roughCostCents?: number | null;
 			taxable: boolean;
 			discount: Discount | null;
 	  };
@@ -88,6 +90,7 @@ type ResolvedLine = {
 	kind: 'product' | 'custom';
 	productId: string | null;
 	recipeId: string | null;
+	roughCostCents: number | null;
 	description: string;
 	qty: number;
 	setAsideQty: number;
@@ -121,6 +124,7 @@ function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = [])
 					kind: 'product',
 					productId: kept.productId,
 					recipeId: null,
+					roughCostCents: null,
 					description: kept.description,
 					qty: l.qty,
 					setAsideQty: Math.min(kept.setAsideQty, l.qty),
@@ -139,6 +143,7 @@ function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = [])
 				kind: 'product',
 				productId: p.id,
 				recipeId: null,
+				roughCostCents: null,
 				description: p.name,
 				qty: l.qty,
 				setAsideQty: 0,
@@ -159,6 +164,7 @@ function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = [])
 				kind: 'custom',
 				productId: null,
 				recipeId,
+				roughCostCents: recipeId ? null : (l.roughCostCents ?? null),
 				description,
 				qty: l.qty,
 				setAsideQty: keeps ? Math.min(kept.setAsideQty, l.qty) : 0,
@@ -224,6 +230,7 @@ function insertLines(
 				kind: l.kind,
 				productId: l.productId,
 				recipeId: l.recipeId,
+				roughCostCents: l.roughCostCents,
 				description: l.description,
 				qty: l.qty,
 				setAsideQty: l.setAsideQty,
@@ -311,7 +318,8 @@ function sameLines(stored: OrderLineRow[], input: OrderLineInput[]): boolean {
 			s.description === l.description.trim() &&
 			s.listPriceCents === l.priceCents &&
 			s.taxable === l.taxable &&
-			s.recipeId === (l.recipeId || null)
+			s.recipeId === (l.recipeId || null) &&
+			s.roughCostCents === (l.recipeId ? null : (l.roughCostCents ?? null))
 		);
 	});
 }

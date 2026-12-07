@@ -1,5 +1,8 @@
 import { ValidationError } from '../../src/lib/server/errors';
-import { readOrderForm, toOrderInput } from '../../src/lib/server/orders/form';
+import { orderFormValues, readOrderForm, toOrderInput } from '../../src/lib/server/orders/form';
+import { openDb } from '../../src/lib/server/db';
+import { createOrder, getOrder } from '../../src/lib/server/orders/orders';
+import { updateSettings } from '../../src/lib/server/settings';
 
 type Line = Record<string, string>;
 const form = (fields: Record<string, string>, lines: Line[] = []) => {
@@ -14,6 +17,7 @@ const form = (fields: Record<string, string>, lines: Line[] = []) => {
 			'qty',
 			'price',
 			'recipeId',
+			'roughCost',
 			'taxable'
 		])
 			fd.append(`line.${k}`, l[k] ?? '');
@@ -34,6 +38,33 @@ const header = {
 	discountValue: '',
 	taxRate: ''
 };
+
+describe('rough cost', () => {
+	const custom = (roughCost: string) =>
+		form(header, [
+			{ kind: 'custom', description: 'Cake', qty: '1', price: '40.00', roughCost, taxable: '0' }
+		]);
+
+	it('the edit form round-trips the rough cost', () => {
+		const db = openDb(':memory:');
+		updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+		const input = toOrderInput(readOrderForm(custom('9.00')));
+		expect(input.lines[0]).toMatchObject({ roughCostCents: 900 });
+		const o = createOrder(db, input, null, 1);
+		const v = orderFormValues(getOrder(db, o.id, '2026-12-01')!, null);
+		expect(v.lines[0].roughCost).toBe('9.00');
+	});
+
+	it('a blank rough cost is none', () => {
+		expect(toOrderInput(readOrderForm(custom(''))).lines[0]).toMatchObject({
+			roughCostCents: null
+		});
+	});
+
+	it('a rough cost that is not money is an error', () => {
+		expect(() => toOrderInput(readOrderForm(custom('abc')))).toThrow(ValidationError);
+	});
+});
 
 describe('readOrderForm and toOrderInput', () => {
 	it('round-trip a product line and a custom line', () => {
@@ -77,6 +108,7 @@ describe('readOrderForm and toOrderInput', () => {
 				qty: 1,
 				priceCents: 500,
 				recipeId: 'r1',
+				roughCostCents: null,
 				taxable: false,
 				discount: null
 			}

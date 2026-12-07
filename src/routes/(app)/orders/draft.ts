@@ -20,6 +20,8 @@ export type DraftLine = {
 	/** A kept product line's saved price: a blank price keeps it, as the server does. */
 	storedCents: number | null;
 	recipeId: string;
+	/** Custom lines with no recipe: the rough cost each, as typed; '' when none. */
+	roughCost: string;
 	taxable: boolean;
 };
 
@@ -138,6 +140,7 @@ export function addProduct(d: Draft, p: MenuProduct): void {
 		menuCents: p.priceCents,
 		storedCents: null,
 		recipeId: '',
+		roughCost: '',
 		taxable: p.taxable
 	});
 }
@@ -168,6 +171,7 @@ export function formFields(d: Draft): [string, string][] {
 			['line.qty', String(l.qty)],
 			['line.price', l.price],
 			['line.recipeId', l.kind === 'custom' ? l.recipeId : ''],
+			['line.roughCost', l.kind === 'custom' && !l.recipeId ? l.roughCost : ''],
 			['line.taxable', l.taxable ? '1' : '0']
 		);
 	}

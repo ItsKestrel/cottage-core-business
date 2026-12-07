@@ -750,6 +750,8 @@ export const orderLines = sqliteTable(
 		productId: text('product_id').references(() => products.id),
 		/** Custom lines only. */
 		recipeId: text('recipe_id').references(() => recipes.id),
+		/** Each; custom lines with no recipe only. The owner's rough cost to make one. */
+		roughCostCents: integer('rough_cost_cents'),
 		description: text('description').notNull(),
 		qty: integer('qty').notNull(),
 		/** How many of qty are held from existing stock for this order. */

@@ -49,7 +49,7 @@ function refundsOf(db: AppDb, o: typeof orders.$inferSelect): number {
 /**
  * What the order's items would cost today. A product uses its packaged stock's average; with none
  * packaged (or a 0 average) it uses its cost from its contents, as the product page shows. A
- * custom line uses its recipe's cost. Lines with no cost are named in `missing`.
+ * custom line uses its recipe's cost, or with no recipe the owner's rough cost. Lines with no cost are named in `missing`.
  */
 function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: string[] } {
 	const stock = stockByProduct(db);
@@ -74,11 +74,12 @@ function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: st
 			const pc = productCost(db, l.productId);
 			if (pc && pc.centsPerPack > 0) cents += l.qty * pc.centsPerPack;
 			if (!pc || !(pc.centsPerPack > 0) || pc.incomplete) miss(l.description);
-		} else {
-			const cost = l.recipeId ? getRecipe(db, l.recipeId)?.cost : null;
+		} else if (l.recipeId) {
+			const cost = getRecipe(db, l.recipeId)?.cost;
 			if (!cost || cost.missingCost) miss(l.description);
 			if (cost) cents += l.qty * cost.perItemCents;
-		}
+		} else if (l.roughCostCents !== null) cents += l.qty * l.roughCostCents;
+		else miss(l.description);
 	}
 	return { cents, missing };
 }

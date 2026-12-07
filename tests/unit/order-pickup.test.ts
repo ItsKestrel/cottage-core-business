@@ -100,7 +100,10 @@ const productLine = (qty: number): OrderLineInput => ({
 	qty,
 	discount: null
 });
-const customLine = (qty: number, recipe: string | null = recipeId): OrderLineInput => ({
+const customLine = (
+	qty: number,
+	recipe: string | null = recipeId
+): Extract<OrderLineInput, { kind: 'custom' }> => ({
 	kind: 'custom',
 	description: 'Decorated cookies',
 	qty,
@@ -188,6 +191,13 @@ describe('pickUpOrder', () => {
 		const [line] = linesOf(o);
 		expect(line.unitCostCents).toBeCloseTo(unit, 9);
 		expect(line.costCents).toBeCloseTo(20 * unit, 9);
+		expect(orderRow(o).costIncomplete).toBe(false);
+	});
+
+	it('a custom line with no recipe takes its rough cost at pickup', () => {
+		const o = order([{ ...customLine(2, null), roughCostCents: 900 }]);
+		pickUpOrder(db, o, null, NOW);
+		expect(linesOf(o)[0]).toMatchObject({ unitCostCents: 900, costCents: 1800 });
 		expect(orderRow(o).costIncomplete).toBe(false);
 	});
 

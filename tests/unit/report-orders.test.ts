@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { orders } from '../../src/lib/server/db/schema';
+import { orderLines, orders } from '../../src/lib/server/db/schema';
 import { updateSettings } from '../../src/lib/server/settings';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand } from '../../src/lib/server/products/stock';
@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const line = (cents: number): OrderLineInput => ({
+const line = (cents: number): Extract<OrderLineInput, { kind: 'custom' }> => ({
 	kind: 'custom' as const,
 	description: 'Cake',
 	qty: 1,
@@ -156,6 +156,38 @@ describe('orderProfit', () => {
 			costsMissing: true,
 			missingItems: ['Cake']
 		});
+	});
+
+	it('a custom line with no recipe uses its rough cost', () => {
+		const o = order([{ ...line(2500), qty: 2, roughCostCents: 900 }]);
+		expect(orderProfit(db, o.id)).toMatchObject({
+			cogsCents: 1800,
+			costsMissing: false,
+			missingItems: []
+		});
+	});
+
+	it('a custom line with a recipe ignores and clears any rough cost', () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		});
+		recordOpening(db, {
+			itemId: flour.id,
+			qtyBase: 5000,
+			unitCostCents: 1,
+			occurredAt: 1,
+			userId: null
+		});
+		const r = saveRecipe(
+			db,
+			recipeDraft({ name: 'Cake', yieldCount: '1', lines: [ingDraft(flour.id, { amount: '300' })] })
+		);
+		const o = order([{ ...line(2500), recipeId: r, roughCostCents: 900 }]);
+		expect(orderProfit(db, o.id)!.cogsCents).toBe(300);
+		expect(db.select().from(orderLines).all()[0].roughCostCents).toBeNull();
 	});
 
 	/** A product holding one item from a recipe costing 600¢ per item (Flour at 1¢/g, 600 g). */

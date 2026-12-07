@@ -17,6 +17,7 @@ const line = (over: Partial<DraftLine>): DraftLine => ({
 	menuCents: 350,
 	storedCents: null,
 	recipeId: '',
+	roughCost: '',
 	taxable: false,
 	...over
 });

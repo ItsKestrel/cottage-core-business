@@ -19,6 +19,7 @@
 	let qty = $state('1');
 	let price = $state('');
 	let recipeId = $state('');
+	let roughCost = $state('');
 	// Taxable when the business charges tax; read once, as the selling screen's Other does.
 	let taxable = $state(false);
 	let message = $state<string | null>(null);
@@ -39,9 +40,16 @@
 		} catch {
 			priceOk = false;
 		}
+		let roughOk = true;
+		try {
+			parseMoney(roughCost);
+		} catch {
+			roughOk = false;
+		}
 		if (!name) message = 'Say what it is';
 		else if (!Number.isInteger(n) || n < 1 || n > 9999) message = 'How many: a whole number';
 		else if (!priceOk) message = 'Enter a price like 5.00';
+		else if (!recipeId && !roughOk) message = 'Enter a rough cost like 9.00, or leave it blank';
 		else {
 			onadd({
 				key: lineKey(),
@@ -54,6 +62,7 @@
 				menuCents: null,
 				storedCents: null,
 				recipeId,
+				roughCost: recipeId ? '' : roughCost.trim(),
 				taxable
 			});
 		}
@@ -91,6 +100,13 @@
 				</select>
 				<span class="dim">Then it counts toward that recipe's batches on the Kitchen tab</span>
 			</label>
+			{#if !recipeId}
+				<label>
+					<span class="lbl">Rough cost each (optional)</span>
+					<input bind:value={roughCost} inputmode="decimal" placeholder="0.00" autocomplete="off" />
+					<span class="dim">About what one costs to make, for the profit estimate</span>
+				</label>
+			{/if}
 			{#if message}<p role="alert">{message}</p>{/if}
 			<div class="acts">
 				<label class="check">

@@ -16,6 +16,8 @@ export type OrderLineValues = {
 	/** Each; blank on a product line means the product's price. */
 	price: string;
 	recipeId: string;
+	/** Each, as typed money; '' when none. Custom lines with no recipe only. */
+	roughCost: string;
 	taxable: boolean;
 };
 
@@ -50,13 +52,14 @@ const all = (data: FormData, key: string) =>
 export function readOrderForm(data: FormData): OrderFormValues {
 	const kinds = all(data, 'line.kind');
 	const col = (k: string) => all(data, `line.${k}`);
-	const [ids, productIds, descriptions, qtys, prices, recipeIds, taxables] = [
+	const [ids, productIds, descriptions, qtys, prices, recipeIds, roughCosts, taxables] = [
 		col('id'),
 		col('productId'),
 		col('description'),
 		col('qty'),
 		col('price'),
 		col('recipeId'),
+		col('roughCost'),
 		col('taxable')
 	];
 	const dk = str(data, 'discountKind');
@@ -82,6 +85,7 @@ export function readOrderForm(data: FormData): OrderFormValues {
 			qty: qtys[i] ?? '',
 			price: prices[i] ?? '',
 			recipeId: recipeIds[i] ?? '',
+			roughCost: roughCosts[i] ?? '',
 			taxable: taxables[i] === '1' || taxables[i] === 'on' || taxables[i] === 'true'
 		}))
 	};
@@ -142,6 +146,11 @@ export function toOrderInput(v: OrderFormValues): OrderInput {
 				discount: null
 			});
 		} else {
+			const roughCost = l.recipeId ? null : money(l.roughCost);
+			if (roughCost === undefined) {
+				errors.lines = 'Enter each rough cost like 4.99, or leave it blank';
+				continue;
+			}
 			lines.push({
 				kind: 'custom',
 				...id,
@@ -149,6 +158,7 @@ export function toOrderInput(v: OrderFormValues): OrderInput {
 				qty,
 				priceCents: price ?? 0,
 				recipeId: l.recipeId || null,
+				roughCostCents: roughCost,
 				taxable: l.taxable,
 				discount: null
 			});
@@ -203,6 +213,7 @@ export function orderFormValues(o: OrderDetail, customer: CustomerRow | null): O
 			qty: String(l.qty),
 			price: moneyInput(l.listPriceCents),
 			recipeId: l.recipeId ?? '',
+			roughCost: l.roughCostCents === null ? '' : moneyInput(l.roughCostCents),
 			taxable: l.taxable
 		}))
 	};

@@ -76,6 +76,7 @@
 					storedCents:
 						l.id && l.kind === 'product' && l.price.trim() !== '' ? centsOr(l.price, 0) : null,
 					recipeId: l.recipeId,
+					roughCost: l.roughCost,
 					taxable: l.taxable
 				}))
 			}
