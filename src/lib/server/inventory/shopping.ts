@@ -3,6 +3,9 @@ import type { AppDb } from '../db';
 import { makeSessions, orders, recipeStages } from '../db/schema';
 import { orderNeeds } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
+import { eventNeeds, upcomingEvents } from '../events/needs';
+import { shortDay } from '../../order-text';
+import { UNITS } from '../../units';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
 
 export type ShoppingLine = {
@@ -81,26 +84,30 @@ export function shoppingList(db: AppDb): ShoppingLine[] {
 		.map(({ item, neededBase, suggestion }) => ({ item, neededBase, suggestion }));
 }
 
-export type OrderShortfall = {
+export type PlannedShortfall = {
 	itemId: string;
 	itemName: string;
 	shortBase: number;
 	unitLabel: string;
 	/** Titles of the confirmed orders that need it, e.g. "#12 Jane Doe". */
 	orders: string[];
+	/** Upcoming events whose menus need it, e.g. "Saturday Market Sat Dec 13". */
+	events: string[];
 };
 
 /**
- * Ingredients short for orders not yet being made: Confirmed, or Prepping with no make session
- * saved for it (setting something aside also moves an order to Prepping, but what is left to make
- * still needs buying). Each item's need is summed across those orders and compared once with what
- * is on hand.
+ * Items short for what is planned: orders not yet being made (Confirmed, or Prepping with no make
+ * session saved for it; setting something aside also moves an order to Prepping, but what is left
+ * to make still needs buying) and the menus of events from `today` on. Each item's need is summed
+ * across them and compared once with what is on hand.
  */
-export function orderShortfalls(db: AppDb): OrderShortfall[] {
-	const byItem = new Map<
-		string,
-		{ itemName: string; unitLabel: string; needed: number; onHand: number; orders: string[] }
-	>();
+export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] {
+	const byItem = new Map<string, { needed: number; orders: string[]; events: string[] }>();
+	const entry = (itemId: string) => {
+		const e = byItem.get(itemId) ?? { needed: 0, orders: [], events: [] };
+		byItem.set(itemId, e);
+		return e;
+	};
 	const confirmed = db
 		.select()
 		.from(orders)
@@ -124,51 +131,62 @@ export function orderShortfalls(db: AppDb): OrderShortfall[] {
 		);
 	for (const o of confirmed) {
 		for (const n of orderNeeds(db, o.id).ingredients) {
-			const e = byItem.get(n.itemId) ?? {
-				itemName: n.itemName,
-				unitLabel: n.unitLabel,
-				needed: 0,
-				onHand: n.onHandBase,
-				orders: []
-			};
+			const e = entry(n.itemId);
 			e.needed += n.neededBase;
 			e.orders.push(orderTitle(o));
-			byItem.set(n.itemId, e);
 		}
 	}
+	for (const ev of upcomingEvents(db, today)) {
+		for (const [itemId, base] of eventNeeds(db, ev.id)) {
+			const e = entry(itemId);
+			e.needed += base;
+			e.events.push(`${ev.name} ${shortDay(ev.date)}`);
+		}
+	}
+	const items = new Map(listItems(db, { includeArchived: true }).map((i) => [i.id, i]));
 	return [...byItem]
-		.map(([itemId, e]) => ({
-			itemId,
-			itemName: e.itemName,
-			shortBase: e.needed - e.onHand,
-			unitLabel: e.unitLabel,
-			orders: e.orders
-		}))
+		.flatMap(([itemId, e]) => {
+			const item = items.get(itemId);
+			if (!item) return [];
+			return [
+				{
+					itemId,
+					itemName: item.name,
+					shortBase: e.needed - item.onHandBase,
+					unitLabel: UNITS[item.displayUnit].label,
+					orders: e.orders,
+					events: e.events
+				}
+			];
+		})
 		.filter((e) => e.shortBase > EPS)
 		.sort((a, b) => a.itemName.localeCompare(b.itemName));
 }
 
-export type OrderShoppingLine = OrderShortfall & {
-	/** What to buy: the order shortfall plus its minimum, so the minimum is left after the orders. */
+export type PlannedShoppingLine = PlannedShortfall & {
+	/** What to buy: the planned shortfall plus its minimum, so the minimum is left afterwards. */
 	buyBase: number;
-	/** It has a minimum, and buying `buyBase` leaves it there once the orders are made. */
+	/** It has a minimum, and buying `buyBase` leaves it there once the plans are made. */
 	alsoMinimum: boolean;
 };
 
 /**
- * The shopping page's lines. An item short for confirmed orders is listed once, with the orders,
- * at the shortfall plus its minimum (if it has one); it leaves its below-minimum group.
+ * The shopping page's lines. An item short for orders or events is listed once, with what needs
+ * it, at the shortfall plus its minimum (if it has one); it leaves its below-minimum group.
  */
-export function shoppingWithOrders(db: AppDb): {
+export function shoppingWithPlans(
+	db: AppDb,
+	today: string
+): {
 	lines: ShoppingLine[];
-	forOrders: OrderShoppingLine[];
+	forPlans: PlannedShoppingLine[];
 } {
 	const all = shoppingList(db);
-	const shortfalls = orderShortfalls(db);
+	const shortfalls = plannedShortfalls(db, today);
 	const minimums = new Map(
 		shortfalls.length ? listItems(db).map((i) => [i.id, i.minimumBase] as const) : []
 	);
-	const forOrders = shortfalls.map((o) => {
+	const forPlans = shortfalls.map((o) => {
 		const minimum = minimums.get(o.itemId) ?? null;
 		return {
 			...o,
@@ -176,6 +194,6 @@ export function shoppingWithOrders(db: AppDb): {
 			alsoMinimum: minimum !== null && minimum > 0
 		};
 	});
-	const forIds = new Set(forOrders.map((o) => o.itemId));
-	return { lines: all.filter((l) => !forIds.has(l.item.id)), forOrders };
+	const forIds = new Set(forPlans.map((o) => o.itemId));
+	return { lines: all.filter((l) => !forIds.has(l.item.id)), forPlans };
 }

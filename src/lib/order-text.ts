@@ -20,6 +20,11 @@ export function timeText(hhmm: string): string {
 	return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+/** A YYYY-MM-DD date as "Sat Dec 13", for lists. */
+export function shortDay(ymd: string, locale = 'en-US'): string {
+	return dayText(ymd, locale).replace(',', '');
+}
+
 /** A YYYY-MM-DD date as "Sat, Dec 13". */
 export function dayText(ymd: string, locale = 'en-US'): string {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '';

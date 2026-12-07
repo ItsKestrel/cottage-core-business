@@ -134,6 +134,17 @@ function productPlan(
 	return { contents: [...contents.values()], packaging };
 }
 
+/** A product's packaging lines: each item and how much one pack uses (null when it can't convert). */
+export function productPackaging(
+	db: AppDb,
+	productId: string
+): { itemId: string; perPackBase: number | null }[] {
+	return productPlan(db, productId).packaging.map((p) => ({
+		itemId: p.item.id,
+		perPackBase: p.perPackBase
+	}));
+}
+
 /** What's on hand of each item: the sum of its open lots, oldest lot first. */
 function onHandByItem(
 	db: AppDb,

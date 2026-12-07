@@ -1,5 +1,7 @@
 import { getDb } from '../../../../lib/server/db';
-import { shoppingWithOrders, suggestPackage } from '../../../../lib/server/inventory/shopping';
+import { shoppingWithPlans, suggestPackage } from '../../../../lib/server/inventory/shopping';
+import { getSettings } from '../../../../lib/server/settings';
+import { todayYmd } from '../../../../lib/dates';
 import { UNITS, fromBase, formatQty } from '../../../../lib/units';
 import { getItem, type ItemKind } from '../../../../lib/server/inventory/items';
 import type { PageServerLoad } from './$types';
@@ -12,8 +14,11 @@ const GROUPS: { kind: ItemKind; title: string }[] = [
 
 export const load: PageServerLoad = () => {
 	const db = getDb();
-	// An item short for an order and below its minimum is listed once, under the orders.
-	const { lines, forOrders: shortForOrders } = shoppingWithOrders(db);
+	// An item short for an order or event and below its minimum is listed once, under those.
+	const { lines, forPlans: planned } = shoppingWithPlans(
+		db,
+		todayYmd(getSettings(db)?.timezone ?? 'UTC')
+	);
 	const groups = GROUPS.map((g) => ({
 		title: g.title,
 		lines: lines
@@ -30,23 +35,22 @@ export const load: PageServerLoad = () => {
 				};
 			})
 	})).filter((g) => g.lines.length > 0);
-	const forOrders = shortForOrders.map((o) => {
+	const forPlans = planned.map((o) => {
 		const item = getItem(db, o.itemId);
 		const sug = suggestPackage(db, o.itemId, o.buyBase);
 		const amount = (base: number) =>
 			item
 				? `${formatQty(fromBase(base, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`
 				: `${formatQty(base)} ${o.unitLabel}`;
-		// Its minimum adds to what the orders are short: buy the total, and say what the orders are short.
+		// Its minimum adds to what the plans are short: buy the total, and say what they are short.
+		const uses = [...o.orders, ...o.events].join(', ');
 		const more = o.buyBase > o.shortBase + 1e-9;
 		return {
 			id: o.itemId,
 			name: o.itemName,
 			needText: more ? `Need ${amount(o.buyBase)}` : `Short ${amount(o.shortBase)}`,
 			forText: [
-				more
-					? `short ${amount(o.shortBase)} for ${o.orders.join(', ')}`
-					: `for ${o.orders.join(', ')}`,
+				more ? `short ${amount(o.shortBase)} for ${uses}` : `for ${uses}`,
 				o.alsoMinimum ? `plus its ${amount(o.buyBase - o.shortBase)} minimum` : null
 			]
 				.filter(Boolean)
@@ -54,5 +58,5 @@ export const load: PageServerLoad = () => {
 			suggestionText: sug ? `Buy ${sug.count} × ${sug.packageLabel}` : null
 		};
 	});
-	return { groups, forOrders };
+	return { groups, forPlans };
 };

@@ -11,10 +11,10 @@ import { salesSummary } from '../../lib/server/reports/sales';
 import { cashFlow } from '../../lib/server/reports/cash';
 import { listItems, type Item } from '../../lib/server/inventory/items';
 import { itemView } from '../../lib/server/inventory/present';
-import { lowStock, orderShortfalls } from '../../lib/server/inventory/shopping';
+import { lowStock, plannedShortfalls } from '../../lib/server/inventory/shopping';
 import { listEvents } from '../../lib/server/events/events';
 import { listOrders, orderTitle } from '../../lib/server/orders/orders';
-import { STATUS_TEXT, balanceText, dayText, timeText } from '../../lib/order-text';
+import { STATUS_TEXT, balanceText, shortDay, timeText } from '../../lib/order-text';
 import { UNITS, formatQty, fromBase } from '../../lib/units';
 import { openLots, type LotLocation } from '../../lib/server/kitchen/lots';
 import { finishedItemIds, packOptions } from '../../lib/server/products/packing';
@@ -37,10 +37,13 @@ const PLACE: Record<LotLocation, string> = {
 	fridge: 'Fridge',
 	freezer: 'Freezer'
 };
+/** "an order", "3 orders", or '' for none. */
+const counted = (n: number, one: string, many: string) =>
+	n === 0 ? '' : n === 1 ? one : `${n} ${many}`;
+
 const LIST_MAX = 5;
 const EVENTS_MAX = 2;
 /** "Sat Dec 13": the short date without the comma. */
-const shortDay = (ymd: string) => dayText(ymd).replace(',', '');
 
 /**
  * Open lots of made items not at a recipe's Finished stage, one row per producing recipe: the recipe with the
@@ -156,10 +159,10 @@ export const load: PageServerLoad = ({ locals }) => {
 	// finished is in progress, even a dough a product packs: usable either way.
 	const ready = kitchen ? packOptions(db).ready : [];
 	const progress = kitchen ? inProgressRows(db, new Set(finishedItemIds(db))) : [];
-	// Make lines first (only you can make them), then items short for confirmed orders (they have a
-	// date), then the rest to buy. An item both below its minimum and short for an order shows once,
-	// as the order line.
-	const shortForOrders = inventory ? orderShortfalls(db) : [];
+	// Make lines first (only you can make them), then items short for confirmed orders and upcoming
+	// events (they have a date), then the rest to buy. An item both below its minimum and short for
+	// a plan shows once, as the plan line.
+	const shortForOrders = inventory ? plannedShortfalls(db, todayYmd(timezone)) : [];
 	const orderItemIds = new Set(shortForOrders.map((o) => o.itemId));
 	const allItems = listItems(db);
 	const items = new Map(inventory ? allItems.map((i) => [i.id, i]) : []);
@@ -183,7 +186,16 @@ export const load: PageServerLoad = ({ locals }) => {
 					action: 'buy',
 					recipeId: null,
 					// Order names can be customers': only a user with Orders sees them.
-					shortText: `short ${amount} for ${orders ? o.orders.join(', ') : o.orders.length === 1 ? 'an order' : `${o.orders.length} orders`}`
+					shortText: `short ${amount} for ${
+						orders
+							? [...o.orders, ...o.events].join(', ')
+							: [
+									counted(o.orders.length, 'an order', 'orders'),
+									counted(o.events.length, 'an event', 'events')
+								]
+									.filter(Boolean)
+									.join(' and ')
+					}`
 				}
 			];
 		}),

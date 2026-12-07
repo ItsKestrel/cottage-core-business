@@ -96,7 +96,7 @@ function itemAmount(base: number, item: Item): string {
 }
 
 /** Every ingredient line of an outline, its linked recipes' stages included. */
-function* outlineLines(stages: OutlineStage[]): Generator<OutlineStage['lines'][number]> {
+export function* outlineLines(stages: OutlineStage[]): Generator<OutlineStage['lines'][number]> {
 	for (const s of stages) {
 		yield* s.lines;
 		for (const c of s.containers) yield* c.lines;
