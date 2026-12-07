@@ -156,7 +156,8 @@ export function sessionWarnings(db: AppDb, plan: SessionPlan): string[] {
 					unit: row.unit as UnitId,
 					per: 'batch',
 					units: unitsOf(item),
-					onHandBase: item.onHandBase
+					onHandBase: item.onHandBase,
+					untracked: item.untracked
 				});
 			}
 		}

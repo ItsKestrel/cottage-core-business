@@ -236,3 +236,15 @@ describe('switches', () => {
 		expect(item.isLow).toBe(false);
 	});
 });
+
+it('listItems hides or shows untracked items', () => {
+	const d = openDb(':memory:');
+	createItem(d, flour);
+	createItem(d, { ...flour, name: 'Tap water', untracked: true });
+	const names = (untracked?: 'hide' | 'only' | 'include') =>
+		listItems(d, untracked ? { untracked } : {}).map((i) => i.name);
+	expect(names()).toEqual(['All-Purpose Flour', 'Tap water']);
+	expect(names('include')).toEqual(['All-Purpose Flour', 'Tap water']);
+	expect(names('hide')).toEqual(['All-Purpose Flour']);
+	expect(names('only')).toEqual(['Tap water']);
+});

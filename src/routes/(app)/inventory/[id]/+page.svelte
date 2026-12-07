@@ -217,6 +217,7 @@
 <div class="head">
 	<h1>{data.item.name}</h1>
 	<Pill tone="muted">{KIND_LABELS[data.item.kind] ?? data.item.kind}</Pill>
+	{#if data.item.untracked}<Pill tone="muted">Not tracked</Pill>{/if}
 	{#if data.item.archived}<Pill>Archived</Pill>{/if}
 	<span class="grow"></span>
 	<a class="button alt" href="/inventory/{data.item.id}/edit">Edit</a>

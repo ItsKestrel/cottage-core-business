@@ -898,7 +898,8 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 			unit,
 			per,
 			units,
-			onHandBase: item.onHandBase
+			onHandBase: item.onHandBase,
+			untracked: item.untracked
 		});
 	}
 

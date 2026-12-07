@@ -54,6 +54,7 @@
 		const p = new URLSearchParams();
 		if (data.q) p.set('q', data.q);
 		if (kind) p.set('kind', kind);
+		if (data.showUntracked) p.set('untracked', '1');
 		const s = p.toString();
 		return s ? `?${s}` : '/inventory';
 	};
@@ -61,7 +62,18 @@
 		const p = new URLSearchParams();
 		if (data.q) p.set('q', data.q);
 		p.set('archived', '1');
+		if (data.showUntracked) p.set('untracked', '1');
 		return `?${p}`;
+	};
+	/** The same list with untracked items shown or hidden. */
+	const untrackedHref = () => {
+		const p = new URLSearchParams();
+		if (data.q) p.set('q', data.q);
+		if (data.kind) p.set('kind', data.kind);
+		if (data.archived) p.set('archived', '1');
+		if (!data.showUntracked) p.set('untracked', '1');
+		const s = p.toString();
+		return s ? `?${s}` : '/inventory';
 	};
 </script>
 
@@ -90,6 +102,7 @@
 <form method="get" class="search" role="search">
 	{#if data.kind}<input type="hidden" name="kind" value={data.kind} />{/if}
 	{#if data.archived}<input type="hidden" name="archived" value="1" />{/if}
+	{#if data.showUntracked}<input type="hidden" name="untracked" value="1" />{/if}
 	<input
 		type="search"
 		name="q"
@@ -112,6 +125,16 @@
 	<a href={archivedHref()} aria-current={data.archived ? 'page' : undefined}>Archived</a>
 </nav>
 
+{#if data.showUntracked || data.untrackedCount > 0}
+	<p class="untracked">
+		<a class="textlink" href={untrackedHref()}>
+			{data.showUntracked
+				? 'Hide untracked items'
+				: `Show untracked items (${data.untrackedCount})`}
+		</a>
+	</p>
+{/if}
+
 {#if !data.hasAny}
 	<p>
 		No items yet. Add your first ingredient or import your cost list.
@@ -130,6 +153,7 @@
 					{#if item.isLow}<span class="badge low">Low</span>{/if}
 					{#if item.needsCount}<span class="badge low">Recount</span>{/if}
 					{#if item.isNegative}<span class="badge neg">Below zero</span>{/if}
+					{#if item.untracked}<span class="badge">Not tracked</span>{/if}
 					{#if item.archived}<span class="badge">Archived</span>{/if}
 				</div>
 				{#if item.category}<div class="dim">{item.category}</div>{/if}

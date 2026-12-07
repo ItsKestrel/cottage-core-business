@@ -15,6 +15,7 @@ export type ItemView = {
 	minimumText: string | null;
 	costText: string;
 	isLow: boolean;
+	untracked: boolean;
 	isNegative: boolean;
 	/** The measure changed without a conversion and the stock hasn't been counted since. */
 	needsCount: boolean;
@@ -49,6 +50,7 @@ export function itemView(item: Item, currency: string): ItemView {
 			? 'No cost'
 			: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
 		isLow: item.isLow,
+		untracked: item.untracked,
 		isNegative: item.onHandBase < -qtyEpsilon(item.minimumBase),
 		needsCount: item.needsCountAt !== null,
 		archived: item.archived

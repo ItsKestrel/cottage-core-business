@@ -304,10 +304,19 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 
 export function listItems(
 	db: AppDb,
-	opts: { kind?: ItemKind; search?: string; includeArchived?: boolean; archivedOnly?: boolean } = {}
+	opts: {
+		kind?: ItemKind;
+		search?: string;
+		includeArchived?: boolean;
+		archivedOnly?: boolean;
+		/** Untracked items: left out, the only ones, or listed with the rest (the default). */
+		untracked?: 'hide' | 'only' | 'include';
+	} = {}
 ): Item[] {
 	const conds = [];
 	if (opts.kind) conds.push(eq(items.kind, opts.kind));
+	if (opts.untracked === 'hide') conds.push(eq(items.untracked, false));
+	else if (opts.untracked === 'only') conds.push(eq(items.untracked, true));
 	if (opts.archivedOnly) conds.push(isNotNull(items.archivedAt));
 	else if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
 	const producing = producingStages(db);

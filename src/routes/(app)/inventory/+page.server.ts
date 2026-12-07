@@ -14,9 +14,12 @@ export const load: PageServerLoad = ({ url }) => {
 	const archived = url.searchParams.get('archived') === '1';
 	// The Archived view is its own tab, so the kind filter does not apply there.
 	const kind = archived ? undefined : KINDS.find((x) => x === k);
-	const items = listItems(db, { kind, search: q, archivedOnly: archived }).map((i) =>
-		itemView(i, currency)
+	const showUntracked = url.searchParams.get('untracked') === '1';
+	const filter = { kind, search: q, archivedOnly: archived };
+	const items = listItems(db, { ...filter, untracked: showUntracked ? 'include' : 'hide' }).map(
+		(i) => itemView(i, currency)
 	);
+	const untrackedCount = listItems(db, { ...filter, untracked: 'only' }).length;
 	const m = /^(\d+),(\d+)$/.exec(url.searchParams.get('imported') ?? '');
 	const imported = m ? `Imported: ${m[1]} new, ${m[2]} updated.` : null;
 	return {
@@ -24,7 +27,9 @@ export const load: PageServerLoad = ({ url }) => {
 		q,
 		kind: kind ?? null,
 		archived,
-		hasAny: archived || items.length > 0 || !!q || !!kind,
+		showUntracked,
+		untrackedCount,
+		hasAny: archived || items.length > 0 || !!q || !!kind || untrackedCount > 0,
 		imported
 	};
 };

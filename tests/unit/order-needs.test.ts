@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { orders } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
-import { createItem } from '../../src/lib/server/inventory/items';
+import { createItem, updateItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
@@ -281,6 +281,26 @@ describe('orderNeeds ingredients', () => {
 		expect(needs.ingredients.map((i) => [i.itemName, i.neededBase])).toEqual([['Flour', 500]]);
 	});
 
+	it('an untracked ingredient is never short', () => {
+		const r = sugarCookies();
+		updateItem(db, flour, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			untracked: true
+		});
+		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
+		expect(orderNeeds(db, o).ingredients[0]).toMatchObject({
+			itemName: 'Flour',
+			neededBase: 1000,
+			shortBase: 0,
+			shortText: null,
+			onHandText: 'not tracked',
+			untracked: true
+		});
+	});
+
 	it('sums the ingredients at the batches, with what is short', () => {
 		const r = sugarCookies();
 		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
@@ -295,7 +315,8 @@ describe('orderNeeds ingredients', () => {
 				unitLabel: 'g',
 				amountText: '1000 g',
 				onHandText: '600 g',
-				shortText: 'short 400 g'
+				shortText: 'short 400 g',
+				untracked: false
 			}
 		]);
 		// At the owner's 1 batch nothing is short.

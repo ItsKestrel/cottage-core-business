@@ -313,3 +313,20 @@ describe('archived items', () => {
 		expect(result.data.archivedId).toBeUndefined();
 	});
 });
+
+describe('untracked items on the list', () => {
+	it('hides untracked items unless asked, and marks them', async () => {
+		await create({ name: 'Sugar' });
+		await create({ name: 'Tap water', untracked: 'on' });
+		const hidden = await list('');
+		expect(hidden.items.map((i: any) => i.name)).toEqual(['Sugar']);
+		expect(hidden.showUntracked).toBe(false);
+		expect(hidden.untrackedCount).toBe(1);
+		const shown = await list('?untracked=1');
+		expect(shown.items.map((i: any) => [i.name, i.untracked])).toEqual([
+			['Sugar', false],
+			['Tap water', true]
+		]);
+		expect(shown.showUntracked).toBe(true);
+	});
+});

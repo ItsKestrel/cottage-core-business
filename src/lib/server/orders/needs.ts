@@ -46,6 +46,8 @@ export type IngredientNeed = {
 	amountText: string;
 	onHandText: string;
 	shortText: string | null;
+	/** Its stock isn't tracked: listed for the amount, never short. */
+	untracked: boolean;
 };
 
 export type OrderNeeds = {
@@ -342,7 +344,7 @@ export function orderNeeds(
 		if (raw === undefined) continue;
 		const neededBase = tidy(raw);
 		const shortRaw = tidy(neededBase - item.onHandBase);
-		const shortBase = shortRaw > EPSILON ? shortRaw : 0;
+		const shortBase = !item.untracked && shortRaw > EPSILON ? shortRaw : 0;
 		ingredients.push({
 			itemId: item.id,
 			itemName: item.name,
@@ -351,8 +353,9 @@ export function orderNeeds(
 			shortBase,
 			unitLabel: UNITS[item.displayUnit].label,
 			amountText: itemAmount(neededBase, item),
-			onHandText: itemAmount(item.onHandBase, item),
-			shortText: shortBase > 0 ? `short ${itemAmount(shortBase, item)}` : null
+			onHandText: item.untracked ? 'not tracked' : itemAmount(item.onHandBase, item),
+			shortText: shortBase > 0 ? `short ${itemAmount(shortBase, item)}` : null,
+			untracked: item.untracked
 		});
 	}
 

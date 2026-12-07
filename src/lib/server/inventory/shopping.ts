@@ -52,7 +52,7 @@ export function suggestPackage(
 /** Every item below its minimum: bought items to buy, made items to make. */
 export function lowStock(db: AppDb): LowLine[] {
 	const lines: LowLine[] = [];
-	for (const item of listItems(db)) {
+	for (const item of listItems(db, { untracked: 'hide' })) {
 		if (item.minimumBase === null || !isBelowMinimum(item.onHandBase, item.minimumBase)) continue;
 		const neededBase = item.minimumBase - item.onHandBase;
 		if (item.kind === 'made') {
@@ -159,7 +159,7 @@ export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] 
 	return [...byItem]
 		.flatMap(([itemId, e]) => {
 			const item = items.get(itemId);
-			if (!item) return [];
+			if (!item || item.untracked) return [];
 			return [
 				{
 					itemId,

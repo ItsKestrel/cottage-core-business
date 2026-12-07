@@ -216,6 +216,19 @@ describe('plannedShortfalls', () => {
 		expect(suggestPackage(db, flour.id, 700)).toEqual({ packageLabel: '500 g', count: 2 });
 	});
 
+	it('an untracked item an order needs is not on the shopping list', () => {
+		const { flour, order } = setup();
+		updateItem(db, flour.id, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			untracked: true
+		});
+		order('Jane Doe');
+		expect(plannedShortfalls(db, '2026-12-01')).toEqual([]);
+	});
+
 	it('adds event needs, summed with orders and compared once with on hand', () => {
 		const { flour, order, product } = setup();
 		order('Jane Doe');
@@ -394,4 +407,11 @@ describe('plannedShortfalls', () => {
 			expect.objectContaining({ itemId: flour.id, shortBase: 300, orders: ['#1 Jane Doe'] })
 		]);
 	});
+});
+
+it('an untracked item below its minimum is not low', () => {
+	const f = createItem(db, { ...flourInput, untracked: true });
+	stock(f.id, 3);
+	expect(lowStock(db)).toEqual([]);
+	expect(shoppingList(db)).toEqual([]);
 });

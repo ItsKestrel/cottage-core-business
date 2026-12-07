@@ -182,4 +182,23 @@ describe('item switches', () => {
 		expect(row.valueCents).toBe(0);
 		expect(row.unpriced).toBeUndefined();
 	});
+
+	it('an untracked item is left off the value report', () => {
+		const id = createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each',
+			untracked: true
+		}).id;
+		recordOpening(db, {
+			itemId: id,
+			qtyBase: 100,
+			unitCostCents: 2,
+			occurredAt: NOON('2026-11-01'),
+			userId: null
+		});
+		const rows = inventoryValue(db).groups.flatMap((g) => g.rows);
+		expect(rows.find((r) => r.id === id)).toBeUndefined();
+	});
 });

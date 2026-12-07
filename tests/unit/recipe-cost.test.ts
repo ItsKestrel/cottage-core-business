@@ -92,6 +92,18 @@ describe('recipeWarnings', () => {
 			}
 		]);
 	});
+	it('an untracked line gives no short warning', () => {
+		expect(recipeWarnings([w({ onHandBase: 0, untracked: true })], 12, 1)).toEqual([]);
+		expect(
+			recipeWarnings([w({ onHandBase: 0, untracked: true, unit: 'cup', qty: 2 })], 12, 1)
+		).toEqual([
+			{
+				kind: 'conversion',
+				itemId: 'f',
+				message: 'Flour: Add how much 1 cup weighs to use volume units for this item'
+			}
+		]);
+	});
 	it('adds lines for the same item before checking stock', () => {
 		expect(recipeWarnings([w({}), w({ qty: 200 })], 12, 1)).toEqual([
 			{ kind: 'short', itemId: 'f', message: 'Short on Flour: need 500 g, have 400 g' }

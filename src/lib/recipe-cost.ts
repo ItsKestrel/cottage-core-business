@@ -88,6 +88,8 @@ export type WarningLine = {
 	per: 'batch' | 'item';
 	units: ItemUnits;
 	onHandBase: number;
+	/** An item whose stock isn't tracked is never short. */
+	untracked?: boolean;
 };
 
 export type RecipeWarning = {
@@ -124,6 +126,7 @@ export function recipeWarnings(
 		else needs.set(line.itemId, { line, need: amount });
 	}
 	for (const { line, need } of needs.values()) {
+		if (line.untracked) continue;
 		if (need > Math.max(line.onHandBase, 0) + need * 1e-9) {
 			const show = (x: number) => formatQty(fromBase(x, line.unit, line.units));
 			const label = UNITS[line.unit].label;

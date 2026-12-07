@@ -35,7 +35,7 @@ export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGr
 		.select()
 		.from(items)
 		// Archived items still on the shelf count, as archived products do.
-		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0)))
+		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0), eq(items.untracked, false)))
 		.orderBy(asc(items.name))
 		.all()
 		.map((i) => {
