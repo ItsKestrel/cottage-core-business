@@ -201,4 +201,18 @@ describe('item switches', () => {
 		const rows = inventoryValue(db).groups.flatMap((g) => g.rows);
 		expect(rows.find((r) => r.id === id)).toBeUndefined();
 	});
+
+	it("an untracked made item's lots are left off the value report", () => {
+		const d = dough();
+		updateItem(db, d, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch',
+			untracked: true
+		});
+		lot(d, 300);
+		const names = inventoryValue(db).groups.flatMap((g) => g.rows.map((r) => r.name));
+		expect(names).not.toContain('Cookie dough');
+	});
 });

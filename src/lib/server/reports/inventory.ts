@@ -54,10 +54,18 @@ export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGr
 	const waiting: ValueRow[] = db
 		.select()
 		.from(lots)
-		.where(and(eq(lots.status, 'open'), isNull(lots.voidedAt), gt(lots.remainingBase, 0)))
+		.innerJoin(items, eq(items.id, lots.itemId))
+		.where(
+			and(
+				eq(lots.status, 'open'),
+				isNull(lots.voidedAt),
+				gt(lots.remainingBase, 0),
+				eq(items.untracked, false)
+			)
+		)
 		.orderBy(asc(lots.itemName), asc(lots.occurredAt))
 		.all()
-		.map((l) => ({
+		.map(({ lots: l }) => ({
 			id: l.id,
 			name: l.itemName,
 			qtyText: lotAmountText(l.remainingBase, l.unitLabel),
