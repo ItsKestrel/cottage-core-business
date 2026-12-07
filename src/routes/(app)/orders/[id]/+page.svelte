@@ -305,7 +305,7 @@
 					{#if data.profit.estimate}
 						<p class="dim">Uses today's costs. Final once picked up.</p>
 					{/if}
-					{#if data.profit.costsMissing}<p class="dim">* some costs missing</p>{/if}
+					{#if data.profit.missingText}<p class="dim">{data.profit.missingText}</p>{/if}
 				</section>
 			{/if}
 			<section class="card" aria-labelledby="status-h">

@@ -78,7 +78,12 @@ function profitView(p: ReturnType<typeof orderProfit>, money: (c: number) => str
 		cogsText: money(Math.round(p.cogsCents)),
 		expensesText: money(p.expensesCents),
 		profitText: money(Math.round(p.profitCents)),
-		costsMissing: p.costsMissing
+		costsMissing: p.costsMissing,
+		missingText: p.missingItems.length
+			? `* cost unknown for: ${p.missingItems.join(', ')}`
+			: p.costsMissing
+				? '* some costs missing'
+				: null
 	};
 }
 

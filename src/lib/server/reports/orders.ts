@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { expenses, orderLines, orderPayments, orders } from '../db/schema';
 import { getRecipe } from '../recipes/recipes';
+import { productCost } from '../products/contents';
 import { stockByProduct } from '../products/stock';
 import { getSettings } from '../settings';
 import type { Range } from '../../report-period';
@@ -15,6 +16,8 @@ export type OrderProfit = {
 	expensesCents: number;
 	profitCents: number;
 	costsMissing: boolean;
+	/** Descriptions of the lines an estimate has no cost for, in line order; [] once final. */
+	missingItems: string[];
 };
 
 /** Live expenses tagged to this order. */
@@ -43,19 +46,37 @@ function refundsOf(db: AppDb, o: typeof orders.$inferSelect): number {
 	return refundsAfterPickup(db, refunds).reduce((a, f) => a + f.cents, 0);
 }
 
-/** What the order's items would cost today: stock average for products, recipe cost for custom. */
-function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: boolean } {
+/**
+ * What the order's items would cost today. A product uses its packaged stock's average; with none
+ * packaged (or a 0 average) it uses its cost from its contents, as the product page shows. A
+ * custom line uses its recipe's cost. Lines with no cost are named in `missing`.
+ */
+function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: string[] } {
 	const stock = stockByProduct(db);
 	let cents = 0;
-	let missing = false;
-	for (const l of db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all()) {
+	const missing: string[] = [];
+	const miss = (description: string) => {
+		if (!missing.includes(description)) missing.push(description);
+	};
+	const lines = db
+		.select()
+		.from(orderLines)
+		.where(eq(orderLines.orderId, orderId))
+		.orderBy(asc(orderLines.position))
+		.all();
+	for (const l of lines) {
 		if (l.kind === 'product' && l.productId) {
-			const avg = stock.get(l.productId)?.avgCostCents ?? 0;
-			if (avg > 0) cents += l.qty * avg;
-			else missing = true;
+			const s = stock.get(l.productId);
+			if (s && s.fresh + s.frozen > 0 && s.avgCostCents > 0) {
+				cents += l.qty * s.avgCostCents;
+				continue;
+			}
+			const pc = productCost(db, l.productId);
+			if (pc && pc.centsPerPack > 0) cents += l.qty * pc.centsPerPack;
+			if (!pc || !(pc.centsPerPack > 0) || pc.incomplete) miss(l.description);
 		} else {
 			const cost = l.recipeId ? getRecipe(db, l.recipeId)?.cost : null;
-			if (!cost || cost.missingCost) missing = true;
+			if (!cost || cost.missingCost) miss(l.description);
 			if (cost) cents += l.qty * cost.perItemCents;
 		}
 	}
@@ -75,7 +96,8 @@ function profitOf(db: AppDb, o: typeof orders.$inferSelect): OrderProfit | null 
 			cogsCents: o.costCents,
 			expensesCents,
 			profitCents: salesCents + refundsCents - o.costCents - expensesCents,
-			costsMissing: o.costIncomplete
+			costsMissing: o.costIncomplete,
+			missingItems: []
 		};
 	}
 	const est = estimatedCost(db, o.id);
@@ -86,7 +108,8 @@ function profitOf(db: AppDb, o: typeof orders.$inferSelect): OrderProfit | null 
 		cogsCents: est.cents,
 		expensesCents,
 		profitCents: salesCents - est.cents - expensesCents,
-		costsMissing: est.missing
+		costsMissing: est.missing.length > 0,
+		missingItems: est.missing
 	};
 }
 

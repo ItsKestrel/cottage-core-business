@@ -14,6 +14,11 @@ import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { orderProfit, ordersInRange } from '../../src/lib/server/reports/orders';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { saveProductLines } from '../../src/lib/server/products/contents';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 
@@ -148,7 +153,91 @@ describe('orderProfit', () => {
 		expect(orderProfit(db, o.id)).toMatchObject({
 			kind: 'estimate',
 			cogsCents: 0,
-			costsMissing: true
+			costsMissing: true,
+			missingItems: ['Cake']
+		});
+	});
+
+	/** A product holding one item from a recipe costing 600¢ per item (Flour at 1¢/g, 600 g). */
+	function cheesecake(): string {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		});
+		recordOpening(db, {
+			itemId: flour.id,
+			qtyBase: 5000,
+			unitCostCents: 1,
+			occurredAt: 1,
+			userId: null
+		});
+		const r = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Lemon cheesecake',
+				yieldCount: '1',
+				stages: [stageDraft({ unit: 'count', countLabel: 'cheesecake' })],
+				lines: [ingDraft(flour.id, { amount: '600' })]
+			})
+		);
+		const made = getRecipe(db, r)!.stages.find((s) => s.outputItem)!.outputItem!.id;
+		const p = createProduct(db, {
+			name: 'Lemon cheesecake',
+			priceCents: 4000,
+			taxable: false,
+			forSale: true
+		});
+		saveProductLines(db, p.id, [
+			{ key: 'k', kind: 'content', itemId: made, amount: '1', unit: 'each' }
+		]);
+		return p.id;
+	}
+
+	it('costs a made-to-order product from its contents when it has no packaged stock', () => {
+		const pid = cheesecake();
+		const o = order([
+			{ kind: 'product', productId: pid, qty: 2, priceCents: 4000, discount: null }
+		]);
+		expect(orderProfit(db, o.id)).toMatchObject({
+			kind: 'estimate',
+			cogsCents: 1200,
+			costsMissing: false,
+			missingItems: []
+		});
+	});
+
+	it('falls back to contents cost when the stock average is 0', () => {
+		const pid = cheesecake();
+		addStockByHand(db, {
+			productId: pid,
+			qty: 1,
+			unitCostCents: 0,
+			frozen: false,
+			occurredAt: 1,
+			userId: null
+		});
+		const o = order([
+			{ kind: 'product', productId: pid, qty: 2, priceCents: 4000, discount: null }
+		]);
+		expect(orderProfit(db, o.id)).toMatchObject({ cogsCents: 1200, costsMissing: false });
+	});
+
+	it('names the lines with no cost', () => {
+		const box = createProduct(db, {
+			name: 'Plain box',
+			priceCents: 500,
+			taxable: false,
+			forSale: true
+		});
+		const o = order([
+			{ kind: 'product', productId: box.id, qty: 1, priceCents: 500, discount: null },
+			line(2500)
+		]);
+		expect(orderProfit(db, o.id)).toMatchObject({
+			costsMissing: true,
+			missingItems: ['Plain box', 'Cake']
 		});
 	});
 
