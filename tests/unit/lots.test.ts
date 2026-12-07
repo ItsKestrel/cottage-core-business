@@ -19,6 +19,7 @@ import {
 } from '../../src/lib/server/inventory/ledger';
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
 import {
+	addStartingLot,
 	countLot,
 	createLot,
 	getLot,
@@ -372,5 +373,84 @@ describe('lots', () => {
 			.run();
 		lot({ madeBase: 48, basePerBatch: 48, unitLabel: 'cookie', unitCostCents: 10 });
 		expect(getItem(db, dough)!.avgCostCentsPerBase).toBeCloseTo(10);
+	});
+});
+
+describe('addStartingLot', () => {
+	const cookies = (basePerBatch: number | null = 24) =>
+		createItem(db, {
+			name: 'Shortbread',
+			kind: 'made',
+			dimension: 'count',
+			displayUnit: 'each',
+			basePerBatch,
+			countLabel: 'cookie'
+		}).id;
+	const lotRows = (itemId: string) => db.select().from(lots).where(eq(lots.itemId, itemId)).all();
+
+	it('a starting lot is an open lot with no session', () => {
+		const id = cookies();
+		const lotId = addStartingLot(db, {
+			itemId: id,
+			amountBase: 12,
+			location: 'freezer',
+			occurredAt: T0,
+			costCents: 600,
+			userId: null
+		});
+		const lot = db.select().from(lots).where(eq(lots.id, lotId)).get()!;
+		expect(lot).toMatchObject({
+			sessionId: null,
+			status: 'open',
+			location: 'freezer',
+			madeBase: 12,
+			remainingBase: 12,
+			unitCostCents: 50,
+			unitLabel: 'cookie',
+			basePerBatch: 24
+		});
+		expect(getItem(db, id)!.onHandBase).toBe(12);
+		const moves = db.select().from(stockMovements).where(eq(stockMovements.lotId, lotId)).all();
+		expect(moves.map((m) => [m.type, m.qtyBase, m.unitCostCents])).toEqual([['lot_in', 12, 50]]);
+	});
+
+	it('a blank cost makes a lot with unknown cost', () => {
+		const lotId = addStartingLot(db, {
+			itemId: cookies(),
+			amountBase: 6,
+			location: 'fridge',
+			occurredAt: T0,
+			costCents: null,
+			userId: null
+		});
+		expect(db.select().from(lots).where(eq(lots.id, lotId)).get()!.unitCostCents).toBeNull();
+	});
+
+	it("a made item with no batch size can't take a starting lot", () => {
+		const id = cookies(null);
+		expect(() =>
+			addStartingLot(db, {
+				itemId: id,
+				amountBase: 6,
+				location: 'fridge',
+				occurredAt: T0,
+				costCents: null,
+				userId: null
+			})
+		).toThrow(ValidationError);
+		expect(lotRows(id)).toHaveLength(0);
+	});
+
+	it("a bought item can't take a starting lot", () => {
+		expect(() =>
+			addStartingLot(db, {
+				itemId: flour,
+				amountBase: 6,
+				location: 'fridge',
+				occurredAt: T0,
+				costCents: null,
+				userId: null
+			})
+		).toThrow('Only made items take a starting lot');
 	});
 });

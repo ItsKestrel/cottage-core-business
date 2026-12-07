@@ -6,6 +6,7 @@
 	import { onMount, untrack } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
+	import SegRadio from '../../../../lib/components/SegRadio.svelte';
 	import { withBack } from '../../../../lib/back-link';
 	import {
 		actionErrors,
@@ -138,10 +139,32 @@
 		e.preventDefault();
 		lotSheet = lotId;
 	};
+	// Made items: Add what's on hand, opened by a ?sheet=onhand link or reopened by a failed post.
+	const onHandFailed = () => Object.keys(errs('onHand')).length > 0;
+	const onHandLinked = () => page.url.searchParams.get('sheet') === 'onhand';
+	// svelte-ignore state_referenced_locally
+	let onHandOpen = $state(!!data.made && (onHandFailed() || onHandLinked()));
+	// svelte-ignore state_referenced_locally
+	let handledOnHandLink = page.url.search;
+	$effect(() => {
+		const link = page.url.search;
+		if (link === handledOnHandLink) return;
+		handledOnHandLink = link;
+		if (data.made && onHandLinked()) untrack(() => (onHandOpen = true));
+	});
+	$effect(() => {
+		if (data.made && onHandFailed()) untrack(() => (onHandOpen = true));
+	});
+	const openOnHand = (e: MouseEvent) => {
+		e.preventDefault();
+		onHandOpen = true;
+	};
+
 	/** Closes the sheet, and takes `sheet` out of the link so a reload doesn't reopen it. */
 	const closeSheet = () => {
 		sheet = null;
 		lotSheet = null;
+		onHandOpen = false;
 		if (!page.url.searchParams.has('sheet')) return;
 		const url = new URL(page.url.href);
 		url.searchParams.delete('sheet');
@@ -179,6 +202,30 @@
 
 	// svelte-ignore state_referenced_locally
 	let costValue = $state(typed('setCost').cost ?? '');
+
+	// Add what's on hand: the cost follows the amount at the recipe's cost until it's typed over.
+	// svelte-ignore state_referenced_locally
+	const onHandTyped = typed('onHand');
+	let onHandQty = $state(onHandTyped.qty ?? '');
+	// svelte-ignore state_referenced_locally
+	let onHandWhere = $state<string>(onHandTyped.location || data.made?.defaultLocation || 'fridge');
+	let onHandDate = $state(onHandTyped.date ?? '');
+	let onHandCost = $state(onHandTyped.cost ?? '');
+	let onHandCostTyped = $state(!!onHandTyped.cost);
+	const prefillCost = () => {
+		if (onHandCostTyped) return;
+		const per = data.made?.costPerUnitCents;
+		const qty = Number(onHandQty);
+		onHandCost =
+			per != null && onHandQty.trim() !== '' && Number.isFinite(qty) && qty > 0
+				? ((qty * per) / 100).toFixed(2)
+				: '';
+	};
+	const LOCATION_OPTIONS = [
+		{ value: 'pantry', label: 'Pantry' },
+		{ value: 'fridge', label: 'Fridge' },
+		{ value: 'freezer', label: 'Freezer' }
+	] as const;
 
 	// svelte-ignore state_referenced_locally
 	const packageTyped = typed('addPackage');
@@ -223,6 +270,8 @@
 	<a class="button alt" href="/inventory/{data.item.id}/edit">Edit</a>
 	{#if !data.made}
 		<a class="button" href="?sheet=stock" onclick={(e) => openSheet(e, 'stock')}>+ Add stock</a>
+	{:else}
+		<a class="button" href="?sheet=onhand" onclick={openOnHand}>+ Add what's on hand</a>
 	{/if}
 </div>
 {#if data.made?.recipeId}
@@ -263,6 +312,65 @@
 {/if}
 
 {#if data.made}
+	<Sheet title="Add what's on hand" open={onHandOpen} onclose={closeSheet}>
+		<form
+			method="post"
+			action="?/onHand"
+			use:enhance={track('onHand', () => {
+				onHandQty = '';
+				onHandCost = '';
+				onHandCostTyped = false;
+				onHandDate = '';
+				closeSheet();
+			})}
+		>
+			<p class="dim">For stock made before you started using the app.</p>
+			<label>
+				Amount ({data.made.amountLabel})
+				<input
+					name="qty"
+					inputmode="decimal"
+					required
+					autocomplete="off"
+					bind:value={onHandQty}
+					oninput={prefillCost}
+				/>
+			</label>
+			{#if errs('onHand').qty}<p role="alert">{errs('onHand').qty}</p>{/if}
+			<div class="where">
+				<span>Where is it?</span>
+				<SegRadio
+					name="location"
+					label="Where is it?"
+					options={LOCATION_OPTIONS}
+					bind:value={onHandWhere}
+				/>
+			</div>
+			{#if errs('onHand').location}<p role="alert">{errs('onHand').location}</p>{/if}
+			<label>
+				Made on <small>(optional, default today)</small>
+				<input name="date" type="date" bind:value={onHandDate} />
+			</label>
+			{#if errs('onHand').occurredAt}<p role="alert">{errs('onHand').occurredAt}</p>{/if}
+			<label>
+				Cost <small>(optional, for the whole amount)</small>
+				<input
+					name="cost"
+					inputmode="decimal"
+					autocomplete="off"
+					bind:value={onHandCost}
+					oninput={() => (onHandCostTyped = onHandCost.trim() !== '')}
+				/>
+			</label>
+			{#if errs('onHand').cost}<p role="alert">{errs('onHand').cost}</p>{/if}
+			{#if errs('onHand').item}<p role="alert">{errs('onHand').item}</p>{/if}
+			<div class="actions">
+				<button type="submit" disabled={pending !== null}>Add</button>
+				<button type="button" class="alt" onclick={closeSheet}>Cancel</button>
+			</div>
+		</form>
+	</Sheet>
+
 	{#if sheetLot}
 		<LotSheet
 			lot={sheetLot}
@@ -473,5 +581,11 @@
 		.tabs {
 			justify-content: space-around;
 		}
+	}
+	.dim {
+		color: var(--text-dim);
+	}
+	.where {
+		margin-bottom: 0.75rem;
 	}
 </style>

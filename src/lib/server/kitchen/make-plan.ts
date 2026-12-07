@@ -8,7 +8,7 @@ import { DEFAULT_AMOUNT_UNIT } from '../recipes/recipes';
 import { qtyBaseOf } from '../../recipe-cost';
 import { snapBase } from '../../lot-amount';
 import { UNITS, type Dimension, type UnitId } from '../../units';
-import type { LotLocation } from './lots';
+import { lotUnitLabel as labelOf, type LotLocation } from './lots';
 import { shownUnit } from './make-view';
 
 // Shared by planning and saving a Make session: where a session starts, the order its stages
@@ -149,12 +149,6 @@ export type StoreSetup = {
 	/** True when the item still has open lots under a setup the stage no longer has. */
 	stale: boolean;
 };
-
-function labelOf(dimension: Dimension, countLabel: string | null): string {
-	if (dimension === 'batch') return UNITS.batch.label;
-	if (dimension === 'count') return countLabel ?? UNITS.each.label;
-	return dimension === 'mass' ? UNITS.g.label : UNITS.ml.label;
-}
 
 const sameNumber = (a: number | null, b: number | null) =>
 	a === b || (a !== null && b !== null && Math.abs(a - b) <= EPSILON);

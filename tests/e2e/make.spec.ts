@@ -816,3 +816,21 @@ test('per-batch view gives a linked ingredient its amount per batch', async ({ p
 	// The total stays (lots and batches below are for all of it), with the 1-batch amount beside it.
 	await expect(icing.locator('.need')).toContainText('750 g Mk icing for all 3 (250 g per batch)');
 });
+
+test("a made item takes what's on hand", async ({ page }) => {
+	await signIn(page);
+	await page.goto('/inventory?kind=made');
+	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
+	await page.getByRole('link', { name: "+ Add what's on hand" }).click();
+	const sheet = page.getByRole('dialog', { name: "Add what's on hand" });
+	await sheet.getByLabel('Amount (cookie)').fill('7');
+	await sheet.getByRole('radio', { name: 'Freezer' }).check();
+	await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(sheet).toHaveCount(0);
+	const lot = page
+		.getByRole('region', { name: 'Open lots' })
+		.locator('li[id^="lot-"]')
+		.filter({ hasText: '7 cookies' });
+	await expect(lot).toHaveCount(1);
+	await expect(lot).toContainText(/freezer/i);
+});

@@ -12,6 +12,7 @@ import {
 import { ValidationError } from '../errors';
 import { recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { lotAmountText } from '../../lot-amount';
+import { UNITS, type Dimension } from '../../units';
 import { notBeforeDay } from './dates';
 
 export type LotLocation = 'pantry' | 'fridge' | 'freezer';
@@ -151,6 +152,13 @@ export function recomputeLot(db: AppDb, lotId: string): void {
 	db.update(lots).set({ remainingBase, status, closedAt }).where(eq(lots.id, lotId)).run();
 }
 
+/** The singular unit a made item's lots are counted in: batch, its count label, g or ml. */
+export function lotUnitLabel(dimension: Dimension, countLabel: string | null): string {
+	if (dimension === 'batch') return UNITS.batch.label;
+	if (dimension === 'count') return countLabel ?? UNITS.each.label;
+	return dimension === 'mass' ? UNITS.g.label : UNITS.ml.label;
+}
+
 /** Stores a made item's output as a new lot. Runs inside the caller's transaction. */
 export function createLot(
 	t: AppDb,
@@ -215,6 +223,42 @@ export function createLot(
 	recomputeLot(t, id);
 	recomputeItem(t, input.itemId);
 	return id;
+}
+
+/**
+ * Stock of a made item that was made before the app: an ordinary open lot with no make session.
+ * `costCents` is for the whole amount; null means unknown.
+ */
+export function addStartingLot(
+	db: AppDb,
+	input: {
+		itemId: string;
+		amountBase: number;
+		location: LotLocation;
+		occurredAt: number;
+		costCents: number | null;
+		userId: string | null;
+	}
+): string {
+	return db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		const item = t.select().from(items).where(eq(items.id, input.itemId)).get();
+		if (!item) throw new ValidationError({ item: 'Item not found' });
+		if (item.kind !== 'made')
+			throw new ValidationError({ qty: 'Only made items take a starting lot' });
+		return createLot(t, {
+			itemId: item.id,
+			sessionId: null,
+			madeBase: input.amountBase,
+			basePerBatch: item.basePerBatch ?? 0,
+			unitLabel: lotUnitLabel(item.dimension, item.countLabel),
+			unitCostCents: input.costCents === null ? null : input.costCents / input.amountBase,
+			location: input.location,
+			kit: false,
+			occurredAt: input.occurredAt,
+			userId: input.userId
+		});
+	});
 }
 
 /** Takes some or all of a lot, at its unit cost. Runs inside the caller's transaction. */

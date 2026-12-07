@@ -1,6 +1,6 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
 	makeSessionLines,
 	makeSessions,
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { createLot, getLot } from '../../src/lib/server/kitchen/lots';
+import { lots } from '../../src/lib/server/db/schema';
 import { insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
@@ -589,5 +590,59 @@ describe('change measure', () => {
 		const r = await act('packageSize', { packageId: pkg.id, size: '999' }, vanilla);
 		expect(r.status).toBe(400);
 		expect((await page('', vanilla)).packages[0].sizeText).toBe('250 ml');
+	});
+});
+
+describe("add what's on hand", () => {
+	const dough = () =>
+		createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+	const lotsOf = (id: string) => db.select().from(lots).where(eq(lots.itemId, id)).all();
+
+	it('onHand adds a lot in the chosen place', async () => {
+		const id = dough();
+		const r = await act('onHand', { qty: '2', location: 'freezer', cost: '', date: '' }, id);
+		expect(r).toMatchObject({ action: 'onHand', ok: true });
+		const [lot] = lotsOf(id);
+		expect(lot).toMatchObject({
+			location: 'freezer',
+			remainingBase: 2,
+			unitCostCents: null,
+			sessionId: null
+		});
+	});
+
+	it('onHand takes the cost for the whole amount', async () => {
+		const id = dough();
+		await act('onHand', { qty: '2', location: 'fridge', cost: '6.00', date: '' }, id);
+		expect(lotsOf(id)[0].unitCostCents).toBe(300);
+	});
+
+	it('onHand checks the amount and cost', async () => {
+		const id = dough();
+		const r = await act('onHand', { qty: '0', location: 'fridge', cost: 'abc', date: '' }, id);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.qty).toBe('Enter how much is on hand');
+		expect(r.data.fields.cost).toBe('Enter the cost like 4.99, or leave it blank');
+		expect(lotsOf(id)).toHaveLength(0);
+	});
+
+	it('the made item page offers a cost per unit, a unit label and a place', async () => {
+		const id = dough();
+		const d = await page('', id);
+		expect(d.made).toMatchObject({
+			costPerUnitCents: null,
+			amountLabel: 'batch',
+			defaultLocation: 'fridge'
+		});
+		await act('onHand', { qty: '2', location: 'freezer', cost: '6.00', date: '' }, id);
+		expect((await page('', id)).made).toMatchObject({
+			costPerUnitCents: 300,
+			defaultLocation: 'freezer'
+		});
 	});
 });

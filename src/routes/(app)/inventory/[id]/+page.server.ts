@@ -45,8 +45,11 @@ import { formatUnitPrice } from '../../../../lib/money';
 import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../../../lib/units';
 import { safeBack } from '../../../../lib/back-link';
 import { recipeStages, recipes } from '../../../../lib/server/db/schema';
-import { producingStage } from '../../../../lib/server/recipes/links';
+import { madeItemCost, producingStage } from '../../../../lib/server/recipes/links';
+import { defaultLocation } from '../../../../lib/server/kitchen/make-plan';
+import { parseMoney } from '../../../../lib/money';
 import {
+	addStartingLot,
 	closedLots,
 	countLot,
 	getLot,
@@ -191,6 +194,17 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			recipeName: recipe?.name ?? null,
 			stageName: stage?.name ?? null,
 			lots: openLots(db, { itemIds: [item.id] }).map((l) => lotRow(l, timezone, names)),
+			// For Add what's on hand: the amount's unit, the cost of one (null when unknown) to
+			// prefill the cost, and where it goes.
+			amountLabel:
+				item.dimension === 'count'
+					? (item.countLabel ?? UNITS.each.label)
+					: UNITS[item.displayUnit].label,
+			costPerUnitCents: (() => {
+				const c = madeItemCost(db, item.id);
+				return c.incomplete ? null : c.centsPerBase * toBase(1, item.displayUnit, item);
+			})(),
+			defaultLocation: defaultLocation(db, item.id, false),
 			closed: closedLots(db, item.id).map((l) => lotRow(l, timezone, names))
 		};
 	}
@@ -356,6 +370,36 @@ export const actions: Actions = {
 			userId: locals.user?.id ?? null
 		});
 		return { action: 'setCost', ok: true, recosted: cascadeMessage(cascade) };
+	}),
+
+	onHand: handler('onHand', ({ params, locals }, data, item) => {
+		const errors: Record<string, string> = {};
+		const qty = parseAmount(str(data, 'qty'));
+		if (qty === null || !(qty > 0)) errors.qty = 'Enter how much is on hand';
+		let costCents: number | null = null;
+		try {
+			costCents = parseMoney(str(data, 'cost'));
+		} catch (e) {
+			if (!(e instanceof RangeError)) throw e;
+			errors.cost = 'Enter the cost like 4.99, or leave it blank';
+		}
+		let occurredAt = Date.now();
+		try {
+			occurredAt = occurredAtFrom(str(data, 'date'));
+		} catch (e) {
+			if (!(e instanceof ValidationError)) throw e;
+			Object.assign(errors, e.fields);
+		}
+		if (Object.keys(errors).length) throw new ValidationError(errors);
+		addStartingLot(getDb(), {
+			itemId: params.id,
+			amountBase: toBase(qty!, item.displayUnit, item),
+			location: str(data, 'location') as LotLocation,
+			occurredAt,
+			costCents,
+			userId: locals.user?.id ?? null
+		});
+		return { action: 'onHand', ok: true };
 	}),
 
 	moveLot: handler('moveLot', ({ params, locals }, data) => {
