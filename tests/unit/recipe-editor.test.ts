@@ -1,6 +1,7 @@
 import { openDb } from '../../src/lib/server/db';
 import { ValidationError } from '../../src/lib/server/errors';
-import { findItemByName } from '../../src/lib/server/inventory/items';
+import { createItem, findItemByName } from '../../src/lib/server/inventory/items';
+import { editorData } from '../../src/lib/server/recipes/editor';
 import { getRecipe, newItemFactor, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { densityFromCupGrams } from '../../src/lib/units';
 import { ingDraft, recipeDraft } from './recipe-fixtures';
@@ -390,5 +391,21 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 			dimension: 'volume',
 			displayUnit: 'tsp'
 		});
+	});
+});
+
+describe('editorData item switches', () => {
+	it('tells the editor which items are untracked, so it gives them no short warning', () => {
+		const db = openDb(':memory:');
+		const water = createItem(db, {
+			name: 'Tap water',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			untracked: true,
+			noCost: true
+		}).id;
+		const item = editorData(db).items.find((i) => i.id === water)!;
+		expect(item).toMatchObject({ untracked: true, hasCost: true, centsPerBase: 0 });
 	});
 });

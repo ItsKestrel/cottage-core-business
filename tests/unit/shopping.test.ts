@@ -7,8 +7,12 @@ import {
 	updateItem,
 	type ItemInput
 } from '../../src/lib/server/inventory/items';
-import { itemView } from '../../src/lib/server/inventory/present';
-import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
+import { belowZeroWarnings, itemView } from '../../src/lib/server/inventory/present';
+import {
+	recordCount,
+	recordDerivedMovement,
+	recordOpening
+} from '../../src/lib/server/inventory/ledger';
 import {
 	lowStock,
 	plannedShortfalls,
@@ -414,4 +418,19 @@ it('an untracked item below its minimum is not low', () => {
 	stock(f.id, 3);
 	expect(lowStock(db)).toEqual([]);
 	expect(shoppingList(db)).toEqual([]);
+});
+
+it('an untracked item below zero gives no warning or badge', () => {
+	const f = createItem(db, { ...flourInput, untracked: true });
+	recordDerivedMovement(db, {
+		itemId: f.id,
+		type: 'make',
+		qtyBase: -100,
+		unitCostCents: 0,
+		occurredAt: 2,
+		createdBy: null
+	});
+	expect(getItem(db, f.id)!.onHandBase).toBe(-100);
+	expect(belowZeroWarnings(db, [f.id])).toEqual([]);
+	expect(itemView(getItem(db, f.id)!, 'USD').isNegative).toBe(false);
 });

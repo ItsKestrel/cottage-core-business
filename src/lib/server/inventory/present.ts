@@ -51,7 +51,7 @@ export function itemView(item: Item, currency: string): ItemView {
 			: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
 		isLow: item.isLow,
 		untracked: item.untracked,
-		isNegative: item.onHandBase < -qtyEpsilon(item.minimumBase),
+		isNegative: !item.untracked && item.onHandBase < -qtyEpsilon(item.minimumBase),
 		needsCount: item.needsCountAt !== null,
 		archived: item.archived
 	};
@@ -65,7 +65,12 @@ export function belowZeroWarnings(db: AppDb, itemIds: Iterable<string>): string[
 	const out: string[] = [];
 	for (const id of itemIds) {
 		const item = getItem(db, id);
-		if (!item || item.kind === 'made' || !(item.onHandBase < -qtyEpsilon(item.minimumBase)))
+		if (
+			!item ||
+			item.kind === 'made' ||
+			item.untracked ||
+			!(item.onHandBase < -qtyEpsilon(item.minimumBase))
+		)
 			continue;
 		const qty = formatQty(fromBase(item.onHandBase, item.displayUnit, item));
 		out.push(`${item.name} is below zero: ${qty} ${UNITS[item.displayUnit].label}`);

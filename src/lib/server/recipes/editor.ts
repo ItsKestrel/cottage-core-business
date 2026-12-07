@@ -25,6 +25,8 @@ export type EditorItem = {
 	centsPerBase: number;
 	hasCost: boolean;
 	onHandBase: number;
+	/** Its stock isn't tracked, so it's never short. */
+	untracked: boolean;
 	archived: boolean;
 };
 
@@ -104,6 +106,7 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 				centsPerBase,
 				hasCost: centsPerBase > 0 || !cost.incomplete,
 				onHandBase: i.onHandBase,
+				untracked: i.untracked,
 				archived: i.archived
 			};
 		});

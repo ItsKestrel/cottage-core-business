@@ -21,6 +21,8 @@
 		centsPerBase: number;
 		hasCost: boolean;
 		onHandBase: number;
+		/** Optional so tests and older callers can leave it out: absent means tracked. */
+		untracked?: boolean;
 		archived: boolean;
 	};
 
@@ -894,7 +896,8 @@
 				unit,
 				per,
 				units: item.units,
-				onHandBase: item.onHandBase
+				onHandBase: item.onHandBase,
+				untracked: item.untracked
 			},
 			name: item.name,
 			missing: !item.hasCost || qtyBase === null
