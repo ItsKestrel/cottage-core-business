@@ -66,7 +66,9 @@ export const load: PageServerLoad = ({ params }) => {
 			gramsPerEach: item.gramsPerEach === null ? '' : String(item.gramsPerEach),
 			minimum: item.minimumBase === null ? '' : formatQty(fromBase(item.minimumBase, unit, item)),
 			costWindow: item.costWindow === null ? '' : String(item.costWindow),
-			defaultWindow: costWindow
+			defaultWindow: costWindow,
+			noCost: item.noCost,
+			untracked: item.untracked
 		},
 		units: unitsFor(item).map((u) => ({ id: u, label: UNITS[u].label })),
 		categories: listCategories(db),
@@ -102,7 +104,9 @@ export const actions: Actions = {
 			basePerBatch: item.basePerBatch,
 			countLabel: item.countLabel,
 			minimum: num(str(data, 'minimum')),
-			costWindow: num(str(data, 'costWindow'))
+			costWindow: num(str(data, 'costWindow')),
+			noCost: data.get('noCost') === 'on',
+			untracked: data.get('untracked') === 'on'
 		};
 		// Fail before writing anything when the form-level checks found problems.
 		if (Object.keys(errors).length) throw new ValidationError(errors);

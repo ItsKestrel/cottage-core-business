@@ -206,3 +206,33 @@ it('refuses a package on a made item', () => {
 		item: 'Made items have no packages'
 	});
 });
+
+describe('switches', () => {
+	it('new items have both switches off', () => {
+		const d = openDb(':memory:');
+		const item = createItem(d, flour);
+		expect(item.noCost).toBe(false);
+		expect(item.untracked).toBe(false);
+	});
+
+	it('the switches save and read back', () => {
+		const d = openDb(':memory:');
+		const item = createItem(d, { ...flour, noCost: true, untracked: true });
+		expect(item).toMatchObject({ noCost: true, untracked: true });
+		const back = updateItem(d, item.id, { ...flour, noCost: false, untracked: false });
+		expect(back).toMatchObject({ noCost: false, untracked: false });
+	});
+
+	it('an update that leaves the switches out keeps them', () => {
+		const d = openDb(':memory:');
+		const item = createItem(d, { ...flour, noCost: true, untracked: true });
+		expect(updateItem(d, item.id, flour)).toMatchObject({ noCost: true, untracked: true });
+	});
+
+	it('an untracked item is never low', () => {
+		const d = openDb(':memory:');
+		const item = createItem(d, { ...flour, minimum: 5, untracked: true });
+		expect(item.onHandBase).toBe(0);
+		expect(item.isLow).toBe(false);
+	});
+});

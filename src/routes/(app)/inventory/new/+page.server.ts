@@ -61,7 +61,9 @@ export const actions: Actions = {
 			barcode: str(data, 'barcode'),
 			packageSize: str(data, 'packageSize'),
 			packageUnit: str(data, 'packageUnit'),
-			packageLabel: str(data, 'packageLabel')
+			packageLabel: str(data, 'packageLabel'),
+			noCost: str(data, 'noCost'),
+			untracked: str(data, 'untracked')
 		};
 		const fields: Record<string, string> = {};
 		const onHand = num(values.onHand);
@@ -100,7 +102,9 @@ export const actions: Actions = {
 					? densityFromCupGrams(gramsPerCup)
 					: null,
 			gramsPerEach: num(values.gramsPerEach),
-			minimum: num(values.minimum)
+			minimum: num(values.minimum),
+			noCost: values.noCost === 'on',
+			untracked: values.untracked === 'on'
 		};
 		try {
 			const saved = db.transaction((tx) => {

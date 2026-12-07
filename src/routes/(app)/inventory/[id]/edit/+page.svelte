@@ -222,6 +222,17 @@
 					<small>Leave blank to use the business setting ({data.edit.defaultWindow})</small>
 				</label>
 				{#if errs('save').costWindow}<p role="alert">{errs('save').costWindow}</p>{/if}
+
+				<label class="check">
+					<input type="checkbox" name="noCost" checked={data.edit.noCost} />
+					No cost
+				</label>
+				<small>Counts as $0 in every cost. Purchases are still recorded.</small>
+				<label class="check">
+					<input type="checkbox" name="untracked" checked={data.edit.untracked} />
+					Don't track stock
+				</label>
+				<small>Left off counts, low stock, the shopping list and inventory value.</small>
 			</section>
 
 			<section class="card" aria-labelledby="c-conv">
@@ -378,5 +389,21 @@
 		background: var(--accent);
 		color: var(--accent-text);
 		border-color: var(--accent);
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		min-height: 44px;
+		margin: 0;
+	}
+	.check input {
+		width: 1.4rem;
+		height: 1.4rem;
+		margin: 0;
+	}
+	.check + small {
+		display: block;
+		margin-bottom: 0.75rem;
 	}
 </style>

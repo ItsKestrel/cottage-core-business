@@ -3,6 +3,7 @@ import type { AppDb } from '../db';
 import { items, packages, recipeStages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
+import { cascadeCosts } from '../kitchen/cascade';
 import { canChangeMeasure } from './measure';
 import { nameKey } from '../../name-key';
 import {
@@ -44,6 +45,10 @@ export type Item = {
 	costWindow: number | null;
 	/** Set when the measure changed without a conversion and stock hasn't been counted since. */
 	needsCountAt: number | null;
+	/** Counts as $0 in every cost. */
+	noCost: boolean;
+	/** Left off counts, low stock, shopping and inventory value. */
+	untracked: boolean;
 };
 
 export type ItemInput = {
@@ -58,6 +63,8 @@ export type ItemInput = {
 	countLabel?: string | null;
 	minimum?: number | null;
 	costWindow?: number | null;
+	noCost?: boolean;
+	untracked?: boolean;
 };
 
 export type Package = {
@@ -117,10 +124,12 @@ function toItem(r: Row, producing: Map<string, string>): Item {
 		minimumBase: r.minimumBase,
 		onHandBase: r.onHandBase,
 		avgCostCentsPerBase: r.avgCostCentsPerBase,
-		isLow: isBelowMinimum(r.onHandBase, r.minimumBase),
+		isLow: !r.untracked && isBelowMinimum(r.onHandBase, r.minimumBase),
 		archived: r.archivedAt !== null,
 		costWindow: r.costWindow,
-		needsCountAt: r.needsCountAt
+		needsCountAt: r.needsCountAt,
+		noCost: r.noCost,
+		untracked: r.untracked
 	};
 }
 
@@ -207,7 +216,9 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 		basePerBatch,
 		countLabel,
 		minimumBase,
-		costWindow
+		costWindow,
+		noCost: input.noCost === true,
+		untracked: input.untracked === true
 	};
 }
 
@@ -268,13 +279,25 @@ export function hasStockOrPackages(db: AppDb, id: string): boolean {
 export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 	const current = db.select().from(items).where(eq(items.id, id)).get();
 	if (!current) throw new ValidationError({ item: 'Item not found' });
-	const values = prepare(db, input, id);
+	// A caller that doesn't mention a switch (an import, say) leaves it as it is.
+	const values = prepare(
+		db,
+		{
+			...input,
+			noCost: input.noCost ?? current.noCost,
+			untracked: input.untracked ?? current.untracked
+		},
+		id
+	);
 	// Also guards a stale form from another tab undoing a switch made since it loaded.
 	if (values.dimension !== current.dimension && hasStockOrPackages(db, id))
 		throw new ValidationError({ dimension: USE_CHANGE_MEASURE });
 	db.transaction((tx) => {
 		tx.update(items).set(values).where(eq(items.id, id)).run();
-		if (values.costWindow !== current.costWindow) recomputeItem(tx as unknown as AppDb, id);
+		if (values.costWindow !== current.costWindow || values.noCost !== current.noCost)
+			recomputeItem(tx as unknown as AppDb, id);
+		// No cost applies to every cost, past ones too: re-cost what used the item from the start.
+		if (values.noCost !== current.noCost) cascadeCosts(tx as unknown as AppDb, [id], 0);
 	});
 	return getItem(db, id)!;
 }

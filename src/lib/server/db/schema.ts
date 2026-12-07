@@ -71,6 +71,10 @@ export const items = sqliteTable('items', {
 	avgCostCentsPerBase: real('avg_cost_cents_per_base').notNull().default(0),
 	/** Set when the measure changed without a conversion: stock needs counting again since then. */
 	needsCountAt: integer('needs_count_at'),
+	/** Counts as $0 in every cost; purchases are still recorded. */
+	noCost: integer('no_cost', { mode: 'boolean' }).notNull().default(false),
+	/** Left off counts, low stock, shopping and inventory value; movements are still written. */
+	untracked: integer('untracked', { mode: 'boolean' }).notNull().default(false),
 	createdAt: integer('created_at').notNull(),
 	archivedAt: integer('archived_at')
 });

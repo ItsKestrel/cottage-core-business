@@ -263,6 +263,17 @@
 					<input name="minimum" inputmode="decimal" bind:value={minimum} />
 				</label>
 				{#if form?.fields?.minimum}<p role="alert">{form.fields.minimum}</p>{/if}
+
+				<label class="check">
+					<input type="checkbox" name="noCost" checked={form?.values?.noCost === 'on'} />
+					No cost
+				</label>
+				<small>Counts as $0 in every cost. Purchases are still recorded.</small>
+				<label class="check">
+					<input type="checkbox" name="untracked" checked={form?.values?.untracked === 'on'} />
+					Don't track stock
+				</label>
+				<small>Left off counts, low stock, the shopping list and inventory value.</small>
 			</section>
 
 			<section class="card pkg">
@@ -448,5 +459,21 @@
 		align-items: center;
 		justify-content: flex-end;
 		gap: 1rem;
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		min-height: 44px;
+		margin: 0;
+	}
+	.check input {
+		width: 1.4rem;
+		height: 1.4rem;
+		margin: 0;
+	}
+	.check + small {
+		display: block;
+		margin-bottom: 0.75rem;
 	}
 </style>

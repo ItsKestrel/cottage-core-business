@@ -324,3 +324,12 @@ describe('change measure', () => {
 		expect(d.canChangeMeasure).toBe(true);
 	});
 });
+
+describe('switches', () => {
+	it('save posts the two switches', async () => {
+		await redirectOf(act('save', saveValues({ noCost: 'on' })));
+		expect(getItem(db, itemId)).toMatchObject({ noCost: true, untracked: false });
+		const e = (await page()).edit;
+		expect(e).toMatchObject({ noCost: true, untracked: false });
+	});
+});
