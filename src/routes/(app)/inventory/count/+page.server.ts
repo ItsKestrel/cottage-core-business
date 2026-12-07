@@ -7,7 +7,7 @@ import { barcodeMap } from '../../../../lib/server/inventory/barcodes';
 import { listItems, type ItemKind } from '../../../../lib/server/inventory/items';
 import { recordCount } from '../../../../lib/server/inventory/ledger';
 import { itemView } from '../../../../lib/server/inventory/present';
-import { addStartingLot, openLots } from '../../../../lib/server/kitchen/lots';
+import { addStartingLot, NO_BATCH_SIZE, openLots } from '../../../../lib/server/kitchen/lots';
 import { madeItemCost } from '../../../../lib/server/recipes/links';
 import type { AppDb } from '../../../../lib/server/db';
 import { formatQty, fromBase, toBase } from '../../../../lib/units';
@@ -97,6 +97,10 @@ export const actions: Actions = {
 			}
 			if (item.kind === 'made') {
 				if (n === 0) continue;
+				if (!(item.basePerBatch && item.basePerBatch > 0)) {
+					fields[`count:${item.id}`] = NO_BATCH_SIZE;
+					continue;
+				}
 				const amountBase = toBase(n, item.displayUnit, item);
 				const cost = madeItemCost(db, item.id);
 				starting.push({

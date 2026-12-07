@@ -152,6 +152,9 @@ export function recomputeLot(db: AppDb, lotId: string): void {
 	db.update(lots).set({ remainingBase, status, closedAt }).where(eq(lots.id, lotId)).run();
 }
 
+/** Why a made item with no amount per batch can't take a starting lot, and what to do. */
+export const NO_BATCH_SIZE = 'Set how much one batch makes on its recipe stage first';
+
 /** The singular unit a made item's lots are counted in: batch, its count label, g or ml. */
 export function lotUnitLabel(dimension: Dimension, countLabel: string | null): string {
 	if (dimension === 'batch') return UNITS.batch.label;
@@ -246,6 +249,8 @@ export function addStartingLot(
 		if (!item) throw new ValidationError({ item: 'Item not found' });
 		if (item.kind !== 'made')
 			throw new ValidationError({ qty: 'Only made items take a starting lot' });
+		if (!(item.basePerBatch && item.basePerBatch > 0))
+			throw new ValidationError({ qty: NO_BATCH_SIZE });
 		return createLot(t, {
 			itemId: item.id,
 			sessionId: null,

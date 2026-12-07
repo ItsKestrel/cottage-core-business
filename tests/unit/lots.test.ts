@@ -20,6 +20,7 @@ import {
 import { saveRecipe } from '../../src/lib/server/recipes/recipes';
 import {
 	addStartingLot,
+	NO_BATCH_SIZE,
 	countLot,
 	createLot,
 	getLot,
@@ -437,7 +438,7 @@ describe('addStartingLot', () => {
 				costCents: null,
 				userId: null
 			})
-		).toThrow(ValidationError);
+		).toThrow(NO_BATCH_SIZE);
 		expect(lotRows(id)).toHaveLength(0);
 	});
 

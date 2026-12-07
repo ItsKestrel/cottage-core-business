@@ -6,7 +6,7 @@ import { toBase } from '../../src/lib/units';
 import { businessDate } from '../../src/lib/dates';
 import { sql } from 'drizzle-orm';
 import { attachBarcode } from '../../src/lib/server/inventory/barcodes';
-import { addStartingLot, openLots } from '../../src/lib/server/kitchen/lots';
+import { addStartingLot, NO_BATCH_SIZE, openLots } from '../../src/lib/server/kitchen/lots';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -133,6 +133,20 @@ describe('stock count action', () => {
 		expect(lots).toHaveLength(1);
 		expect(lots[0]).toMatchObject({ location: 'fridge', remainingBase: 4, sessionId: null });
 		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(8), 6);
+	});
+
+	it('a count for a made item with no batch size says so and saves nothing', async () => {
+		const filling = createItem(db, {
+			name: 'Pie filling',
+			kind: 'made',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		const r = await save({ [`count:${filling}`]: '2000', [`count:${flourId}`]: '8' });
+		expect(r.status).toBe(400);
+		expect(r.data.fields[`count:${filling}`]).toBe(NO_BATCH_SIZE);
+		expect(openLots(db, { itemIds: [filling] })).toHaveLength(0);
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
 	it('a count of 0 for a made item with no lots does nothing', async () => {
