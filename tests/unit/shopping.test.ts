@@ -26,6 +26,7 @@ import { setAside } from '../../src/lib/server/orders/set-aside';
 import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
 import { createEvent } from '../../src/lib/server/events/events';
 import { setMenuQty } from '../../src/lib/server/events/menu';
+import { addStockByHand } from '../../src/lib/server/products/stock';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const LB = 453.59237;
@@ -242,6 +243,44 @@ describe('plannedShortfalls', () => {
 		// 600 g for the order and 600 g for the event, less 500 g on hand.
 		expect(plannedShortfalls(db, '2026-12-01')).toEqual([
 			expect.objectContaining({ itemId: flour.id, shortBase: 700 })
+		]);
+	});
+
+	const packaged = (productId: string, qty: number) =>
+		addStockByHand(db, {
+			productId,
+			qty,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: 1,
+			userId: null
+		});
+
+	it('packaged stock is not counted for both an order made from scratch and an event', () => {
+		const { flour, order, product } = setup();
+		packaged(product, 30);
+		order('Jane Doe');
+		const ev = createEvent(db, { name: 'Saturday Market', date: '2026-12-20' });
+		setMenuQty(db, ev.id, product, 30);
+		// 60 cookies needed, 30 packaged: one batch (600 g) to make, less 500 g on hand.
+		expect(plannedShortfalls(db, '2026-12-01')).toEqual([
+			expect.objectContaining({ itemId: flour.id, shortBase: 100 })
+		]);
+	});
+
+	it('two events do not both count the same packaged stock', () => {
+		const { flour, product } = setup();
+		packaged(product, 30);
+		const first = createEvent(db, { name: 'Saturday Market', date: '2026-12-13' });
+		const second = createEvent(db, { name: 'Sunday Fair', date: '2026-12-14' });
+		setMenuQty(db, first.id, product, 30);
+		setMenuQty(db, second.id, product, 30);
+		expect(plannedShortfalls(db, '2026-12-01')).toEqual([
+			expect.objectContaining({
+				itemId: flour.id,
+				shortBase: 100,
+				events: ['Sunday Fair Mon Dec 14']
+			})
 		]);
 	});
 

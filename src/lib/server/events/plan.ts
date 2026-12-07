@@ -65,7 +65,15 @@ const empty = (): EventPlan => ({
 	canCopy: false
 });
 
-export function eventPlan(db: AppDb, eventId: string): EventPlan {
+/** For working out several plans together, as the shopping list does. */
+export type EventPlanOpts = {
+	/** Orders whose unheld lines are counted as made from scratch elsewhere: they take no stock here. */
+	madeElsewhere?: Set<string>;
+	/** Per product, what earlier events already take: packaged packs, and made-not-packaged packs. */
+	taken?: Map<string, { packaged: number; made: number }>;
+};
+
+export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}): EventPlan {
 	const ev = db.select().from(events).where(eq(events.id, eventId)).get();
 	if (!ev) return empty();
 	const lines = menuLines(db, eventId).filter((l) => l.qty > 0);
@@ -112,11 +120,13 @@ export function eventPlan(db: AppDb, eventId: string): EventPlan {
 		const takers = new Map<string, { number: number; customerName: string }>();
 		for (const o of orderRows) {
 			if (o.productId !== pid) continue;
-			const need = o.dueDate <= ev.date ? o.qty - o.setAsideQty : 0;
+			const need =
+				o.dueDate <= ev.date && !opts.madeElsewhere?.has(o.orderId) ? o.qty - o.setAsideQty : 0;
 			due += need;
 			if (o.setAsideQty > 0 || need > 0) takers.set(o.orderId, o);
 		}
-		const take = (held.get(pid) ?? 0) + due;
+		const earlier = opts.taken?.get(pid);
+		const take = (held.get(pid) ?? 0) + due + (earlier?.packaged ?? 0);
 		const s = stock.get(pid) ?? { fresh: 0, frozen: 0 };
 		const freshFree = Math.max(0, s.fresh - take);
 		const frozenFree = Math.max(0, s.frozen - Math.max(0, take - s.fresh));
@@ -131,7 +141,7 @@ export function eventPlan(db: AppDb, eventId: string): EventPlan {
 		let madeFree: number | null = null;
 		const packable = upTo.get(pid) ?? 0;
 		if (packable > 0 && contents.length) {
-			madeFree = packable;
+			madeFree = Math.max(0, packable - (earlier?.made ?? 0));
 			if (contents.length === 1 && first.recipe && first.perBase && first.perBase > 0) {
 				const holds = heldFinished.get(first.recipe.id) ?? 0;
 				madeFree = Math.max(0, madeFree - Math.floor(holds / first.perBase + EPSILON));

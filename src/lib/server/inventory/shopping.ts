@@ -3,7 +3,8 @@ import type { AppDb } from '../db';
 import { makeSessions, orders, recipeStages } from '../db/schema';
 import { orderNeeds } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
-import { eventNeeds, upcomingEvents } from '../events/needs';
+import { planNeeds, upcomingEvents } from '../events/needs';
+import { eventPlan } from '../events/plan';
 import { shortDay } from '../../order-text';
 import { UNITS } from '../../units';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
@@ -136,8 +137,19 @@ export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] 
 			e.orders.push(orderTitle(o));
 		}
 	}
+	// Orders above are made from scratch, so they take no packaged stock from the events. Events
+	// go soonest first, each leaving what it brings out of the stock the later ones see.
+	const madeElsewhere = new Set(confirmed.map((o) => o.id));
+	const taken = new Map<string, { packaged: number; made: number }>();
 	for (const ev of upcomingEvents(db, today)) {
-		for (const [itemId, base] of eventNeeds(db, ev.id)) {
+		const plan = eventPlan(db, ev.id, { madeElsewhere, taken });
+		for (const r of plan.rows) {
+			const t = taken.get(r.productId) ?? { packaged: 0, made: 0 };
+			t.packaged += Math.min(r.bring, r.packagedFree);
+			t.made += plan.toMake.find((m) => m.productId === r.productId)?.pack?.packs ?? 0;
+			taken.set(r.productId, t);
+		}
+		for (const [itemId, base] of planNeeds(db, plan)) {
 			const e = entry(itemId);
 			e.needed += base;
 			e.events.push(`${ev.name} ${shortDay(ev.date)}`);
