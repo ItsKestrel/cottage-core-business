@@ -233,12 +233,12 @@ test('Inventory Scan of a code the server rejects shows only the bad-barcode mes
 test('scanning in a count jumps to the item', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/inventory/count');
-	await page.getByLabel(/^Sugar/).fill('8');
+	await page.getByLabel(/^Sugar Expected/).fill('8');
 	const scan = page.getByLabel('Scan or type a barcode');
 	await scan.fill('036000291452');
 	await scan.press('Enter');
 	await expect(page.getByLabel(/^Flour, all-purpose/)).toBeFocused();
-	await expect(page.getByLabel(/^Sugar/)).toHaveValue('8');
+	await expect(page.getByLabel(/^Sugar Expected/)).toHaveValue('8');
 
 	await page.goto('/inventory/count?kind=packaging');
 	await page.getByLabel('Scan or type a barcode').fill('036000291452');

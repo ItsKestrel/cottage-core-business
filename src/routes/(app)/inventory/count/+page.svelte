@@ -9,7 +9,8 @@
 		{ kind: null, label: 'All' },
 		{ kind: 'ingredient', label: 'Ingredients' },
 		{ kind: 'packaging', label: 'Packaging' },
-		{ kind: 'supply', label: 'Supplies' }
+		{ kind: 'supply', label: 'Supplies' },
+		{ kind: 'made', label: 'Made in-house' }
 	];
 	const tabHref = (kind: string | null) => (kind ? `?kind=${kind}` : '/inventory/count');
 	const fields = $derived(
@@ -69,26 +70,42 @@
 			<h2>{g.label}</h2>
 			<ul class="rows">
 				{#each g.items as item (item.id)}
-					<li>
-						<label for="c-{item.id}">
+					{#if item.byLot}
+						<li>
 							<span class="name">{item.name}</span>
-							<span class="dim">Expected {item.expected} {item.unitLabel}</span>
-						</label>
-						<div class="entry">
-							<input
-								id="c-{item.id}"
-								name="count:{item.id}"
-								inputmode="decimal"
-								autocomplete="off"
-								placeholder={item.expected}
-								aria-invalid={fields[`count:${item.id}`] ? 'true' : undefined}
-							/>
-							<span class="unit">{item.unitLabel}</span>
-						</div>
-						{#if fields[`count:${item.id}`]}
-							<p role="alert">{fields[`count:${item.id}`]}</p>
-						{/if}
-					</li>
+							<span class="dim">
+								Made items are counted by lot.
+								<a class="textlink" href="/inventory/{item.id}">Count its lots</a>
+							</span>
+							{#if fields[`count:${item.id}`]}
+								<p role="alert">{fields[`count:${item.id}`]}</p>
+							{/if}
+						</li>
+					{:else}
+						<li>
+							<label for="c-{item.id}">
+								<span class="name">{item.name}</span>
+								<span class="dim">Expected {item.expected} {item.unitLabel}</span>
+								{#if item.kind === 'made'}
+									<span class="dim">Saved as a lot in the fridge</span>
+								{/if}
+							</label>
+							<div class="entry">
+								<input
+									id="c-{item.id}"
+									name="count:{item.id}"
+									inputmode="decimal"
+									autocomplete="off"
+									placeholder={item.expected}
+									aria-invalid={fields[`count:${item.id}`] ? 'true' : undefined}
+								/>
+								<span class="unit">{item.unitLabel}</span>
+							</div>
+							{#if fields[`count:${item.id}`]}
+								<p role="alert">{fields[`count:${item.id}`]}</p>
+							{/if}
+						</li>
+					{/if}
 				{/each}
 			</ul>
 		{/each}

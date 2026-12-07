@@ -6,6 +6,7 @@ import { toBase } from '../../src/lib/units';
 import { businessDate } from '../../src/lib/dates';
 import { sql } from 'drizzle-orm';
 import { attachBarcode } from '../../src/lib/server/inventory/barcodes';
+import { addStartingLot, openLots } from '../../src/lib/server/kitchen/lots';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -64,6 +65,13 @@ beforeEach(async () => {
 
 const save = (values: Record<string, string>) =>
 	(actions.save as unknown as Fn)({ request: form(values), locals: { user: { id: ownerId } } });
+const dough = () =>
+	createItem(db, {
+		name: 'Cookie dough',
+		kind: 'made',
+		dimension: 'batch',
+		displayUnit: 'batch'
+	}).id;
 const page = (query = '') =>
 	(load as unknown as Fn)({ url: new URL('http://localhost/inventory/count' + query) });
 
@@ -99,18 +107,38 @@ describe('stock count action', () => {
 		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
-	it('refuses a made item: it is counted by lot', async () => {
-		const made = createItem(db, {
-			name: 'Cookie dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		}).id;
+	it('a count for a made item with open lots is refused', async () => {
+		const made = dough();
+		addStartingLot(db, {
+			itemId: made,
+			amountBase: 1,
+			location: 'pantry',
+			occurredAt: Date.now() - 86_400_000,
+			costCents: null,
+			userId: null
+		});
 		const r = await save({ [`count:${made}`]: '3', [`count:${flourId}`]: '8' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${made}`]).toBe('Made items are counted by lot');
-		expect(getItem(db, made)!.onHandBase).toBe(0);
+		expect(openLots(db, { itemIds: [made] })).toHaveLength(1);
+		expect(getItem(db, made)!.onHandBase).toBe(1);
 		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+	});
+
+	it('a count for a made item with no lots adds a starting lot in the fridge', async () => {
+		const made = dough();
+		const r = await save({ [`count:${made}`]: '4', [`count:${flourId}`]: '8' });
+		expect(r).toEqual({ adjusted: 2 });
+		const lots = openLots(db, { itemIds: [made] });
+		expect(lots).toHaveLength(1);
+		expect(lots[0]).toMatchObject({ location: 'fridge', remainingBase: 4, sessionId: null });
+		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(8), 6);
+	});
+
+	it('a count of 0 for a made item with no lots does nothing', async () => {
+		const made = dough();
+		expect(await save({ [`count:${made}`]: '0' })).toEqual({ adjusted: 0 });
+		expect(openLots(db, { itemIds: [made] })).toHaveLength(0);
 	});
 
 	it('does not adjust when the count matches', async () => {
@@ -125,6 +153,42 @@ describe('stock count load', () => {
 		const flour = d.groups[0].items.find((i: { id: string }) => i.id === flourId);
 		expect(flour).toMatchObject({ expected: '8', unitLabel: 'lb' });
 		expect(d.groups[0].label).toBe('Ingredients');
+	});
+
+	it('the count page lists made items and leaves untracked items off', async () => {
+		const made = dough();
+		const withLot = createItem(db, {
+			name: 'Pie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		addStartingLot(db, {
+			itemId: withLot,
+			amountBase: 2,
+			location: 'fridge',
+			occurredAt: Date.now() - 86_400_000,
+			costCents: null,
+			userId: null
+		});
+		createItem(db, {
+			name: 'Tap water',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			untracked: true
+		});
+		const d = await page();
+		const names = d.groups.flatMap((g: any) => g.items.map((i: any) => i.name));
+		expect(names).not.toContain('Tap water');
+		const madeGroup = d.groups.find((g: any) => g.kind === 'made');
+		expect(madeGroup.label).toBe('Made in-house');
+		expect(madeGroup.items.map((i: any) => [i.name, i.byLot])).toEqual([
+			['Cookie dough', false],
+			['Pie dough', true]
+		]);
+		expect(madeGroup.items.find((i: any) => i.id === made).expected).toBe('0');
+		expect((await page('?kind=made')).groups.map((g: any) => g.kind)).toEqual(['made']);
 	});
 
 	it('filters by kind', async () => {

@@ -7,10 +7,17 @@ import { barcodeMap } from '../../../../lib/server/inventory/barcodes';
 import { listItems, type ItemKind } from '../../../../lib/server/inventory/items';
 import { recordCount } from '../../../../lib/server/inventory/ledger';
 import { itemView } from '../../../../lib/server/inventory/present';
+import { addStartingLot, openLots } from '../../../../lib/server/kitchen/lots';
+import { madeItemCost } from '../../../../lib/server/recipes/links';
+import type { AppDb } from '../../../../lib/server/db';
 import { formatQty, fromBase, toBase } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
 
-const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply'];
+const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
+const MADE_BY_LOT = 'Made items are counted by lot';
+
+/** Made items with an open lot: one number can't be split across lots. */
+const withOpenLots = (db: AppDb) => new Set(openLots(db).map((l) => l.itemId));
 const KIND_LABELS: Record<ItemKind, string> = {
 	ingredient: 'Ingredients',
 	packaging: 'Packaging',
@@ -31,12 +38,14 @@ export const load: PageServerLoad = ({ url }) => {
 	const currency = settingsOrDefault().currency;
 	const k = url.searchParams.get('kind');
 	const kind = KINDS.find((x) => x === k);
-	const rows = listItems(db, { kind }).map((item) => {
+	const byLot = withOpenLots(db);
+	const rows = listItems(db, { kind, untracked: 'hide' }).map((item) => {
 		const v = itemView(item, currency);
 		return {
 			id: item.id,
 			name: item.name,
 			kind: item.kind,
+			byLot: byLot.has(item.id),
 			unitLabel: v.unitLabel,
 			expected: formatQty(fromBase(item.onHandBase, item.displayUnit, item))
 		};
@@ -70,17 +79,31 @@ export const actions: Actions = {
 		);
 		const fields: Record<string, string> = {};
 		const counts: { itemId: string; actualBase: number; reason: string }[] = [];
+		/** Made items with no lots: what's counted becomes their starting lot. */
+		const starting: { itemId: string; amountBase: number; costCents: number | null }[] = [];
 		const reason = str(data, 'reason') || DEFAULT_REASON;
-		for (const item of listItems(db)) {
+		const byLot = withOpenLots(db);
+		for (const item of listItems(db, { untracked: 'hide' })) {
 			const raw = str(data, `count:${item.id}`);
 			if (raw === '') continue;
-			if (item.kind === 'made') {
-				fields[`count:${item.id}`] = 'Made items are counted by lot';
+			if (item.kind === 'made' && byLot.has(item.id)) {
+				fields[`count:${item.id}`] = MADE_BY_LOT;
 				continue;
 			}
 			const n = num(raw);
 			if (n === null || !Number.isFinite(n) || n < 0) {
 				fields[`count:${item.id}`] = 'Enter a number';
+				continue;
+			}
+			if (item.kind === 'made') {
+				if (n === 0) continue;
+				const amountBase = toBase(n, item.displayUnit, item);
+				const cost = madeItemCost(db, item.id);
+				starting.push({
+					itemId: item.id,
+					amountBase,
+					costCents: cost.incomplete ? null : cost.centsPerBase * amountBase
+				});
 				continue;
 			}
 			// Typing back the expected amount as shown (rounded) is not a change.
@@ -100,10 +123,13 @@ export const actions: Actions = {
 		}
 		if (Object.keys(fields).length) return fail(400, { action: 'save', fields, values });
 		try {
-			const { adjusted } = recordCount(db, {
-				occurredAt,
-				userId: locals.user?.id ?? null,
-				counts
+			const userId = locals.user?.id ?? null;
+			// One transaction: an error anywhere saves no lot and no count.
+			const adjusted = db.transaction((tx) => {
+				const t = tx as unknown as AppDb;
+				for (const s of starting)
+					addStartingLot(t, { ...s, location: 'fridge', occurredAt, userId });
+				return starting.length + recordCount(t, { occurredAt, userId, counts }).adjusted;
 			});
 			return { adjusted };
 		} catch (e) {
