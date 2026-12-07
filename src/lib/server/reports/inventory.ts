@@ -46,7 +46,7 @@ export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGr
 				qtyText: `${formatQty(fromBase(i.onHandBase, unit, i))} ${UNITS[unit].label}`,
 				valueCents: Math.round(i.onHandBase * i.avgCostCentsPerBase),
 				href: `/inventory/${i.id}`,
-				...(i.avgCostCentsPerBase > 0 ? {} : { unpriced: true })
+				...(i.avgCostCentsPerBase > 0 || i.noCost ? {} : { unpriced: true })
 			};
 		})
 		.sort(byValueThenName);

@@ -75,8 +75,17 @@ export function wouldLoop(
 
 export type ItemCost = { centsPerBase: number; incomplete: boolean };
 
-/** What one base unit of an item costs: its average, or for a never-made item its recipe. */
-export function itemCost(db: AppDb, item: ItemRow, at?: number, visited = new Set<string>()) {
+/**
+ * What one base unit of an item costs: its average, or for a never-made item its recipe. A No
+ * cost item costs 0, and that counts as a cost.
+ */
+export function itemCost(
+	db: AppDb,
+	item: ItemRow,
+	at?: number,
+	visited = new Set<string>()
+): ItemCost {
+	if (item.noCost) return { centsPerBase: 0, incomplete: false };
 	const avg = at === undefined ? item.avgCostCentsPerBase : avgCostAt(db, item.id, at);
 	if (avg > 0 || item.kind !== 'made') return { centsPerBase: avg, incomplete: !(avg > 0) };
 	return rolledUpCost(db, item, at, visited);
@@ -141,7 +150,7 @@ export function rollUp(
 			qtyBase,
 			per,
 			centsPerBase: cost.centsPerBase,
-			hasCost: cost.centsPerBase > 0,
+			hasCost: cost.centsPerBase > 0 || !cost.incomplete,
 			incomplete: cost.incomplete
 		});
 	}

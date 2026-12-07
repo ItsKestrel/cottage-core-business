@@ -153,13 +153,15 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 
 	const n = state.costBasis.length;
 	const isMade = item.kind === 'made';
-	const costExplanation = isMade
-		? n === 0
-			? `${view.costText}, nothing made yet`
-			: `${view.costText}, average of ${n === 1 ? 'the last lot made' : `the last ${n} lots made`}`
-		: n === 0
-			? `${view.costText}, no purchases yet`
-			: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
+	const costExplanation = item.noCost
+		? 'No cost: counts as $0 in every cost'
+		: isMade
+			? n === 0
+				? `${view.costText}, nothing made yet`
+				: `${view.costText}, average of ${n === 1 ? 'the last lot made' : `the last ${n} lots made`}`
+			: n === 0
+				? `${view.costText}, no purchases yet`
+				: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
 
 	const packageList = listPackages(db, item.id);
 	const codes = barcodesFor(
@@ -203,7 +205,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 		costPerUnit: units.map((u) => ({
 			unit: u,
 			label: UNITS[u].label,
-			text: perUnitText(item.avgCostCentsPerBase, u, item, currency)
+			text: item.noCost ? 'No cost' : perUnitText(item.avgCostCentsPerBase, u, item, currency)
 		})),
 		costExplanation,
 		costBasis: state.costBasis.map((e) => ({

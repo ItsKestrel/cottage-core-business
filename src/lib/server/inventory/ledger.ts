@@ -251,8 +251,22 @@ export function costState(db: AppDb, itemId: string): StockState {
 	);
 }
 
+/** Whether the item is set to No cost: it costs $0 everywhere, and $0 is a known cost. */
+export function isNoCost(db: AppDb, itemId: string): boolean {
+	return (
+		db.select({ noCost: items.noCost }).from(items).where(eq(items.id, itemId)).get()?.noCost ??
+		false
+	);
+}
+
+/** Whether a line of this item at this unit cost has a cost: above 0, or a No cost item. */
+export function costKnown(db: AppDb, itemId: string, unitCostCents: number | null): boolean {
+	return (unitCostCents ?? 0) > 0 || isNoCost(db, itemId);
+}
+
 /** The item's average cost as it stood at a date, from its live rows up to then. */
 export function avgCostAt(db: AppDb, itemId: string, at: number): number {
+	if (isNoCost(db, itemId)) return 0;
 	const rows = liveEntries(db, itemId).filter((r) => r.occurredAt <= at);
 	return replayLedger(
 		rows,
@@ -263,11 +277,13 @@ export function avgCostAt(db: AppDb, itemId: string, at: number): number {
 
 export function recomputeItem(db: AppDb, itemId: string): StockState {
 	const state = costState(db, itemId);
+	// A No cost item keeps its purchases in the ledger but stores no average from them.
+	const avg = isNoCost(db, itemId) ? 0 : state.avgCostCentsPerBase;
 	db.update(items)
-		.set({ onHandBase: state.onHandBase, avgCostCentsPerBase: state.avgCostCentsPerBase })
+		.set({ onHandBase: state.onHandBase, avgCostCentsPerBase: avg })
 		.where(eq(items.id, itemId))
 		.run();
-	return state;
+	return { ...state, avgCostCentsPerBase: avg };
 }
 
 export function recomputeAll(db: AppDb): void {

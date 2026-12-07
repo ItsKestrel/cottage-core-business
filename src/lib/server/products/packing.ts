@@ -11,7 +11,7 @@ import {
 	stockMovements
 } from '../db/schema';
 import { ValidationError } from '../errors';
-import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
+import { avgCostAt, costKnown, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { belowZeroWarnings } from '../inventory/present';
 import { notBeforeDay } from '../kitchen/dates';
 import { openLots, recomputeLot, useLot, type LotView } from '../kitchen/lots';
@@ -395,7 +395,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 			const unitCost = avgCostAt(t, pk.item.id, occurredAt);
 			const lineCost = qtyBase === null ? null : qtyBase * unitCost;
 			// An unconvertible line isn't deducted (warn, don't block); it marks the cost incomplete.
-			if (lineCost === null || !(unitCost > 0)) incomplete = true;
+			if (lineCost === null || !costKnown(t, pk.item.id, unitCost)) incomplete = true;
 			if (lineCost !== null) cost += lineCost;
 			const lineId = crypto.randomUUID();
 			t.insert(packLines)

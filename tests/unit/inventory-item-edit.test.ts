@@ -332,4 +332,13 @@ describe('switches', () => {
 		const e = (await page()).edit;
 		expect(e).toMatchObject({ noCost: true, untracked: false });
 	});
+
+	it('the item page says No cost instead of a price', async () => {
+		await itemAct('opening', { qty: '10', unit: 'lb', cost: '0.80' });
+		await redirectOf(act('save', saveValues({ noCost: 'on' })));
+		const d = await itemPage();
+		expect(d.item.costText).toBe('No cost');
+		expect(d.costExplanation).toBe('No cost: counts as $0 in every cost');
+		expect(d.costPerUnit.every((c: any) => c.text === 'No cost')).toBe(true);
+	});
 });

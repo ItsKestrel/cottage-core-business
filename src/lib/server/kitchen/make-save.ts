@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { lots, makeSessionLines, makeSessions, orders, recipeLines } from '../db/schema';
 import { ValidationError } from '../errors';
-import { avgCostAt, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
+import { avgCostAt, costKnown, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { belowZeroWarnings } from '../inventory/present';
 import { refreshOrderStatus } from '../orders/status';
 import {
@@ -131,7 +131,7 @@ function addIngredient(
 	const row = t.select().from(recipeLines).where(eq(recipeLines.id, line.key)).get()!;
 	const unitCost = avgCostAt(t, line.itemId, ctx.occurredAt);
 	const cost = line.qtyBase === null ? 0 : line.qtyBase * unitCost;
-	if (line.qtyBase === null || !(unitCost > 0)) acc.incomplete = true;
+	if (line.qtyBase === null || !costKnown(t, line.itemId, unitCost)) acc.incomplete = true;
 	const id = crypto.randomUUID();
 	t.insert(makeSessionLines)
 		.values({

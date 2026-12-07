@@ -15,7 +15,7 @@ import {
 	stockMovements,
 	writeOffs
 } from '../db/schema';
-import { avgCostAt, recomputeItem } from '../inventory/ledger';
+import { avgCostAt, costKnown, isNoCost, recomputeItem } from '../inventory/ledger';
 import { productAvgAt, recomputeProduct } from '../products/stock';
 import type { CascadeResult } from '../../cascade-message';
 
@@ -29,12 +29,14 @@ const moved = (a: number | null, b: number | null) =>
 
 type SessionLine = typeof makeSessionLines.$inferSelect;
 
-/** What make-save marks incomplete from the lines alone: an unconverted or uncosted ingredient,
- *  or a lot with no cost. Uncosted extras are stored at 0 and can't be told apart here. */
-const linesIncomplete = (lines: SessionLine[]) =>
+/** What make-save marks incomplete from the lines alone: an unconverted or uncosted ingredient
+ *  (a No cost item's 0 is a cost), or a lot with no cost. Uncosted extras are stored at 0 and
+ *  can't be told apart here. */
+const linesIncomplete = (db: AppDb, lines: SessionLine[]) =>
 	lines.some(
 		(l) =>
-			(l.kind === 'ingredient' && (l.qtyBase === null || !((l.unitCostCents ?? 0) > 0))) ||
+			(l.kind === 'ingredient' &&
+				(l.qtyBase === null || !costKnown(db, l.itemId!, l.unitCostCents))) ||
 			(l.kind === 'lot' && l.unitCostCents === null)
 	);
 
@@ -114,7 +116,7 @@ export function cascadeCosts(
 				extrasIncomplete.set(
 					sessionId,
 					s.costIncomplete &&
-						(!linesIncomplete(lines) ||
+						(!linesIncomplete(t, lines) ||
 							lines.some((l) => l.kind === 'extra' && l.unitCostCents === 0))
 				);
 			}
@@ -270,7 +272,7 @@ export function cascadeCosts(
 				.where(eq(makeSessionLines.sessionId, sessionId))
 				.all();
 			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
-			const costIncomplete = linesIncomplete(lines) || extrasIncomplete.get(sessionId) === true;
+			const costIncomplete = linesIncomplete(t, lines) || extrasIncomplete.get(sessionId) === true;
 			if (!moved(s.costCents, costCents) && s.costIncomplete === costIncomplete) return;
 			changedSessions.add(sessionId);
 			t.update(makeSessions)
@@ -281,7 +283,7 @@ export function cascadeCosts(
 			const output = t.select().from(lots).where(eq(lots.sessionId, sessionId)).all();
 			const made = output.reduce((sum, l) => sum + l.madeBase, 0);
 			if (!(made > 0)) return;
-			const unit = costCents / made;
+			const unit = isNoCost(t, output[0].itemId) ? 0 : costCents / made;
 			for (const lot of output) if (moved(lot.unitCostCents, unit)) recostLot(lot, unit);
 		};
 
@@ -369,7 +371,9 @@ export function cascadeCosts(
 			const lines = t.select().from(packLines).where(eq(packLines.packId, packId)).all();
 			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
 			const costIncomplete = lines.some(
-				(l) => l.costCents === null || (l.kind === 'packaging' && !((l.unitCostCents ?? 0) > 0))
+				(l) =>
+					l.costCents === null ||
+					(l.kind === 'packaging' && !costKnown(t, l.itemId!, l.unitCostCents))
 			);
 			if (!moved(p.costCents, costCents) && p.costIncomplete === costIncomplete) continue;
 			changedPacks.add(packId);

@@ -2,7 +2,7 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/server/settings';
 import { createProduct } from '../../src/lib/server/products/products';
 import { addStockByHand } from '../../src/lib/server/products/stock';
-import { archiveItem, createItem } from '../../src/lib/server/inventory/items';
+import { archiveItem, createItem, updateItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
 import { inventoryValue } from '../../src/lib/server/reports/inventory';
@@ -156,5 +156,30 @@ describe('inventoryValue', () => {
 		expect(rowFor(sugar)).toMatchObject({ valueCents: 200 });
 		expect(rowFor(sugar).unpriced).toBeUndefined();
 		expect(rowFor(boxes)).toMatchObject({ valueCents: 0, unpriced: true });
+	});
+});
+
+describe('item switches', () => {
+	it('a No cost item is valued at 0 and not unpriced', () => {
+		const input = {
+			name: 'Tap water',
+			kind: 'ingredient' as const,
+			dimension: 'mass' as const,
+			displayUnit: 'g' as const
+		};
+		const id = createItem(db, input).id;
+		recordOpening(db, {
+			itemId: id,
+			qtyBase: 1000,
+			unitCostCents: 0.5,
+			occurredAt: NOON('2026-11-01'),
+			userId: null
+		});
+		updateItem(db, id, { ...input, noCost: true });
+		const row = inventoryValue(db)
+			.groups.flatMap((g) => g.rows)
+			.find((r) => r.id === id)!;
+		expect(row.valueCents).toBe(0);
+		expect(row.unpriced).toBeUndefined();
 	});
 });

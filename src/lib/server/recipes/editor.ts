@@ -83,8 +83,13 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 				gramsPerEach: i.gramsPerEach,
 				basePerBatch: i.basePerBatch
 			};
-			const cost = i.kind === 'made' ? madeItemCost(db, i.id) : null;
-			const centsPerBase = cost ? cost.centsPerBase : i.avgCostCentsPerBase;
+			const cost =
+				i.kind === 'made'
+					? madeItemCost(db, i.id)
+					: i.noCost
+						? { centsPerBase: 0, incomplete: false }
+						: { centsPerBase: i.avgCostCentsPerBase, incomplete: !(i.avgCostCentsPerBase > 0) };
+			const centsPerBase = cost.centsPerBase;
 			return {
 				id: i.id,
 				name: i.name,
@@ -97,7 +102,7 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 				),
 				displayUnit: i.displayUnit,
 				centsPerBase,
-				hasCost: centsPerBase > 0,
+				hasCost: centsPerBase > 0 || !cost.incomplete,
 				onHandBase: i.onHandBase,
 				archived: i.archived
 			};

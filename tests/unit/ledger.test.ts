@@ -718,3 +718,36 @@ describe('cost basis excludes derived rows', () => {
 		expect(listMovements(db, flourId)).toHaveLength(3);
 	});
 });
+
+describe('No cost', () => {
+	const flourInput = {
+		name: 'Flour',
+		kind: 'ingredient' as const,
+		dimension: 'mass' as const,
+		displayUnit: 'g' as const
+	};
+	const buy = () =>
+		recordOpening(db, {
+			itemId: flourId,
+			qtyBase: 1000,
+			unitCostCents: 250,
+			occurredAt: T,
+			userId: null
+		});
+
+	it('a No cost item averages 0 after a purchase', () => {
+		updateItem(db, flourId, { ...flourInput, noCost: true });
+		buy();
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0);
+		expect(avgCostAt(db, flourId, T + 1)).toBe(0);
+		expect(getItem(db, flourId)!.onHandBase).toBe(1000);
+	});
+
+	it('turning No cost off restores the average from purchases', () => {
+		updateItem(db, flourId, { ...flourInput, noCost: true });
+		buy();
+		updateItem(db, flourId, { ...flourInput, noCost: false });
+		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(250);
+		expect(avgCostAt(db, flourId, T + 1)).toBe(250);
+	});
+});

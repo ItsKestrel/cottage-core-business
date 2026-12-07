@@ -3,7 +3,7 @@ import type { AppDb } from '../db';
 import { items, productLines as productLinesTable } from '../db/schema';
 import { ValidationError } from '../errors';
 import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
-import { madeItemCost, unitsOf } from '../recipes/links';
+import { itemCost, madeItemCost, unitsOf } from '../recipes/links';
 import { parseAmount } from '../../amount';
 import { packCost, type CostLine } from '../../product-cost';
 import { UNITS, formatQty, unitsFor, type ItemUnits, type UnitId } from '../../units';
@@ -153,10 +153,7 @@ export function productLines(db: AppDb, productId: string): ProductLine[] {
 
 function costLinesOf(db: AppDb, productId: string): CostLine[] {
 	return lineRows(db, productId).map(({ line, item }) => {
-		const cost =
-			line.kind === 'content'
-				? madeItemCost(db, item.id)
-				: { centsPerBase: item.avgCostCentsPerBase, incomplete: !(item.avgCostCentsPerBase > 0) };
+		const cost = line.kind === 'content' ? madeItemCost(db, item.id) : itemCost(db, item);
 		return {
 			key: line.id,
 			kind: line.kind,
@@ -208,10 +205,7 @@ export function lineChoices(db: AppDb): {
 } {
 	const all = db.select().from(items).all();
 	const toChoice = (i: (typeof all)[number]): LineChoice => {
-		const cost =
-			i.kind === 'made'
-				? madeItemCost(db, i.id)
-				: { centsPerBase: i.avgCostCentsPerBase, incomplete: !(i.avgCostCentsPerBase > 0) };
+		const cost = i.kind === 'made' ? madeItemCost(db, i.id) : itemCost(db, i);
 		return {
 			id: i.id,
 			name: i.name,

@@ -883,7 +883,7 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 			containerId: row.containerId,
 			per,
 			centsPerBase: l.cost.centsPerBase,
-			hasCost: l.cost.centsPerBase > 0,
+			hasCost: l.cost.centsPerBase > 0 || !l.cost.incomplete,
 			units,
 			link:
 				producer && producerName !== undefined

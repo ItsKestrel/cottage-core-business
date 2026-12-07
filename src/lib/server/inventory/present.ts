@@ -45,7 +45,9 @@ export function itemView(item: Item, currency: string): ItemView {
 			? lotAmountText(item.onHandBase, madeLabel(item)!)
 			: qty(item.onHandBase),
 		minimumText: item.minimumBase === null ? null : qty(item.minimumBase),
-		costText: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
+		costText: item.noCost
+			? 'No cost'
+			: `${formatUnitPrice(item.avgCostCentsPerBase * toBase(1, unit, item), currency, LOCALE)} / ${label}`,
 		isLow: item.isLow,
 		isNegative: item.onHandBase < -qtyEpsilon(item.minimumBase),
 		needsCount: item.needsCountAt !== null,

@@ -11,9 +11,10 @@ import {
 	stockMovements,
 	writeOffs
 } from '../../src/lib/server/db/schema';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
+import { createItem, getItem, updateItem } from '../../src/lib/server/inventory/items';
 import { recordOpening, recordPurchase, voidMovement } from '../../src/lib/server/inventory/ledger';
 import { cascadeCosts } from '../../src/lib/server/kitchen/cascade';
+import { madeItemCost } from '../../src/lib/server/recipes/links';
 import { addStockByHand } from '../../src/lib/server/products/stock';
 import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
 import { voidSale } from '../../src/lib/server/selling/sales';
@@ -792,5 +793,95 @@ describe('cascadeCosts: orders', () => {
 		expect(
 			db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!.unitCostCents
 		).toBeNull();
+	});
+});
+
+describe('No cost items', () => {
+	const water = () => {
+		const id = stockItem('Tap water', 'ingredient', 0.5);
+		updateItem(db, id, {
+			name: 'Tap water',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			noCost: true
+		});
+		return id;
+	};
+	const withWater = (waterId: string) =>
+		saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Wet cookies',
+				yieldCount: '12',
+				stages: [stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })],
+				lines: [
+					ingDraft(flour, { amount: '600', stage: 'bake' }),
+					ingDraft(waterId, { amount: '100', stage: 'bake' })
+				]
+			})
+		);
+
+	it('a No cost ingredient leaves the recipe cost complete', () => {
+		const recipe = getRecipe(db, withWater(water()))!;
+		expect(recipe.cost.missingCost).toBe(false);
+		expect(recipe.cost.batchCents).toBeCloseTo(600, 9);
+		const line = recipe.lines.find((l) => l.kind === 'ingredient' && l.itemName === 'Tap water');
+		expect(line).toMatchObject({ hasCost: true, centsPerBase: 0 });
+	});
+
+	it('a make session using a No cost item is not cost incomplete', () => {
+		const recipe = withWater(water());
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		expect(session(r.sessionId).costIncomplete).toBe(false);
+		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
+	});
+
+	it('turning No cost on re-costs earlier make sessions', () => {
+		const recipe = cookies();
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
+		updateItem(db, flour, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g',
+			noCost: true
+		});
+		expect(session(r.sessionId).costCents).toBe(0);
+		expect(session(r.sessionId).costIncomplete).toBe(false);
+	});
+
+	it('a No cost packaging item leaves the pack complete', () => {
+		updateItem(db, box, {
+			name: 'Kraft box',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each',
+			noCost: true
+		});
+		const recipe = cookies();
+		save(recipe, stage(recipe, 'Bake').id, 12);
+		const { packId } = packed(stage(recipe, 'Bake').outputItem!.id);
+		expect(pack(packId).costIncomplete).toBe(false);
+		expect(pack(packId).costCents).toBeCloseTo(300, 9);
+	});
+
+	it('a No cost made item makes $0 lots and complete estimates', () => {
+		const recipe = cookies();
+		const cookie = stage(recipe, 'Bake').outputItem!.id;
+		const item = getItem(db, cookie)!;
+		updateItem(db, cookie, {
+			name: item.name,
+			kind: 'made',
+			dimension: item.dimension,
+			displayUnit: item.displayUnit,
+			basePerBatch: item.basePerBatch,
+			countLabel: item.countLabel,
+			noCost: true
+		});
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		expect(lot(r.lotIds[0]).unitCostCents).toBe(0);
+		expect(madeItemCost(db, cookie)).toEqual({ centsPerBase: 0, incomplete: false });
 	});
 });

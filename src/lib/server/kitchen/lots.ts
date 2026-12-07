@@ -175,8 +175,14 @@ export function createLot(
 		throw new ValidationError({ qty: 'A lot needs how much one batch makes' });
 	if (!LOCATIONS.includes(input.location))
 		throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
-	const item = t.select({ name: items.name }).from(items).where(eq(items.id, input.itemId)).get();
+	const item = t
+		.select({ name: items.name, noCost: items.noCost })
+		.from(items)
+		.where(eq(items.id, input.itemId))
+		.get();
 	if (!item) throw new ValidationError({ item: 'Item not found' });
+	// A No cost made item's lots cost 0, whatever went into them.
+	const unitCostCents = item.noCost ? 0 : input.unitCostCents;
 	const id = crypto.randomUUID();
 	t.insert(lots)
 		.values({
@@ -190,7 +196,7 @@ export function createLot(
 			remainingBase: input.madeBase,
 			basePerBatch: input.basePerBatch,
 			unitLabel: input.unitLabel,
-			unitCostCents: input.unitCostCents,
+			unitCostCents,
 			kit: input.kit,
 			occurredAt: input.occurredAt,
 			createdAt: Date.now(),
@@ -201,7 +207,7 @@ export function createLot(
 		itemId: input.itemId,
 		type: 'lot_in',
 		qtyBase: input.madeBase,
-		unitCostCents: input.unitCostCents,
+		unitCostCents,
 		occurredAt: input.occurredAt,
 		createdBy: input.userId,
 		lotId: id
