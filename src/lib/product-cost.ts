@@ -8,9 +8,9 @@ export type CostLine = {
 	qty: number | null;
 	unit: UnitId;
 	units: ItemUnits;
-	/** 0 when unknown. */
+	/** 0 when unknown, and also for a No cost item. */
 	centsPerBase: number;
-	/** The item's own cost is incomplete. */
+	/** The item's own cost is incomplete: unknown, as opposed to a known $0. */
 	costIncomplete: boolean;
 };
 
@@ -32,7 +32,7 @@ export function packCost(lines: CostLine[]): PackCost | null {
 	const out: PackCost['lines'] = [];
 	for (const l of lines) {
 		const base = l.qty === null ? null : qtyBaseOf(l.qty, l.unit, l.units);
-		const lineIncomplete = base === null || l.costIncomplete || !(l.centsPerBase > 0);
+		const lineIncomplete = base === null || l.costIncomplete;
 		if (lineIncomplete) incomplete = true;
 		if (base !== null) cents += base * l.centsPerBase;
 		out.push({ key: l.key, cents: lineIncomplete ? null : base * l.centsPerBase });

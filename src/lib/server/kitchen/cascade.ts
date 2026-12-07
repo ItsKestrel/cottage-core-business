@@ -32,11 +32,19 @@ type SessionLine = typeof makeSessionLines.$inferSelect;
 /** What make-save marks incomplete from the lines alone: an unconverted or uncosted ingredient
  *  (a No cost item's 0 is a cost), or a lot with no cost. Uncosted extras are stored at 0 and
  *  can't be told apart here. */
-const linesIncomplete = (db: AppDb, lines: SessionLine[]) =>
+const linesIncomplete = (
+	db: AppDb,
+	lines: SessionLine[],
+	/** No cost as it was before a switch, for items whose switch just flipped. */
+	noCostWas: ReadonlyMap<string, boolean> = new Map()
+) =>
 	lines.some(
 		(l) =>
 			(l.kind === 'ingredient' &&
-				(l.qtyBase === null || !costKnown(db, l.itemId!, l.unitCostCents))) ||
+				(l.qtyBase === null ||
+					!(noCostWas.has(l.itemId!)
+						? (l.unitCostCents ?? 0) > 0 || noCostWas.get(l.itemId!)
+						: costKnown(db, l.itemId!, l.unitCostCents)))) ||
 			(l.kind === 'lot' && l.unitCostCents === null)
 	);
 
@@ -71,7 +79,13 @@ export function cascadeCosts(
 	db: AppDb,
 	itemIds: string[],
 	from: number,
-	productChanges: { productId: string; at: number }[] = []
+	productChanges: { productId: string; at: number }[] = [],
+	/**
+	 * Items whose No cost switch just flipped, with its old value. Every live line of theirs is
+	 * re-totalled, even where the cost didn't move (an unpriced item is 0 either way), since
+	 * whether that 0 counts as a cost did.
+	 */
+	noCostFlips: ReadonlyMap<string, boolean> = new Map()
 ): CascadeResult {
 	const ids = [...new Set(itemIds)];
 	if (ids.length === 0 && productChanges.length === 0)
@@ -116,7 +130,7 @@ export function cascadeCosts(
 				extrasIncomplete.set(
 					sessionId,
 					s.costIncomplete &&
-						(!linesIncomplete(t, lines) ||
+						(!linesIncomplete(t, lines, noCostFlips) ||
 							lines.some((l) => l.kind === 'extra' && l.unitCostCents === 0))
 				);
 			}
@@ -142,6 +156,7 @@ export function cascadeCosts(
 			for (const { line, at } of rows) {
 				const unit = avgAt(itemId, at);
 				const cost = line.qtyBase === null ? 0 : line.qtyBase * unit;
+				if (noCostFlips.has(itemId)) touchSession(line.sessionId);
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				touchSession(line.sessionId);
 				t.update(makeSessionLines)
@@ -175,6 +190,7 @@ export function cascadeCosts(
 			for (const { line, at } of packRows) {
 				const unit = avgAt(itemId, at);
 				const cost = line.qtyBase === null ? null : line.qtyBase * unit;
+				if (noCostFlips.has(itemId)) pendingPacks.add(line.packId);
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				pendingPacks.add(line.packId);
 				t.update(packLines)

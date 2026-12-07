@@ -884,4 +884,80 @@ describe('No cost items', () => {
 		expect(lot(r.lotIds[0]).unitCostCents).toBe(0);
 		expect(madeItemCost(db, cookie)).toEqual({ centsPerBase: 0, incomplete: false });
 	});
+
+	it('turning No cost on and off re-flags past sessions and packs for an unpriced item', () => {
+		const tap = createItem(db, {
+			name: 'Tap water',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		const twine = createItem(db, {
+			name: 'Twine',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each'
+		}).id;
+		const set = (id: string, kind: 'ingredient' | 'packaging', noCost: boolean) =>
+			updateItem(db, id, {
+				name: id === tap ? 'Tap water' : 'Twine',
+				kind,
+				dimension: kind === 'ingredient' ? 'mass' : 'count',
+				displayUnit: kind === 'ingredient' ? 'g' : 'each',
+				noCost
+			});
+		const recipe = withWater(tap);
+		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		const productId = createProduct(db, {
+			name: 'Tied half dozen',
+			priceCents: 1200,
+			taxable: false,
+			forSale: true
+		}).id;
+		saveProductLines(db, productId, [
+			line('content', stage(recipe, 'Bake').outputItem!.id, '6'),
+			line('packaging', twine, '1')
+		]);
+		const { packId } = recordPack(db, {
+			productId,
+			packs: 1,
+			location: 'fresh',
+			occurredAt: T0,
+			userId: null
+		});
+		expect(session(r.sessionId).costIncomplete).toBe(true);
+		expect(pack(packId).costIncomplete).toBe(true);
+
+		set(tap, 'ingredient', true);
+		set(twine, 'packaging', true);
+		expect(session(r.sessionId).costIncomplete).toBe(false);
+		expect(pack(packId).costIncomplete).toBe(false);
+		// A later cascade through the session keeps it complete.
+		backdate(flour, 2, T0 - DAY);
+		expect(session(r.sessionId).costIncomplete).toBe(false);
+
+		set(tap, 'ingredient', false);
+		set(twine, 'packaging', false);
+		expect(session(r.sessionId).costIncomplete).toBe(true);
+		expect(pack(packId).costIncomplete).toBe(true);
+	});
+
+	it('a made item whose recipe has no ingredients yet has an unknown cost, not $0', () => {
+		const id = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Plain base',
+				stages: [stageDraft({ key: 'mix', name: 'Mix', unit: 'batch' })],
+				lines: []
+			})
+		);
+		const base = stage(id, 'Mix').outputItem!.id;
+		expect(madeItemCost(db, base)).toEqual({ centsPerBase: 0, incomplete: true });
+		const user = withWater(base);
+		const line = getRecipe(db, user)!.lines.find(
+			(l) => l.kind === 'ingredient' && l.itemId === base
+		);
+		expect(line).toMatchObject({ hasCost: false });
+		expect(getRecipe(db, user)!.cost.missingCost).toBe(true);
+	});
 });

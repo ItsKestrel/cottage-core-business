@@ -297,7 +297,8 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 		if (values.costWindow !== current.costWindow || values.noCost !== current.noCost)
 			recomputeItem(tx as unknown as AppDb, id);
 		// No cost applies to every cost, past ones too: re-cost what used the item from the start.
-		if (values.noCost !== current.noCost) cascadeCosts(tx as unknown as AppDb, [id], 0);
+		if (values.noCost !== current.noCost)
+			cascadeCosts(tx as unknown as AppDb, [id], 0, [], new Map([[id, current.noCost]]));
 	});
 	return getItem(db, id)!;
 }

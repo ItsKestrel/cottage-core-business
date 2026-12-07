@@ -98,8 +98,16 @@ function rolledUpCost(db: AppDb, item: ItemRow, at: number | undefined, visited:
 	const recipe = db.select().from(recipes).where(eq(recipes.id, p.recipeId)).get();
 	if (!recipe) return none;
 	const next = new Set(visited).add(item.id);
-	const cost = rollUp(db, linesUpTo(db, p.recipeId, p.position), recipe.yieldCount, at, next).cost;
-	return { centsPerBase: cost.batchCents / item.basePerBatch, incomplete: cost.missingCost };
+	const rolled = rollUp(db, linesUpTo(db, p.recipeId, p.position), recipe.yieldCount, at, next);
+	const cost = rolled.cost;
+	// $0 with no ingredient to account for it (nothing added yet, or only $0 extras) is unknown;
+	// $0 from No cost ingredients is a cost.
+	const nothingCosted =
+		!(cost.batchCents > 0) && !rolled.lines.some((l) => l.kind === 'ingredient');
+	return {
+		centsPerBase: cost.batchCents / item.basePerBatch,
+		incomplete: cost.missingCost || nothingCosted
+	};
 }
 
 /**

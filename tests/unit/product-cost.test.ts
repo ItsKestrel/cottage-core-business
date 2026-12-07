@@ -58,10 +58,19 @@ describe('packCost', () => {
 	it('an unknown-cost line marks incomplete and keeps the partial sum', () => {
 		const r = packCost([
 			cl({ key: 'a', qty: 6, centsPerBase: 80 }),
-			cl({ key: 'b', kind: 'packaging', centsPerBase: 0 })
+			cl({ key: 'b', kind: 'packaging', centsPerBase: 0, costIncomplete: true })
 		]);
 		expect(r).toMatchObject({ cents: 480, incomplete: true });
 		expect(r!.lines[1].cents).toBeNull();
+	});
+
+	it('a known $0 line (a No cost item) leaves the pack complete', () => {
+		const r = packCost([
+			cl({ key: 'a', qty: 6, centsPerBase: 80 }),
+			cl({ key: 'b', kind: 'packaging', centsPerBase: 0, costIncomplete: false })
+		]);
+		expect(r).toMatchObject({ cents: 480, incomplete: false });
+		expect(r!.lines[1].cents).toBe(0);
 	});
 
 	it('an unconvertible unit marks incomplete', () => {
