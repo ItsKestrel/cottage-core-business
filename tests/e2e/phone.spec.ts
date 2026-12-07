@@ -1232,3 +1232,13 @@ test('recipe editor rows stay stacked cards on a phone', async ({ page }) => {
 	// The stage cell spans the card's width, less its padding.
 	expect(stage.width).toBeGreaterThanOrEqual(card.width - 24);
 });
+
+test('Home: Upcoming comes right after Orders due', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	const headings = await page.locator('main h2').allTextContents();
+	expect(headings.indexOf('Upcoming')).toBe(headings.indexOf('Orders due') + 1);
+});

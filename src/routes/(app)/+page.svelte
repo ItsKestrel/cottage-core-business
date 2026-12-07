@@ -68,8 +68,8 @@
 
 <div class="grid">
 	{#if show.orders}
-		<section class="box">
-			<h2>Orders due</h2>
+		<section class="box" aria-labelledby="orders-h">
+			<h2 id="orders-h">Orders due</h2>
 			{#if data.ordersDue.length > 0}
 				<ul class="low">
 					{#each data.ordersDue as o (o.id)}
@@ -85,6 +85,20 @@
 				{/if}
 			{:else}
 				<p class="dim">No orders due</p>
+			{/if}
+		</section>
+	{/if}
+	{#if show.orders}
+		<section class="box" aria-labelledby="upcoming-h">
+			<h2 id="upcoming-h">Upcoming</h2>
+			{#if data.upcoming.length > 0}
+				<ul class="low">
+					{#each data.upcoming as e (e.id)}
+						<li><a class="textlink" href="/events/{e.id}">{e.name}</a> · {e.dateText}</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="dim">No upcoming events</p>
 			{/if}
 		</section>
 	{/if}
@@ -164,20 +178,6 @@
 				</ul>
 			{:else}
 				<p class="dim">Nothing in stock yet</p>
-			{/if}
-		</section>
-	{/if}
-	{#if show.orders}
-		<section class="box">
-			<h2>Upcoming</h2>
-			{#if data.upcoming.length > 0}
-				<ul class="low">
-					{#each data.upcoming as e (e.id)}
-						<li><a class="textlink" href="/events/{e.id}">{e.name}</a> · {e.dateText}</li>
-					{/each}
-				</ul>
-			{:else}
-				<p class="dim">No upcoming events</p>
 			{/if}
 		</section>
 	{/if}
