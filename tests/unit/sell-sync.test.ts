@@ -359,7 +359,8 @@ describe('till ops', () => {
 	const rows = () => db.select().from(tills).all();
 
 	it('parseOp accepts a till op and refuses a bad field', () => {
-		expect(parseOp(tillOp('t1'))).toEqual(tillOp('t1'));
+		const op = tillOp('t1');
+		expect(parseOp(op)).toEqual(op);
 		expect(parseOp({ ...tillOp('t1'), field: 'other' })).toBeNull();
 		expect(parseOp({ ...tillOp('t1'), cents: '5' })).toBeNull();
 		expect(parseOp({ ...tillOp('t1'), day: 5 })).toBeNull();
