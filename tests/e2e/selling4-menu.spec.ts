@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addStockByHand, expectStock } from './stock';
+import { skipTill, startTill } from './till';
 
 // Runs after selling3-offline.spec.ts (alphabetical, one worker), on the same data. Its products
 // are named "Mn …" and its events are dated today; both are archived at the end, so later specs
@@ -83,6 +84,8 @@ test.beforeAll(async ({ browser }) => {
 	await page.reload();
 	await expect(planMenu(page).getByLabel('Bring Mn brownie', { exact: true })).toHaveValue('6');
 	await expect(planMenu(page).getByLabel('Bring Mn cookie', { exact: true })).toHaveValue('12');
+	// Started, so the selling screen opens straight onto the grid.
+	await startTill(page, events[0]);
 	await page.close();
 });
 
@@ -178,6 +181,8 @@ test('an event without a menu has no switch, and switching back to the menu even
 
 	await eventPill(page, 'Mn Market').click();
 	await chooser(page).getByRole('button', { name: 'Mn Pop-up' }).click();
+	// Its till hasn't been started: the question shows for it.
+	await skipTill(page);
 	await expect(eventPill(page, 'Mn Pop-up')).toBeVisible();
 	await expect(menuButton(page)).toHaveCount(0);
 	await expect(allButton(page)).toHaveCount(0);

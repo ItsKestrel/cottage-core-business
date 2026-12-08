@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { startTill } from './till';
 import { addStockByHand, expectStock } from './stock';
 
 /** Today's date as the browser's local YYYY-MM-DD, for Booth sales' day view. */
@@ -101,6 +102,8 @@ test("create today's Holiday Market with a 6.5% override", async ({ page }) => {
 	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`${eventUrl}/edit$`));
 	await expect(page.getByLabel('Tax rate for this event (%)')).toHaveValue('6.5');
+	// The till is started here, so selling opens straight onto the grid.
+	await startTill(page, eventUrl, '50');
 });
 
 test('the whole selling day: cash, discount card, undo, sample, end of day, exit', async ({
@@ -175,7 +178,7 @@ test('Sales shows the market sale at 6.5% tax and the voided one; Home counts th
 	await signIn(page);
 	const boothToday = `/reports/sales/booth?p=day&d=${today()}`;
 	await page.goto(boothToday);
-	await page.getByLabel('Event').selectOption({ label: 'Holiday Market' });
+	await page.getByLabel('Event', { exact: true }).selectOption({ label: 'Holiday Market' });
 	await expect(page).toHaveURL(/event=/);
 	const market = page.locator('a.sale');
 	await expect(market).toHaveCount(2);
@@ -196,7 +199,7 @@ test('Sales shows the market sale at 6.5% tax and the voided one; Home counts th
 	);
 
 	await page.goto(boothToday);
-	await page.getByLabel('Event').selectOption({ label: 'Holiday Market' });
+	await page.getByLabel('Event', { exact: true }).selectOption({ label: 'Holiday Market' });
 	await expect(page).toHaveURL(/event=/);
 	await voided.click();
 	await expect(page.getByText('Voided: Undone')).toBeVisible();

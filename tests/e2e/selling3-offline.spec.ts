@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { skipTill } from './till';
 import type { SyncOp } from '../../src/lib/sync-ops';
 import { addStockByHand, expectStock } from './stock';
 
@@ -294,6 +295,8 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 		await naming.getByRole('button', { name: 'Start event' }).click();
 		await expect(naming).toBeHidden();
 		await expect(pill(page, 'Pop-up')).toBeVisible();
+		// A new event's till has no starting cash yet: the question shows, and Skip holds.
+		await skipTill(page);
 
 		// A sale in it waits on the device, behind the event.
 		await tile(page, 'So cookie').click();
@@ -311,6 +314,7 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 		await hydrated(page);
 		await synced(page);
 		await expect(pill(page, 'Pop-up')).toBeVisible();
+		await skipTill(page);
 
 		// The sale belongs to it.
 		await banner.getByRole('link', { name: 'Exit' }).click();
@@ -318,7 +322,7 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 		await page.getByRole('button', { name: 'Leave' }).click();
 		await expect(page).toHaveURL(/\/$/);
 		await page.goto(`/reports/sales/booth?p=day&d=${today()}`);
-		await page.getByLabel('Event').selectOption({ label: 'Pop-up' });
+		await page.getByLabel('Event', { exact: true }).selectOption({ label: 'Pop-up' });
 		await expect(page).toHaveURL(/event=/);
 		const card = page.locator('a.sale').filter({ hasText: 'So cookie' });
 		await expect(card).toHaveCount(1);

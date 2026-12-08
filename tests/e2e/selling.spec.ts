@@ -522,11 +522,16 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		await sheet.getByRole('button', { name: 'Sl Evening fair' }).click();
 		await expect(sheet).toBeHidden();
 		await expect(page.getByRole('banner')).toContainText('Sl Evening fair');
+		// With an event chosen, the till's starting cash is asked for; Skip holds for this visit.
+		const till = page.getByRole('dialog', { name: 'Starting cash in the till?' });
+		await till.getByRole('button', { name: 'Skip' }).click();
 		// The pick is kept on the device: a reload does not ask again.
 		await page.reload();
 		await expect(page.locator('.grid[data-hydrated="true"]')).toBeAttached();
 		await expect(page.getByRole('banner')).toContainText('Sl Evening fair');
 		await expect(sheet).toBeHidden();
+		// A new visit asks for the starting cash again.
+		await till.getByRole('button', { name: 'Skip' }).click();
 
 		await tile(page, 'Sl scone').click();
 		await pay(page, 'Card').click();
@@ -538,7 +543,7 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		await page.getByRole('button', { name: 'Leave' }).click();
 		await expect(page).not.toHaveURL(/\/sell/);
 		await page.goto(`/reports/sales/booth?p=day&d=${today()}`);
-		await page.getByLabel('Event').selectOption({ label: 'Sl Evening fair' });
+		await page.getByLabel('Event', { exact: true }).selectOption({ label: 'Sl Evening fair' });
 		await expect(page).toHaveURL(/event=/);
 		await expect(page.locator('a.sale').first()).toContainText('Sl scone');
 	} finally {
