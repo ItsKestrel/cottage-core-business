@@ -4,7 +4,10 @@ import { openDb, type AppDb } from '../../src/lib/server/db';
 import { lots, orders } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
 import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { overrideAverageCost, recordOpening } from '../../src/lib/server/inventory/ledger';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { createLot } from '../../src/lib/server/kitchen/lots';
 import { cascadeCosts } from '../../src/lib/server/kitchen/cascade';
 import { createProduct } from '../../src/lib/server/products/products';
@@ -216,6 +219,56 @@ describe('order extras', () => {
 		});
 		cascadeCosts(db, [], NOW - 2 * DAY, [{ productId: cake, at: NOW - 2 * DAY }]);
 		expect(orderRow(o).costCents).toBe(1000 + 10);
+	});
+
+	it("re-costing a made extra's lot re-totals the picked-up order", () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: flour,
+			qtyBase: 10000,
+			unitCostCents: 1,
+			occurredAt: NOW - 5 * DAY,
+			userId: null
+		});
+		const recipeId = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Sprinkles',
+				yieldCount: '30',
+				stages: [stageDraft({ key: 'mix', name: 'Mix', unit: 'count', countLabel: 'pinch' })],
+				lines: [ingDraft(flour, { amount: '600', stage: 'mix' })]
+			})
+		);
+		const stage = getRecipe(db, recipeId)!.stages[0];
+		saveSession(db, {
+			recipeId,
+			from: { kind: 'scratch', batches: 1 },
+			stopStageId: stage.id,
+			count: 30,
+			location: 'pantry',
+			links: {},
+			occurredAt: NOW - DAY,
+			userId: null,
+			orderId: null
+		} as SaveInput);
+		const o = order();
+		addExtra(db, o, { itemId: stage.outputItem!.id, qty: 10, unit: 'each' });
+		pickUpOrder(db, o, null, NOW);
+		// The cake at 800 and 10 sprinkles at 20¢.
+		expect(orderRow(o).costCents).toBe(1000);
+		// A back-dated flour cost re-costs the sprinkles at 30¢.
+		overrideAverageCost(db, {
+			itemId: flour,
+			unitCostCents: 2,
+			occurredAt: NOW - 4 * DAY,
+			userId: null
+		});
+		expect(orderRow(o).costCents).toBe(800 + 300);
 	});
 
 	it('removing an extra drops it', () => {

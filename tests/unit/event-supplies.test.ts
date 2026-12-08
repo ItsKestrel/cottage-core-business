@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { eventSupplies } from '../../src/lib/server/db/schema';
+import { eventSupplies, stockMovements } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
 import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { overrideAverageCost, recordOpening } from '../../src/lib/server/inventory/ledger';
+import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { createLot } from '../../src/lib/server/kitchen/lots';
 import { archiveEvent, createEvent } from '../../src/lib/server/events/events';
 import {
@@ -221,5 +224,70 @@ describe('changing taken lines', () => {
 		expect(db.select().from(eventSupplies).where(eq(eventSupplies.eventId, ev)).all()).toHaveLength(
 			1
 		);
+	});
+});
+
+describe('supply costs after a re-cost', () => {
+	it('what came back follows a later change to the lot cost', () => {
+		const flour = createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		}).id;
+		recordOpening(db, {
+			itemId: flour,
+			qtyBase: 10000,
+			unitCostCents: 1,
+			occurredAt: NOW - 5 * DAY,
+			userId: null
+		});
+		const recipeId = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Cookies',
+				yieldCount: '30',
+				stages: [stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })],
+				lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
+			})
+		);
+		const stage = getRecipe(db, recipeId)!.stages[0];
+		saveSession(db, {
+			recipeId,
+			from: { kind: 'scratch', batches: 1 },
+			stopStageId: stage.id,
+			count: 30,
+			location: 'pantry',
+			links: {},
+			occurredAt: NOW - DAY,
+			userId: null,
+			orderId: null
+		} as SaveInput);
+		const ev = event(TODAY);
+		addSupply(
+			db,
+			ev,
+			{ itemId: stage.outputItem!.id, containers: 1, qtyEach: 10, unit: 'each' },
+			opts()
+		);
+		setCameBack(db, listSupplies(db, ev)[0].id, [2], null, NOW + 1000);
+		// 600 g at 1¢ makes 30 cookies at 20¢: 5 of 10 used is $1.00.
+		expect(eventSuppliesCost(db, ev)).toMatchObject({ costCents: 100, missing: false });
+
+		// A back-dated cost change re-costs the cookies at 30¢: 5 used is $1.50, both the take
+		// and what came back at the new cost.
+		overrideAverageCost(db, {
+			itemId: flour,
+			unitCostCents: 2,
+			occurredAt: NOW - 4 * DAY,
+			userId: null
+		});
+		const lotIn = db
+			.select()
+			.from(stockMovements)
+			.all()
+			.find((r) => r.type === 'lot_in')!;
+		expect(lotIn.unitCostCents).toBe(30);
+		expect(eventSuppliesCost(db, ev)).toMatchObject({ costCents: 150, missing: false });
 	});
 });

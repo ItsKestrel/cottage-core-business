@@ -4,6 +4,7 @@ import {
 	lots,
 	makeSessionLines,
 	makeSessions,
+	orderExtras,
 	orderLines,
 	orders,
 	packLines,
@@ -50,7 +51,7 @@ const linesIncomplete = (
 	);
 
 /** The stock rows that carry a lot's own unit cost (kit returns carry their make line's). */
-const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out'] as const;
+const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out', 'lot_return'] as const;
 
 /**
  * Re-derives the costs fixed on live make sessions and packs dated on or after `from` that used
@@ -268,6 +269,20 @@ export function cascadeCosts(
 				)
 				.all())
 				pendingOrderLines.add(r.id!);
+			// A free extra taken from the lot: its order's total carries the extra's cost.
+			for (const r of t
+				.select({ orderId: orderExtras.orderId })
+				.from(stockMovements)
+				.innerJoin(orderExtras, eq(orderExtras.id, stockMovements.orderExtraId))
+				.where(
+					and(
+						eq(stockMovements.lotId, lot.id),
+						inArray(stockMovements.type, ['lot_use', 'lot_return']),
+						isNull(stockMovements.voidedAt)
+					)
+				)
+				.all())
+				touchedOrders.add(r.orderId);
 			for (const { line } of packed) {
 				pendingPacks.add(line.packId);
 				t.update(packLines)
@@ -513,7 +528,7 @@ export function cascadeCosts(
 		for (const orderId of touchedOrders) {
 			const o = t.select().from(orders).where(eq(orders.id, orderId)).get()!;
 			const lines = t.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
-			// Free extras keep the cost they were taken out at.
+			// Free extras: read back from their stock rows (made ones re-costed above).
 			const extras = extrasCost(t, orderId);
 			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0) + extras.costCents;
 			const costIncomplete = lines.some((l) => l.unitCostCents === null) || !extras.complete;
