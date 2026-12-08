@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { eventSupplies, stockMovements } from '../../src/lib/server/db/schema';
+import { eventSupplies, lots, stockMovements } from '../../src/lib/server/db/schema';
 import { ValidationError } from '../../src/lib/server/errors';
 import { createItem, getItem } from '../../src/lib/server/inventory/items';
 import { overrideAverageCost, recordOpening } from '../../src/lib/server/inventory/ledger';
 import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
-import { createLot } from '../../src/lib/server/kitchen/lots';
+import { createLot, undoLotClose, writeOffLot } from '../../src/lib/server/kitchen/lots';
 import { archiveEvent, createEvent } from '../../src/lib/server/events/events';
 import {
 	addSupply,
@@ -289,5 +289,44 @@ describe('supply costs after a re-cost', () => {
 			.find((r) => r.type === 'lot_in')!;
 		expect(lotIn.unitCostCents).toBe(30);
 		expect(eventSuppliesCost(db, ev)).toMatchObject({ costCents: 150, missing: false });
+	});
+});
+
+describe('a lot tossed after the take', () => {
+	const setUp = () => {
+		const lot = createLot(db, {
+			itemId: drizzle,
+			sessionId: null,
+			madeBase: 240,
+			basePerBatch: 480,
+			unitLabel: 'ml',
+			unitCostCents: 1,
+			location: 'fridge',
+			kit: false,
+			occurredAt: NOW - DAY,
+			userId: null
+		});
+		const ev = event(TODAY);
+		addSupply(db, ev, { itemId: drizzle, containers: 1, qtyEach: 100, unit: 'ml' }, opts());
+		writeOffLot(db, lot, { kind: 'tossed', reason: 'Spoiled', occurredAt: NOW, userId: null });
+		const id = listSupplies(db, ev)[0].id;
+		setCameBack(db, id, [2], null, NOW + 1000);
+		const row = () => db.select().from(lots).where(eq(lots.id, lot)).get()!;
+		expect(row()).toMatchObject({ status: 'open', remainingBase: 50 });
+		return { lot, id, row };
+	};
+
+	it('changing came back to None puts it back to written off', () => {
+		const { lot, id, row } = setUp();
+		setCameBack(db, id, [0], null, NOW + 2000);
+		expect(row()).toMatchObject({ status: 'written_off', remainingBase: 0 });
+		expect(() => undoLotClose(db, lot, 'Mis-tap', NOW + 3000)).not.toThrow();
+	});
+
+	it('removing the supply puts back what it took, so the lot stays open', () => {
+		const { id, row } = setUp();
+		removeSupply(db, id, NOW + 2000);
+		// The toss wrote off the 140 left then; the 100 taken was never used after all.
+		expect(row()).toMatchObject({ status: 'open', remainingBase: 100 });
 	});
 });

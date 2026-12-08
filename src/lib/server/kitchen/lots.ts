@@ -149,6 +149,30 @@ export function recomputeLot(db: AppDb, lotId: string): void {
 		status = 'open';
 		closedAt = null;
 	}
+	// Empty again while its toss or return still stands (a lot reopened by stock coming back to it,
+	// then that undone): it is written off or returned again, so its Undo still works.
+	if (remainingBase <= EPSILON && (status === 'open' || status === 'closed')) {
+		const tossed = db
+			.select({ at: writeOffs.occurredAt })
+			.from(writeOffs)
+			.where(and(eq(writeOffs.lotId, lotId), isNull(writeOffs.voidedAt)))
+			.get();
+		const returned = tossed
+			? undefined
+			: db
+					.select({ at: stockMovements.occurredAt })
+					.from(stockMovements)
+					.where(
+						and(
+							eq(stockMovements.lotId, lotId),
+							eq(stockMovements.type, 'kit_return'),
+							isNull(stockMovements.voidedAt)
+						)
+					)
+					.get();
+		if (tossed) [status, closedAt] = ['written_off', tossed.at];
+		else if (returned) [status, closedAt] = ['returned', returned.at];
+	}
 	db.update(lots).set({ remainingBase, status, closedAt }).where(eq(lots.id, lotId)).run();
 }
 
