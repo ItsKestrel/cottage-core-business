@@ -27,7 +27,7 @@ export function eventNeeds(db: AppDb, eventId: string): Map<string, number> {
 	return planNeeds(db, eventPlan(db, eventId));
 }
 
-/** Item id to the amount (in its base unit) a worked-out plan's shortfall uses. */
+/** Item id to the amount (in its base unit) a worked-out plan's shortfall and planned supplies use. */
 export function planNeeds(db: AppDb, plan: EventPlan): Map<string, number> {
 	const needs = new Map<string, number>();
 	const add = (itemId: string, base: number) => needs.set(itemId, (needs.get(itemId) ?? 0) + base);
@@ -40,5 +40,8 @@ export function planNeeds(db: AppDb, plan: EventPlan): Map<string, number> {
 		for (const p of productPackaging(db, t.productId))
 			if (p.perPackBase !== null) add(p.itemId, p.perPackBase * t.short);
 	}
+	// Supplies still only planned: bought ones to buy, made ones to make (the shopping list
+	// turns a short made item into its recipe's ingredients).
+	for (const s of plan.plannedSupplies) add(s.itemId, s.qtyBase);
 	return needs;
 }

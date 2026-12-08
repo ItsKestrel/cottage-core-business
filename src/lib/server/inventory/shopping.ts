@@ -5,6 +5,7 @@ import { orderNeeds } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
 import { planNeeds, upcomingEvents } from '../events/needs';
 import { eventPlan } from '../events/plan';
+import { makeFor } from '../kitchen/make-for';
 import { shortDay } from '../../order-text';
 import { UNITS } from '../../units';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
@@ -141,8 +142,11 @@ export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] 
 	// go soonest first, each leaving what it brings out of the stock the later ones see.
 	const madeElsewhere = new Set(confirmed.map((o) => o.id));
 	const taken = new Map<string, { packaged: number; made: number }>();
+	const suppliesTaken = new Map<string, number>();
 	for (const ev of upcomingEvents(db, today)) {
-		const plan = eventPlan(db, ev.id, { madeElsewhere, taken });
+		const plan = eventPlan(db, ev.id, { madeElsewhere, taken, suppliesTaken });
+		for (const s of plan.plannedSupplies)
+			suppliesTaken.set(s.itemId, (suppliesTaken.get(s.itemId) ?? 0) + s.qtyBase);
 		for (const r of plan.rows) {
 			const t = taken.get(r.productId) ?? { packaged: 0, made: 0 };
 			t.packaged += Math.min(r.bring, r.packagedFree);
@@ -156,10 +160,32 @@ export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] 
 		}
 	}
 	const items = new Map(listItems(db, { includeArchived: true }).map((i) => [i.id, i]));
+	// A made item is made, never bought: what it is short of becomes batches of its recipe, whose
+	// ingredients join the list for the same orders and events. Each made item is worked out once.
+	const expanded = new Set<string>();
+	for (let again = true; again;) {
+		again = false;
+		for (const [itemId, e] of [...byItem]) {
+			const item = items.get(itemId);
+			if (!item || item.kind !== 'made' || item.untracked || expanded.has(itemId)) continue;
+			expanded.add(itemId);
+			const short = e.needed - item.onHandBase;
+			if (!(short > EPS)) continue;
+			const m = makeFor(db, itemId, short);
+			if (!m) continue;
+			for (const [id, base] of m.needs) {
+				const x = entry(id);
+				x.needed += base;
+				for (const o of e.orders) if (!x.orders.includes(o)) x.orders.push(o);
+				for (const v of e.events) if (!x.events.includes(v)) x.events.push(v);
+				again = true;
+			}
+		}
+	}
 	return [...byItem]
 		.flatMap(([itemId, e]) => {
 			const item = items.get(itemId);
-			if (!item || item.untracked) return [];
+			if (!item || item.untracked || item.kind === 'made') return [];
 			return [
 				{
 					itemId,

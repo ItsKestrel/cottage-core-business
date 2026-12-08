@@ -1,13 +1,17 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { events, orderLines, orders } from '../db/schema';
+import { events, items, orderLines, orders } from '../db/schema';
 import { productContents, type ContentMake } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
 import { OPEN, heldByProduct, heldFinishedByRecipe } from '../orders/set-aside';
 import { packOptions } from '../products/packing';
 import { stockByProduct } from '../products/stock';
 import { withBack } from '../../back-link';
+import { makeFor } from '../kitchen/make-for';
+import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
+import { unitsOf } from '../recipes/links';
 import { lastSameName, menuLines, soldByProduct } from './menu';
+import { plannedSupplies } from './supplies';
 
 // The Plan tab: what is free to bring to an event once open orders have taken theirs, what is
 // short, and whether to package what is made or make more. Orders come first.
@@ -43,9 +47,22 @@ export type ToMake = {
 	text: string;
 };
 
+/** A made item the event's planned supplies are short of. */
+export type SupplyToMake = {
+	itemId: string;
+	name: string;
+	shortBase: number;
+	/** "400 ml short · make 1 batch", or "… · no recipe makes it". */
+	text: string;
+	make: { recipeId: string; recipeName: string; batches: number; href: string } | null;
+};
+
 export type EventPlan = {
 	rows: PlanRow[];
 	toMake: ToMake[];
+	suppliesToMake: SupplyToMake[];
+	/** The supply lines not taken yet, as amounts of their items. */
+	plannedSupplies: { itemId: string; qtyBase: number }[];
 	productCount: number;
 	itemCount: number;
 	readyCount: number;
@@ -58,6 +75,8 @@ const EPSILON = 1e-9;
 const empty = (): EventPlan => ({
 	rows: [],
 	toMake: [],
+	suppliesToMake: [],
+	plannedSupplies: [],
 	productCount: 0,
 	itemCount: 0,
 	readyCount: 0,
@@ -71,6 +90,8 @@ export type EventPlanOpts = {
 	madeElsewhere?: Set<string>;
 	/** Per product, what earlier events already take: packaged packs, and made-not-packaged packs. */
 	taken?: Map<string, { packaged: number; made: number }>;
+	/** Per made item, what earlier events' planned supplies already take of its stock. */
+	suppliesTaken?: Map<string, number>;
 };
 
 export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}): EventPlan {
@@ -79,7 +100,13 @@ export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}):
 	const lines = menuLines(db, eventId).filter((l) => l.qty > 0);
 	const last = lastSameName(db, eventId, { withSales: true });
 	const sold = last ? soldByProduct(db, last.id) : new Map<string, number>();
-	if (!lines.length) return { ...empty(), canCopy: last !== null };
+	const back = `/events/${eventId}?tab=plan`;
+	const planned = plannedSupplies(db, eventId);
+	const supplies = {
+		plannedSupplies: planned,
+		suppliesToMake: suppliesToMake(db, planned, opts, back)
+	};
+	if (!lines.length) return { ...empty(), ...supplies, canCopy: last !== null };
 
 	const stock = stockByProduct(db);
 	const held = heldByProduct(db);
@@ -111,7 +138,6 @@ export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}):
 		)
 		.all();
 
-	const back = `/events/${eventId}?tab=plan`;
 	const rows: PlanRow[] = [];
 	const toMake: ToMake[] = [];
 	for (const l of lines) {
@@ -171,12 +197,52 @@ export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}):
 	return {
 		rows,
 		toMake,
+		...supplies,
 		productCount: rows.length,
 		itemCount: rows.reduce((n, r) => n + r.bring, 0),
 		readyCount: rows.filter((r) => r.short === 0).length,
 		anyFrozenCounted: rows.some((r) => r.frozenFree > 0 && r.bring > r.freshFree),
 		canCopy: last !== null
 	};
+}
+
+/** The made items the planned supplies need more of than is free in stock, with what to make. */
+function suppliesToMake(
+	db: AppDb,
+	planned: { itemId: string; qtyBase: number }[],
+	opts: EventPlanOpts,
+	back: string
+): SupplyToMake[] {
+	const wanted = new Map<string, number>();
+	for (const p of planned) wanted.set(p.itemId, (wanted.get(p.itemId) ?? 0) + p.qtyBase);
+	const out: SupplyToMake[] = [];
+	for (const [itemId, base] of wanted) {
+		const item = db.select().from(items).where(eq(items.id, itemId)).get();
+		if (!item || item.kind !== 'made' || item.untracked) continue;
+		const free = Math.max(0, item.onHandBase - (opts.suppliesTaken?.get(itemId) ?? 0));
+		const shortBase = Math.round((base - free) * 1e9) / 1e9;
+		if (!(shortBase > EPSILON)) continue;
+		const unit = item.displayUnit as UnitId;
+		const shortText = `${formatQty(fromBase(shortBase, unit, unitsOf(item)))} ${UNITS[unit].label} short`;
+		const m = makeFor(db, itemId, shortBase);
+		out.push({
+			itemId,
+			name: item.name,
+			shortBase,
+			text: m
+				? `${shortText} · make ${m.batches} ${m.batches === 1 ? 'batch' : 'batches'}`
+				: `${shortText} · no recipe makes it`,
+			make: m
+				? {
+						recipeId: m.recipeId,
+						recipeName: m.recipeName,
+						batches: m.batches,
+						href: withBack(`/make/${m.recipeId}/session?from=scratch&batches=${m.batches}`, back)
+					}
+				: null
+		});
+	}
+	return out;
 }
 
 function whatToMake(

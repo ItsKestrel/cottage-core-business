@@ -133,7 +133,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 				productCount: plan.productCount,
 				itemCount: plan.itemCount,
 				readyCount: plan.readyCount,
-				toMakeCount: plan.toMake.length
+				toMakeCount: plan.toMake.length + plan.suppliesToMake.length
 			}
 		: null;
 
