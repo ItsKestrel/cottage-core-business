@@ -104,9 +104,14 @@
 			};
 		};
 
-	/** A came-back choice saves as soon as it is picked. */
-	const submitOnChange = (e: Event) =>
-		(e.currentTarget as HTMLElement).closest('form')?.requestSubmit();
+	/** The came-back choices save as soon as every container has one. */
+	const submitOnChange = (e: Event) => {
+		const f = (e.currentTarget as HTMLElement).closest('form');
+		if (!f) return;
+		const chosen = new FormData(f);
+		for (let i = 0; i < Number(f.dataset.containers); i++) if (!chosen.has(`q${i}`)) return;
+		f.requestSubmit();
+	};
 </script>
 
 <section class="card" aria-labelledby="supplies-h">
@@ -157,6 +162,7 @@
 						action={act('cameBack')}
 						use:enhance={track(`back-${s.id}`)}
 						class="back"
+						data-containers={s.containers}
 					>
 						<input type="hidden" name="supplyId" value={s.id} />
 						{#each { length: s.containers } as _, i (i)}

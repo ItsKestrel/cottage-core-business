@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { page } from '$app/state';
 	import ItemCombobox from '../../../../lib/components/ItemCombobox.svelte';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import { actionErrors, actionValues } from '../../../../lib/item-page';
@@ -19,6 +20,15 @@
 		open: boolean;
 		form: unknown;
 	} = $props();
+
+	// An action URL that keeps the page's own params (?tab=kitchen), so saving stays on Kitchen.
+	const act = (name: string) =>
+		`?${[
+			...[...page.url.searchParams]
+				.filter(([k]) => !k.startsWith('/'))
+				.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`),
+			`/${name}`
+		].join('&')}`;
 
 	const options = $derived(choices.map((c) => ({ id: c.id, label: c.name })));
 	const failed = () => Object.keys(actionErrors(form, 'addExtra')).length > 0;
@@ -91,7 +101,7 @@
 		<div class="ln">
 			<span><b>{x.name}</b> <span class="dim">· {x.amountText}</span></span>
 			{#if orderOpen}
-				<form method="post" action="?/removeExtra" use:enhance={track(`rm-${x.id}`)}>
+				<form method="post" action={act('removeExtra')} use:enhance={track(`rm-${x.id}`)}>
 					<input type="hidden" name="extraId" value={x.id} />
 					<button
 						type="submit"
@@ -111,7 +121,7 @@
 </section>
 
 <Sheet title="Add extra" open={adding} onclose={close}>
-	<form method="post" action="?/addExtra" use:enhance={track('addExtra', close)}>
+	<form method="post" action={act('addExtra')} use:enhance={track('addExtra', close)}>
 		<input type="hidden" name="itemId" value={itemId} />
 		<ItemCombobox {options} bind:value={itemId} bind:newName label="Item" onpick={pick} />
 		{#if errs.item}<p role="alert">{errs.item}</p>{/if}
