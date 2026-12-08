@@ -8,9 +8,11 @@ import { getSale } from '../../src/lib/server/selling/sales';
 import { sales, writeOffs } from '../../src/lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { MAX_OPS, parseOp, type SyncOp } from '../../src/lib/sync-ops';
-import { getEvent } from '../../src/lib/server/events/events';
+import { createEvent, getEvent } from '../../src/lib/server/events/events';
 import { events } from '../../src/lib/server/db/schema';
 import { UNDO_WINDOW_MS, applyOps } from '../../src/lib/server/selling/sync';
+import { setTill } from '../../src/lib/server/selling/till';
+import { tills } from '../../src/lib/server/db/schema';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -338,6 +340,84 @@ describe('event ops', () => {
 			{ id: 'e1', status: 'rejected', message: 'Enter a name' }
 		]);
 		expect(getEvent(db, 'e1')).toBeNull();
+	});
+});
+
+describe('till ops', () => {
+	const DAY = '2026-12-07';
+	const tillOp = (id: string, over: Partial<Extract<SyncOp, { kind: 'till' }>> = {}) =>
+		({
+			kind: 'till',
+			id,
+			eventId: null,
+			day: DAY,
+			field: 'start',
+			cents: 10000,
+			at: Date.now() - 1000,
+			...over
+		}) satisfies SyncOp;
+	const rows = () => db.select().from(tills).all();
+
+	it('parseOp accepts a till op and refuses a bad field', () => {
+		expect(parseOp(tillOp('t1'))).toEqual(tillOp('t1'));
+		expect(parseOp({ ...tillOp('t1'), field: 'other' })).toBeNull();
+		expect(parseOp({ ...tillOp('t1'), cents: '5' })).toBeNull();
+		expect(parseOp({ ...tillOp('t1'), day: 5 })).toBeNull();
+	});
+
+	it('a till op applies once', () => {
+		const op = tillOp('t1', { at: Date.now() - 60_000 });
+		expect(applyOps(db, [op], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
+		setTill(db, {
+			eventId: null,
+			day: DAY,
+			field: 'start',
+			cents: 12000,
+			at: Date.now() - 30_000,
+			userId: ownerId
+		});
+		// A newer op id with an old time would be ignored too; this checks the same id is skipped.
+		expect(applyOps(db, [{ ...op, at: Date.now() }], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
+		expect(rows()).toHaveLength(1);
+		expect(rows()[0].startCents).toBe(12000);
+	});
+
+	it('an older till op does not overwrite a newer value', () => {
+		setTill(db, {
+			eventId: null,
+			day: DAY,
+			field: 'counted',
+			cents: 500,
+			at: Date.now(),
+			userId: null
+		});
+		const res = applyOps(
+			db,
+			[tillOp('t2', { field: 'counted', cents: 900, at: Date.now() - 60_000 })],
+			ctx()
+		);
+		expect(res).toEqual([{ id: 't2', status: 'ok' }]);
+		expect(rows()[0].countedCents).toBe(500);
+	});
+
+	it("two devices' starts for one event keep one till", () => {
+		const ev = createEvent(db, { name: 'Fair', date: DAY }).id;
+		applyOps(db, [tillOp('b', { eventId: ev, cents: 7000, at: 2000 })], ctx());
+		applyOps(db, [tillOp('a', { eventId: ev, cents: 5000, at: 1000 })], ctx());
+		expect(rows()).toHaveLength(1);
+		expect(rows()[0]).toMatchObject({ key: `event:${ev}`, startCents: 7000, updatedBy: ownerId });
+	});
+
+	it('a device clock running ahead is capped at the server time', () => {
+		const now = Date.now();
+		applyOps(db, [tillOp('t3', { at: now + 3_600_000 })], { userId: ownerId, now });
+		expect(rows()[0].startSetAt).toBe(now);
+	});
+
+	it('a till op for an unknown event is rejected', () => {
+		expect(applyOps(db, [tillOp('t4', { eventId: 'nope' })], ctx())).toEqual([
+			{ id: 't4', status: 'rejected', message: 'Event not found' }
+		]);
 	});
 });
 

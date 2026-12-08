@@ -7,6 +7,7 @@ import { createEvent } from '../../src/lib/server/events/events';
 import { listPaymentTypes, saveSavedDiscount } from '../../src/lib/server/selling/setup';
 import { getSale } from '../../src/lib/server/selling/sales';
 import { applyOps } from '../../src/lib/server/selling/sync';
+import { setTill } from '../../src/lib/server/selling/till';
 import { priceSale } from '../../src/lib/sale-math';
 import { parseDiscountText } from '../../src/lib/discount-text';
 import { todayYmd } from '../../src/lib/dates';
@@ -135,6 +136,21 @@ describe('/sell page', () => {
 		createEvent(db, { name: 'Evening fair', date, boothFeeCents: 0 });
 		const data = (await load({ locals: locals() } as never)) as { events: { name: string }[] };
 		expect(data.events.map((e) => e.name).sort()).toEqual(['Evening fair', 'Morning market']);
+	});
+
+	it("the load says which of today's tills are started", async () => {
+		const date = todayYmd('UTC', new Date());
+		const fair = createEvent(db, { name: 'Fair', date, boothFeeCents: 0 }).id;
+		setTill(db, { eventId: fair, day: date, field: 'start', cents: 10000, at: 1, userId: null });
+		const data = (await load({ locals: locals() } as never)) as {
+			tills: { key: string; started: boolean }[];
+		};
+		expect(data.tills).toEqual([
+			{ key: `event:${fair}`, started: true },
+			{ key: `day:${date}`, started: false }
+		]);
+		expect(JSON.stringify(data.tills)).not.toMatch(/cents|10000/i);
+		expect(JSON.stringify(data)).not.toMatch(/cost|margin/i);
 	});
 
 	it("sell load gives each of today's events its menu, without not-for-sale products", async () => {

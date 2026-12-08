@@ -43,7 +43,18 @@ export type SyncOp =
 	| { kind: 'undoGiveaway'; id: string; giveawayId: string; at?: number }
 	// An event started on the selling screen. `id` is both the op's and the event's; `date` is
 	// the device's business day, YYYY-MM-DD.
-	| { kind: 'event'; id: string; name: string; date: string; createdAt: number };
+	| { kind: 'event'; id: string; name: string; date: string; createdAt: number }
+	// The till's starting cash or closing count. `day` is the device's business day (the till's
+	// when there is no event); `at` is when it was entered, so a later entry wins.
+	| {
+			kind: 'till';
+			id: string;
+			eventId: string | null;
+			day: string;
+			field: 'start' | 'counted';
+			cents: number;
+			at: number;
+	  };
 
 export type SyncResult = { id: string; status: 'ok' | 'rejected' | 'retry'; message?: string };
 
@@ -153,6 +164,23 @@ export function parseOp(raw: unknown): SyncOp | null {
 			// The name and date rules are createEvent's.
 			return isStr(raw.name) && isStr(raw.date) && isNum(raw.createdAt)
 				? { kind: 'event', id, name: raw.name, date: raw.date, createdAt: raw.createdAt }
+				: null;
+		case 'till':
+			// The amount and day rules are setTill's.
+			return strOrNull(raw.eventId) &&
+				isStr(raw.day) &&
+				(raw.field === 'start' || raw.field === 'counted') &&
+				isNum(raw.cents) &&
+				isNum(raw.at)
+				? {
+						kind: 'till',
+						id,
+						eventId: raw.eventId,
+						day: raw.day,
+						field: raw.field,
+						cents: raw.cents,
+						at: raw.at
+					}
 				: null;
 		default:
 			return null;

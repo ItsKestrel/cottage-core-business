@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { writeOffs } from '../db/schema';
+import { clientSubmissions, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { createEvent, getEvent } from '../events/events';
 import { undoGiveaway } from './leftovers';
+import { setTill } from './till';
 import { getSale, giveawayIds, recordGiveaway, recordSale, undoElapsed, voidSale } from './sales';
 import { parseOp, type SyncOp, type SyncResult } from '../../sync-ops';
 
@@ -54,6 +55,23 @@ function apply(db: AppDb, op: SyncOp, ctx: { userId: string; now: number }): voi
 				{ id: op.id, now: Math.min(op.createdAt, ctx.now) }
 			);
 			return;
+		case 'till': {
+			// A retry of a till entry already applied: a later correction must stand.
+			if (db.select().from(clientSubmissions).where(eq(clientSubmissions.id, op.id)).get()) return;
+			setTill(db, {
+				eventId: op.eventId,
+				day: op.day,
+				field: op.field,
+				cents: op.cents,
+				// The device's clock may run ahead: never later than the server's now.
+				at: Math.min(op.at, ctx.now),
+				userId: ctx.userId
+			});
+			db.insert(clientSubmissions)
+				.values({ id: op.id, kind: 'till', result: '{}', createdAt: ctx.now })
+				.run();
+			return;
+		}
 	}
 }
 

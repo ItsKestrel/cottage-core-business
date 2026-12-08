@@ -11,6 +11,7 @@ import { listProducts } from '../../lib/server/products/products';
 import { stockByProduct } from '../../lib/server/products/stock';
 import { todaySummary } from '../../lib/server/selling/sales';
 import { listPaymentTypes, listSavedDiscounts } from '../../lib/server/selling/setup';
+import { tillStates } from '../../lib/server/selling/till';
 import { getSettings } from '../../lib/server/settings';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -53,6 +54,12 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 		defaultTax: taxFor(db, null),
 		// Each event's menu, in its planned order: the grid opens on it, online or not.
 		events: events.map((e) => ({ ...e, menu: menuProductIds(db, e.id) })),
+		// Whether each of today's tills has its starting cash; the amounts stay off this screen.
+		tills: tillStates(
+			db,
+			events.map((e) => e.id),
+			today
+		),
 		today,
 		timezone,
 		todayCount: todaySummary(db, now).count
