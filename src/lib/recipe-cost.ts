@@ -7,6 +7,7 @@ import {
 	type ItemUnits,
 	type UnitId
 } from './units';
+import { ParentDraw } from './variants';
 
 export type CostLine =
 	| {
@@ -90,6 +91,12 @@ export type WarningLine = {
 	onHandBase: number;
 	/** An item whose stock isn't tracked is never short. */
 	untracked?: boolean;
+	/**
+	 * A line on a variant: the fields above are its parent's (unit is the parent's display unit),
+	 * and `parentBase` is the parent this line needs for its qty (null when it can't be worked
+	 * out). Variants of one parent share it, as in a make.
+	 */
+	variant?: { name: string; parentBase: number | null; countParent: boolean };
 };
 
 export type RecipeWarning = {
@@ -107,7 +114,27 @@ export function recipeWarnings(
 ): RecipeWarning[] {
 	const warnings: RecipeWarning[] = [];
 	const needs = new Map<string, { line: WarningLine; need: number }>();
+	const counted = new Set(lines.filter((l) => l.variant?.countParent).map((l) => l.itemId));
+	const draw = new ParentDraw((id) => counted.has(id));
+	const add = (line: WarningLine, amount: number) => {
+		const entry = needs.get(line.itemId);
+		if (entry) entry.need += amount;
+		else needs.set(line.itemId, { line, need: amount });
+	};
 	for (const line of lines) {
+		const mult = (line.per === 'item' ? yieldCount : 1) * batches;
+		if (line.variant) {
+			if (line.variant.parentBase === null) {
+				warnings.push({
+					kind: 'conversion',
+					itemId: line.itemId,
+					message: `${line.variant.name}: enter how much one ${line.itemName} gives again`
+				});
+				continue;
+			}
+			add(line, draw.take(line.itemId, line.variant.parentBase * mult));
+			continue;
+		}
 		let base: number;
 		try {
 			base = toBase(line.qty, line.unit, line.units);
@@ -120,10 +147,7 @@ export function recipeWarnings(
 			});
 			continue;
 		}
-		const amount = base * (line.per === 'item' ? yieldCount : 1) * batches;
-		const entry = needs.get(line.itemId);
-		if (entry) entry.need += amount;
-		else needs.set(line.itemId, { line, need: amount });
+		add(line, base * mult);
 	}
 	for (const { line, need } of needs.values()) {
 		if (line.untracked) continue;

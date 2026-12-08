@@ -39,3 +39,9 @@ describe('resolveTyped', () => {
 it('nameKey is shared with the server', () => {
 	expect(fromServer).toBe(fromShared);
 });
+
+it('a typed name picks an option labelled with more than its name', () => {
+	const options = [{ id: 'variant:y', label: 'Egg yolk · from Egg', name: 'Egg yolk' }];
+	expect(resolveTyped('egg  yolk', options)).toEqual({ kind: 'pick', id: 'variant:y' });
+	expect(resolveTyped('Egg yolk · from Egg', options)).toEqual({ kind: 'pick', id: 'variant:y' });
+});

@@ -1,12 +1,20 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, recipeLines, recipeStages, recipes } from '../db/schema';
+import { itemVariants, items, recipeLines, recipeStages, recipes } from '../db/schema';
 import { avgCostAt } from '../inventory/ledger';
 import { costRecipe, qtyBaseOf, type CostLine, type RecipeCost } from '../../recipe-cost';
 import type { ItemUnits, UnitId } from '../../units';
+import { ParentDraw, variantNeed, variantUnits } from '../../variants';
 
 type ItemRow = typeof items.$inferSelect;
 type LineRow = typeof recipeLines.$inferSelect;
+type VariantRow = typeof itemVariants.$inferSelect;
+
+/** The variant a recipe line uses, or null for a line on the item itself. */
+export function lineVariant(db: AppDb, row: { variantId: string | null }): VariantRow | null {
+	if (!row.variantId) return null;
+	return db.select().from(itemVariants).where(eq(itemVariants.id, row.variantId)).get() ?? null;
+}
 
 export const unitsOf = (i: ItemRow): ItemUnits => ({
 	dimension: i.dimension,
@@ -127,8 +135,11 @@ export type RolledLine =
 			row: LineRow;
 			item: ItemRow;
 			units: ItemUnits;
+			/** The item's base amount; for a variant line, the parent it takes (0 when shared). */
 			qtyBase: number | null;
 			cost: ItemCost;
+			/** The variant the line uses (`item` is then its parent), or null. */
+			variant: VariantRow | null;
 	  };
 
 /** Costs recipe lines, with made items costed through their own recipes. */
@@ -141,6 +152,9 @@ export function rollUp(
 ): { lines: RolledLine[]; cost: RecipeCost } {
 	const lines: RolledLine[] = [];
 	const costLines: CostLine[] = [];
+	// Variants of one parent share it: the batch costs the parent once, at the largest need.
+	const counted = new Set<string>();
+	const draw = new ParentDraw((id) => counted.has(id));
 	for (const row of rows) {
 		const per = row.per === 'item' ? 'item' : 'batch';
 		if (row.kind === 'extra') {
@@ -150,13 +164,24 @@ export function rollUp(
 		}
 		const item = db.select().from(items).where(eq(items.id, row.itemId!)).get()!;
 		const units = unitsOf(item);
-		const qtyBase = qtyBaseOf(row.qty ?? 0, row.unit as UnitId, units);
 		const cost = itemCost(db, item, at, visited);
-		lines.push({ kind: 'ingredient', row, item, units, qtyBase, cost });
+		const variant = lineVariant(db, row);
+		let qtyBase: number | null;
+		if (variant) {
+			if (item.dimension === 'count') counted.add(item.id);
+			const own = qtyBaseOf(row.qty ?? 0, row.unit as UnitId, variantUnits(variant));
+			const need = variantNeed(
+				own === null ? null : own * (per === 'item' ? yieldCount : 1),
+				variant
+			);
+			qtyBase = need === null ? null : draw.take(item.id, need);
+		} else qtyBase = qtyBaseOf(row.qty ?? 0, row.unit as UnitId, units);
+		lines.push({ kind: 'ingredient', row, item, units, qtyBase, cost, variant });
 		costLines.push({
 			kind: 'ingredient',
 			qtyBase,
-			per,
+			// A variant's share is already for the whole batch.
+			per: variant ? 'batch' : per,
 			centsPerBase: cost.centsPerBase,
 			hasCost: cost.centsPerBase > 0 || !cost.incomplete,
 			incomplete: cost.incomplete

@@ -1,4 +1,5 @@
-import type { Dimension, ItemUnits } from './units';
+import type { CostLine, WarningLine } from './recipe-cost';
+import { UnitConversionError, toBase, type Dimension, type ItemUnits, type UnitId } from './units';
 
 // How using a variant (Egg yolk) takes its parent (Egg). Within one make, variants of the same
 // parent share it: the parent taken is the largest any one variant line needs, not their sum, so
@@ -15,6 +16,18 @@ export function variantUnits(v: { dimension: Dimension }): ItemUnits {
 /** The parent base a variant amount needs, given how much one parent base unit gives. */
 export function parentBaseOf(variantBase: number, yieldBase: number): number {
 	return variantBase / yieldBase;
+}
+
+/**
+ * The parent base a variant line needs, from its amount in the variant's base unit; null when
+ * that amount can't be worked out or the yield needs entering again.
+ */
+export function variantNeed(
+	variantBase: number | null,
+	v: { yieldBase: number; needsYield: boolean }
+): number | null {
+	if (variantBase === null || v.needsYield || !(v.yieldBase > 0)) return null;
+	return parentBaseOf(variantBase, v.yieldBase);
 }
 
 /** Rounds a count parent up to whole ones, ignoring float noise just above a whole number. */
@@ -39,4 +52,64 @@ export class ParentDraw {
 		if (this.isCount(parentId)) return whole(after) - whole(before);
 		return after - before;
 	}
+}
+
+/** A recipe editor entry for a variant: its parent's figures, so cost and stock go through it. */
+export type VariantOf = {
+	/** The variant's own measure. */
+	dimension: 'mass' | 'volume' | 'count';
+	parentId: string;
+	parentName: string;
+	/** Variant base units one parent base unit gives. */
+	yieldBase: number;
+	countParent: boolean;
+	needsYield: boolean;
+	units: ItemUnits;
+	displayUnit: UnitId;
+	centsPerBase: number;
+	hasCost: boolean;
+	onHandBase: number;
+	untracked: boolean;
+};
+
+/**
+ * A recipe editor line on a variant, as the server costs and warns it: the cost line takes from
+ * `draw` (shared with the recipe's other lines, in order) and the warning line is the parent's.
+ */
+export function variantLive(
+	name: string,
+	v: VariantOf,
+	qty: number,
+	unit: UnitId,
+	draw: ParentDraw
+): { cost: Exclude<CostLine, { kind: 'extra' }>; warn: WarningLine } {
+	let own: number | null;
+	try {
+		own = toBase(qty, unit, variantUnits(v));
+	} catch (e) {
+		if (!(e instanceof UnitConversionError)) throw e;
+		own = null;
+	}
+	const need = variantNeed(own, v);
+	return {
+		cost: {
+			kind: 'ingredient',
+			qtyBase: need === null ? null : draw.take(v.parentId, need),
+			per: 'batch',
+			centsPerBase: v.centsPerBase,
+			hasCost: v.hasCost
+		},
+		warn: {
+			kind: 'ingredient',
+			itemId: v.parentId,
+			itemName: v.parentName,
+			qty,
+			unit: v.displayUnit,
+			per: 'batch',
+			units: v.units,
+			onHandBase: v.onHandBase,
+			untracked: v.untracked,
+			variant: { name, parentBase: need, countParent: v.countParent }
+		}
+	};
 }

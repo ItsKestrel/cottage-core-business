@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import {
+	itemVariants,
 	items,
 	lots,
 	makeSessions,
@@ -23,7 +24,9 @@ import { parseAmount } from '../../amount';
 import { parseMoney } from '../../money';
 import type { RecipeDraft, RecipeLineDraft, StageDraft, StageUnit } from '../../recipe-draft';
 import { defaultOutputName } from '../../recipe-stages';
+import { variantNeed, variantUnits } from '../../variants';
 import {
+	qtyBaseOf,
 	recipeWarnings,
 	type RecipeCost,
 	type RecipeWarning,
@@ -82,6 +85,8 @@ export type RecipeDetailLine =
 			units: ItemUnits;
 			/** A made item stored by a recipe stage: that recipe, linked live. */
 			link: { recipeId: string; recipeName: string; stageId: string } | null;
+			/** A line on a variant: itemName, units and qty are the variant's, itemId its parent's. */
+			variant: { id: string; parentName: string } | null;
 	  }
 	| {
 			kind: 'extra';
@@ -169,6 +174,8 @@ type PlannedLine =
 				gramsPerMl: number | null;
 				gramsPerEach: number | null;
 			} | null;
+			/** A line on a variant: `itemId` is then its parent. */
+			variantId: string | null;
 			qty: number;
 			unit: UnitId;
 			containerKey: string | null;
@@ -177,6 +184,10 @@ type PlannedLine =
 	| { kind: 'extra'; stage: string; description: string; costCents: number; per: 'batch' | 'item' };
 
 export type BuyAs = 'count' | 'mass' | 'volume';
+
+/** The editor's id for a variant: `variant:<id>`. */
+export const VARIANT_ID = 'variant:';
+const DIMENSION_WORD = { mass: 'weight', volume: 'volume', count: 'count' } as const;
 
 /**
  * The weight factor a new item gets from "how do you buy it?". `grams` is what one recipe
@@ -442,6 +453,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 		const allowed = ['ingredient', 'made'];
 		let itemId: string | null = null;
 		let newItem: Extract<PlannedLine, { kind: 'ingredient' }>['newItem'] = null;
+		let variantId: string | null = null;
 		if (line.newItem) {
 			const n = clean(line.newItem.name);
 			const k = nameKey(n);
@@ -478,6 +490,21 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 					if (buyAs) newItem = { name: n, unit: line.unit as UnitId, dimension: buyAs, ...factor };
 				}
 			}
+		} else if (line.itemId?.startsWith(VARIANT_ID)) {
+			// A variant (Egg yolk) is stored on its parent, with its own amount and unit.
+			const v = db
+				.select()
+				.from(itemVariants)
+				.where(eq(itemVariants.id, line.itemId.slice(VARIANT_ID.length)))
+				.get();
+			const parent = v ? db.select().from(items).where(eq(items.id, v.itemId)).get() : undefined;
+			if (!v || parent?.kind !== 'ingredient') errors[key('item')] = 'Choose an item';
+			else {
+				itemId = parent.id;
+				variantId = v.id;
+				if (unitOk && UNITS[line.unit as UnitId].dimension !== v.dimension)
+					errors[key('unit')] = `Pick a ${DIMENSION_WORD[v.dimension]} unit for ${v.name}`;
+			}
 		} else {
 			const item = line.itemId
 				? db.select().from(items).where(eq(items.id, line.itemId)).get()
@@ -493,12 +520,20 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 			else containerKey = line.container;
 		}
 
-		if (!unitOk || !(qty > 0) || errors[key('item')] || errors[key('container')]) return;
+		if (
+			!unitOk ||
+			!(qty > 0) ||
+			errors[key('item')] ||
+			errors[key('unit')] ||
+			errors[key('container')]
+		)
+			return;
 		planned.push({
 			kind: 'ingredient',
 			stage,
 			itemId,
 			newItem,
+			variantId,
 			qty,
 			unit: line.unit as UnitId,
 			containerKey,
@@ -647,6 +682,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 					.values({
 						...base,
 						itemId: p.itemId,
+						variantId: p.variantId,
 						qty: p.qty,
 						unit: p.unit,
 						containerId: p.containerKey ? (containerIds.get(p.containerKey) ?? null) : null,
@@ -729,6 +765,10 @@ function saveOutput(
 		.run();
 	return itemId;
 }
+
+/** A variant whose parent's measure changed without a conversion. */
+export const needsYieldText = (variant: string, parent: string) =>
+	`${variant}: enter how much one ${parent} gives again`;
 
 function conversionMessage(name: string, qty: number, unit: UnitId, units: ItemUnits) {
 	try {
@@ -857,9 +897,11 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 			});
 			continue;
 		}
-		const { item, units } = l;
+		const { item, variant: v } = l;
 		const qty = row.qty ?? 0;
 		const unit = row.unit as UnitId;
+		const units = v ? variantUnits(v) : l.units;
+		const name = v ? v.name : item.name;
 		const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
 		const producerName = producer
 			? db
@@ -872,13 +914,16 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 			kind: 'ingredient',
 			stageId: row.stageId,
 			itemId: item.id,
-			itemName: item.name,
+			itemName: name,
 			itemArchived: item.archivedAt !== null,
 			qty,
 			qtyBase: l.qtyBase,
 			unit,
 			onHandBase: item.onHandBase,
-			warning: conversionMessage(item.name, qty, unit, units),
+			warning:
+				v?.needsYield === true
+					? needsYieldText(v.name, item.name)
+					: conversionMessage(name, qty, unit, units),
 			amountText: `${formatQty(qty)} ${UNITS[unit].label}`,
 			containerId: row.containerId,
 			per,
@@ -888,18 +933,27 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 			link:
 				producer && producerName !== undefined
 					? { recipeId: producer.recipeId, recipeName: producerName, stageId: producer.stageId }
-					: null
+					: null,
+			variant: v ? { id: v.id, parentName: item.name } : null
 		});
 		warnLines.push({
 			kind: 'ingredient',
 			itemId: item.id,
 			itemName: item.name,
 			qty,
-			unit,
+			// A variant's shortage reads in its parent's unit.
+			unit: v ? (item.displayUnit as UnitId) : unit,
 			per,
-			units,
+			units: l.units,
 			onHandBase: item.onHandBase,
-			untracked: item.untracked
+			untracked: item.untracked,
+			...(v && {
+				variant: {
+					name: v.name,
+					parentBase: variantNeed(qtyBaseOf(qty, unit, units), v),
+					countParent: item.dimension === 'count'
+				}
+			})
 		});
 	}
 
@@ -996,7 +1050,7 @@ export function toDraft(detail: RecipeDetail): RecipeDraft {
 			return {
 				key,
 				kind: 'ingredient',
-				itemId: l.itemId,
+				itemId: l.variant ? `${VARIANT_ID}${l.variant.id}` : l.itemId,
 				amount: String(l.qty),
 				unit: l.unit,
 				stage: l.stageId,

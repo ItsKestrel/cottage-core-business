@@ -8,6 +8,7 @@
 	import { UNITS, type ItemUnits, type UnitId } from '../../../lib/units';
 	// One definition of "add a new one", shared by the item cell and the badges.
 	import { NEW } from '../../../lib/components/ItemCombobox.svelte';
+	import type { VariantOf } from '../../../lib/variants';
 
 	export type EditorItem = {
 		id: string;
@@ -24,6 +25,10 @@
 		/** Optional so tests and older callers can leave it out: absent means tracked. */
 		untracked?: boolean;
 		archived: boolean;
+		/** A variant: the parent it comes from ("Egg yolk · from Egg"). */
+		from?: string;
+		/** A variant: its parent's figures; its cost and stock go through the parent. */
+		variantOf?: VariantOf;
 	};
 
 	export type ItemLine = {
@@ -230,6 +235,7 @@
 	import { parseAmount } from '../../../lib/amount';
 	import { formatMoney, parseMoney } from '../../../lib/money';
 	import { formatQty } from '../../../lib/units';
+	import { ParentDraw, variantLive } from '../../../lib/variants';
 	import { gridKeys } from '../../../lib/grid-keys';
 	import type { MatchOption } from '../../../lib/item-match';
 	import {
@@ -460,7 +466,8 @@
 	} as const;
 	const toOption = (i: EditorItem): MatchOption => ({
 		id: i.id,
-		label: i.name,
+		label: i.from ? `${i.name} · from ${i.from}` : i.name,
+		name: i.from ? i.name : undefined,
 		group: GROUP[i.kind],
 		note: i.archived ? '(archived)' : undefined
 	});
@@ -843,10 +850,20 @@
 		warn: WarningLine;
 		name: string;
 		missing: boolean;
+		/** A variant line that takes none of its parent: another line of it already did. */
+		sharedWith?: string;
 	};
 
-	/** What an item line means for costing, or null while it is too incomplete to count. */
-	function liveOf(l: ItemLine): Live | null {
+	/** Parents counted in whole ones, for sharing them between their variants' lines. */
+	const countParents = $derived(
+		new Set(items.flatMap((i) => (i.variantOf?.countParent ? [i.variantOf.parentId] : [])))
+	);
+
+	/**
+	 * What an item line means for costing, or null while it is too incomplete to count. Variant
+	 * lines take their parent from `draw`, shared across the recipe's lines in order.
+	 */
+	function liveOf(l: ItemLine, draw: ParentDraw): Live | null {
 		const qty = parseAmount(l.amount) ?? NaN;
 		if (!(Number.isFinite(qty) && qty > 0) || !Object.hasOwn(UNITS, l.unit)) return null;
 		const unit = l.unit as UnitId;
@@ -879,6 +896,16 @@
 		}
 		const item = itemById.get(l.itemId);
 		if (!item) return null;
+		if (item.variantOf) {
+			const { cost, warn } = variantLive(item.name, item.variantOf, qty, unit, draw);
+			return {
+				cost,
+				warn,
+				name: item.name,
+				missing: !cost.hasCost || cost.qtyBase === null,
+				sharedWith: cost.qtyBase === 0 ? item.variantOf.parentName : undefined
+			};
+		}
 		const qtyBase = qtyBaseOf(qty, unit, item.units);
 		return {
 			cost: {
@@ -917,13 +944,14 @@
 	const live = $derived.by(() => {
 		const byKey = new Map<string, Live>();
 		const costLines: CostLine[] = [];
+		const draw = new ParentDraw((id) => countParents.has(id));
 		for (const l of lines) {
 			if (l.kind === 'extra') {
 				const cents = extraCents(l);
 				if (cents !== null) costLines.push({ kind: 'extra', cents, per: l.per });
 				continue;
 			}
-			const v = liveOf(l);
+			const v = liveOf(l, draw);
 			if (!v) continue;
 			byKey.set(l.key, v);
 			costLines.push(v.cost);
@@ -945,7 +973,10 @@
 		if (!v) return [];
 		const own = recipeWarnings([v.warn], live.y, 1).filter((w) => w.kind === 'conversion');
 		const short = live.warnings.filter((w) => w.kind === 'short' && w.itemId === v.warn.itemId);
-		return [...own, ...short].map((w) => shortWarningTag(w, v.warn.itemName));
+		// A variant's own warning starts with its name, a shortage with its parent's.
+		return [...own, ...short].map((w) =>
+			shortWarningTag(w, v.warn.variant?.name ?? v.warn.itemName)
+		);
 	}
 
 	/** A row's cost cell: its share of the batch, "No cost yet", or "-" while incomplete. */
@@ -953,6 +984,7 @@
 		const v = live.byKey.get(key);
 		if (!v || v.cost.kind === 'extra') return '-';
 		if (!v.cost.hasCost || v.cost.qtyBase === null) return 'No cost yet';
+		if (v.sharedWith) return 'Shared';
 		return money(costRecipe([v.cost], live.y).lineCents[0]);
 	}
 

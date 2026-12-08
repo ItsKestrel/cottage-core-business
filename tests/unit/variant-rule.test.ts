@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { UNITS } from '../../src/lib/units';
-import { ParentDraw, parentBaseOf, variantUnits } from '../../src/lib/variants';
+import {
+	ParentDraw,
+	parentBaseOf,
+	variantLive,
+	variantUnits,
+	type VariantOf
+} from '../../src/lib/variants';
 
 const COUNT = new Set(['egg', 'lemon']);
 const draw = () => new ParentDraw((id) => COUNT.has(id));
@@ -56,5 +62,50 @@ it('a variant converts only within its own measure', () => {
 		gramsPerMl: null,
 		gramsPerEach: null,
 		basePerBatch: null
+	});
+});
+
+describe('the editor’s variant lines', () => {
+	const egg: VariantOf = {
+		dimension: 'count',
+		parentId: 'egg',
+		parentName: 'Egg',
+		yieldBase: 1,
+		countParent: true,
+		needsYield: false,
+		units: { dimension: 'count', gramsPerMl: null, gramsPerEach: null, basePerBatch: null },
+		displayUnit: 'each',
+		centsPerBase: 30,
+		hasCost: true,
+		onHandBase: 4,
+		untracked: false
+	};
+
+	it('costs the parent once across its variant lines', () => {
+		const d = draw();
+		const yolks = variantLive('Egg yolk', egg, 3, 'each', d);
+		const whites = variantLive('Egg white', egg, 6, 'each', d);
+		expect(yolks.cost).toEqual({
+			kind: 'ingredient',
+			qtyBase: 3,
+			per: 'batch',
+			centsPerBase: 30,
+			hasCost: true
+		});
+		expect(whites.cost).toMatchObject({ qtyBase: 3 });
+		expect(yolks.warn).toMatchObject({
+			itemId: 'egg',
+			itemName: 'Egg',
+			unit: 'each',
+			onHandBase: 4,
+			variant: { name: 'Egg yolk', parentBase: 3, countParent: true }
+		});
+		expect(variantLive('Egg white', egg, 2, 'each', d).cost.qtyBase).toBe(0);
+	});
+
+	it('can’t work out a line whose yield needs entering again', () => {
+		const line = variantLive('Egg yolk', { ...egg, needsYield: true }, 3, 'each', draw());
+		expect(line.cost.qtyBase).toBeNull();
+		expect(line.warn.variant?.parentBase).toBeNull();
 	});
 });

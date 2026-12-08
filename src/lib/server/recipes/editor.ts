@@ -2,13 +2,14 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { AppDb } from '../db';
 import { ValidationError } from '../errors';
 import { and, eq, lte } from 'drizzle-orm';
-import { recipeStages, recipes } from '../db/schema';
+import { itemVariants, recipeStages, recipes } from '../db/schema';
 import { listItems } from '../inventory/items';
 import { getSettings } from '../settings';
 import { linesUpTo, madeItemCost, producingStage, wouldLoop } from './links';
 import { recipeOutline } from './outline';
 import { listRecipeCategories } from './categories';
-import { saveRecipe } from './recipes';
+import { saveRecipe, VARIANT_ID } from './recipes';
+import { variantUnits, type VariantOf } from '../../variants';
 import { newRecipeDraft, type RecipeDraft } from '../../recipe-draft';
 import type { LinkPreview } from '../../recipe-stages';
 import { UNITS, unitsFor, type ItemUnits, type UnitId } from '../../units';
@@ -28,6 +29,10 @@ export type EditorItem = {
 	/** Its stock isn't tracked, so it's never short. */
 	untracked: boolean;
 	archived: boolean;
+	/** A variant: the parent it comes from, shown as "Egg yolk · from Egg". */
+	from?: string;
+	/** A variant: its parent's figures, so its cost and stock go through the parent. */
+	variantOf?: VariantOf;
 };
 
 const unitOption = (u: UnitId) => ({ id: u, label: UNITS[u].label });
@@ -67,6 +72,65 @@ function recipeNamesByStage(db: AppDb): Map<string, string> {
 	return new Map(rows.map((r) => [r.stageId, r.name]));
 }
 
+/** Ingredients' variants as picker entries; archived ones only when the recipe uses them. */
+function variantItems(db: AppDb, used: Set<string>): EditorItem[] {
+	const parents = new Map(
+		listItems(db, { includeArchived: true })
+			.filter((i) => i.kind === 'ingredient')
+			.map((i) => [i.id, i])
+	);
+	return db
+		.select()
+		.from(itemVariants)
+		.all()
+		.flatMap((v): EditorItem[] => {
+			const p = parents.get(v.itemId);
+			const id = `${VARIANT_ID}${v.id}`;
+			const archived = v.archivedAt !== null || !!p?.archived;
+			if (!p || (archived && !used.has(id))) return [];
+			const units = variantUnits(v);
+			const unit = v.unit as UnitId;
+			const parentCents = p.noCost ? 0 : p.avgCostCentsPerBase;
+			const hasCost = p.noCost || parentCents > 0;
+			return [
+				{
+					id,
+					name: v.name,
+					kind: 'ingredient',
+					madeIn: null,
+					units,
+					unitOptions: [unit, ...unitsFor(units).filter((u) => u !== unit)].map(unitOption),
+					displayUnit: unit,
+					centsPerBase: v.yieldBase > 0 ? parentCents / v.yieldBase : 0,
+					hasCost,
+					onHandBase: p.onHandBase * v.yieldBase,
+					untracked: p.untracked,
+					archived,
+					from: p.name,
+					variantOf: {
+						dimension: v.dimension,
+						parentId: p.id,
+						parentName: p.name,
+						yieldBase: v.yieldBase,
+						countParent: p.dimension === 'count',
+						needsYield: v.needsYield,
+						units: {
+							dimension: p.dimension,
+							gramsPerMl: p.gramsPerMl,
+							gramsPerEach: p.gramsPerEach,
+							basePerBatch: p.basePerBatch
+						},
+						displayUnit: p.displayUnit,
+						centsPerBase: parentCents,
+						hasCost,
+						onHandBase: p.onHandBase,
+						untracked: p.untracked
+					}
+				}
+			];
+		});
+}
+
 /**
  * What the recipe editor needs. Archived items are offered only when the recipe
  * already uses them. Made items are offered with the recipe that stores them, except those
@@ -78,7 +142,7 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 	const items: EditorItem[] = listItems(db, { includeArchived: true })
 		.filter((i) => !i.archived || used.has(i.id))
 		.filter((i) => i.kind !== 'made' || !recipeId || !wouldLoop(db, recipeId, i.id))
-		.map((i) => {
+		.map((i): EditorItem => {
 			const units: ItemUnits = {
 				dimension: i.dimension,
 				gramsPerMl: i.gramsPerMl,
@@ -110,6 +174,7 @@ export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
 				archived: i.archived
 			};
 		});
+	items.push(...variantItems(db, used));
 	// Each made item from another recipe: that recipe up to the stage that stores it.
 	const links: Record<string, LinkPreview> = {};
 	for (const i of items) {

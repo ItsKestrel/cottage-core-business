@@ -1,6 +1,13 @@
 import { nameKey } from './name-key';
 
-export type MatchOption = { id: string; label: string; group?: string; note?: string };
+export type MatchOption = {
+	id: string;
+	label: string;
+	group?: string;
+	note?: string;
+	/** The bare name when the label says more ("Egg yolk" for "Egg yolk · from Egg"). */
+	name?: string;
+};
 
 const byLabel = (a: MatchOption, b: MatchOption) => a.label.localeCompare(b.label);
 
@@ -25,7 +32,9 @@ export function resolveTyped(
 ): { kind: 'pick'; id: string } | { kind: 'new'; name: string } | { kind: 'empty' } {
 	const key = nameKey(text);
 	if (!key) return { kind: 'empty' };
-	const hit = options.find((o) => nameKey(o.label) === key);
+	const hit = options.find(
+		(o) => nameKey(o.label) === key || (!!o.name && nameKey(o.name) === key)
+	);
 	if (hit) return { kind: 'pick', id: hit.id };
 	return { kind: 'new', name: text.trim().replace(/\s+/g, ' ') };
 }
