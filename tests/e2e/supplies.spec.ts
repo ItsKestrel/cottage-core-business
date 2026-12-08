@@ -73,6 +73,16 @@ test('supplies: taken to an event, a quarter comes back', async ({ page }) => {
 		.check();
 	await expect(supplies).toContainText('Used 70 each');
 
+	// Removing a taken line asks first; Keep it leaves it as it was.
+	await supplies.getByRole('button', { name: 'Remove Sp napkins' }).click();
+	const confirm = page.getByRole('dialog', { name: 'Remove Sp napkins?' });
+	await expect(confirm).toContainText(
+		'What was taken goes back into stock, and what came back is cleared.'
+	);
+	await confirm.getByRole('button', { name: 'Keep it' }).click();
+	await expect(confirm).toHaveCount(0);
+	await expect(supplies).toContainText('Used 70 each');
+
 	await page.goto(itemUrl);
 	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('30');
 

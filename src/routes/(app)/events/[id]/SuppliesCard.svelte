@@ -89,6 +89,9 @@
 	};
 	const close = () => (editing = null);
 
+	/** A taken line whose Remove asks first: it puts the stock back and clears what came back. */
+	let removing = $state<SupplyView | null>(null);
+
 	let pending = $state<string | null>(null);
 	const track =
 		(key: string, done?: () => void): SubmitFunction =>
@@ -142,17 +145,29 @@
 						{#if !s.taken}
 							<button type="button" class="alt" onclick={() => open(s)}>Edit</button>
 						{/if}
-						<form method="post" action={act('removeSupply')} use:enhance={track(`rm-${s.id}`)}>
-							<input type="hidden" name="supplyId" value={s.id} />
+						{#if s.taken}
 							<button
-								type="submit"
+								type="button"
 								class="alt"
 								aria-label="Remove {s.name}"
 								disabled={pending !== null}
+								onclick={() => (removing = s)}
 							>
 								Remove
 							</button>
-						</form>
+						{:else}
+							<form method="post" action={act('removeSupply')} use:enhance={track(`rm-${s.id}`)}>
+								<input type="hidden" name="supplyId" value={s.id} />
+								<button
+									type="submit"
+									class="alt"
+									aria-label="Remove {s.name}"
+									disabled={pending !== null}
+								>
+									Remove
+								</button>
+							</form>
+						{/if}
 					</span>
 				</div>
 				{#if s.shortText}<p class="warn">{s.shortText}</p>{/if}
@@ -226,6 +241,27 @@
 			<button type="button" class="alt" onclick={close}>Cancel</button>
 		</div>
 	</form>
+</Sheet>
+
+<Sheet
+	title={removing ? `Remove ${removing.name}?` : 'Remove'}
+	open={removing !== null}
+	onclose={() => (removing = null)}
+>
+	{#if removing}
+		<p>What was taken goes back into stock, and what came back is cleared.</p>
+		<form
+			method="post"
+			action={act('removeSupply')}
+			use:enhance={track(`rm-${removing.id}`, () => (removing = null))}
+		>
+			<input type="hidden" name="supplyId" value={removing.id} />
+			<div class="buttons">
+				<button type="submit" disabled={pending !== null}>Remove</button>
+				<button type="button" class="alt" onclick={() => (removing = null)}>Keep it</button>
+			</div>
+		</form>
+	{/if}
 </Sheet>
 
 <style>
