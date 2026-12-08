@@ -90,7 +90,10 @@ const TYPE_LABELS: Record<MovementType, string> = {
 	lot_adjust: 'Lot adjusted',
 	lot_out: 'Lot moved out',
 	kit_return: 'Kit returned',
-	pack: 'Packed'
+	pack: 'Packed',
+	take_out: 'Taken out',
+	came_back: 'Came back',
+	lot_return: 'Came back to a lot'
 };
 
 const dateText = (ms: number, timeZone: string) =>

@@ -40,7 +40,7 @@ export type LotView = {
 
 export type LotEvent = {
 	id: string;
-	kind: 'made' | 'move' | 'use' | 'adjust' | 'out' | 'return';
+	kind: 'made' | 'move' | 'use' | 'adjust' | 'out' | 'return' | 'back';
 	occurredAt: number;
 	createdAt: number;
 	/** Change in the lot's amount; null for a move. */
@@ -56,7 +56,7 @@ const EPSILON = 1e-9;
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 const DATE_MESSAGE = "Can't be before the day it was made";
 const GONE = 'This lot is no longer available';
-const LOT_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out'] as const;
+const LOT_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out', 'lot_return'] as const;
 
 export { lotAmountText };
 
@@ -278,6 +278,9 @@ export function useLot(
 		packLineId?: string | null;
 		/** A picked-up custom order line. */
 		orderLineId?: string | null;
+		/** An event's supply line or an order's free extra. */
+		eventSupplyId?: string | null;
+		orderExtraId?: string | null;
 		note?: string | null;
 	}
 ): void {
@@ -300,6 +303,8 @@ export function useLot(
 		makeLineId: input.makeLineId ?? null,
 		packLineId: input.packLineId ?? null,
 		orderLineId: input.orderLineId ?? null,
+		eventSupplyId: input.eventSupplyId ?? null,
+		orderExtraId: input.orderExtraId ?? null,
 		lotId: row.id
 	});
 	recomputeLot(t, row.id);
@@ -503,7 +508,8 @@ export function lotHistory(db: AppDb, id: string): LotEvent[] {
 		lot_use: 'use',
 		lot_adjust: 'adjust',
 		lot_out: 'out',
-		kit_return: 'return'
+		kit_return: 'return',
+		lot_return: 'back'
 	} as const;
 	const rows = db
 		.select()

@@ -1,10 +1,13 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import {
+	eventSupplies,
+	events,
 	lotMoves,
 	lots,
 	makeSessionLines,
 	makeSessions,
+	orderExtras,
 	orderLines,
 	orders,
 	stockMovements
@@ -255,6 +258,35 @@ export function voidSession(db: AppDb, id: string, reason: string, now: number):
 				.from(orderLines)
 				.innerJoin(orders, eq(orders.id, orderLines.orderId))
 				.where(eq(orderLines.id, picked.orderLineId!))
+				.get();
+			throw new ValidationError({
+				session: o
+					? `Move order #${o.number} back from Picked up first`
+					: 'Move the order back from Picked up first'
+			});
+		}
+		// An event's supply or an order's extra took from the lot: undo it there first.
+		const supplied = outside.find((m) => m.type === 'lot_use' && m.eventSupplyId);
+		if (supplied) {
+			const ev = t
+				.select({ name: events.name })
+				.from(eventSupplies)
+				.innerJoin(events, eq(events.id, eventSupplies.eventId))
+				.where(eq(eventSupplies.id, supplied.eventSupplyId!))
+				.get();
+			throw new ValidationError({
+				session: ev
+					? `Remove it from ${ev.name}'s supplies first`
+					: "Remove it from the event's supplies first"
+			});
+		}
+		const extra = outside.find((m) => m.type === 'lot_use' && m.orderExtraId);
+		if (extra) {
+			const o = t
+				.select({ number: orders.number })
+				.from(orderExtras)
+				.innerJoin(orders, eq(orders.id, orderExtras.orderId))
+				.where(eq(orderExtras.id, extra.orderExtraId!))
 				.get();
 			throw new ValidationError({
 				session: o

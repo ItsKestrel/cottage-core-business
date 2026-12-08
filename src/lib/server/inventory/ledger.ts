@@ -24,7 +24,10 @@ export type MovementType =
 	| 'lot_adjust'
 	| 'lot_out'
 	| 'kit_return'
-	| 'pack';
+	| 'pack'
+	| 'take_out'
+	| 'came_back'
+	| 'lot_return';
 
 /** Only these rows feed the average cost; use, return and pack deductions never do. */
 export const COST_BASIS_TYPES: MovementType[] = ['opening', 'purchase', 'cost_override', 'lot_in'];
@@ -317,6 +320,8 @@ function insertMovement(
 		packLineId?: string | null;
 		lotId?: string | null;
 		orderLineId?: string | null;
+		eventSupplyId?: string | null;
+		orderExtraId?: string | null;
 	}
 ): Movement {
 	const id = crypto.randomUUID();
@@ -347,7 +352,10 @@ const DERIVED_SIGNS = {
 	lot_adjust: 'nonzero',
 	lot_out: 'negative',
 	kit_return: 'positive',
-	pack: 'negative'
+	pack: 'negative',
+	take_out: 'negative',
+	came_back: 'positive',
+	lot_return: 'positive'
 } as const;
 
 const SIGN_MESSAGE = {
@@ -356,7 +364,7 @@ const SIGN_MESSAGE = {
 	nonzero: 'must change stock'
 } as const;
 
-/** Stock rows written by Make sessions, lots and packs. Only lot_in rows feed the cost basis. */
+/** Stock rows written by Make sessions, lots, packs and supplies. Only lot_in rows feed the cost basis. */
 export function recordDerivedMovement(
 	db: AppDb,
 	row: {
@@ -371,6 +379,8 @@ export function recordDerivedMovement(
 		packLineId?: string | null;
 		lotId?: string | null;
 		orderLineId?: string | null;
+		eventSupplyId?: string | null;
+		orderExtraId?: string | null;
 	}
 ): Movement {
 	const rule = DERIVED_SIGNS[row.type];
@@ -546,6 +556,14 @@ export function voidMovement(db: AppDb, id: string, reason: string, now: number)
 		const t = tx as unknown as AppDb;
 		const row = t.select().from(stockMovements).where(eq(stockMovements.id, id)).get();
 		if (!row) throw new ValidationError({ movement: 'Entry not found' });
+		if (row.eventSupplyId !== null)
+			throw new ValidationError({
+				movement: "This came from an event's supplies - change it on the event"
+			});
+		if (row.orderExtraId !== null)
+			throw new ValidationError({
+				movement: "This came from an order's extras - move the order back from Picked up instead"
+			});
 		if (row.expenseLineId !== null)
 			throw new ValidationError({
 				movement: 'This came from an expense - void the expense instead'

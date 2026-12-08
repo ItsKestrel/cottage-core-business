@@ -169,6 +169,13 @@
       "when": 1796702893363,
       "tag": "0023_premium_betty_brant",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796750250427,
+      "tag": "0024_empty_spyke",
+      "breakpoints": true
     }
   ]
 }

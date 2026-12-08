@@ -167,7 +167,10 @@ export const stockMovements = sqliteTable(
 				'lot_adjust',
 				'lot_out',
 				'kit_return',
-				'pack'
+				'pack',
+				'take_out',
+				'came_back',
+				'lot_return'
 			]
 		}).notNull(),
 		qtyBase: real('qty_base').notNull(),
@@ -185,14 +188,20 @@ export const stockMovements = sqliteTable(
 		packLineId: text('pack_line_id'),
 		lotId: text('lot_id'),
 		/** Set on the lot_use rows a picked-up custom order line wrote. */
-		orderLineId: text('order_line_id')
+		orderLineId: text('order_line_id'),
+		/** Set on the rows an event's supply line took out and brought back. */
+		eventSupplyId: text('event_supply_id'),
+		/** Set on the rows an order's free extra took out at pickup. */
+		orderExtraId: text('order_extra_id')
 	},
 	(t) => [
 		index('stock_movements_item_occurred').on(t.itemId, t.occurredAt),
 		index('stock_movements_expense_line').on(t.expenseLineId),
 		index('stock_movements_make_line').on(t.makeLineId),
 		index('stock_movements_pack_line').on(t.packLineId),
-		index('stock_movements_lot').on(t.lotId)
+		index('stock_movements_lot').on(t.lotId),
+		index('stock_movements_event_supply').on(t.eventSupplyId),
+		index('stock_movements_order_extra').on(t.orderExtraId)
 	]
 );
 
@@ -647,6 +656,33 @@ export const eventMenuLines = sqliteTable(
 	(t) => [uniqueIndex('event_menu_lines_event_product').on(t.eventId, t.productId)]
 );
 
+/** What an event takes along that isn't sold: toppings, napkins, sample cups. */
+export const eventSupplies = sqliteTable(
+	'event_supplies',
+	{
+		id: text('id').primaryKey(),
+		eventId: text('event_id')
+			.notNull()
+			.references(() => events.id),
+		itemId: text('item_id')
+			.notNull()
+			.references(() => items.id),
+		position: integer('position').notNull(),
+		containers: integer('containers').notNull(),
+		/** What one container holds, as entered. */
+		qtyEach: real('qty_each').notNull(),
+		unit: text('unit').notNull(),
+		qtyEachBase: real('qty_each_base').notNull(),
+		/** When it came out of stock; null while only planned. */
+		takenAt: integer('taken_at'),
+		/** JSON array of quarters (0 to 4) that came back, one per container; null until recorded. */
+		cameBack: text('came_back'),
+		createdAt: integer('created_at').notNull(),
+		createdBy: text('created_by')
+	},
+	(t) => [index('event_supplies_event').on(t.eventId)]
+);
+
 export const sales = sqliteTable(
 	'sales',
 	{
@@ -825,6 +861,26 @@ export const orderLines = sqliteTable(
 		costCents: real('cost_cents').notNull().default(0)
 	},
 	(t) => [index('order_lines_order').on(t.orderId)]
+);
+
+/** Items given free with an order: no price, taken out of stock at pickup. */
+export const orderExtras = sqliteTable(
+	'order_extras',
+	{
+		id: text('id').primaryKey(),
+		orderId: text('order_id')
+			.notNull()
+			.references(() => orders.id),
+		itemId: text('item_id')
+			.notNull()
+			.references(() => items.id),
+		position: integer('position').notNull(),
+		qty: real('qty').notNull(),
+		unit: text('unit').notNull(),
+		qtyBase: real('qty_base').notNull(),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [index('order_extras_order').on(t.orderId)]
 );
 
 /** The owner's own batch count for a recipe on an order. */
