@@ -5,6 +5,7 @@ import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
 import { cascadeCosts } from '../kitchen/cascade';
 import { canChangeMeasure } from './measure';
+import { variantNameTaken } from './variants';
 import { nameKey } from '../../name-key';
 import {
 	UNITS,
@@ -151,14 +152,10 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 		if (dupe && dupe.id !== existingId)
 			errors.name =
 				dupe.archivedAt !== null ? ARCHIVED_NAME : 'An item with this name already exists';
-		else if (
-			db
-				.select({ id: itemVariants.id })
-				.from(itemVariants)
-				.where(eq(itemVariants.nameKey, nameKey(name)))
-				.get()
-		)
-			errors.name = 'A variant with this name already exists';
+		else {
+			const taken = variantNameTaken(db, name, null);
+			if (taken) errors.name = taken;
+		}
 	}
 
 	if (!KINDS.includes(input.kind)) errors.kind = 'Choose ingredient, packaging, supply or made';
@@ -302,6 +299,9 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 		throw new ValidationError({ dimension: USE_CHANGE_MEASURE });
 	db.transaction((tx) => {
 		tx.update(items).set(values).where(eq(items.id, id)).run();
+		// A yield is per base unit of the item, which a new measure changes: ask for it again.
+		if (values.dimension !== current.dimension)
+			tx.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, id)).run();
 		if (values.costWindow !== current.costWindow || values.noCost !== current.noCost)
 			recomputeItem(tx as unknown as AppDb, id);
 		// No cost applies to every cost, past ones too: re-cost what used the item from the start.

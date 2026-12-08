@@ -115,6 +115,29 @@
 			{/each}
 		</ul>
 	{/if}
+	{#if data.archivedVariants.length}
+		<details class="archived">
+			<summary>Archived ({data.archivedVariants.length})</summary>
+			<ul>
+				{#each data.archivedVariants as v (v.id)}
+					<li>
+						<span class="dim">{v.name}</span>
+						<form method="post" action="?/restoreVariant" use:enhance={track(`restore-${v.id}`)}>
+							<input type="hidden" name="variantId" value={v.id} />
+							<button
+								type="submit"
+								class="alt"
+								aria-label="Restore {v.name}"
+								disabled={pending !== null}
+							>
+								Restore
+							</button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</details>
+	{/if}
 </section>
 
 <Sheet
@@ -233,5 +256,14 @@
 	}
 	.dim {
 		color: var(--text-dim);
+	}
+	.archived {
+		margin-top: 0.5rem;
+	}
+	.archived summary {
+		min-height: 44px;
+		display: flex;
+		align-items: center;
+		cursor: pointer;
 	}
 </style>

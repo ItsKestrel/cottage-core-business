@@ -50,6 +50,7 @@ import {
 	createVariant,
 	getVariant,
 	listVariants,
+	restoreVariant,
 	updateVariant,
 	type Variant,
 	type VariantInput
@@ -146,7 +147,8 @@ function variantRows(db: AppDb, item: Item) {
 			yieldText: `1 ${parentWord} gives ${gives} ${unitWord(v.unit, v.countLabel)}`,
 			unitId: v.unit,
 			countLabel: v.countLabel,
-			givesInput: gives,
+			// A yield to enter again starts blank: the old one means something else now.
+			givesInput: v.needsYield ? '' : gives,
 			needsYield: v.needsYield
 		};
 	});
@@ -306,6 +308,12 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 		})),
 		showVoided,
 		variants: variantRows(db, item),
+		archivedVariants:
+			item.kind === 'ingredient'
+				? listVariants(db, item.id, { includeArchived: true })
+						.filter((v) => v.archived)
+						.map((v) => ({ id: v.id, name: v.name }))
+				: [],
 		/** "One <this> gives": the parent's display unit, by its count label when it has one. */
 		variantParent: unitWord(item.displayUnit, item.countLabel),
 		measureFlash: flashRaw ?? null
@@ -374,6 +382,10 @@ export const actions: Actions = {
 
 	archiveVariant: handler('archiveVariant', ({ params }, data) => {
 		archiveVariant(getDb(), ownVariant(params.id, str(data, 'variantId')));
+	}),
+
+	restoreVariant: handler('restoreVariant', ({ params }, data) => {
+		restoreVariant(getDb(), ownVariant(params.id, str(data, 'variantId')));
 	}),
 
 	archivePackage: handler('archivePackage', ({ params }, data) => {

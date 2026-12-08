@@ -29,6 +29,23 @@ export type VariantInput = {
 
 export const VARIANT_NAME_TAKEN = 'A variant with this name already exists';
 
+/**
+ * Why a name is taken by a variant, or null when no variant has it. An archived one says where to
+ * restore it, since it shows only on its item's page.
+ */
+export function variantNameTaken(db: AppDb, name: string, exceptId: string | null): string | null {
+	const v = db
+		.select({ id: itemVariants.id, archivedAt: itemVariants.archivedAt, parent: items.name })
+		.from(itemVariants)
+		.innerJoin(items, eq(items.id, itemVariants.itemId))
+		.where(eq(itemVariants.nameKey, nameKey(name)))
+		.get();
+	if (!v || v.id === exceptId) return null;
+	return v.archivedAt === null
+		? VARIANT_NAME_TAKEN
+		: `An archived variant has this name - restore it on ${v.parent}'s page`;
+}
+
 type Row = typeof itemVariants.$inferSelect;
 
 function toVariant(r: Row): Variant {
@@ -60,12 +77,8 @@ function prepare(db: AppDb, parentId: string, input: VariantInput, existingId: s
 		if (db.select({ id: items.id }).from(items).where(eq(items.nameKey, key)).get())
 			errors.name = 'An item with this name already exists';
 		else {
-			const dupe = db
-				.select({ id: itemVariants.id })
-				.from(itemVariants)
-				.where(eq(itemVariants.nameKey, key))
-				.get();
-			if (dupe && dupe.id !== existingId) errors.name = VARIANT_NAME_TAKEN;
+			const taken = variantNameTaken(db, name, existingId);
+			if (taken) errors.name = taken;
 		}
 	}
 
@@ -129,6 +142,10 @@ export function updateVariant(db: AppDb, id: string, input: VariantInput): Varia
 	const values = prepare(db, current.itemId, input, id);
 	db.update(itemVariants).set(values).where(eq(itemVariants.id, id)).run();
 	return getVariant(db, id)!;
+}
+
+export function restoreVariant(db: AppDb, id: string): void {
+	db.update(itemVariants).set({ archivedAt: null }).where(eq(itemVariants.id, id)).run();
 }
 
 export function archiveVariant(db: AppDb, id: string): void {

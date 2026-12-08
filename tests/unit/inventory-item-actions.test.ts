@@ -703,6 +703,28 @@ describe('variants', () => {
 		expect((await page('', lemon)).variants).toHaveLength(1);
 	});
 
+	it('a yield needing re-entry is not offered again', async () => {
+		const lemon = lemonId();
+		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
+		db.run(sql`update item_variants set needs_yield = 1`);
+		expect((await page('', lemon)).variants[0]).toMatchObject({ needsYield: true, givesInput: '' });
+	});
+
+	it('lists archived variants and restores one', async () => {
+		const lemon = lemonId();
+		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
+		const id = (await page('', lemon)).variants[0].id;
+		await act('archiveVariant', { variantId: id }, lemon);
+		expect((await page('', lemon)).archivedVariants).toEqual([{ id, name: 'Lemon zest' }]);
+		expect(await act('restoreVariant', { variantId: id }, lemon)).toEqual({
+			action: 'restoreVariant',
+			ok: true
+		});
+		const after = await page('', lemon);
+		expect(after.variants.map((v: { id: string }) => v.id)).toEqual([id]);
+		expect(after.archivedVariants).toEqual([]);
+	});
+
 	it('made items have no variants', async () => {
 		const made = createItem(db, {
 			name: 'Lemon curd',

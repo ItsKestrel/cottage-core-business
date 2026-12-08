@@ -14,6 +14,7 @@ import {
 	createVariant,
 	getVariant,
 	listVariants,
+	restoreVariant,
 	updateVariant
 } from '../../src/lib/server/inventory/variants';
 import { UNITS } from '../../src/lib/units';
@@ -188,5 +189,25 @@ describe('variants', () => {
 		const v = getVariant(db, yolk.id)!;
 		expect(v.yieldBase).toBeCloseTo(0.02, 9);
 		expect(v.needsYield).toBe(false);
+	});
+
+	it('switching the measure with Save flags the yield', () => {
+		const { db, lemon } = setup();
+		const zest = createVariant(db, lemon, { name: 'Lemon zest', unit: 'tbsp', gives: 1 });
+		updateItem(db, lemon, { ...lemonInput, dimension: 'mass', displayUnit: 'g', countLabel: null });
+		expect(getVariant(db, zest.id)!.needsYield).toBe(true);
+	});
+
+	it('an archived variant’s name says where to restore it', () => {
+		const { db, egg } = setup();
+		const white = createVariant(db, egg, { name: 'Egg white', unit: 'each', gives: 1 });
+		archiveVariant(db, white.id);
+		const said = "An archived variant has this name - restore it on Egg's page";
+		expect(
+			fieldsOf(() => createVariant(db, egg, { name: 'egg white', unit: 'each', gives: 1 })).name
+		).toBe(said);
+		expect(fieldsOf(() => createItem(db, { ...eggInput, name: 'Egg white' })).name).toBe(said);
+		restoreVariant(db, white.id);
+		expect(listVariants(db, egg).map((v) => v.name)).toEqual(['Egg white']);
 	});
 });
