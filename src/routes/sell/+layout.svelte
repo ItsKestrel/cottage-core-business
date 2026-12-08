@@ -428,7 +428,10 @@
 		gap: 0.5rem;
 		margin: 0;
 	}
-	/* Phones: the ends of the bar stay on one row, today's count goes on the next. */
+	/*
+	 * Phones: the ends of the bar stay on one row, today's count goes on the next. Till stays on
+	 * the first row, beside Lock: the second has no room left for it.
+	 */
 	@media (max-width: 639px) {
 		.brk {
 			display: block;
@@ -439,7 +442,6 @@
 		.today,
 		.samples,
 		.eod,
-		.till,
 		.syncslot.row2 {
 			order: 10;
 		}
@@ -448,7 +450,6 @@
 		}
 		.samples,
 		.eod,
-		.till,
 		.today {
 			padding: 0 0.5rem;
 			font-size: 0.8rem;
