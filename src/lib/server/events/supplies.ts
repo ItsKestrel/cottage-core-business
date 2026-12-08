@@ -259,8 +259,18 @@ export function takeDueSupplies(db: AppDb, today: string, now: number): number {
 		.from(eventSupplies)
 		.innerJoin(events, eq(events.id, eventSupplies.eventId))
 		.where(and(isNull(eventSupplies.takenAt), lte(events.date, today), isNull(events.archivedAt)))
+		.orderBy(asc(events.date), asc(events.startTime))
 		.all();
-	return due.reduce((n, e) => n + takeSupplies(db, e.id, null, now), 0);
+	// Oldest first; one event that fails is logged and skipped so the rest are still taken.
+	let taken = 0;
+	for (const e of due) {
+		try {
+			taken += takeSupplies(db, e.id, null, now);
+		} catch (err) {
+			console.error('Could not take supplies for event', e.id, err);
+		}
+	}
+	return taken;
 }
 
 /** Records, per container, how many quarters came back; replaces any earlier choice. */
@@ -280,7 +290,10 @@ export function setCameBack(
 			!quarters.every((q) => Number.isInteger(q) && q >= 0 && q <= 4)
 		)
 			throw new ValidationError({ cameBack: 'Choose what came back for each container' });
-		const back = (quarters.reduce((a, q) => a + q, 0) / 4) * row.qtyEachBase;
+		// A short take brings back the same share of what was actually taken.
+		const want = row.containers * row.qtyEachBase;
+		const share = want > 0 ? Math.min(1, usedCost(t, link(id)).takenBase / want) : 0;
+		const back = (quarters.reduce((a, q) => a + q, 0) / 4) * row.qtyEachBase * share;
 		bringBack(t, link(id), back, now, userId);
 		t.update(eventSupplies)
 			.set({ cameBack: JSON.stringify(quarters) })

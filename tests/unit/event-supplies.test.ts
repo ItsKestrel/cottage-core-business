@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { eventSupplies, lots, stockMovements } from '../../src/lib/server/db/schema';
@@ -328,5 +328,44 @@ describe('a lot tossed after the take', () => {
 		removeSupply(db, id, NOW + 2000);
 		// The toss wrote off the 140 left then; the 100 taken was never used after all.
 		expect(row()).toMatchObject({ status: 'open', remainingBase: 100 });
+	});
+});
+
+describe('came back on a short take, and the automatic take', () => {
+	it('what came back is scaled to what a short take took', () => {
+		createLot(db, {
+			itemId: drizzle,
+			sessionId: null,
+			madeBase: 480,
+			basePerBatch: 480,
+			unitLabel: 'ml',
+			unitCostCents: 1,
+			location: 'fridge',
+			kit: false,
+			occurredAt: NOW - DAY,
+			userId: null
+		});
+		const ev = event(TODAY);
+		addSupply(db, ev, { itemId: drizzle, containers: 2, qtyEach: 300, unit: 'ml' }, opts());
+		const id = listSupplies(db, ev)[0].id;
+		setCameBack(db, id, [3, 3], null, NOW + 1000);
+		expect(listSupplies(db, ev)[0].usedText).toBe('Used 120 ml');
+		expect(onHand(drizzle)).toBe(360);
+		setCameBack(db, id, [4, 4], null, NOW + 2000);
+		expect(onHand(drizzle)).toBe(480);
+	});
+
+	it('one event that fails to take does not stop the others', () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const a = event('2026-12-09', 'Broken');
+		const b = event('2026-12-10', 'Fine');
+		addSupply(db, a, { itemId: napkins, containers: 1, qtyEach: 5, unit: 'each' }, opts());
+		addSupply(db, b, { itemId: napkins, containers: 1, qtyEach: 10, unit: 'each' }, opts());
+		db.update(eventSupplies).set({ qtyEachBase: 0 }).where(eq(eventSupplies.eventId, a)).run();
+		expect(takeDueSupplies(db, '2026-12-10', NOW)).toBe(1);
+		expect(onHand(napkins)).toBe(90);
+		expect(listSupplies(db, a)[0].taken).toBe(false);
+		expect(spy).toHaveBeenCalled();
+		spy.mockRestore();
 	});
 });
