@@ -169,11 +169,8 @@ export function bringBack(
 			...fields
 		});
 		if (!row.lotId) continue;
+		// A lot used up, tossed or returned since holds what came back: the recount reopens it.
 		recomputeLot(t, row.lotId);
-		// A lot tossed or returned since holds what came back: it is open again.
-		const lot = t.select().from(lots).where(eq(lots.id, row.lotId)).get()!;
-		if ((lot.status === 'written_off' || lot.status === 'returned') && lot.remainingBase > EPSILON)
-			t.update(lots).set({ status: 'open', closedAt: null }).where(eq(lots.id, lot.id)).run();
 	}
 }
 

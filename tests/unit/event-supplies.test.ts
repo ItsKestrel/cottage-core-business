@@ -323,6 +323,15 @@ describe('a lot tossed after the take', () => {
 		expect(() => undoLotClose(db, lot, 'Mis-tap', NOW + 3000)).not.toThrow();
 	});
 
+	it('a reopened lot emptied by another use opens again when that use is undone', () => {
+		const { row } = setUp();
+		const b = event(TODAY, 'Second market');
+		addSupply(db, b, { itemId: drizzle, containers: 1, qtyEach: 50, unit: 'ml' }, opts());
+		expect(row().remainingBase).toBe(0);
+		removeSupply(db, listSupplies(db, b)[0].id, NOW + 2000);
+		expect(row()).toMatchObject({ status: 'open', remainingBase: 50 });
+	});
+
 	it('removing the supply puts back what it took, so the lot stays open', () => {
 		const { id, row } = setUp();
 		removeSupply(db, id, NOW + 2000);

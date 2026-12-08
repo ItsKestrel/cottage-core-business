@@ -145,12 +145,13 @@ export function recomputeLot(db: AppDb, lotId: string): void {
 	if (remainingBase <= EPSILON && status === 'open') {
 		status = 'closed';
 		closedAt = moves.length ? Math.max(...moves.map((m) => m.at)) : (row.closedAt ?? Date.now());
-	} else if (remainingBase > EPSILON && status === 'closed') {
+	} else if (remainingBase > EPSILON && status !== 'open') {
+		// Stock came back to a used-up, tossed or returned lot: it holds that stock, so it is open.
 		status = 'open';
 		closedAt = null;
 	}
-	// Empty again while its toss or return still stands (a lot reopened by stock coming back to it,
-	// then that undone): it is written off or returned again, so its Undo still works.
+	// Empty again while its toss or return still stands: it is written off or returned again, so
+	// its Undo still works.
 	if (remainingBase <= EPSILON && (status === 'open' || status === 'closed')) {
 		const tossed = db
 			.select({ at: writeOffs.occurredAt })

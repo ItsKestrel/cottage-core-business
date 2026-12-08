@@ -13,6 +13,7 @@ import { eventSaleCount } from '../../src/lib/server/reports/events';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { addStockByHand } from '../../src/lib/server/products/stock';
+import { createOrder } from '../../src/lib/server/orders/orders';
 import { addSupply, listSupplies, setCameBack } from '../../src/lib/server/events/supplies';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
@@ -382,6 +383,39 @@ describe('the Plan tab', () => {
 		expect(page(a.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
 		expect(page(b.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 1, short: 3 });
 		expect(page(past.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
+	});
+
+	it('held for counts only orders, not what an earlier event brings', () => {
+		const p = product('Cookie', 300);
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 6,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: Date.now() - 86_400_000,
+			userId: null
+		});
+		createOrder(
+			db,
+			{
+				customer: { name: 'Quinn' },
+				dueDate: addDays(today, 1),
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }],
+				status: 'confirmed'
+			},
+			null,
+			Date.now()
+		);
+		const a = createEvent(db, { name: 'Fair', date: addDays(today, 3) });
+		const b = createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		setMenuQty(db, a.id, p.id, 4);
+		setMenuQty(db, b.id, p.id, 4);
+		const row = page(b.id, '?tab=plan').plan.rows[0];
+		expect(row).toMatchObject({ packagedFree: 1, short: 3 });
+		expect(row.heldText).toMatch(/^1 held for #\d+ Quinn$/);
 	});
 
 	it('setQty with a bad amount fails 400 with "Enter 0 to 9999"', async () => {

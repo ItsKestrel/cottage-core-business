@@ -157,10 +157,12 @@ export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}):
 		const freshFree = Math.max(0, s.fresh - take);
 		const frozenFree = Math.max(0, s.frozen - Math.max(0, take - s.fresh));
 		const packagedFree = freshFree + frozenFree;
+		// Held for orders only: what earlier events bring is not held for anyone.
+		const forOrders = (held.get(pid) ?? 0) + due;
 		let heldText: string | null = null;
-		if (take > 0 && takers.size === 1)
-			heldText = `${take} held for ${orderTitle([...takers.values()][0])}`;
-		else if (take > 0 && takers.size > 1) heldText = `${take} held for orders`;
+		if (forOrders > 0 && takers.size === 1)
+			heldText = `${forOrders} held for ${orderTitle([...takers.values()][0])}`;
+		else if (forOrders > 0 && takers.size > 1) heldText = `${forOrders} held for orders`;
 
 		const contents = productContents(db, pid);
 		const first: ContentMake | undefined = contents[0];
