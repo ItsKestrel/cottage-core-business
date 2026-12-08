@@ -646,3 +646,70 @@ describe("add what's on hand", () => {
 		});
 	});
 });
+
+describe('variants', () => {
+	const lemonId = () =>
+		createItem(db, {
+			name: 'Lemon',
+			kind: 'ingredient',
+			dimension: 'count',
+			displayUnit: 'each',
+			countLabel: 'lemon'
+		}).id;
+
+	it('adds, edits and archives a variant', async () => {
+		const lemon = lemonId();
+		const added = await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
+		expect(added).toEqual({ action: 'addVariant', ok: true });
+		expect((await page('', lemon)).variantParent).toBe('lemon');
+		let variants = (await page('', lemon)).variants;
+		expect(variants).toEqual([
+			{
+				id: expect.any(String),
+				name: 'Lemon zest',
+				yieldText: '1 lemon gives 1 tbsp',
+				unitId: 'tbsp',
+				countLabel: null,
+				givesInput: '1',
+				needsYield: false
+			}
+		]);
+		const id = variants[0].id;
+		await act(
+			'editVariant',
+			{ variantId: id, name: 'Lemon zest', unit: 'tbsp', gives: '2' },
+			lemon
+		);
+		variants = (await page('', lemon)).variants;
+		expect(variants[0]).toMatchObject({ yieldText: '1 lemon gives 2 tbsp', givesInput: '2' });
+		await act('archiveVariant', { variantId: id }, lemon);
+		expect((await page('', lemon)).variants).toEqual([]);
+	});
+
+	it('a bad variant keeps the form', async () => {
+		const lemon = lemonId();
+		const r = await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '0' }, lemon);
+		expect(r.status).toBe(400);
+		expect(r.data.fields.gives).toBe('Must be greater than 0');
+		expect(r.data.values).toMatchObject({ name: 'Lemon zest', unit: 'tbsp', gives: '0' });
+	});
+
+	it('only edits a variant of this item', async () => {
+		const lemon = lemonId();
+		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
+		const id = (await page('', lemon)).variants[0].id;
+		const r = await act('archiveVariant', { variantId: id }, itemId);
+		expect(r.status).toBe(400);
+		expect((await page('', lemon)).variants).toHaveLength(1);
+	});
+
+	it('made items have no variants', async () => {
+		const made = createItem(db, {
+			name: 'Lemon curd',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		}).id;
+		expect((await page('', made)).variants).toBeNull();
+	});
+});

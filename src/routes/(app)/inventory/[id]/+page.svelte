@@ -24,6 +24,7 @@
 	import ItemLots from './ItemLots.svelte';
 	import ItemOverview from './ItemOverview.svelte';
 	import ItemPackages from './ItemPackages.svelte';
+	import ItemVariants from './ItemVariants.svelte';
 	import LotSheet from './LotSheet.svelte';
 	import type { PageProps } from './$types';
 
@@ -309,6 +310,7 @@
 	<ItemPackages {data} {form} onsheet={openSheet} />
 {:else}
 	<ItemOverview {data} packagesHref={tabHref('packages')} onsheet={openSheet} />
+	{#if data.variants}<ItemVariants {data} {form} />{/if}
 {/if}
 
 {#if data.made}

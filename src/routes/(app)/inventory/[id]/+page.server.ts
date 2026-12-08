@@ -44,6 +44,16 @@ import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
 import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../../../lib/units';
 import { safeBack } from '../../../../lib/back-link';
+import { variantUnits } from '../../../../lib/variants';
+import {
+	archiveVariant,
+	createVariant,
+	getVariant,
+	listVariants,
+	updateVariant,
+	type Variant,
+	type VariantInput
+} from '../../../../lib/server/inventory/variants';
 import { recipeStages, recipes } from '../../../../lib/server/db/schema';
 import { madeItemCost, producingStage } from '../../../../lib/server/recipes/links';
 import { defaultLocation } from '../../../../lib/server/kitchen/make-plan';
@@ -116,6 +126,46 @@ function lotRow(l: LotView, timezone: string, names: Map<string, string>) {
 		date: dateText(l.occurredAt, timezone),
 		sessionId: l.sessionId
 	};
+}
+
+/** An amount of a count unit reads with its label (1 lemon, 2 yolk); others with the unit. */
+function unitWord(unit: UnitId, countLabel: string | null): string {
+	return unit === 'each' && countLabel ? countLabel : UNITS[unit].label;
+}
+
+/** The variants card: only ingredients have one. */
+function variantRows(db: AppDb, item: Item) {
+	if (item.kind !== 'ingredient') return null;
+	const perDisplay = toBase(1, item.displayUnit, item);
+	const parentWord = unitWord(item.displayUnit, item.countLabel);
+	return listVariants(db, item.id).map((v: Variant) => {
+		const gives = formatQty(fromBase(v.yieldBase * perDisplay, v.unit, variantUnits(v)));
+		return {
+			id: v.id,
+			name: v.name,
+			yieldText: `1 ${parentWord} gives ${gives} ${unitWord(v.unit, v.countLabel)}`,
+			unitId: v.unit,
+			countLabel: v.countLabel,
+			givesInput: gives,
+			needsYield: v.needsYield
+		};
+	});
+}
+
+function variantInput(data: FormData): VariantInput {
+	return {
+		name: str(data, 'name'),
+		unit: parseUnit(str(data, 'unit')),
+		countLabel: str(data, 'countLabel'),
+		gives: num(str(data, 'gives')) ?? NaN
+	};
+}
+
+/** The variant id when it is a variant of this item; otherwise fields.variantId = 'Not found'. */
+function ownVariant(itemId: string, variantId: string): string {
+	if (getVariant(getDb(), variantId)?.itemId !== itemId)
+		throw new ValidationError({ variantId: 'Not found' });
+	return variantId;
 }
 
 export const load: PageServerLoad = ({ params, url, cookies }) => {
@@ -255,6 +305,9 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			voidReason: m.voidReason
 		})),
 		showVoided,
+		variants: variantRows(db, item),
+		/** "One <this> gives": the parent's display unit, by its count label when it has one. */
+		variantParent: unitWord(item.displayUnit, item.countLabel),
 		measureFlash: flashRaw ?? null
 	};
 };
@@ -309,6 +362,18 @@ export const actions: Actions = {
 			});
 			if (barcode) attachBarcode(t, pkg.id, barcode);
 		});
+	}),
+
+	addVariant: handler('addVariant', ({ params }, data) => {
+		createVariant(getDb(), params.id, variantInput(data));
+	}),
+
+	editVariant: handler('editVariant', ({ params }, data) => {
+		updateVariant(getDb(), ownVariant(params.id, str(data, 'variantId')), variantInput(data));
+	}),
+
+	archiveVariant: handler('archiveVariant', ({ params }, data) => {
+		archiveVariant(getDb(), ownVariant(params.id, str(data, 'variantId')));
 	}),
 
 	archivePackage: handler('archivePackage', ({ params }, data) => {
