@@ -13,6 +13,8 @@
 	import { sellMode } from './mode.svelte';
 	import SyncPill from './SyncPill.svelte';
 	import SyncSheet from './SyncSheet.svelte';
+	import TillSheet from './TillSheet.svelte';
+	import { deviceTillKey, tillStarted } from '../../lib/offline/till';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -27,6 +29,7 @@
 					defaultTax: TaxSetup;
 					todayCount: number;
 					products: { id: string; name: string }[];
+					tills?: { key: string; started: boolean }[];
 				})
 			: null
 	);
@@ -49,6 +52,19 @@
 		};
 	});
 	let syncOpen = $state(false);
+
+	// The till: works with no signal, like a sale.
+	let tillOpen = $state(false);
+	const till = $derived.by(() => {
+		if (!screen || !ev) return null;
+		const day = todayYmd(screen.timezone, new Date(now));
+		const key = deviceTillKey(ev.event, day);
+		return {
+			eventId: ev.event?.id ?? null,
+			day,
+			started: tillStarted(key, screen.tills ?? [], shownEntries(), ev.stale)
+		};
+	});
 
 	// With no signal, End of day, Exit, Lock and the total would fail: say so instead.
 	let needsConnection = $state(false);
@@ -212,6 +228,7 @@
 				Samples
 			</button>
 			<a class="pill eod" href="/sell/leftovers" onclick={offline}>End of day</a>
+			<button type="button" class="pill till" onclick={() => (tillOpen = true)}>Till</button>
 		{/if}
 		<span class="syncslot" class:row2={!!screen}>
 			<SyncPill {now} onopen={() => (syncOpen = true)} />
@@ -224,6 +241,15 @@
 	{#if needsConnection}<p class="needs" role="status">Needs a connection</p>{/if}
 	{#if syncOpen}
 		<SyncSheet {now} canDiscard={data.canSeeTotal} {names} onclose={() => (syncOpen = false)} />
+	{/if}
+	{#if tillOpen && till}
+		<TillSheet
+			mode="till"
+			eventId={till.eventId}
+			day={till.day}
+			started={till.started}
+			onclose={() => (tillOpen = false)}
+		/>
 	{/if}
 	<main class:pad={page.route.id !== '/sell'}>{@render children()}</main>
 </div>
@@ -413,6 +439,7 @@
 		.today,
 		.samples,
 		.eod,
+		.till,
 		.syncslot.row2 {
 			order: 10;
 		}
@@ -421,6 +448,7 @@
 		}
 		.samples,
 		.eod,
+		.till,
 		.today {
 			padding: 0 0.5rem;
 			font-size: 0.8rem;

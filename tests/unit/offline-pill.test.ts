@@ -170,6 +170,20 @@ describe('entrySummary', () => {
 			)
 		).toBe('New event: Farmers market');
 	});
+	it('a till entry says which amount', () => {
+		const till = (field: 'start' | 'counted') =>
+			({
+				kind: 'till',
+				id: 't',
+				eventId: null,
+				day: '2026-12-07',
+				field,
+				cents: 100,
+				at: 1
+			}) as const;
+		expect(entrySummary(till('start'), names)).toBe('Till: starting cash');
+		expect(entrySummary(till('counted'), names)).toBe('Till: count');
+	});
 	it('an unknown product shows as item', () => {
 		expect(entrySummary(giveaway('g'), new Map())).toBe('Giveaway: 1 item');
 	});

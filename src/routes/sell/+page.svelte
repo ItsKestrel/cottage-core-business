@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { onMount, tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { freeStock, tileText } from '../../lib/held-stock';
 	import { formatMoney } from '../../lib/money';
 	import { newId } from '../../lib/new-id';
@@ -17,6 +18,9 @@
 	import { sellMode } from './mode.svelte';
 	import CashSheet from './CashSheet.svelte';
 	import OtherSheet from './OtherSheet.svelte';
+	import TillSheet from './TillSheet.svelte';
+	import { todayYmd } from '../../lib/dates';
+	import { deviceTillKey, shouldAskStart, tillStarted } from '../../lib/offline/till';
 	import SaleCart, { type CartRow, type PayButton } from './SaleCart.svelte';
 	import type { PageProps } from './$types';
 
@@ -383,6 +387,25 @@
 		}
 	});
 
+	// ---- the till: asked for its starting cash between sales, once per visit until it has one ----
+	const deviceToday = $derived(todayYmd(data.timezone, new Date()));
+	const tillKey = $derived(deviceTillKey(event, deviceToday));
+	/** Tills skipped on this visit; a fresh visit to the screen asks again. */
+	const skipped = new SvelteSet<string>();
+	const askStart = $derived(
+		hydrated &&
+			shouldAskStart({
+				key: tillKey,
+				hasEvent: !!event,
+				// Cached data from before the till existed has no `tills`.
+				started: tillStarted(tillKey, data.tills ?? [], shownEntries(), ev.stale),
+				skipped,
+				cartEmpty: lines.length === 0,
+				choosing: ev.needsChoice,
+				stale: ev.stale
+			})
+	);
+
 	let sideHeight = $state(0);
 	let lineSheet = $state<HTMLElement>();
 	$effect(() => {
@@ -549,6 +572,17 @@
 			lines.push({ key: `l${++lineSeq}`, kind: 'other', discount: null, ...o });
 			otherOpen = false;
 		}}
+	/>
+{/if}
+
+{#if askStart}
+	<TillSheet
+		mode="start"
+		eventId={event?.id ?? null}
+		day={deviceToday}
+		started={false}
+		onskip={() => skipped.add(tillKey)}
+		onclose={() => {}}
 	/>
 {/if}
 
