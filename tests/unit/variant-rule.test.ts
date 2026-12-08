@@ -15,7 +15,7 @@ const draw = () => new ParentDraw((id) => COUNT.has(id));
 const ZEST = UNITS.tbsp.toBase;
 const JUICE = 3 * UNITS.tbsp.toBase;
 
-describe("the spec's examples", () => {
+describe('worked examples', () => {
 	it('3 yolks and 3 whites take 3 eggs', () => {
 		const d = draw();
 		expect(d.take('egg', parentBaseOf(3, 1))).toBe(3);
