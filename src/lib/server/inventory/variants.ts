@@ -1,0 +1,139 @@
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { AppDb } from '../db';
+import { items, itemVariants } from '../db/schema';
+import { ValidationError } from '../errors';
+import { nameKey } from '../../name-key';
+import { toBase, UNITS, type UnitId } from '../../units';
+import { variantUnits } from '../../variants';
+
+export type Variant = {
+	id: string;
+	itemId: string;
+	name: string;
+	dimension: 'mass' | 'volume' | 'count';
+	unit: UnitId;
+	countLabel: string | null;
+	/** Variant base units one parent base unit gives. */
+	yieldBase: number;
+	needsYield: boolean;
+	archived: boolean;
+};
+
+export type VariantInput = {
+	name: string;
+	unit: UnitId;
+	countLabel?: string | null;
+	/** How much of `unit` one of the parent's display unit gives. */
+	gives: number;
+};
+
+export const VARIANT_NAME_TAKEN = 'A variant with this name already exists';
+
+type Row = typeof itemVariants.$inferSelect;
+
+function toVariant(r: Row): Variant {
+	return {
+		id: r.id,
+		itemId: r.itemId,
+		name: r.name,
+		dimension: r.dimension,
+		unit: r.unit as UnitId,
+		countLabel: r.countLabel,
+		yieldBase: r.yieldBase,
+		needsYield: r.needsYield,
+		archived: r.archivedAt !== null
+	};
+}
+
+/** Validates input against the parent and returns the row values to store. */
+function prepare(db: AppDb, parentId: string, input: VariantInput, existingId: string | null) {
+	const parent = db.select().from(items).where(eq(items.id, parentId)).get();
+	if (!parent) throw new ValidationError({ item: 'Item not found' });
+	if (parent.kind !== 'ingredient')
+		throw new ValidationError({ item: 'Only ingredients have variants' });
+
+	const errors: Record<string, string> = {};
+	const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
+	if (name.length < 1 || name.length > 80) errors.name = 'Name must be 1 to 80 characters';
+	else {
+		const key = nameKey(name);
+		if (db.select({ id: items.id }).from(items).where(eq(items.nameKey, key)).get())
+			errors.name = 'An item with this name already exists';
+		else {
+			const dupe = db
+				.select({ id: itemVariants.id })
+				.from(itemVariants)
+				.where(eq(itemVariants.nameKey, key))
+				.get();
+			if (dupe && dupe.id !== existingId) errors.name = VARIANT_NAME_TAKEN;
+		}
+	}
+
+	const unit = UNITS[input.unit as UnitId];
+	const dimension = unit?.dimension;
+	if (!unit || dimension === 'batch') errors.unit = 'Choose a unit';
+	if (!(typeof input.gives === 'number' && Number.isFinite(input.gives) && input.gives > 0))
+		errors.gives = 'Must be greater than 0';
+	if (Object.keys(errors).length) throw new ValidationError(errors);
+
+	const d = dimension as Variant['dimension'];
+	const parentPerDisplay = toBase(1, parent.displayUnit as UnitId, parent);
+	return {
+		name,
+		nameKey: nameKey(name),
+		dimension: d,
+		unit: input.unit,
+		countLabel: d === 'count' ? input.countLabel?.trim() || null : null,
+		yieldBase: toBase(input.gives, input.unit, variantUnits({ dimension: d })) / parentPerDisplay,
+		needsYield: false
+	};
+}
+
+export function getVariant(db: AppDb, id: string): Variant | null {
+	const row = db.select().from(itemVariants).where(eq(itemVariants.id, id)).get();
+	return row ? toVariant(row) : null;
+}
+
+export function listVariants(
+	db: AppDb,
+	itemId: string,
+	opts: { includeArchived?: boolean } = {}
+): Variant[] {
+	return db
+		.select()
+		.from(itemVariants)
+		.where(
+			and(
+				eq(itemVariants.itemId, itemId),
+				opts.includeArchived ? undefined : isNull(itemVariants.archivedAt)
+			)
+		)
+		.orderBy(asc(itemVariants.createdAt), asc(itemVariants.name))
+		.all()
+		.map(toVariant);
+}
+
+export function createVariant(db: AppDb, itemId: string, input: VariantInput): Variant {
+	const values = prepare(db, itemId, input, null);
+	const id = crypto.randomUUID();
+	db.insert(itemVariants)
+		.values({ id, itemId, ...values, createdAt: Date.now() })
+		.run();
+	return getVariant(db, id)!;
+}
+
+/** Renames it or changes its unit or yield; entering the yield clears "needs yield". */
+export function updateVariant(db: AppDb, id: string, input: VariantInput): Variant {
+	const current = getVariant(db, id);
+	if (!current) throw new ValidationError({ item: 'Variant not found' });
+	const values = prepare(db, current.itemId, input, id);
+	db.update(itemVariants).set(values).where(eq(itemVariants.id, id)).run();
+	return getVariant(db, id)!;
+}
+
+export function archiveVariant(db: AppDb, id: string): void {
+	db.update(itemVariants)
+		.set({ archivedAt: Date.now() })
+		.where(and(eq(itemVariants.id, id), isNull(itemVariants.archivedAt)))
+		.run();
+}

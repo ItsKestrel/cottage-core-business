@@ -1,6 +1,6 @@
-import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { items, packages, recipeStages, stockMovements } from '../db/schema';
+import { items, itemVariants, packages, recipeStages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
 import { cascadeCosts } from '../kitchen/cascade';
@@ -151,6 +151,14 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 		if (dupe && dupe.id !== existingId)
 			errors.name =
 				dupe.archivedAt !== null ? ARCHIVED_NAME : 'An item with this name already exists';
+		else if (
+			db
+				.select({ id: itemVariants.id })
+				.from(itemVariants)
+				.where(eq(itemVariants.nameKey, nameKey(name)))
+				.get()
+		)
+			errors.name = 'A variant with this name already exists';
 	}
 
 	if (!KINDS.includes(input.kind)) errors.kind = 'Choose ingredient, packaging, supply or made';
@@ -344,12 +352,35 @@ export function listCategories(db: AppDb): string[] {
 		.sort((a, b) => a.localeCompare(b, 'en'));
 }
 
+/** Archives the item and its variants, marked with the same moment so a restore finds them. */
 export function archiveItem(db: AppDb, id: string): void {
-	db.update(items).set({ archivedAt: Date.now() }).where(eq(items.id, id)).run();
+	// Later than any variant archived on its own, so a restore can tell those apart.
+	const last = db
+		.select({ at: sql<number | null>`max(${itemVariants.archivedAt})` })
+		.from(itemVariants)
+		.where(eq(itemVariants.itemId, id))
+		.get()?.at;
+	const at = Math.max(Date.now(), (last ?? 0) + 1);
+	db.transaction((tx) => {
+		tx.update(items).set({ archivedAt: at }).where(eq(items.id, id)).run();
+		tx.update(itemVariants)
+			.set({ archivedAt: at })
+			.where(and(eq(itemVariants.itemId, id), isNull(itemVariants.archivedAt)))
+			.run();
+	});
 }
 
+/** Restores the item and the variants archived with it; one archived on its own stays so. */
 export function restoreItem(db: AppDb, id: string): void {
-	db.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
+	const row = db.select({ at: items.archivedAt }).from(items).where(eq(items.id, id)).get();
+	db.transaction((tx) => {
+		tx.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
+		if (row?.at != null)
+			tx.update(itemVariants)
+				.set({ archivedAt: null })
+				.where(and(eq(itemVariants.itemId, id), eq(itemVariants.archivedAt, row.at)))
+				.run();
+	});
 }
 
 function toPackage(r: typeof packages.$inferSelect): Package {

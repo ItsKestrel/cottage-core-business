@@ -97,6 +97,32 @@ export const itemMeasureChanges = sqliteTable(
 	(t) => [index('item_measure_changes_item_at').on(t.itemId, t.at)]
 );
 
+/**
+ * A part of an ingredient that recipes use on its own (Egg yolk from Egg). It has no stock or cost:
+ * using it takes its parent. `yieldBase` is how much of it, in its base unit, one base unit of the
+ * parent gives.
+ */
+export const itemVariants = sqliteTable(
+	'item_variants',
+	{
+		id: text('id').primaryKey(),
+		itemId: text('item_id')
+			.notNull()
+			.references(() => items.id),
+		name: text('name').notNull(),
+		nameKey: text('name_key').notNull().unique(),
+		dimension: text('dimension', { enum: ['mass', 'volume', 'count'] }).notNull(),
+		unit: text('unit').notNull(),
+		countLabel: text('count_label'),
+		yieldBase: real('yield_base').notNull(),
+		/** Set when the parent's measure changed without a conversion. */
+		needsYield: integer('needs_yield', { mode: 'boolean' }).notNull().default(false),
+		createdAt: integer('created_at').notNull(),
+		archivedAt: integer('archived_at')
+	},
+	(t) => [index('item_variants_item').on(t.itemId)]
+);
+
 export const packages = sqliteTable('packages', {
 	id: text('id').primaryKey(),
 	itemId: text('item_id')
@@ -312,6 +338,8 @@ export const recipeLines = sqliteTable(
 		position: integer('position').notNull(),
 		kind: text('kind', { enum: ['ingredient', 'extra'] }).notNull(),
 		itemId: text('item_id').references(() => items.id),
+		/** Set when the line uses a variant of the item: qty and unit are then the variant's. */
+		variantId: text('variant_id').references(() => itemVariants.id),
 		qty: real('qty'),
 		unit: text('unit'),
 		containerId: text('container_id').references(() => recipeContainers.id),
@@ -441,6 +469,9 @@ export const makeSessionLines = sqliteTable(
 		containerName: text('container_name'),
 		itemId: text('item_id').references(() => items.id),
 		itemName: text('item_name'),
+		/** A variant line: qty and unit are the variant's; qtyBase is the parent taken. */
+		variantId: text('variant_id'),
+		variantName: text('variant_name'),
 		lotId: text('lot_id'),
 		description: text('description'),
 		qty: real('qty'),

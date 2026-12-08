@@ -3,6 +3,7 @@ import type { AppDb } from '../db';
 import {
 	expenseLines,
 	itemMeasureChanges,
+	itemVariants,
 	items,
 	makeSessionLines,
 	packLines,
@@ -194,6 +195,7 @@ export function changeMeasure(
 				.where(eq(items.id, itemId))
 				.run();
 			t.update(packages).set({ needsSize: true }).where(eq(packages.itemId, itemId)).run();
+			t.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, itemId)).run();
 			recomputeItem(t, itemId);
 			cascadeCosts(t, [itemId], now);
 			return { converted: false, packagesNeedingSize: livePackagesNeedingSize(t, itemId) };
@@ -252,6 +254,11 @@ export function changeMeasure(
 		t.update(packages)
 			.set({ sizeBase: sql`${packages.sizeBase} * ${factor}` })
 			.where(and(eq(packages.itemId, itemId), eq(packages.needsSize, false)))
+			.run();
+		// A yield is per parent base unit, so it shrinks as the base unit grows.
+		t.update(itemVariants)
+			.set({ yieldBase: sql`${itemVariants.yieldBase} / ${factor}` })
+			.where(and(eq(itemVariants.itemId, itemId), eq(itemVariants.needsYield, false)))
 			.run();
 		t.update(items)
 			.set({
@@ -339,7 +346,8 @@ export function measurePreview(
 		db
 			.select({ unit: recipeLines.unit })
 			.from(recipeLines)
-			.where(eq(recipeLines.itemId, itemId))
+			// A variant line's unit is the variant's own, untouched by the parent's measure.
+			.where(and(eq(recipeLines.itemId, itemId), isNull(recipeLines.variantId)))
 			.all()
 			.map((r) => r.unit as UnitId)
 	);
