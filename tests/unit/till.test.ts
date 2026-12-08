@@ -3,7 +3,16 @@ import { updateSettings } from '../../src/lib/server/settings';
 import { createEvent } from '../../src/lib/server/events/events';
 import { listPaymentTypes } from '../../src/lib/server/selling/setup';
 import { recordSale, setSaleEvent, voidSale } from '../../src/lib/server/selling/sales';
-import { setTill, tillFigures, tillKey, tillStates } from '../../src/lib/server/selling/till';
+import {
+	correctTill,
+	setTill,
+	tillFigures,
+	tillKey,
+	tillStates
+} from '../../src/lib/server/selling/till';
+import { tillView } from '../../src/lib/server/selling/till-view';
+import { formatMoney } from '../../src/lib/money';
+import { createOwner } from '../../src/lib/server/users';
 import { tills } from '../../src/lib/server/db/schema';
 
 const NOW = Date.UTC(2026, 11, 7, 18);
@@ -136,5 +145,73 @@ describe('till', () => {
 			{ key: `day:${DAY}`, started: false }
 		]);
 		expect(tillKey(null, DAY)).toBe(`day:${DAY}`);
+	});
+
+	const money = (c: number) => formatMoney(c, 'USD', 'en-US');
+	const lines = () => tillView(db, fair, DAY, money).lines.map((l) => `${l.label} ${l.text}`);
+
+	it('tillView shows the till in order', () => {
+		sell(34250);
+		set('start', 10000);
+		set('counted', 43800);
+		expect(lines()).toEqual([
+			'Started with $100.00',
+			'+ Cash sales $342.50',
+			'Expected $442.50',
+			'Counted $438.00',
+			'Short −$4.50'
+		]);
+		expect(tillView(db, fair, DAY, money)).toMatchObject({
+			note: null,
+			startInput: '100.00',
+			countedInput: '438.00'
+		});
+		set('counted', 44450, { at: NOW + 1 });
+		expect(lines().at(-1)).toBe('Over +$2.00');
+		set('counted', 44250, { at: NOW + 2 });
+		expect(lines().at(-1)).toBe('Even $0.00');
+	});
+
+	it('tillView says when the starting cash is unknown', () => {
+		sell(500);
+		set('counted', 500);
+		const v = tillView(db, fair, DAY, money);
+		expect(v.lines.map((l) => `${l.label} ${l.text}`)).toEqual([
+			'Started with —',
+			'+ Cash sales $5.00',
+			'Expected —',
+			'Counted $5.00'
+		]);
+		expect(v).toMatchObject({ note: 'Starting cash not entered', startInput: '' });
+	});
+
+	it('correctTill clears a blank amount and records who', async () => {
+		const sam = (
+			await createOwner(db, {
+				username: 'sam',
+				displayName: 'Sam',
+				password: 'password123',
+				pin: '1234',
+				businessName: 'Bakes',
+				currency: 'USD',
+				timezone: 'UTC'
+			})
+		).id;
+		set('start', 10000);
+		set('counted', 9000);
+		correctTill(db, {
+			eventId: fair,
+			day: DAY,
+			startCents: 10000,
+			countedCents: null,
+			userId: sam,
+			now: NOW + 60_000
+		});
+		expect(tillFigures(db, fair, DAY)).toMatchObject({
+			startCents: 10000,
+			countedCents: null,
+			updatedBy: sam
+		});
+		expect(tillView(db, fair, DAY, money).changedText).toBe('Changed by Sam · Dec 7, 6:01 PM');
 	});
 });

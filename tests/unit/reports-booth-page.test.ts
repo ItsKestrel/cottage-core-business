@@ -12,7 +12,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { load } from '../../src/routes/(app)/reports/sales/booth/+page.server';
+import { actions, load } from '../../src/routes/(app)/reports/sales/booth/+page.server';
+import { tillFigures } from '../../src/lib/server/selling/till';
 
 type Row = { label: string; href: string; amountText: string };
 type Data = {
@@ -71,6 +72,24 @@ const sell = (day: string, opts: { eventId?: string | null; pay?: string; hour?:
 	});
 
 const Q = '?p=month&d=2026-11-01';
+
+it('a one-day booth report shows the no-event till and takes a correction', async () => {
+	const day = '2026-11-20';
+	const tillOf = async (q: string) =>
+		(await run(q)) as unknown as { till: { title: string; day: string; lines: unknown[] } | null };
+	expect((await tillOf(`?p=day&d=${day}`)).till).toMatchObject({ title: 'Till (no event)', day });
+	expect((await tillOf(`?p=week&d=${day}`)).till).toBeNull();
+	const fd = new FormData();
+	fd.set('day', day);
+	fd.set('start', '50');
+	fd.set('counted', '');
+	const res = await (actions.till as unknown as (e: unknown) => unknown)({
+		request: new Request('http://localhost/reports/sales/booth', { method: 'POST', body: fd }),
+		locals: {}
+	});
+	expect(res).toEqual({ tillSaved: true });
+	expect(tillFigures(db, null, day).startCents).toBe(5000);
+});
 
 it('the tiles equal the channel summary figures', async () => {
 	sell('2026-11-10');

@@ -149,3 +149,23 @@ export function tillStates(
 	);
 	return keys.map((key) => ({ key, started: started.has(key) }));
 }
+
+/** A correction from the event's page or the booth report: both amounts, a blank one cleared. */
+export function correctTill(
+	db: AppDb,
+	input: {
+		eventId: string | null;
+		day: string;
+		startCents: number | null;
+		countedCents: number | null;
+		userId: string | null;
+		now: number;
+	}
+): void {
+	const { startCents, countedCents, now, ...rest } = input;
+	db.transaction((tx) => {
+		const t = tx as unknown as AppDb;
+		setTill(t, { ...rest, field: 'start', cents: startCents, at: now });
+		setTill(t, { ...rest, field: 'counted', cents: countedCents, at: now });
+	});
+}

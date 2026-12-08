@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import EventSheet from '../EventSheet.svelte';
 	import PlanTab from './PlanTab.svelte';
+	import TillCard from '../../../../lib/components/TillCard.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -230,6 +231,15 @@
 						(some costs missing){/if}
 				</p>
 			</section>
+		{/if}
+
+		{#if data.till}
+			<TillCard
+				till={data.till}
+				action={act('till')}
+				error={form && 'tillError' in form ? (form.tillError ?? null) : null}
+				saved={!!form && 'tillSaved' in form}
+			/>
 		{/if}
 
 		<section class="card" aria-labelledby="details-h">

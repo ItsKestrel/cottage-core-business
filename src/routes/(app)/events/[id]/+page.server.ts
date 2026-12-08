@@ -15,6 +15,9 @@ import { rowValues } from '../../../../lib/server/events/form';
 import { eventPlan } from '../../../../lib/server/events/plan';
 import { eventSaleCount, eventSummary } from '../../../../lib/server/reports/events';
 import { getSettings } from '../../../../lib/server/settings';
+import { AMOUNT_ERROR, correctTill } from '../../../../lib/server/selling/till';
+import { tillAmounts, tillView } from '../../../../lib/server/selling/till-view';
+import { tills } from '../../../../lib/server/db/schema';
 import { backLabel } from '../../../../lib/server/back-label';
 import { safeBack } from '../../../../lib/back-link';
 import { todayYmd } from '../../../../lib/dates';
@@ -210,6 +213,12 @@ export const load: PageServerLoad = ({ params, url }) => {
 		lastTime,
 		tiles,
 		howItWent,
+		// The cash box: shown from the event's day on, or earlier once a till has been started.
+		till:
+			phase !== 'before' ||
+			db.select({ id: tills.id }).from(tills).where(eq(tills.eventId, e.id)).get()
+				? tillView(db, e.id, e.date, money)
+				: null,
 		details: {
 			taxText:
 				e.taxRateBps === null ? 'Default rate' : `${bpsToPercent(e.taxRateBps)}% (this event)`,
@@ -251,6 +260,27 @@ export const actions: Actions = {
 		const e = getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
 		return { copied: copyLastTime(db, e.id) };
+	},
+	till: async ({ params, request, locals }) => {
+		const db = getDb();
+		const e = getEvent(db, params.id);
+		if (!e || e.archivedAt !== null) error(404, 'Event not found');
+		const amounts = tillAmounts(await request.formData());
+		if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
+		try {
+			correctTill(db, {
+				eventId: e.id,
+				day: e.date,
+				...amounts,
+				userId: locals.user?.id ?? null,
+				now: Date.now()
+			});
+		} catch (err) {
+			if (err instanceof ValidationError)
+				return fail(400, { tillError: Object.values(err.fields)[0] ?? AMOUNT_ERROR });
+			throw err;
+		}
+		return { tillSaved: true };
 	},
 	archive: ({ params }) => {
 		archiveEvent(getDb(), params.id);

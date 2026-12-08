@@ -237,6 +237,45 @@ describe('event page', () => {
 		expect(page(createEvent(db, { name: 'X', date: today }).id).boothFee).toBeNull();
 	});
 
+	it("an event's page shows its till and takes a correction", async () => {
+		const e = createEvent(db, { name: 'Fair', date: today });
+		const cash = listPaymentTypes(db).find((t) => t.isCash)!.id;
+		recordSale(db, {
+			id: crypto.randomUUID(),
+			occurredAt: Date.now(),
+			eventId: e.id,
+			paymentTypeId: cash,
+			saleDiscount: null,
+			lines: [
+				{ kind: 'other', description: 'Pie', amountCents: 1200, taxable: false, discount: null }
+			],
+			userId: null
+		});
+		expect(page(e.id).till.lines.map((l: { label: string }) => l.label)).toEqual([
+			'Started with',
+			'+ Cash sales',
+			'Expected',
+			'Counted'
+		]);
+		expect(await post(actions.till, { start: '100', counted: '111' }, e.id)).toEqual({
+			tillSaved: true
+		});
+		const lines = page(e.id).till.lines.map(
+			(l: { label: string; text: string }) => `${l.label} ${l.text}`
+		);
+		expect(lines).toContain('Expected $112.00');
+		expect(lines).toContain('Short −$1.00');
+		const bad = await post(actions.till, { start: 'abc', counted: '' }, e.id);
+		expect(bad.status).toBe(400);
+		expect(bad.data).toEqual({ tillError: 'Enter an amount like 100 or 100.00' });
+		expect(page(e.id).till.startInput).toBe('100.00');
+	});
+
+	it('an event still ahead shows no till until one is started', () => {
+		const e = createEvent(db, { name: 'Later', date: addDays(today, 3) });
+		expect(page(e.id).till).toBeNull();
+	});
+
 	it('the Plan tab is chosen by ?tab=plan', () => {
 		const ev = createEvent(db, { name: 'Fair', date: today });
 		expect(page(ev.id, '?tab=plan').tab).toBe('plan');

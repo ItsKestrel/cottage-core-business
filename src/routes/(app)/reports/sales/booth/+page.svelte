@@ -3,9 +3,10 @@
 	import HourBars from '../../../../../lib/components/reports/HourBars.svelte';
 	import PeriodBar from '../../PeriodBar.svelte';
 	import ReportSwitch from '../../ReportSwitch.svelte';
+	import TillCard from '../../../../../lib/components/TillCard.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form: result }: PageProps = $props();
 
 	const trend = (sub: string | null) =>
 		sub?.startsWith('▲') ? 'up' : sub?.startsWith('▼') ? 'down' : '';
@@ -109,6 +110,18 @@
 			{#each data.clears as c (c.href)}
 				<a class="chip" href={c.href} aria-label="Clear {c.label}">{c.label} ✕</a>
 			{/each}
+		</div>
+	{/if}
+
+	{#if data.till}
+		<div class="till">
+			<TillCard
+				till={data.till}
+				title={data.till.title}
+				action="?/till"
+				error={result?.tillError ?? null}
+				saved={!!result?.tillSaved}
+			/>
 		</div>
 	{/if}
 

@@ -11,7 +11,11 @@ import {
 } from '../../../../../lib/report-period';
 import { channelSummary, type ChannelFigures } from '../../../../../lib/server/reports/channels';
 import { boothList, boothTrends } from '../../../../../lib/server/reports/booth';
-import type { PageServerLoad } from './$types';
+import { fail } from '@sveltejs/kit';
+import { ValidationError } from '../../../../../lib/server/errors';
+import { AMOUNT_ERROR, correctTill } from '../../../../../lib/server/selling/till';
+import { tillAmounts, tillView } from '../../../../../lib/server/selling/till-view';
+import type { Actions, PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -172,10 +176,38 @@ export const load: PageServerLoad = ({ url }) => {
 				voided: x.voided
 			}))
 		})),
+		// A day's till when selling with no event; events' tills are on their own pages.
+		till:
+			period.kind === 'day'
+				? { title: 'Till (no event)', day: period.from, ...tillView(db, null, period.from, money) }
+				: null,
 		emptyText:
 			list.days.length > 0 ? null : hasFilter ? 'No sales match' : 'No booth sales in this period',
 		truncatedText: list.truncated
 			? `Showing the newest ${LIMIT}. Narrow the period to see more.`
 			: null
 	};
+};
+
+export const actions: Actions = {
+	till: async ({ request, locals }) => {
+		const data = await request.formData();
+		const day = String(data.get('day') ?? '');
+		const amounts = tillAmounts(data);
+		if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
+		try {
+			correctTill(getDb(), {
+				eventId: null,
+				day,
+				...amounts,
+				userId: locals.user?.id ?? null,
+				now: Date.now()
+			});
+		} catch (err) {
+			if (err instanceof ValidationError)
+				return fail(400, { tillError: Object.values(err.fields)[0] ?? AMOUNT_ERROR });
+			throw err;
+		}
+		return { tillSaved: true };
+	}
 };
