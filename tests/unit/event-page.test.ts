@@ -6,6 +6,7 @@ import { updateSettings } from '../../src/lib/server/settings';
 import { createProduct } from '../../src/lib/server/products/products';
 import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
 import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { setTill } from '../../src/lib/server/selling/till';
 import { archiveEvent, createEvent, getEvent } from '../../src/lib/server/events/events';
 import { menuLines, setMenuQty } from '../../src/lib/server/events/menu';
 import { eventSaleCount } from '../../src/lib/server/reports/events';
@@ -269,6 +270,29 @@ describe('event page', () => {
 		expect(bad.status).toBe(400);
 		expect(bad.data).toEqual({ tillError: 'Enter an amount like 100 or 100.00' });
 		expect(page(e.id).till.startInput).toBe('100.00');
+	});
+
+	it('a correction from a page drawn earlier keeps a count that landed since', async () => {
+		const e = createEvent(db, { name: 'Fair', date: today });
+		expect(
+			await post(actions.till, { start: '100', startWas: '', counted: '', countedWas: '' }, e.id)
+		).toEqual({ tillSaved: true });
+		// A phone's count syncs; the page still shows Counted blank.
+		setTill(db, {
+			eventId: e.id,
+			day: today,
+			field: 'counted',
+			cents: 9800,
+			at: Date.now(),
+			userId: null
+		});
+		await post(
+			actions.till,
+			{ start: '120', startWas: '100.00', counted: '', countedWas: '' },
+			e.id
+		);
+		expect(page(e.id).till.startInput).toBe('120.00');
+		expect(page(e.id).till.countedInput).toBe('98.00');
 	});
 
 	it('an event still ahead shows no till until one is started', () => {

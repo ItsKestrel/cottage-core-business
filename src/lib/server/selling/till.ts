@@ -150,14 +150,18 @@ export function tillStates(
 	return keys.map((key) => ({ key, started: started.has(key) }));
 }
 
-/** A correction from the event's page or the booth report: both amounts, a blank one cleared. */
+/**
+ * A correction from the event's page or the booth report. Only the amounts given are written (a
+ * null clears one); an amount left out stays as it is, so a count that synced after the page was
+ * drawn isn't wiped, and a phone's earlier entry of the other amount can still land.
+ */
 export function correctTill(
 	db: AppDb,
 	input: {
 		eventId: string | null;
 		day: string;
-		startCents: number | null;
-		countedCents: number | null;
+		startCents?: number | null;
+		countedCents?: number | null;
 		userId: string | null;
 		now: number;
 	}
@@ -165,7 +169,9 @@ export function correctTill(
 	const { startCents, countedCents, now, ...rest } = input;
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;
-		setTill(t, { ...rest, field: 'start', cents: startCents, at: now });
-		setTill(t, { ...rest, field: 'counted', cents: countedCents, at: now });
+		if (startCents !== undefined)
+			setTill(t, { ...rest, field: 'start', cents: startCents, at: now });
+		if (countedCents !== undefined)
+			setTill(t, { ...rest, field: 'counted', cents: countedCents, at: now });
 	});
 }

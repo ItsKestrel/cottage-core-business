@@ -214,4 +214,20 @@ describe('till', () => {
 		});
 		expect(tillView(db, fair, DAY, money).changedText).toBe('Changed by Sam · Dec 7, 6:01 PM');
 	});
+
+	it('a correction leaves the amount nobody changed', () => {
+		// A count from a phone lands after the page was drawn; the owner corrects only the start.
+		set('counted', 9000, { at: NOW });
+		correctTill(db, {
+			eventId: fair,
+			day: DAY,
+			startCents: 12000,
+			userId: null,
+			now: NOW + 60_000
+		});
+		expect(tillFigures(db, fair, DAY)).toMatchObject({ startCents: 12000, countedCents: 9000 });
+		// A count entered on a phone before the correction, synced after it, still counts.
+		set('counted', 9500, { at: NOW + 30_000 });
+		expect(tillFigures(db, fair, DAY).countedCents).toBe(9500);
+	});
 });

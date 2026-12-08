@@ -54,10 +54,13 @@ export function tillView(
 	};
 }
 
-/** The correction form's two amounts; a blank field clears it. Null when either isn't money. */
+/**
+ * The correction form's amounts that changed from what the form was drawn with (`startWas`,
+ * `countedWas`); a blank field clears. Null when a field isn't money.
+ */
 export function tillAmounts(
 	data: FormData
-): { startCents: number | null; countedCents: number | null } | null {
+): { startCents?: number | null; countedCents?: number | null } | null {
 	const read = (name: string): number | null | undefined => {
 		try {
 			return parseMoney(String(data.get(name) ?? ''));
@@ -65,8 +68,16 @@ export function tillAmounts(
 			return undefined;
 		}
 	};
-	const startCents = read('start');
-	const countedCents = read('counted');
-	if (startCents === undefined || countedCents === undefined) return null;
-	return { startCents, countedCents };
+	const out: { startCents?: number | null; countedCents?: number | null } = {};
+	for (const [field, key] of [
+		['start', 'startCents'],
+		['counted', 'countedCents']
+	] as const) {
+		const now = read(field);
+		if (now === undefined) return null;
+		// A form without the drawn value (no script, an old page) writes what it sends.
+		const was = data.has(`${field}Was`) ? read(`${field}Was`) : undefined;
+		if (was === undefined || was !== now) out[key] = now;
+	}
+	return out;
 }

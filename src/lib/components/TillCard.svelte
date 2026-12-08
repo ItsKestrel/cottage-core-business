@@ -51,6 +51,9 @@
 		}}
 	>
 		{#if till.day}<input type="hidden" name="day" value={till.day} />{/if}
+		<!-- What the form was drawn with: only an amount changed here is written. -->
+		<input type="hidden" name="startWas" value={till.startInput} />
+		<input type="hidden" name="countedWas" value={till.countedInput} />
 		<div class="fields">
 			<label>
 				Started with
