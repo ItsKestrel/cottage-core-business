@@ -3,8 +3,7 @@ import type { AppDb } from '../db';
 import { makeSessions, orders, recipeStages } from '../db/schema';
 import { orderNeeds } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
-import { planNeeds, upcomingEvents } from '../events/needs';
-import { eventPlan } from '../events/plan';
+import { planNeeds, planUpcoming } from '../events/needs';
 import { makeFor } from '../kitchen/make-for';
 import { shortDay } from '../../order-text';
 import { UNITS } from '../../units';
@@ -141,18 +140,7 @@ export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] 
 	// Orders above are made from scratch, so they take no packaged stock from the events. Events
 	// go soonest first, each leaving what it brings out of the stock the later ones see.
 	const madeElsewhere = new Set(confirmed.map((o) => o.id));
-	const taken = new Map<string, { packaged: number; made: number }>();
-	const suppliesTaken = new Map<string, number>();
-	for (const ev of upcomingEvents(db, today)) {
-		const plan = eventPlan(db, ev.id, { madeElsewhere, taken, suppliesTaken });
-		for (const s of plan.plannedSupplies)
-			suppliesTaken.set(s.itemId, (suppliesTaken.get(s.itemId) ?? 0) + s.qtyBase);
-		for (const r of plan.rows) {
-			const t = taken.get(r.productId) ?? { packaged: 0, made: 0 };
-			t.packaged += Math.min(r.bring, r.packagedFree);
-			t.made += plan.toMake.find((m) => m.productId === r.productId)?.pack?.packs ?? 0;
-			taken.set(r.productId, t);
-		}
+	for (const { event: ev, plan } of planUpcoming(db, today, { madeElsewhere })) {
 		for (const [itemId, base] of planNeeds(db, plan)) {
 			const e = entry(itemId);
 			e.needed += base;

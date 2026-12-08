@@ -7,6 +7,7 @@ import { createEvent } from '../../src/lib/server/events/events';
 import { eventPlan } from '../../src/lib/server/events/plan';
 import { addSupply, takeSupplies } from '../../src/lib/server/events/supplies';
 import { plannedShortfalls } from '../../src/lib/server/inventory/shopping';
+import { planUpcoming } from '../../src/lib/server/events/needs';
 import { makeFor } from '../../src/lib/server/kitchen/make-for';
 import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
 import { updateSettings } from '../../src/lib/server/settings';
@@ -155,6 +156,32 @@ describe('planned supplies', () => {
 			eventPlan(db, b, { suppliesTaken: new Map([[drizzle, 240]]) }).suppliesToMake[0].shortBase
 		).toBe(180);
 		expect(plannedShortfalls(db, TODAY).find((l) => l.itemId === cocoa)?.shortBase).toBe(100);
+	});
+});
+
+describe('planUpcoming', () => {
+	it('plans each event against what earlier ones take', () => {
+		drizzleLot(300);
+		const a = event('2026-12-10', 'Early');
+		const b = event('2026-12-12', 'Late');
+		plan(a, drizzle, 1, 240, 'ml');
+		plan(b, drizzle, 1, 240, 'ml');
+		const plans = planUpcoming(db, TODAY);
+		expect(plans.map((p) => p.event.id)).toEqual([a, b]);
+		expect(plans[0].plan.suppliesToMake).toEqual([]);
+		expect(plans[1].plan.suppliesToMake[0].shortBase).toBe(180);
+		expect(planUpcoming(db, TODAY, { until: a }).map((p) => p.event.id)).toEqual([a]);
+	});
+
+	it('two events on one day plan in start-time order', () => {
+		drizzleLot(300);
+		const late = createEvent(db, { name: 'Evening', date: '2026-12-10', startTime: '18:00' }).id;
+		const early = createEvent(db, { name: 'Morning', date: '2026-12-10', startTime: '09:00' }).id;
+		plan(late, drizzle, 1, 240, 'ml');
+		plan(early, drizzle, 1, 240, 'ml');
+		const plans = planUpcoming(db, TODAY);
+		expect(plans.map((p) => p.event.id)).toEqual([early, late]);
+		expect(plans[1].plan.suppliesToMake[0].shortBase).toBe(180);
 	});
 });
 

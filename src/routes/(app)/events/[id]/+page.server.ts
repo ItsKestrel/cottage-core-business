@@ -13,6 +13,7 @@ import {
 } from '../../../../lib/server/events/menu';
 import { rowValues } from '../../../../lib/server/events/form';
 import { eventPlan } from '../../../../lib/server/events/plan';
+import { planUpcoming } from '../../../../lib/server/events/needs';
 import {
 	addSupply,
 	listSupplies,
@@ -143,7 +144,11 @@ export const load: PageServerLoad = ({ params, url }) => {
 		.filter(Boolean)
 		.join(' · ');
 
-	const plan = eventPlan(db, e.id);
+	// An upcoming event plans against what the events before it take; a past one, against stock.
+	const plan =
+		e.date >= today && !e.archivedAt
+			? planUpcoming(db, today, { until: e.id }).at(-1)!.plan
+			: eventPlan(db, e.id);
 	const planCard = plan.productCount
 		? {
 				productCount: plan.productCount,

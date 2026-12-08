@@ -12,6 +12,7 @@ import { menuLines, setMenuQty } from '../../src/lib/server/events/menu';
 import { eventSaleCount } from '../../src/lib/server/reports/events';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { addStockByHand } from '../../src/lib/server/products/stock';
 import { addSupply, listSupplies, setCameBack } from '../../src/lib/server/events/supplies';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
@@ -362,6 +363,25 @@ describe('the Plan tab', () => {
 		expect(d.plan.rows).toMatchObject([{ productId: p.id, bring: 36, short: 36 }]);
 		await post(actions.setQty, { product: p.id, qty: '0' }, ev.id);
 		expect(menuLines(db, ev.id)).toEqual([]);
+	});
+
+	it("a later event's plan counts what an earlier event brings; a past event doesn't", () => {
+		const p = product('Cookie', 300);
+		addStockByHand(db, {
+			productId: p.id,
+			qty: 5,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt: Date.now() - 86_400_000,
+			userId: null
+		});
+		const a = createEvent(db, { name: 'Fair', date: addDays(today, 3) });
+		const b = createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		const past = createEvent(db, { name: 'Old fair', date: addDays(today, -3) });
+		for (const ev of [a, b, past]) setMenuQty(db, ev.id, p.id, 4);
+		expect(page(a.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
+		expect(page(b.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 1, short: 3 });
+		expect(page(past.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
 	});
 
 	it('setQty with a bad amount fails 400 with "Enter 0 to 9999"', async () => {

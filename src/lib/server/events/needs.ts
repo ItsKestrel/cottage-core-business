@@ -22,6 +22,41 @@ export function upcomingEvents(db: AppDb, today: string): EventRow[] {
 		);
 }
 
+export type UpcomingPlan = { event: EventRow; plan: EventPlan };
+
+/**
+ * Upcoming events soonest first, each planned against the stock the earlier ones leave: the
+ * packaged and made packs their menus bring, and the made supplies they plan. `madeElsewhere` is
+ * passed to every plan; `until` stops after that event.
+ */
+export function planUpcoming(
+	db: AppDb,
+	today: string,
+	opts: { madeElsewhere?: Set<string>; until?: string } = {}
+): UpcomingPlan[] {
+	const taken = new Map<string, { packaged: number; made: number }>();
+	const suppliesTaken = new Map<string, number>();
+	const out: UpcomingPlan[] = [];
+	for (const event of upcomingEvents(db, today)) {
+		const plan = eventPlan(db, event.id, {
+			madeElsewhere: opts.madeElsewhere,
+			taken,
+			suppliesTaken
+		});
+		out.push({ event, plan });
+		if (event.id === opts.until) break;
+		for (const s of plan.plannedSupplies)
+			suppliesTaken.set(s.itemId, (suppliesTaken.get(s.itemId) ?? 0) + s.qtyBase);
+		for (const r of plan.rows) {
+			const t = taken.get(r.productId) ?? { packaged: 0, made: 0 };
+			t.packaged += Math.min(r.bring, r.packagedFree);
+			t.made += plan.toMake.find((m) => m.productId === r.productId)?.pack?.packs ?? 0;
+			taken.set(r.productId, t);
+		}
+	}
+	return out;
+}
+
 /** Item id to the amount (in its base unit) the event's shortfall uses. */
 export function eventNeeds(db: AppDb, eventId: string): Map<string, number> {
 	return planNeeds(db, eventPlan(db, eventId));
