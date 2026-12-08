@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { ValidationError } from '../../src/lib/server/errors';
 import { createItem } from '../../src/lib/server/inventory/items';
 import { recordOpening } from '../../src/lib/server/inventory/ledger';
 import { createLot } from '../../src/lib/server/kitchen/lots';
@@ -156,6 +157,53 @@ describe('planned supplies', () => {
 			eventPlan(db, b, { suppliesTaken: new Map([[drizzle, 240]]) }).suppliesToMake[0].shortBase
 		).toBe(180);
 		expect(plannedShortfalls(db, TODAY).find((l) => l.itemId === cocoa)?.shortBase).toBe(100);
+	});
+});
+
+describe('made items within made items on the shopping list', () => {
+	it("a made item's need that grows after it was worked out still reaches the list", () => {
+		drizzleLot(600);
+		// Drizzle cups: 10 a batch, from 480 ml of drizzle. Working out the cups' batch makes its
+		// drizzle too, so the list gets the cocoa without the drizzle coming back to be worked out.
+		const cupsRecipe = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Drizzle cups',
+				yieldCount: '10',
+				stages: [stageDraft({ unit: 'count', countLabel: 'cup', outputName: 'Drizzle cup' })],
+				lines: [ingDraft(drizzle, { amount: '480', unit: 'ml' })]
+			})
+		);
+		const cups = getRecipe(db, cupsRecipe)!.stages[0].outputItem!.id;
+		const ev = event('2026-12-13');
+		plan(ev, drizzle, 1, 240, 'ml'); // covered by the 600 on hand on its own
+		plan(ev, cups, 1, 10, 'each'); // 480 ml more drizzle: 720 needed, 120 short, 1 batch
+		expect(plannedShortfalls(db, TODAY).find((l) => l.itemId === cocoa)?.shortBase).toBe(100);
+	});
+
+	it("a recipe can't use its own output, so working out made items always ends", () => {
+		expect(() =>
+			saveRecipe(
+				db,
+				recipeDraft({
+					name: 'Chocolate drizzle',
+					yieldCount: '1',
+					stages: [
+						stageDraft({
+							unit: 'volume',
+							amountPerBatch: '480',
+							amountUnit: 'ml',
+							outputName: 'Chocolate drizzle'
+						})
+					],
+					lines: [
+						ingDraft(cocoa, { amount: '100' }),
+						ingDraft(drizzle, { amount: '10', unit: 'ml' })
+					]
+				}),
+				recipeId
+			)
+		).toThrow(ValidationError);
 	});
 });
 
