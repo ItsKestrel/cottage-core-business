@@ -182,18 +182,27 @@ export function voidTaken(t: AppDb, link: TakeLink, reason: string, now: number)
 	voidRows(t, liveRows(t, link, [...TAKE_TYPES, ...BACK_TYPES]), reason, now);
 }
 
-/** What the link used (taken out less came back) and its cost, from its live rows. */
+/** What the link took out, what it used (taken out less came back) and that cost, from its live rows. */
 export function usedCost(
 	db: AppDb,
 	link: TakeLink
-): { usedBase: number; costCents: number; costKnown: boolean } {
+): { takenBase: number; usedBase: number; costCents: number; costKnown: boolean } {
+	let takenBase = 0;
 	let usedBase = 0;
 	let costCents = 0;
 	let known = true;
 	for (const r of liveRows(db, link, [...TAKE_TYPES, ...BACK_TYPES])) {
 		usedBase -= r.qtyBase;
 		costCents -= r.qtyBase * (r.unitCostCents ?? 0);
-		if (r.qtyBase < 0 && !costKnown(db, r.itemId, r.unitCostCents)) known = false;
+		if (r.qtyBase < 0) {
+			takenBase -= r.qtyBase;
+			if (!costKnown(db, r.itemId, r.unitCostCents)) known = false;
+		}
 	}
-	return { usedBase: tidy(usedBase), costCents: tidy(costCents), costKnown: known };
+	return {
+		takenBase: tidy(takenBase),
+		usedBase: tidy(usedBase),
+		costCents: tidy(costCents),
+		costKnown: known
+	};
 }

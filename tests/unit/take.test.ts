@@ -156,7 +156,12 @@ describe('bringBack', () => {
 		const { link } = take(napkins, 30);
 		back(link, 10);
 		expect(onHand(napkins)).toBe(80);
-		expect(usedCost(db, link)).toEqual({ usedBase: 20, costCents: 40, costKnown: true });
+		expect(usedCost(db, link)).toEqual({
+			takenBase: 30,
+			usedBase: 20,
+			costCents: 40,
+			costKnown: true
+		});
 	});
 });
 
