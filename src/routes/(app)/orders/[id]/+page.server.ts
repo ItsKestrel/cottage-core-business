@@ -18,6 +18,10 @@ import { lineStock, setAside } from '../../../../lib/server/orders/set-aside';
 import { madeForOrder, orderProgress } from '../../../../lib/server/orders/status';
 import { pickUpOrder, pickupPreview } from '../../../../lib/server/orders/pickup';
 import { orderProfit } from '../../../../lib/server/reports/orders';
+import { addExtra, listExtras, removeExtra } from '../../../../lib/server/orders/extras';
+import { supplyChoices } from '../../../../lib/server/events/supplies';
+import { orderExtras } from '../../../../lib/server/db/schema';
+import type { UnitId } from '../../../../lib/units';
 import { dayText } from '../../../../lib/server/kitchen/dates';
 import { WARNINGS_COOKIE, storedToast } from '../../../../lib/server/kitchen/make-view';
 import { takeOrderFlash } from '../../../../lib/server/products/pack-view';
@@ -52,6 +56,12 @@ function typedCents(text: string): number {
 }
 
 const TABS = ['overview', 'kitchen', 'payments'] as const;
+
+/** A posted form's text fields, to show again after a failed post. */
+const formValues = (fd: FormData): Record<string, string> =>
+	Object.fromEntries(
+		[...fd.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
+	);
 
 /** "1 of 2 made", or "Made" once the batches are covered; nothing for a recipe with no batches. */
 function madeText(made: number, batches: number): { madeText: string | null; covered: boolean } {
@@ -197,6 +207,8 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			})),
 			warnings: needs.warnings,
 			allSetAside: needs.allSetAside,
+			extras: listExtras(db, o.id),
+			extraChoices: closed ? [] : supplyChoices(db),
 			shortCount: toUse.filter((i) => i.shortBase > 0).length
 		},
 		order: {
@@ -265,6 +277,41 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 };
 
 export const actions: Actions = {
+	addExtra: async ({ request, params }) => {
+		const fd = await request.formData();
+		const values = formValues(fd);
+		try {
+			addExtra(getDb(), params.id, {
+				itemId: values.itemId ?? '',
+				qty: parseAmount(values.qty ?? '') ?? NaN,
+				unit: (values.unit ?? '') as UnitId
+			});
+		} catch (e) {
+			if (e instanceof ValidationError)
+				return fail(400, { action: 'addExtra', fields: e.fields, values });
+			throw e;
+		}
+		return { action: 'addExtra', ok: true };
+	},
+	removeExtra: async ({ request, params }) => {
+		const fd = await request.formData();
+		const values = formValues(fd);
+		try {
+			const row = getDb()
+				.select()
+				.from(orderExtras)
+				.where(eq(orderExtras.id, values.extraId ?? ''))
+				.get();
+			if (!row || row.orderId !== params.id)
+				throw new ValidationError({ extra: 'Extra not found' });
+			removeExtra(getDb(), row.id);
+		} catch (e) {
+			if (e instanceof ValidationError)
+				return fail(400, { action: 'removeExtra', fields: e.fields, values });
+			throw e;
+		}
+		return { action: 'removeExtra', ok: true };
+	},
 	status: async ({ request, params }) => {
 		const status = String((await request.formData()).get('status') ?? '') as HandStatus;
 		try {

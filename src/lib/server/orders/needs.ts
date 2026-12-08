@@ -7,6 +7,7 @@ import { recipeOutline, type OutlineStage } from '../recipes/outline';
 import { DEFAULT_AMOUNT_UNIT, stageBasePerBatch } from '../recipes/recipes';
 import { qtyBaseOf } from '../../recipe-cost';
 import { ParentDraw } from '../../variants';
+import { extraNeeds } from './extras';
 import { amountNumber, shownText, type Shown } from '../../lot-amount';
 import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
 
@@ -343,6 +344,9 @@ export function orderNeeds(
 	}
 
 	const needed = new Map(direct);
+	// Free extras come from stock whatever has been made.
+	for (const [itemId, base] of extraNeeds(db, orderId))
+		needed.set(itemId, (needed.get(itemId) ?? 0) + base);
 	for (const need of recipeNeeds) {
 		if (!(need.batches > 0)) {
 			warnings.add(`${need.recipeName}: ingredients can't be worked out until it has a batch size`);

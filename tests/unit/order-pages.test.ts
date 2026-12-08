@@ -283,6 +283,8 @@ describe('order page actions', () => {
 			],
 			warnings: [],
 			allSetAside: false,
+			extras: [],
+			extraChoices: expect.any(Array),
 			shortCount: 1
 		});
 		const typed = (v: string) => {
@@ -538,5 +540,70 @@ describe('order words', () => {
 		expect(['1st', '2nd', '3rd', '4th', '11th', '22nd'].join()).toBe(
 			[1, 2, 3, 4, 11, 22].map(ordinal).join()
 		);
+	});
+});
+
+describe('order extras on the Kitchen tab', () => {
+	const extraOrder = () =>
+		createOrder(
+			db,
+			{
+				customer: { name: 'Quinn' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: cookie, qty: 1, discount: null }],
+				status: 'confirmed'
+			},
+			null,
+			NOW
+		).id;
+	const napkinsItem = () =>
+		createItem(db, { name: 'Napkins', kind: 'supply', dimension: 'count', displayUnit: 'each' }).id;
+	const form = (v: Record<string, string>) => {
+		const fd = new FormData();
+		for (const [k, val] of Object.entries(v)) fd.set(k, val);
+		return fd;
+	};
+	const kitchen = async (id: string) =>
+		(
+			(await (orderLoad as unknown as Fn)({
+				cookies: noCookies,
+				params: { id },
+				url: new URL(`http://localhost/orders/${id}?tab=kitchen`)
+			})) as { kitchen: { extras: { name: string; amountText: string; id: string }[] } }
+		).kitchen;
+
+	it('addExtra adds a free extra and the page lists it', async () => {
+		const o = extraOrder();
+		const napkins = napkinsItem();
+		const r = await post(
+			orderActions.addExtra,
+			form({ itemId: napkins, qty: '5', unit: 'each' }),
+			o
+		);
+		expect(r).toMatchObject({ action: 'addExtra', ok: true });
+		expect((await kitchen(o)).extras).toMatchObject([{ name: 'Napkins', amountText: '5 each' }]);
+	});
+
+	it('addExtra with errors keeps the values', async () => {
+		const o = extraOrder();
+		const r = await post(orderActions.addExtra, form({ itemId: '', qty: '5', unit: 'each' }), o);
+		expect(r.status).toBe(400);
+		expect(r.data).toMatchObject({
+			action: 'addExtra',
+			fields: { item: 'Choose an item' },
+			values: { qty: '5' }
+		});
+	});
+
+	it('removeExtra drops it', async () => {
+		const o = extraOrder();
+		const napkins = napkinsItem();
+		await post(orderActions.addExtra, form({ itemId: napkins, qty: '5', unit: 'each' }), o);
+		const id = (await kitchen(o)).extras[0].id;
+		await post(orderActions.removeExtra, form({ extraId: id }), o);
+		expect((await kitchen(o)).extras).toEqual([]);
 	});
 });

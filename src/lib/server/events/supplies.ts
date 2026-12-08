@@ -79,20 +79,38 @@ function eventRow(db: AppDb, id: string) {
 	return e;
 }
 
-/** Checks the input and works out one container in the item's base unit. */
-function checked(db: AppDb, input: SupplyInput): { item: ItemRow; qtyEachBase: number } {
-	const errors: Record<string, string> = {};
+/**
+ * The errors for an item and an amount of it (`item`, `qty`, `unit`) added to `errors`, and the
+ * amount in the item's base unit when they are fine. Shared with order extras.
+ */
+export function itemAmountErrors(
+	db: AppDb,
+	input: { itemId: string; qty: number; unit: UnitId },
+	errors: Record<string, string>
+): { item: ItemRow; qtyBase: number } | null {
 	const item = input.itemId
 		? db.select().from(items).where(eq(items.id, input.itemId)).get()
 		: undefined;
 	if (!item || item.archivedAt !== null) errors.item = 'Choose an item';
-	if (!Number.isInteger(input.containers) || input.containers < 1 || input.containers > 99)
-		errors.containers = 'Enter 1 to 99';
-	if (!(Number.isFinite(input.qtyEach) && input.qtyEach > 0)) errors.qty = 'Must be greater than 0';
+	if (!(Number.isFinite(input.qty) && input.qty > 0)) errors.qty = 'Must be greater than 0';
 	if (item && !unitsFor(unitsOf(item)).includes(input.unit))
 		errors.unit = `Pick a ${DIMENSION_WORD[item.dimension]} unit for ${item.name}`;
-	if (Object.keys(errors).length) throw new ValidationError(errors);
-	return { item: item!, qtyEachBase: toBase(input.qtyEach, input.unit, unitsOf(item!)) };
+	if (Object.keys(errors).length) return null;
+	return { item: item!, qtyBase: toBase(input.qty, input.unit, unitsOf(item!)) };
+}
+
+/** Checks the input and works out one container in the item's base unit. */
+function checked(db: AppDb, input: SupplyInput): { item: ItemRow; qtyEachBase: number } {
+	const errors: Record<string, string> = {};
+	if (!Number.isInteger(input.containers) || input.containers < 1 || input.containers > 99)
+		errors.containers = 'Enter 1 to 99';
+	const ok = itemAmountErrors(
+		db,
+		{ itemId: input.itemId, qty: input.qtyEach, unit: input.unit },
+		errors
+	);
+	if (!ok) throw new ValidationError(errors);
+	return { item: ok.item, qtyEachBase: ok.qtyBase };
 }
 
 /** Takes one line out of stock now. Runs inside the caller's transaction. */

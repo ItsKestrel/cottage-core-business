@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { toast } from '../../../../lib/toast.svelte';
+	import ExtrasCard from './ExtrasCard.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -436,6 +437,7 @@
 				</p>
 			{/if}
 		</section>
+		<ExtrasCard extras={k.extras} choices={k.extraChoices} open={o.open} {form} />
 		<section class="card" aria-labelledby="made-h">
 			<h2 id="made-h">Made for this order</h2>
 			{#each k.made as m (m.id)}

@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { expenses, orderLines, orderPayments, orders } from '../db/schema';
 import { getRecipe } from '../recipes/recipes';
+import { extrasEstimate } from '../orders/extras';
 import { productCost } from '../products/contents';
 import { stockByProduct } from '../products/stock';
 import { getSettings } from '../settings';
@@ -81,6 +82,9 @@ function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: st
 		} else if (l.roughCostCents !== null) cents += l.qty * l.roughCostCents;
 		else miss(l.description);
 	}
+	const extras = extrasEstimate(db, orderId);
+	cents += extras.cents;
+	for (const name of extras.missing) miss(name);
 	return { cents, missing };
 }
 

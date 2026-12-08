@@ -17,6 +17,7 @@ import {
 } from '../db/schema';
 import { avgCostAt, costKnown, isNoCost, recomputeItem } from '../inventory/ledger';
 import { productAvgAt, recomputeProduct } from '../products/stock';
+import { extrasCost } from '../orders/extras';
 import type { CascadeResult } from '../../cascade-message';
 
 export type { CascadeResult } from '../../cascade-message';
@@ -512,8 +513,10 @@ export function cascadeCosts(
 		for (const orderId of touchedOrders) {
 			const o = t.select().from(orders).where(eq(orders.id, orderId)).get()!;
 			const lines = t.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
-			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0);
-			const costIncomplete = lines.some((l) => l.unitCostCents === null);
+			// Free extras keep the cost they were taken out at.
+			const extras = extrasCost(t, orderId);
+			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0) + extras.costCents;
+			const costIncomplete = lines.some((l) => l.unitCostCents === null) || !extras.complete;
 			if (moved(o.costCents, costCents) || o.costIncomplete !== costIncomplete) changedOrders++;
 			t.update(orders).set({ costCents, costIncomplete }).where(eq(orders.id, orderId)).run();
 		}

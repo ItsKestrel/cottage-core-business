@@ -4,6 +4,7 @@ import { lots, orderLines, orders, recipeStages, recipes, stockMovements } from 
 import { ValidationError } from '../errors';
 import { recomputeItem } from '../inventory/ledger';
 import { recomputeLot, useLot } from '../kitchen/lots';
+import { returnExtras, takeExtras } from './extras';
 import {
 	flagIfShort,
 	productAvgAt,
@@ -199,6 +200,10 @@ export function pickUpOrder(db: AppDb, orderId: string, userId: string | null, n
 				.where(eq(orderLines.id, line.id))
 				.run();
 		}
+		// Free extras come out of stock now too, and cost the order.
+		const extras = takeExtras(t, o, userId, now);
+		total += extras.costCents;
+		if (!extras.complete) incomplete = true;
 		for (const itemId of touchedItems) recomputeItem(t, itemId);
 		t.update(orders)
 			.set({
@@ -251,6 +256,7 @@ export function undoPickup(db: AppDb, orderId: string, reason: string, now: numb
 			for (const lotId of new Set(rows.map((r) => r.lotId!))) recomputeLot(t, lotId);
 			for (const itemId of new Set(rows.map((r) => r.itemId))) recomputeItem(t, itemId);
 		}
+		returnExtras(t, orderId, why, now);
 		t.update(orderLines)
 			.set({ unitCostCents: null, costCents: 0 })
 			.where(eq(orderLines.orderId, orderId))
