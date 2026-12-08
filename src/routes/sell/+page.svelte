@@ -20,7 +20,12 @@
 	import OtherSheet from './OtherSheet.svelte';
 	import TillSheet from './TillSheet.svelte';
 	import { todayYmd } from '../../lib/dates';
-	import { deviceTillKey, shouldAskStart, tillStarted } from '../../lib/offline/till';
+	import {
+		deviceTillKey,
+		rememberedTills,
+		shouldAskStart,
+		tillStarted
+	} from '../../lib/offline/till';
 	import SaleCart, { type CartRow, type PayButton } from './SaleCart.svelte';
 	import type { PageProps } from './$types';
 
@@ -398,7 +403,13 @@
 				key: tillKey,
 				hasEvent: !!event,
 				// Cached data from before the till existed has no `tills`.
-				started: tillStarted(tillKey, data.tills ?? [], shownEntries(), ev.stale),
+				started: tillStarted(
+					tillKey,
+					data.tills ?? [],
+					shownEntries(),
+					ev.stale,
+					rememberedTills(deviceToday)
+				),
 				skipped,
 				cartEmpty: lines.length === 0,
 				choosing: ev.needsChoice,

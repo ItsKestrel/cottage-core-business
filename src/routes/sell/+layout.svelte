@@ -14,7 +14,7 @@
 	import SyncPill from './SyncPill.svelte';
 	import SyncSheet from './SyncSheet.svelte';
 	import TillSheet from './TillSheet.svelte';
-	import { deviceTillKey, tillStarted } from '../../lib/offline/till';
+	import { deviceTillKey, rememberedTills, tillStarted } from '../../lib/offline/till';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -62,7 +62,7 @@
 		return {
 			eventId: ev.event?.id ?? null,
 			day,
-			started: tillStarted(key, screen.tills ?? [], shownEntries(), ev.stale)
+			started: tillStarted(key, screen.tills ?? [], shownEntries(), ev.stale, rememberedTills(day))
 		};
 	});
 

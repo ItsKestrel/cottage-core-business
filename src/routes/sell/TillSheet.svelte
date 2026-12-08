@@ -3,6 +3,7 @@
 	import { parseMoney } from '../../lib/money';
 	import { newId } from '../../lib/new-id';
 	import { enqueue, syncNow } from '../../lib/offline/seller.svelte';
+	import { deviceTillKey, rememberTillStart } from '../../lib/offline/till';
 
 	/**
 	 * The till's starting cash and closing count, saved on this device like a sale. The count is
@@ -62,6 +63,8 @@
 		} finally {
 			saving = false;
 		}
+		if (field === 'start')
+			rememberTillStart(deviceTillKey(eventId ? { id: eventId } : null, day), day);
 		void syncNow();
 		if (field === 'counted') {
 			countSaved = true;

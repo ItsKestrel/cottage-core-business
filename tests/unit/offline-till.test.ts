@@ -1,5 +1,11 @@
 import type { QueueEntry } from '../../src/lib/offline/queue';
-import { deviceTillKey, shouldAskStart, tillStarted } from '../../src/lib/offline/till';
+import {
+	deviceTillKey,
+	rememberTillStart,
+	rememberedTills,
+	shouldAskStart,
+	tillStarted
+} from '../../src/lib/offline/till';
 import type { SyncOp } from '../../src/lib/sync-ops';
 
 const DAY = '2026-12-07';
@@ -63,5 +69,23 @@ describe('the till on the device', () => {
 		expect(ask({ cartEmpty: false })).toBe(false);
 		expect(ask({ choosing: true })).toBe(false);
 		expect(ask({ hasEvent: false, key: `day:${DAY}` })).toBe(false);
+	});
+
+	it('a start saved here stays started after the data reloads from an older cache', () => {
+		const store = new Map<string, string>();
+		const storage = {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => void store.set(k, v)
+		};
+		rememberTillStart('event:e1', DAY, storage);
+		// The op has synced and left the queue; the cached data still says not started.
+		const loaded = [{ key: 'event:e1', started: false }];
+		expect(tillStarted('event:e1', loaded, [], false, rememberedTills(DAY, storage))).toBe(true);
+		expect(tillStarted('event:e2', loaded, [], false, rememberedTills(DAY, storage))).toBe(false);
+		// Another day's memory is ignored, and the next one started drops it.
+		expect(rememberedTills('2026-12-08', storage)).toEqual([]);
+		rememberTillStart('day:2026-12-08', '2026-12-08', storage);
+		expect(rememberedTills(DAY, storage)).toEqual([]);
+		expect(rememberedTills('2026-12-08', storage)).toEqual(['day:2026-12-08']);
 	});
 });

@@ -13,9 +13,12 @@ export function tillStarted(
 	key: string,
 	loaded: { key: string; started: boolean }[],
 	entries: QueueEntry[],
-	stale: boolean
+	stale: boolean,
+	/** Tills started on this device today (`rememberedTills`). */
+	remembered: readonly string[] = []
 ): boolean {
 	if (!stale && loaded.some((t) => t.key === key && t.started)) return true;
+	if (remembered.includes(key)) return true;
 	return entries.some(
 		(e) =>
 			e.state === 'pending' &&
@@ -41,4 +44,35 @@ export function shouldAskStart(a: {
 	return (
 		a.hasEvent && !a.started && !a.skipped.has(a.key) && a.cartEmpty && !a.choosing && !a.stale
 	);
+}
+
+type KeyStore = Pick<Storage, 'getItem' | 'setItem'>;
+const STARTED_KEY = 'sell-tills-started';
+const browserStore = (): KeyStore | null =>
+	typeof localStorage === 'undefined' ? null : localStorage;
+
+/**
+ * Remembers that this device gave the till its starting cash today. The data that reloads after
+ * the entry syncs may be an older cached copy that still says unstarted, and by then the entry has
+ * left the queue: this keeps the question from coming back. Other days' keys are dropped.
+ */
+export function rememberTillStart(key: string, day: string, store = browserStore()): void {
+	if (!store) return;
+	try {
+		const keys = [...new Set([...rememberedTills(day, store), key])];
+		store.setItem(STARTED_KEY, JSON.stringify({ day, keys }));
+	} catch {
+		/* blocked storage: the queue and the next fresh data still say started */
+	}
+}
+
+/** The tills this device started on `day`. */
+export function rememberedTills(day: string, store = browserStore()): string[] {
+	try {
+		const v = JSON.parse(store?.getItem(STARTED_KEY) ?? 'null');
+		if (!v || v.day !== day || !Array.isArray(v.keys)) return [];
+		return v.keys.filter((k: unknown): k is string => typeof k === 'string');
+	} catch {
+		return [];
+	}
 }
