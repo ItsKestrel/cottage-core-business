@@ -1,7 +1,7 @@
 import { and, gte, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { events } from '../db/schema';
-import { outlineLines } from '../orders/needs';
+import { outlineNeeds } from '../orders/needs';
 import { productPackaging } from '../products/packing';
 import { recipeOutline } from '../recipes/outline';
 import type { EventRow } from './events';
@@ -35,8 +35,7 @@ export function planNeeds(db: AppDb, plan: EventPlan): Map<string, number> {
 		if (t.make) {
 			const outline = recipeOutline(db, t.make.recipeId, t.make.batches);
 			if (outline)
-				for (const l of outlineLines(outline.blocks))
-					if (l.qtyBase !== null) add(l.itemId, l.qtyBase);
+				for (const [itemId, base] of outlineNeeds(outline.blocks).needs) add(itemId, base);
 		}
 		for (const p of productPackaging(db, t.productId))
 			if (p.perPackBase !== null) add(p.itemId, p.perPackBase * t.short);

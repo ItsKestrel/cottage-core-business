@@ -6,6 +6,7 @@ import { producingStage, unitsOf } from '../recipes/links';
 import { recipeOutline, type OutlineStage } from '../recipes/outline';
 import { DEFAULT_AMOUNT_UNIT, stageBasePerBatch } from '../recipes/recipes';
 import { qtyBaseOf } from '../../recipe-cost';
+import { ParentDraw } from '../../variants';
 import { amountNumber, shownText, type Shown } from '../../lot-amount';
 import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
 
@@ -95,6 +96,31 @@ function stageShown(stage: StageRow, out: ItemRow | undefined): StageShown {
 function itemAmount(base: number, item: Item): string {
 	const unit = item.displayUnit;
 	return `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
+}
+
+/**
+ * What one make of an outline takes, by item id in base units: direct lines summed, variant lines
+ * sharing their parent (the largest need, counted parents rounded up). `unknown` names the lines
+ * whose amount can't be worked out yet.
+ */
+export function outlineNeeds(stages: OutlineStage[]): {
+	needs: Map<string, number>;
+	unknown: string[];
+} {
+	const needs = new Map<string, number>();
+	const unknown: string[] = [];
+	const lines = [...outlineLines(stages)];
+	const counted = new Set(lines.filter((l) => l.variant?.countParent).map((l) => l.itemId));
+	const draw = new ParentDraw((id) => counted.has(id));
+	for (const l of lines) {
+		if (l.qtyBase === null) {
+			unknown.push(l.itemName);
+			continue;
+		}
+		const base = l.variant ? draw.take(l.itemId, l.qtyBase) : l.qtyBase;
+		needs.set(l.itemId, (needs.get(l.itemId) ?? 0) + base);
+	}
+	return { needs, unknown };
 }
 
 /** Every ingredient line of an outline, its linked recipes' stages included. */
@@ -328,13 +354,9 @@ export function orderNeeds(
 		if (!(toMake > EPSILON)) continue;
 		const outline = recipeOutline(db, need.recipeId, toMake, upTo.get(need.recipeId));
 		if (!outline) continue;
-		for (const l of outlineLines(outline.blocks)) {
-			if (l.qtyBase === null) {
-				cantWorkOut(l.itemName);
-				continue;
-			}
-			needed.set(l.itemId, (needed.get(l.itemId) ?? 0) + l.qtyBase);
-		}
+		const one = outlineNeeds(outline.blocks);
+		one.unknown.forEach(cantWorkOut);
+		for (const [itemId, base] of one.needs) needed.set(itemId, (needed.get(itemId) ?? 0) + base);
 	}
 
 	const byId = new Map(listItems(db, { includeArchived: true }).map((i) => [i.id, i]));
