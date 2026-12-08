@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import EventSheet from '../EventSheet.svelte';
 	import PlanTab from './PlanTab.svelte';
+	import SuppliesCard from './SuppliesCard.svelte';
 	import TillCard from '../../../../lib/components/TillCard.svelte';
 	import type { PageProps } from './$types';
 
@@ -106,7 +107,15 @@
 {/snippet}
 
 {#if data.tab === 'plan'}
-	<PlanTab plan={data.plan} addable={data.addable} error={planError} />
+	<PlanTab plan={data.plan} addable={data.addable} error={planError}>
+		<SuppliesCard
+			supplies={data.supplies}
+			choices={data.supplyChoices}
+			due={data.suppliesDue}
+			{form}
+			{act}
+		/>
+	</PlanTab>
 {:else}
 	<div class="overview">
 		{#if data.checkoutHref}

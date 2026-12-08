@@ -2,6 +2,8 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDailyDue, newestFirst, parseBackupName, type BackupName } from '../../backup-rules';
 import { getDb } from '../db';
+import { takeDueSupplies } from '../events/supplies';
+import { todayYmd } from '../../dates';
 import { getSettings, hasOwner } from '../settings';
 import { BackupBusyError, createBackup, isBackupRunning } from './create';
 import { isRestoring } from './flags';
@@ -48,6 +50,12 @@ export async function tick(now: number = Date.now()): Promise<TickResult> {
 		const db = getDb();
 		if (!hasOwner(db)) return 'no-owner';
 		const timeZone = getSettings(db)?.timezone ?? 'UTC';
+		// From an event's day on, its planned supplies come out of stock.
+		try {
+			takeDueSupplies(db, todayYmd(timeZone, new Date(now)), now);
+		} catch {
+			// tried again next minute
+		}
 		if (!isDailyDue(newestDailyAt(), now, timeZone)) return 'skipped';
 		await createBackup('daily', { now });
 		return 'made';

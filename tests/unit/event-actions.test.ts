@@ -1,6 +1,12 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createEvent, getEvent, listEvents } from '../../src/lib/server/events/events';
+import { addSupply, listSupplies } from '../../src/lib/server/events/supplies';
+import { createItem, getItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { updateSettings } from '../../src/lib/server/settings';
+import { todayYmd } from '../../src/lib/dates';
+import { addDays } from '../../src/lib/month-grid';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -9,7 +15,10 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions as newActions } from '../../src/routes/(app)/events/new/+page.server';
-import { actions as pageActions } from '../../src/routes/(app)/events/[id]/+page.server';
+import {
+	actions as pageActions,
+	load as pageLoad
+} from '../../src/routes/(app)/events/[id]/+page.server';
 import { actions as editActions } from '../../src/routes/(app)/events/[id]/edit/+page.server';
 
 type Fn = (e: unknown) => Promise<any>;
@@ -80,5 +89,98 @@ describe('event actions', () => {
 		expect(getEvent(db, e.id)).toMatchObject({ name: 'New', taxRateBps: null });
 		await redirected(Promise.resolve().then(() => post(pageActions.archive, {}, e.id)));
 		expect(getEvent(db, e.id)!.archivedAt).not.toBeNull();
+	});
+});
+
+describe('supply actions', () => {
+	const today = todayYmd('UTC');
+	let napkins: string;
+	beforeEach(() => {
+		updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+		napkins = createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		}).id;
+		recordOpening(db, {
+			itemId: napkins,
+			qtyBase: 100,
+			unitCostCents: 2,
+			occurredAt: Date.now() - 86_400_000,
+			userId: null
+		});
+	});
+	const act = (name: keyof typeof pageActions, values: Record<string, string>, id: string) => {
+		const fd = new FormData();
+		for (const [k, v] of Object.entries(values)) fd.set(k, v);
+		return (pageActions[name] as unknown as Fn)({
+			request: new Request('http://localhost/events', { method: 'POST', body: fd }),
+			params: { id },
+			locals: {}
+		});
+	};
+	const line = { itemId: '', containers: '2', qtyEach: '10', unit: 'each' };
+
+	it('addSupply saves a line', async () => {
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 5) });
+		const r = await act('addSupply', { ...line, itemId: napkins }, ev.id);
+		expect(r).toMatchObject({ action: 'addSupply', ok: true });
+		expect(listSupplies(db, ev.id)).toMatchObject([{ amountText: '2 × 10 each', taken: false }]);
+	});
+
+	it('addSupply with errors keeps the values', async () => {
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 5) });
+		const r = await act('addSupply', { ...line, itemId: napkins, qtyEach: '' }, ev.id);
+		expect(r.status).toBe(400);
+		expect(r.data).toMatchObject({
+			action: 'addSupply',
+			fields: { qty: 'Must be greater than 0' },
+			values: { containers: '2', itemId: napkins }
+		});
+	});
+
+	it('takeSupplies marks the list taken', async () => {
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 5) });
+		await act('addSupply', { ...line, itemId: napkins }, ev.id);
+		await act('takeSupplies', {}, ev.id);
+		expect(listSupplies(db, ev.id)[0].taken).toBe(true);
+		expect(getItem(db, napkins)!.onHandBase).toBe(80);
+	});
+
+	it('cameBack saves per container', async () => {
+		const ev = createEvent(db, { name: 'Fair', date: today });
+		await act('addSupply', { ...line, itemId: napkins }, ev.id);
+		const id = listSupplies(db, ev.id)[0].id;
+		await act('cameBack', { supplyId: id, q0: '4', q1: '1' }, ev.id);
+		expect(listSupplies(db, ev.id)[0].cameBack).toEqual([4, 1]);
+		expect(getItem(db, napkins)!.onHandBase).toBe(92.5);
+	});
+
+	it("a supply of another event can't be changed here", async () => {
+		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 5) });
+		const other = createEvent(db, { name: 'Other', date: addDays(today, 5) });
+		await act('addSupply', { ...line, itemId: napkins }, other.id);
+		const id = listSupplies(db, other.id)[0].id;
+		const r = await act('removeSupply', { supplyId: id }, ev.id);
+		expect(r.status).toBe(400);
+		expect(listSupplies(db, other.id)).toHaveLength(1);
+	});
+
+	it("the page takes supplies on the event's day", () => {
+		const ev = createEvent(db, { name: 'Fair', date: today });
+		addSupply(
+			db,
+			ev.id,
+			{ itemId: napkins, containers: 1, qtyEach: 10, unit: 'each' },
+			{ today: addDays(today, -1), userId: null, now: Date.now() }
+		);
+		expect(listSupplies(db, ev.id)[0].taken).toBe(false);
+		const d = (pageLoad as unknown as Fn)({
+			params: { id: ev.id },
+			url: new URL(`http://localhost/events/${ev.id}?tab=plan`)
+		}) as unknown as { supplies: { taken: boolean }[]; supplyChoices: unknown[] };
+		expect(d.supplies[0].taken).toBe(true);
+		expect(d.supplyChoices).toHaveLength(1);
 	});
 });

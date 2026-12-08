@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
+	import type { Snippet } from 'svelte';
 	import type { EventPlan, PlanRow } from '../../../../lib/server/events/plan';
 
 	type Addable = { id: string; name: string; soldLast: number | null };
@@ -12,11 +13,14 @@
 	let {
 		plan,
 		addable,
-		error = null
+		error = null,
+		children
 	}: {
 		plan: EventPlan;
 		addable: Addable[];
 		error?: { message: string; product: string } | null;
+		/** Shown under the menu: the Supplies card. */
+		children?: Snippet;
 	} = $props();
 
 	const PHONE_ROWS = 5;
@@ -67,9 +71,13 @@
 			: 'Menu'
 	);
 	const makeTitle = $derived(
-		plan.toMake.length
-			? `To make · ${plural(plan.toMake.length, 'product', 'products')}`
-			: 'To make'
+		[
+			'To make',
+			plan.toMake.length ? plural(plan.toMake.length, 'product', 'products') : null,
+			plan.suppliesToMake.length ? plural(plan.suppliesToMake.length, 'supply', 'supplies') : null
+		]
+			.filter(Boolean)
+			.join(' · ')
 	);
 	const qtyOf = (r: Row) => pending[r.productId] ?? r.bring;
 	const whole = (raw: FormDataEntryValue | string | null) => {
@@ -338,7 +346,9 @@
 		</div>
 	</section>
 
-	{#if plan.productCount}
+	{@render children?.()}
+
+	{#if plan.productCount || plan.suppliesToMake.length}
 		<section class="card" aria-labelledby="make-h">
 			<h2 id="make-h">{makeTitle}</h2>
 			{#each plan.toMake as m (m.productId)}
@@ -354,7 +364,19 @@
 					</span>
 				</div>
 			{:else}
-				<p class="ok">Everything on the menu is ready</p>
+				{#if plan.productCount}<p class="ok">Everything on the menu is ready</p>{/if}
+			{/each}
+			{#each plan.suppliesToMake as m (m.itemId)}
+				<div class="make">
+					<span class="what"><b>{m.name}</b> <span class="dim">· {m.text}</span></span>
+					<span class="acts">
+						{#if m.make}
+							<a class="btn" href={m.make.href}>
+								Make {plural(m.make.batches, 'batch', 'batches')}
+							</a>
+						{/if}
+					</span>
+				</div>
 			{/each}
 			{#if plan.anyFrozenCounted}
 				<p class="dim note">Frozen stock counts toward what you bring. Thaw it the night before.</p>

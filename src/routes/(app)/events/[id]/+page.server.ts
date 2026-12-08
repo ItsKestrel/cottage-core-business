@@ -13,6 +13,20 @@ import {
 } from '../../../../lib/server/events/menu';
 import { rowValues } from '../../../../lib/server/events/form';
 import { eventPlan } from '../../../../lib/server/events/plan';
+import {
+	addSupply,
+	listSupplies,
+	removeSupply,
+	setCameBack,
+	supplyChoices,
+	takeDueSupplies,
+	takeSupplies,
+	updateSupply,
+	type SupplyInput
+} from '../../../../lib/server/events/supplies';
+import { eventSupplies } from '../../../../lib/server/db/schema';
+import { parseAmount } from '../../../../lib/amount';
+import type { UnitId } from '../../../../lib/units';
 import { eventSaleCount, eventSummary } from '../../../../lib/server/reports/events';
 import { getSettings } from '../../../../lib/server/settings';
 import { AMOUNT_ERROR, correctTill } from '../../../../lib/server/selling/till';
@@ -112,6 +126,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 	const currency = s?.currency ?? 'USD';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 	const today = todayYmd(s?.timezone ?? 'UTC');
+	// From the event's day on, its supplies are out of stock.
+	if (e.date <= today) takeDueSupplies(db, today, Date.now());
 	const sum = eventSummary(db, e.id)!;
 
 	const tab = url.searchParams.get('tab') === 'plan' ? ('plan' as const) : ('overview' as const);
@@ -208,6 +224,10 @@ export const load: PageServerLoad = ({ params, url }) => {
 		phase,
 		plan,
 		addable: addableProducts(db, e.id),
+		supplies: listSupplies(db, e.id),
+		supplyChoices: supplyChoices(db),
+		/** Supply lines are taken as they are added from the event's day on. */
+		suppliesDue: e.date <= today,
 		checkoutHref: phase === 'day' ? '/sell' : null,
 		planCard,
 		boothFee,
@@ -229,7 +249,78 @@ export const load: PageServerLoad = ({ params, url }) => {
 	};
 };
 
+/** The event being changed, or a 404. */
+function liveEvent(id: string) {
+	const e = getEvent(getDb(), id);
+	if (!e || e.archivedAt !== null) error(404, 'Event not found');
+	return e;
+}
+
+/** A supply line's id from the form, refused unless it is this event's. */
+function ownSupply(eventId: string, data: FormData): string {
+	const id = String(data.get('supplyId') ?? '');
+	const row = getDb().select().from(eventSupplies).where(eq(eventSupplies.id, id)).get();
+	if (!row || row.eventId !== eventId) throw new ValidationError({ supply: 'Supply not found' });
+	return id;
+}
+
+function supplyInput(data: FormData): SupplyInput {
+	const text = (k: string) => String(data.get(k) ?? '').trim();
+	return {
+		itemId: text('itemId'),
+		containers: wholeNumber(text('containers')),
+		qtyEach: parseAmount(text('qtyEach')) ?? NaN,
+		unit: text('unit') as UnitId
+	};
+}
+
+type SupplyEvent = {
+	params: { id: string };
+	request: Request;
+	locals?: { user?: { id: string } | null };
+};
+
+/** A supply action: validation errors become fail(400, { action, fields, values }). */
+function supplyAction(
+	action: string,
+	fn: (e: { id: string; today: string }, data: FormData, userId: string | null) => void
+) {
+	return async ({ params, request, locals }: SupplyEvent) => {
+		const e = liveEvent(params.id);
+		const data = await request.formData();
+		const values = Object.fromEntries(
+			[...data.entries()].filter((v): v is [string, string] => typeof v[1] === 'string')
+		);
+		const today = todayYmd(getSettings(getDb())?.timezone ?? 'UTC');
+		try {
+			fn({ id: e.id, today }, data, locals?.user?.id ?? null);
+			return { action, ok: true };
+		} catch (err) {
+			if (err instanceof ValidationError) return fail(400, { action, fields: err.fields, values });
+			throw err;
+		}
+	};
+}
+
 export const actions: Actions = {
+	addSupply: supplyAction('addSupply', (e, data, userId) =>
+		addSupply(getDb(), e.id, supplyInput(data), { today: e.today, userId, now: Date.now() })
+	),
+	editSupply: supplyAction('editSupply', (e, data) =>
+		updateSupply(getDb(), ownSupply(e.id, data), supplyInput(data))
+	),
+	removeSupply: supplyAction('removeSupply', (e, data) =>
+		removeSupply(getDb(), ownSupply(e.id, data), Date.now())
+	),
+	takeSupplies: supplyAction('takeSupplies', (e, _data, userId) => {
+		takeSupplies(getDb(), e.id, userId, Date.now());
+	}),
+	cameBack: supplyAction('cameBack', (e, data, userId) => {
+		const id = ownSupply(e.id, data);
+		const quarters: number[] = [];
+		for (let i = 0; data.has(`q${i}`); i++) quarters.push(wholeNumber(data.get(`q${i}`)));
+		setCameBack(getDb(), id, quarters, userId, Date.now());
+	}),
 	boothFee: ({ params, locals }) => {
 		const db = getDb();
 		const e = getEvent(db, params.id);
