@@ -678,10 +678,30 @@ export const saleLines = sqliteTable(
 /** Idempotency ledger for multi-row saves made from a device: the same id never applies twice. */
 export const clientSubmissions = sqliteTable('client_submissions', {
 	id: text('id').primaryKey(),
-	kind: text('kind', { enum: ['leftovers'] }).notNull(),
+	kind: text('kind', { enum: ['leftovers', 'till'] }).notNull(),
 	/** The JSON result returned to the device, replayed on a repeat. */
 	result: text('result').notNull(),
 	createdAt: integer('created_at').notNull()
+});
+
+/**
+ * One cash box: an event's, or a business day's when selling with no event. Only what people typed
+ * is kept; cash sales, expected and over/short are worked out from the sales each time.
+ */
+export const tills = sqliteTable('tills', {
+	id: text('id').primaryKey(),
+	/** `event:<id>` or `day:<YYYY-MM-DD>`. */
+	key: text('key').notNull().unique(),
+	eventId: text('event_id').references(() => events.id),
+	/** YYYY-MM-DD in the business time zone; null for an event's till. */
+	day: text('day'),
+	startCents: integer('start_cents'),
+	/** When the starting cash was entered: a later entry wins, an earlier one is ignored. */
+	startSetAt: integer('start_set_at'),
+	countedCents: integer('counted_cents'),
+	countedSetAt: integer('counted_set_at'),
+	updatedAt: integer('updated_at').notNull(),
+	updatedBy: text('updated_by')
 });
 
 export const customers = sqliteTable('customers', {
