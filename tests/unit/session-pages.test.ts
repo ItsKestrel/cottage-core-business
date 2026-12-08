@@ -2,8 +2,10 @@ import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { makeSessions } from '../../src/lib/server/db/schema';
 import { createOwner } from '../../src/lib/server/users';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { saveSession } from '../../src/lib/server/kitchen/make';
 import { insertSession, recipeDraft } from './recipe-fixtures';
+import { T0, variantKit, variantLine } from './variant-fixtures';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -73,5 +75,39 @@ describe('sessions pages', () => {
 				status: 404
 			})
 		);
+	});
+});
+
+describe('a session with variant lines', () => {
+	it('shows what each variant line took of its parent', async () => {
+		const k = variantKit();
+		db = k.db;
+		const recipeId = saveRecipe(
+			db,
+			recipeDraft({
+				name: 'Pavlova',
+				lines: [
+					variantLine(k.white, '6', 'each'),
+					variantLine(k.yolk, '3', 'each'),
+					variantLine(k.zest, '2', 'tsp')
+				]
+			})
+		);
+		const { sessionId } = saveSession(db, {
+			recipeId,
+			stopStageId: getRecipe(db, recipeId)!.stages[0].id,
+			from: { kind: 'scratch', batches: 1 },
+			count: 12,
+			location: 'fridge',
+			links: {},
+			occurredAt: T0 + 3_600_000,
+			userId: null
+		});
+		const lines = (await (load as unknown as Fn)({ params: { id: sessionId } })).session.lines;
+		expect(lines.filter((l: { kind: string }) => l.kind === 'ingredient')).toMatchObject([
+			{ text: '6 each Egg white', took: 'took 6 Egg' },
+			{ text: '3 each Egg yolk', took: 'shared with the other Egg lines' },
+			{ text: '2 tsp Lemon zest', took: 'took 1 Lemon' }
+		]);
 	});
 });

@@ -35,7 +35,7 @@
 				<li>
 					{#if l.stage}{l.stage} -
 					{/if}{l.text}{#if l.costText}
-						- {l.costText}{/if}
+						- {l.costText}{/if}{#if l.took}<br /><span class="took">{l.took}</span>{/if}
 				</li>
 			{/each}
 		</ul>
@@ -97,3 +97,10 @@
 		</form>
 	</section>
 {/if}
+
+<style>
+	.took {
+		color: var(--text-dim);
+		font-size: 0.9em;
+	}
+</style>

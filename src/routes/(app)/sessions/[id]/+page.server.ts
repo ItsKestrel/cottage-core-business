@@ -6,6 +6,8 @@ import { getSettings } from '../../../../lib/server/settings';
 import { formatMoney, formatUnitPrice } from '../../../../lib/money';
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { getSession, voidSession } from '../../../../lib/server/kitchen/make';
+import { getItem } from '../../../../lib/server/inventory/items';
+import { UNITS, formatQty, fromBase } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOCALE = 'en-US';
@@ -29,7 +31,20 @@ export const load: PageServerLoad = ({ params }) => {
 			? (l.description ?? 'Extra')
 			: l.kind === 'lot'
 				? `${l.qty ?? ''} ${l.unit ?? ''} ${l.itemName ?? 'lot'}`.replace(/\s+/g, ' ').trim()
-				: `${l.qty ?? ''} ${l.unit ?? ''} ${l.itemName ?? ''}`.replace(/\s+/g, ' ').trim();
+				: `${l.qty ?? ''} ${l.unit ?? ''} ${l.variantName ?? l.itemName ?? ''}`
+						.replace(/\s+/g, ' ')
+						.trim();
+	/** A variant line: how much of its parent it took, or that another line of it did. */
+	const tookText = (l: (typeof s.lines)[number]) => {
+		if (!l.variantName || l.qtyBase === null || !l.itemId) return null;
+		if (!(l.qtyBase > 0)) return `shared with the other ${l.itemName} lines`;
+		const parent = getItem(db, l.itemId);
+		if (!parent) return null;
+		const n = formatQty(fromBase(l.qtyBase, parent.displayUnit, parent));
+		return parent.dimension === 'count'
+			? `took ${n} ${l.itemName}`
+			: `took ${n} ${UNITS[parent.displayUnit].label} ${l.itemName}`;
+	};
 	return {
 		session: {
 			id: s.id,
@@ -48,6 +63,7 @@ export const load: PageServerLoad = ({ params }) => {
 				stage: l.stageName,
 				kind: l.kind,
 				text: lineText(l),
+				took: tookText(l),
 				costText: l.costCents === null ? null : money(l.costCents)
 			})),
 			lots: s.lots.map((l) => ({

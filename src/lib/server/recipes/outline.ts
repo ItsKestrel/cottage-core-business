@@ -4,8 +4,9 @@ import { items, recipeContainers, recipeSteps, recipeStages, recipes } from '../
 import { qtyBaseOf } from '../../recipe-cost';
 import { renumber, type PreviewStage } from '../../recipe-stages';
 import { UNITS, UnitConversionError, formatQty, toBase, type UnitId } from '../../units';
-import { linesUpTo, producingStage, unitsOf } from './links';
-import { DEFAULT_AMOUNT_UNIT, stageBasePerBatch } from './recipes';
+import { lineVariant, linesUpTo, producingStage, unitsOf } from './links';
+import { DEFAULT_AMOUNT_UNIT, needsYieldText, stageBasePerBatch } from './recipes';
+import { variantNeed, variantUnits } from '../../variants';
 
 // What a recipe looks like to make, scaled to a number of batches. No money, ever: these
 // shapes are what Make pages are built from.
@@ -18,9 +19,14 @@ export type OutlineLine = {
 	qty: number;
 	amountText: string;
 	unitLabel: string;
-	/** Null when the unit can't be converted yet. */
+	/**
+	 * In the item's base unit; null when the unit can't be converted yet. A variant line's is the
+	 * parent it needs on its own: variants of one parent share it, so sum these with ParentDraw.
+	 */
 	qtyBase: number | null;
 	warning: string | null;
+	/** A line on a variant (itemId is its parent's; the amount and name are the variant's). */
+	variant: { id: string; name: string; countParent: boolean } | null;
 };
 
 export type OutlineLink = {
@@ -130,6 +136,31 @@ function stagesOf(
 			if (!item) continue;
 			const unit = row.unit as UnitId;
 			const qty = (row.qty ?? 0) * batches;
+			const v = lineVariant(db, row);
+			if (v) {
+				const own = qtyBaseOf(row.qty ?? 0, unit, variantUnits(v));
+				const need = variantNeed(own, v);
+				const line: OutlineLine = {
+					key: row.id,
+					itemId: item.id,
+					itemName: v.name,
+					qty,
+					amountText: formatQty(qty),
+					unitLabel: unit === 'each' && v.countLabel ? v.countLabel : UNITS[unit].label,
+					qtyBase: need === null ? null : need * batches,
+					warning: v.needsYield
+						? needsYieldText(v.name, item.name)
+						: own === null
+							? `${v.name}: pick a ${v.dimension === 'mass' ? 'weight' : v.dimension} unit`
+							: null,
+					variant: { id: v.id, name: v.name, countParent: item.dimension === 'count' }
+				};
+				if (row.containerId && containers.some((c) => c.id === row.containerId)) {
+					const list = byContainer.get(row.containerId) ?? [];
+					byContainer.set(row.containerId, list.concat(line));
+				} else loose.push(line);
+				continue;
+			}
 			const perBatch = qtyBaseOf(row.qty ?? 0, unit, unitsOf(item));
 			const qtyBase = perBatch === null ? null : perBatch * batches;
 			const shown = {
@@ -180,7 +211,8 @@ function stagesOf(
 				qtyBase: made ? null : qtyBase,
 				warning:
 					conversionWarning(item, row.qty ?? 0, unit) ??
-					(made ? `${item.name}: add how much one batch makes to use it from stock` : null)
+					(made ? `${item.name}: add how much one batch makes to use it from stock` : null),
+				variant: null
 			};
 			if (row.containerId && containers.some((c) => c.id === row.containerId)) {
 				const list = byContainer.get(row.containerId) ?? [];

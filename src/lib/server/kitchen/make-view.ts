@@ -148,6 +148,26 @@ export function sessionWarnings(db: AppDb, plan: SessionPlan): string[] {
 				const item = db.select().from(items).where(eq(items.id, l.itemId)).get();
 				const row = db.select().from(recipeLines).where(eq(recipeLines.id, l.key)).get();
 				if (!item || !row || item.kind === 'made') continue;
+				if (l.variant) {
+					// Its parent's line, needing what the variant takes of it at these batches.
+					lines.push({
+						kind: 'ingredient',
+						itemId: item.id,
+						itemName: item.name,
+						qty: l.qty,
+						unit: item.displayUnit as UnitId,
+						per: 'batch',
+						units: unitsOf(item),
+						onHandBase: item.onHandBase,
+						untracked: item.untracked,
+						variant: {
+							name: l.variant.name,
+							parentBase: l.qtyBase,
+							countParent: l.variant.countParent
+						}
+					});
+					continue;
+				}
 				lines.push({
 					kind: item.kind === 'packaging' ? 'packaging' : 'ingredient',
 					itemId: item.id,

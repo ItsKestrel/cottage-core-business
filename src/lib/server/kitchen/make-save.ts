@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { lots, makeSessionLines, makeSessions, orders, recipeLines } from '../db/schema';
+import { items, lots, makeSessionLines, makeSessions, orders, recipeLines } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, costKnown, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { belowZeroWarnings } from '../inventory/present';
@@ -12,6 +12,7 @@ import {
 	type OutlineStage
 } from '../recipes/outline';
 import { shownText } from '../../lot-amount';
+import { ParentDraw } from '../../variants';
 import { notBeforeDay } from './dates';
 import { createLot, useLot, type LotLocation } from './lots';
 import { shownUnit } from './make-view';
@@ -66,6 +67,10 @@ type Ctx = {
 	warnings: string[];
 	/** Items whose stock moved, recomputed once at the end. */
 	touched: Set<string>;
+	/** Variants share their parent across the whole save, linked recipes made in it included. */
+	draw: ParentDraw;
+	/** Parents counted in whole ones, for `draw`. */
+	countParents: Set<string>;
 };
 
 type Run = {
@@ -129,9 +134,19 @@ function addIngredient(
 ) {
 	const { t } = ctx;
 	const row = t.select().from(recipeLines).where(eq(recipeLines.id, line.key)).get()!;
+	// A variant line takes only what its parent's earlier variant lines haven't.
+	let qtyBase = line.qtyBase;
+	if (line.variant && qtyBase !== null) {
+		if (line.variant.countParent) ctx.countParents.add(line.itemId);
+		qtyBase = ctx.draw.take(line.itemId, qtyBase);
+	}
 	const unitCost = avgCostAt(t, line.itemId, ctx.occurredAt);
-	const cost = line.qtyBase === null ? 0 : line.qtyBase * unitCost;
-	if (line.qtyBase === null || !costKnown(t, line.itemId, unitCost)) acc.incomplete = true;
+	const cost = qtyBase === null ? 0 : qtyBase * unitCost;
+	if (qtyBase === null || !costKnown(t, line.itemId, unitCost)) acc.incomplete = true;
+	const parentName = line.variant
+		? (t.select({ name: items.name }).from(items).where(eq(items.id, line.itemId)).get()?.name ??
+			line.itemName)
+		: line.itemName;
 	const id = crypto.randomUUID();
 	t.insert(makeSessionLines)
 		.values({
@@ -144,20 +159,22 @@ function addIngredient(
 			containerNumber: container?.number ?? null,
 			containerName: container?.name ?? null,
 			itemId: line.itemId,
-			itemName: line.itemName,
+			itemName: parentName,
+			variantId: line.variant?.id ?? null,
+			variantName: line.variant?.name ?? null,
 			qty: line.qty,
 			unit: row.unit,
-			qtyBase: line.qtyBase,
+			qtyBase,
 			unitCostCents: unitCost,
 			costCents: cost
 		})
 		.run();
 	// An unconvertible line isn't deducted (warn, don't block); it only marks the cost incomplete.
-	if (line.qtyBase !== null && line.qtyBase > EPSILON)
+	if (qtyBase !== null && qtyBase > EPSILON)
 		recordDerivedMovement(t, {
 			itemId: line.itemId,
 			type: 'make',
-			qtyBase: -line.qtyBase,
+			qtyBase: -qtyBase,
 			unitCostCents: unitCost,
 			occurredAt: ctx.occurredAt,
 			createdBy: ctx.userId,
@@ -450,6 +467,7 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 			input.occurredAt
 		);
 
+		const countParents = new Set<string>();
 		const ctx: Ctx = {
 			t,
 			links,
@@ -457,7 +475,9 @@ export function saveSession(db: AppDb, input: SaveInput): SaveResult {
 			userId: input.userId,
 			orderId,
 			warnings: [],
-			touched: new Set()
+			touched: new Set(),
+			draw: new ParentDraw((id) => countParents.has(id)),
+			countParents
 		};
 		const r = runRecipe(ctx, {
 			recipeId: input.recipeId,
