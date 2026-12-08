@@ -39,6 +39,7 @@
 							<th class="n">Sales</th>
 							<th class="n">Cost</th>
 							<th class="n">Giveaways &amp; waste</th>
+							<th class="n">Supplies</th>
 							<th class="n">Expenses</th>
 							<th class="n">Event profit (not cash Net)</th>
 						</tr>
@@ -55,6 +56,7 @@
 									{e.costText}{#if e.costsMissing}*{/if}
 								</td>
 								<td class="n">{e.wasteText}</td>
+								<td class="n">{e.suppliesText}</td>
 								<td class="n">{e.expensesText}</td>
 								<td class="n"><strong>{e.profitText}</strong></td>
 							</tr>

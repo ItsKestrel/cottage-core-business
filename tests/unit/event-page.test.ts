@@ -10,6 +10,9 @@ import { setTill } from '../../src/lib/server/selling/till';
 import { archiveEvent, createEvent, getEvent } from '../../src/lib/server/events/events';
 import { menuLines, setMenuQty } from '../../src/lib/server/events/menu';
 import { eventSaleCount } from '../../src/lib/server/reports/events';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { addSupply, listSupplies, setCameBack } from '../../src/lib/server/events/supplies';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
@@ -188,6 +191,32 @@ describe('event page', () => {
 			costsMissing: true
 		});
 		expect(d.howItWent.boothFee).toMatchObject({ recorded: false, text: '$35.00' });
+	});
+
+	it('the event page shows supplies used', () => {
+		const ev = createEvent(db, { name: 'Market', date: today });
+		expect(page(ev.id).howItWent.suppliesText).toBeNull();
+		const napkins = createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		}).id;
+		recordOpening(db, {
+			itemId: napkins,
+			qtyBase: 100,
+			unitCostCents: 2,
+			occurredAt: Date.now() - 86_400_000,
+			userId: null
+		});
+		addSupply(
+			db,
+			ev.id,
+			{ itemId: napkins, containers: 1, qtyEach: 100, unit: 'each' },
+			{ today, userId: null, now: Date.now() }
+		);
+		setCameBack(db, listSupplies(db, ev.id)[0].id, [1], null, Date.now() + 1000);
+		expect(page(ev.id).howItWent.suppliesText).toBe('$1.50');
 	});
 
 	it('a drop reads ▼ and the same reads —', () => {

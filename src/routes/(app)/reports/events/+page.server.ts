@@ -32,6 +32,7 @@ export const load: PageServerLoad = ({ url }) => {
 			salesText: money(e.salesCents),
 			costText: money(e.cogsCents),
 			wasteText: money(e.giveawayCostCents + e.tossedCostCents),
+			suppliesText: money(e.suppliesCostCents),
 			expensesText: money(e.otherExpensesCents + (e.boothFee.recorded ? e.boothFee.cents : 0)),
 			profitText: money(e.profitCents),
 			costsMissing: e.costsMissing

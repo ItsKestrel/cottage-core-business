@@ -205,6 +205,9 @@
 				<div class="ln">
 					<span>Giveaways and tossed, at cost</span><span>−{w.writeOffText}</span>
 				</div>
+				{#if w.suppliesText}
+					<div class="ln"><span>Supplies used</span><span>−{w.suppliesText}</span></div>
+				{/if}
 				<div class="ln">
 					<span>
 						Booth fee

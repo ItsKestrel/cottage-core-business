@@ -275,19 +275,21 @@ export function setCameBack(
 export function eventSuppliesCost(
 	db: AppDb,
 	eventId: string
-): { costCents: number; missing: boolean } {
+): { costCents: number; missing: boolean; taken: boolean } {
 	let costCents = 0;
 	let missing = false;
+	let taken = false;
 	for (const s of db
 		.select()
 		.from(eventSupplies)
 		.where(and(eq(eventSupplies.eventId, eventId), isNotNull(eventSupplies.takenAt)))
 		.all()) {
 		const u = usedCost(db, link(s.id));
+		taken = true;
 		costCents += u.costCents;
 		if (!u.costKnown || u.takenBase < wantBase(s) - EPSILON) missing = true;
 	}
-	return { costCents, missing };
+	return { costCents, missing, taken };
 }
 
 /** The lines still only planned, as amounts of their items. */

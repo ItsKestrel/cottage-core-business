@@ -143,7 +143,7 @@ describe('what came back', () => {
 		setCameBack(db, id, [4, 1], null, NOW + 1000);
 		expect(onHand(napkins)).toBe(25);
 		expect(listSupplies(db, ev)[0]).toMatchObject({ cameBack: [4, 1], usedText: 'Used 75 each' });
-		expect(eventSuppliesCost(db, ev)).toEqual({ costCents: 150, missing: false });
+		expect(eventSuppliesCost(db, ev)).toEqual({ costCents: 150, missing: false, taken: true });
 	});
 
 	it('choosing came back again replaces the earlier choice', () => {
@@ -198,7 +198,7 @@ describe('changing taken lines', () => {
 		removeSupply(db, id, NOW + 2000);
 		expect(onHand(napkins)).toBe(100);
 		expect(listSupplies(db, ev)).toEqual([]);
-		expect(eventSuppliesCost(db, ev)).toEqual({ costCents: 0, missing: false });
+		expect(eventSuppliesCost(db, ev)).toEqual({ costCents: 0, missing: false, taken: false });
 	});
 
 	it('a short made supply marks the event costs missing', () => {
@@ -217,7 +217,7 @@ describe('changing taken lines', () => {
 		const ev = event(TODAY);
 		addSupply(db, ev, { itemId: drizzle, containers: 2, qtyEach: 200, unit: 'ml' }, opts());
 		expect(listSupplies(db, ev)[0].shortText).toBe('only 240 ml was in stock');
-		expect(eventSuppliesCost(db, ev)).toEqual({ costCents: 240, missing: true });
+		expect(eventSuppliesCost(db, ev)).toEqual({ costCents: 240, missing: true, taken: true });
 		expect(db.select().from(eventSupplies).where(eq(eventSupplies.eventId, ev)).all()).toHaveLength(
 			1
 		);

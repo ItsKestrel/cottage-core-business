@@ -182,6 +182,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 		discountText: sum.discountCents > 0 ? money(sum.discountCents) : null,
 		cogsText: money(sum.cogsCents),
 		writeOffText: money(sum.giveawayCostCents + sum.tossedCostCents),
+		suppliesText: sum.suppliesTaken ? money(sum.suppliesCostCents) : null,
 		boothFee: fee.recorded
 			? { recorded: true, text: money(fee.cents), href: `/expenses/${fee.expenseId}` }
 			: { recorded: false, text: fee.cents === null ? null : money(fee.cents), href: null },

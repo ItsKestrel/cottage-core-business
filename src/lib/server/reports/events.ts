@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { AppDb } from '../db';
 import { events, expenses, sales, writeOffs } from '../db/schema';
 import { boothFeeExpense, getEvent, type EventRow } from '../events/events';
+import { eventSuppliesCost } from '../events/supplies';
 import type { Range } from '../../report-period';
 
 export type EventSummary = {
@@ -14,6 +15,10 @@ export type EventSummary = {
 	cogsCents: number;
 	giveawayCostCents: number;
 	tossedCostCents: number;
+	/** What the event's taken supplies used (taken less came back): a cost of the event, not waste. */
+	suppliesCostCents: number;
+	/** Whether any supply line has been taken. */
+	suppliesTaken: boolean;
 	boothFee:
 		| { recorded: true; cents: number; expenseId: string }
 		| { recorded: false; cents: number | null };
@@ -55,6 +60,9 @@ function summarize(db: AppDb, e: EventRow): EventSummary {
 		else tossedCostCents += w.costCents;
 	}
 
+	const supplies = eventSuppliesCost(db, e.id);
+	if (supplies.missing) costsMissing = true;
+
 	const boothId = boothFeeExpense(db, e.id);
 	let boothCents = 0;
 	let otherExpensesCents = 0;
@@ -81,6 +89,8 @@ function summarize(db: AppDb, e: EventRow): EventSummary {
 		cogsCents,
 		giveawayCostCents,
 		tossedCostCents,
+		suppliesCostCents: supplies.costCents,
+		suppliesTaken: supplies.taken,
 		boothFee,
 		otherExpensesCents,
 		profitCents:
@@ -88,6 +98,7 @@ function summarize(db: AppDb, e: EventRow): EventSummary {
 			cogsCents -
 			giveawayCostCents -
 			tossedCostCents -
+			supplies.costCents -
 			(boothFee.recorded ? boothFee.cents : 0) -
 			otherExpensesCents,
 		costsMissing

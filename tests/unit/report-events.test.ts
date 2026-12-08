@@ -13,6 +13,9 @@ import { archiveEvent, createEvent, recordBoothFee } from '../../src/lib/server/
 import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
 import { recordExpense } from '../../src/lib/server/expenses/expenses';
 import { eventSalesByIds, eventsInRange, eventSummary } from '../../src/lib/server/reports/events';
+import { createItem } from '../../src/lib/server/inventory/items';
+import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { addSupply, listSupplies, setCameBack } from '../../src/lib/server/events/supplies';
 
 let db: AppDb;
 let dir: string;
@@ -97,6 +100,54 @@ function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 	);
 	return ev;
 }
+
+/** 100 napkins at 2 cents taken to the event, a quarter of them back: 75 used, $1.50. */
+function napkinsUsed(eventId: string) {
+	const napkins = createItem(db, {
+		name: 'Napkins',
+		kind: 'supply',
+		dimension: 'count',
+		displayUnit: 'each'
+	}).id;
+	recordOpening(db, {
+		itemId: napkins,
+		qtyBase: 100,
+		unitCostCents: 2,
+		occurredAt: NOON('2026-11-20'),
+		userId: null
+	});
+	addSupply(
+		db,
+		eventId,
+		{ itemId: napkins, containers: 1, qtyEach: 100, unit: 'each' },
+		{ today: '2026-11-25', userId: null, now: NOON('2026-11-25') }
+	);
+	setCameBack(db, listSupplies(db, eventId)[0].id, [1], null, NOON('2026-11-25') + 1000);
+}
+
+describe('supplies used', () => {
+	it("supplies used lower the event's profit", () => {
+		const ev = setup();
+		const before = eventSummary(db, ev.id)!.profitCents;
+		napkinsUsed(ev.id);
+		const s = eventSummary(db, ev.id)!;
+		expect(s.suppliesCostCents).toBe(150);
+		expect(s.profitCents).toBe(before - 150);
+	});
+
+	it('supplies are not counted as waste', () => {
+		const ev = setup();
+		napkinsUsed(ev.id);
+		const s = eventSummary(db, ev.id)!;
+		expect(s.giveawayCostCents).toBe(300);
+		expect(s.tossedCostCents).toBe(200);
+	});
+
+	it('an event with no supplies has none used', () => {
+		const ev = setup();
+		expect(eventSummary(db, ev.id)!.suppliesCostCents).toBe(0);
+	});
+});
 
 describe('eventSummary', () => {
 	it('event profit subtracts cost, giveaways, waste and tagged expenses', () => {
