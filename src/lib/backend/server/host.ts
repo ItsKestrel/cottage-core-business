@@ -5,7 +5,11 @@ import { listSessions } from '../../server/auth/session';
 import { copyDir, readState, STATE_UNREADABLE, BackupStateError } from '../../server/backup/state';
 import { backupStatus } from '../../server/backup/status';
 import type { AppDb } from '../../server/db';
+import { VIEW_COOKIE } from '../../view-pref';
 import type { Host } from '../types';
+
+/** The cookies a device keeps as preferences, the only ones backend code can read. Add names here. */
+export const DEVICE_PREF_NAMES: readonly string[] = [VIEW_COOKIE];
 
 const BACKUP_STALE_MS = 48 * 3_600_000;
 const LOCALE = 'en-US';
@@ -65,6 +69,6 @@ export function serverHost(
 			}
 		},
 		signedInDevices: () => listSessions(db).length,
-		devicePref
+		devicePref: (name) => (DEVICE_PREF_NAMES.includes(name) ? devicePref(name) : undefined)
 	};
 }

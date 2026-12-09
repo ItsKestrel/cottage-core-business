@@ -141,3 +141,17 @@ it('selling.enter puts the session in Selling mode', async () => {
 	const row = await db.select().from(sessions).where(eq(sessions.id, session.id)).get();
 	expect(row!.sellingAt).not.toBeNull();
 });
+
+describe('device preferences', () => {
+	it('only the listed names are readable; the session cookie is not', () => {
+		const jar: Jar = new Map([
+			['recipeView', { value: 'grouped', opts: {} }],
+			['session', { value: 'secret-token', opts: {} }]
+		]);
+		const { event } = requestEvent({ user: null, session: null }, jar);
+		const e = backendEvent(event, '', {}, new URL('http://localhost/recipes/new'), true);
+		expect(e.host.devicePref('recipeView')).toBe('grouped');
+		expect(e.host.devicePref('session')).toBeUndefined();
+		expect(e.host.devicePref('make-warnings')).toBeUndefined();
+	});
+});
