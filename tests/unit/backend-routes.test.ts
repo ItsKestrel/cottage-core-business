@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SERVER_ONLY } from './helpers/server-only';
 
 const routes = resolve(process.cwd(), 'src/routes');
 
@@ -186,24 +187,6 @@ describe('shared components of converted routes', () => {
 });
 
 describe('routes that still load and save on the server', () => {
-	/** Session, password and server-backup screens, as paths below src/routes. */
-	const SERVER_ONLY = [
-		'+layout.server.ts',
-		'(app)/settings/backup/+page.server.ts',
-		'(app)/settings/devices/+page.server.ts',
-		'(app)/settings/users/+page.server.ts',
-		'account/password/+page.server.ts',
-		'account/pin/+page.server.ts',
-		'lock/+page.server.ts',
-		'login/+page.server.ts',
-		'logout/+page.server.ts',
-		'no-access/+page.server.ts',
-		'sell/exit/+page.server.ts',
-		'setup/+page.server.ts',
-		'setup/restore/+page.server.ts',
-		'unlock/+page.server.ts'
-	];
-
 	function serverFiles(dir: string): string[] {
 		return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 			const path = join(dir, entry.name);
