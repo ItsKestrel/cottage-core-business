@@ -1,23 +1,36 @@
 import { AREAS } from '../../../src/lib/areas';
+import { decodeFlash, encodeFlash } from '../../../src/lib/backend/flash';
 import type { BackendEvent, Flash } from '../../../src/lib/backend/types';
 import type { CoreDb } from '../../../src/lib/core/db/types';
 import type { Files } from '../../../src/lib/core/files';
 import type { User } from '../../../src/lib/core/users';
 import { memoryFiles } from './memory-files';
 
-/** A flash kept in memory: what a test's action sets, the next load can take. */
-export function memoryFlash(): Flash & { all: Map<string, { value: string; path: string }> } {
-	const all = new Map<string, { value: string; path: string }>();
+/**
+ * Flashes kept in memory, stored as the server stores them. Share one between an action's event
+ * and a load's event to see a note pass from one page to the next; `all` holds what is stored.
+ */
+export function memoryFlash() {
+	const all = new Map<string, string>();
 	return {
 		all,
-		set: (name, value, path) => void all.set(name, { value, path }),
-		take(name) {
-			const v = all.get(name);
-			all.delete(name);
-			return v?.value;
+		/** The flash as the page at `url` sees it. */
+		at(url: URL): Flash {
+			return {
+				set: (name, value, path) => void all.set(name, encodeFlash(value, path)),
+				take(name) {
+					const raw = all.get(name);
+					if (raw === undefined) return undefined;
+					const flash = decodeFlash(raw, url.pathname);
+					if (flash === 'elsewhere') return undefined;
+					all.delete(name);
+					return flash?.value;
+				}
+			};
 		}
 	};
 }
+export type MemoryFlash = ReturnType<typeof memoryFlash>;
 
 /** Quinn, with every area. */
 export const QUINN: User = {
@@ -38,7 +51,8 @@ type Options = {
 	routeId?: string;
 	isDataRequest?: boolean;
 	files?: Files;
-	flash?: Flash;
+	/** Shared flashes; a fresh store by default. */
+	flash?: MemoryFlash;
 	selling?: boolean;
 };
 
@@ -51,15 +65,16 @@ export function testEvent(
 	o: Options & { formData?: FormData | Record<string, string> }
 ): BackendEvent & { formData?: FormData } {
 	let selling = o.selling ?? false;
+	const url = new URL(o.url, 'http://localhost');
 	const e: BackendEvent = {
 		db: o.db,
 		files: o.files ?? memoryFiles(),
-		url: new URL(o.url, 'http://localhost'),
+		url,
 		params: o.params ?? {},
 		routeId: o.routeId ?? '',
 		user: o.user === undefined ? QUINN : o.user,
 		isDataRequest: o.isDataRequest ?? false,
-		flash: o.flash ?? memoryFlash(),
+		flash: (o.flash ?? memoryFlash()).at(url),
 		selling: {
 			get active() {
 				return selling;

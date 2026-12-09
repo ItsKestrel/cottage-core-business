@@ -5,9 +5,12 @@ import type { User } from '../core/users';
 
 /** A short-lived note for the next page that asks for it, such as a save's warnings for its toast. */
 export type Flash = {
-	/** `path` is the part of the app the note is for, e.g. `/package`. */
+	/** `path` is the part of the app the note is for, e.g. `/package`: only pages under it take it. */
 	set(name: string, value: string, path: string): void;
-	/** The note, once: it's deleted as it's read. */
+	/**
+	 * The note, once: it's deleted as it's read. Undefined when there is none, or when it was set
+	 * for another part of the app (that one is left for its own page).
+	 */
 	take(name: string): string | undefined;
 };
 

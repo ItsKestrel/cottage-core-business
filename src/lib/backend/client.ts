@@ -25,8 +25,11 @@ export async function backendLoad<L extends BackendLoad>(
 	event: LoadEvent,
 	key: string
 ): Promise<LoadDataOf<L>> {
-	const url = event.url.pathname + event.url.search;
-	const params = event.params as Record<string, string>;
+	// A layout's server load never reran on navigation unless it read the URL; a backend layout
+	// load still names the page (the access check needs it) without depending on it.
+	const read = <T>(fn: () => T): T => (key.startsWith('layout:') ? event.untrack(fn) : fn());
+	const url = read(() => event.url.pathname + event.url.search);
+	const params = read(() => ({ ...event.params }) as Record<string, string>);
 	// Opening a page is not a data request; neither is hydrating it. A client navigation is.
 	const asPage = loadPath(key, url, params, 0);
 	const path = browser && !rendered(asPage) ? loadPath(key, url, params, 1) : asPage;

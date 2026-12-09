@@ -3,19 +3,24 @@ import { enterSelling } from '../../server/auth/session';
 import { setFlashCookie } from '../../server/auth/cookies';
 import { getDb } from '../../server/db';
 import { serverFiles } from '../../server/files';
+import { decodeFlash, encodeFlash } from '../flash';
 import type { BackendEvent, Flash } from '../types';
 
 /**
  * A flash kept in a cookie. The cookie covers the whole site, as the browser must send it to
- * /api/load as well as to the page; only the page that takes it by name reads it.
+ * /api/load as well as to the page; the path it is for travels in its value, and only a page
+ * under that path (`target`) takes it.
  */
-function cookieFlash(cookies: Cookies, url: URL): Flash {
+function cookieFlash(cookies: Cookies, url: URL, target: URL): Flash {
 	return {
-		set: (name, value) => setFlashCookie(cookies, url, name, value, '/'),
+		set: (name, value, path) => setFlashCookie(cookies, url, name, encodeFlash(value, path), '/'),
 		take(name) {
-			const v = cookies.get(name);
-			if (v !== undefined) cookies.delete(name, { path: '/' });
-			return v;
+			const raw = cookies.get(name);
+			if (raw === undefined) return undefined;
+			const flash = decodeFlash(raw, target.pathname);
+			if (flash === 'elsewhere') return undefined;
+			cookies.delete(name, { path: '/' });
+			return flash?.value;
 		}
 	};
 }
@@ -38,7 +43,7 @@ export function backendEvent(
 		routeId,
 		user: locals.user,
 		isDataRequest,
-		flash: cookieFlash(event.cookies, event.url),
+		flash: cookieFlash(event.cookies, event.url, target),
 		selling: {
 			get active() {
 				return !!locals.session?.selling;

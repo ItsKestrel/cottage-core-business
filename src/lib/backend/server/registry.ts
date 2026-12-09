@@ -22,12 +22,19 @@ export const layoutModules: Record<string, BackendModule> = byRoute(
 export const routeIds: string[] = Object.keys(pageModules);
 
 /**
- * Every page route in the app, backend or not, so a path matches the page SvelteKit would open
- * (a static `/orders/new` is never taken for `/orders/[id]`). Only the file names are used.
+ * Every page route in the app, backend or not (a page is a folder with any `+page` file), so a
+ * path matches the page SvelteKit would open: a static `/orders/new` is never taken for
+ * `/orders/[id]`. Only the file names are used; nothing is imported.
  */
 export const allPageRouteIds: string[] = [
 	...new Set(
-		Object.keys(import.meta.glob('/src/routes/**/+page.svelte'))
+		Object.keys(
+			import.meta.glob([
+				'/src/routes/**/+page.svelte',
+				'/src/routes/**/+page.server.ts',
+				'/src/routes/**/+page.ts'
+			])
+		)
 			.map(routeIdOf)
 			.concat(routeIds)
 	)

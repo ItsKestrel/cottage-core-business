@@ -79,6 +79,29 @@ describe('backend code stays portable', () => {
 		}
 		expect(problems).toEqual([]);
 	});
+
+	// The endpoint holds the database lock around the whole backend call, and the lock is not
+	// reentrant: a backend file taking it again would wait on itself forever.
+	it('never takes the database lock', () => {
+		const problems: string[] = [];
+		for (const file of [...backend, ...routes]) {
+			const rel = posix(relative(root, file));
+			for (const spec of specifiers(readFileSync(file, 'utf8'))) {
+				const target = spec.startsWith('.')
+					? posix(relative(root, resolve(dirname(file), spec)))
+					: spec;
+				if (/(^|\/)core\/db\/lock(\.ts)?$/.test(target)) problems.push(`${rel}: ${spec}`);
+			}
+			if (/\brunExclusive\b/.test(readFileSync(file, 'utf8')))
+				problems.push(`${rel}: runExclusive`);
+		}
+		expect(problems).toEqual([]);
+	});
+
+	it('has backend files to check', () => {
+		expect(backend.length).toBeGreaterThan(0);
+		expect(routes.length).toBeGreaterThan(0);
+	});
 });
 
 describe('the backend registry stays on the server', () => {
