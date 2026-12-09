@@ -4,8 +4,9 @@ import { clearSessionCookie } from '../../../../lib/server/auth/cookies';
 import { invalidateSession, listSessions } from '../../../../lib/server/auth/session';
 import { getDb } from '../../../../lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = ({ locals }) => runExclusive(async () => {
 	const now = Date.now();
 	return {
 		sessions: listSessions(getDb()).map((s) => ({
@@ -17,10 +18,10 @@ export const load: PageServerLoad = ({ locals }) => {
 			current: s.id === locals.session?.id
 		}))
 	};
-};
+});
 
 export const actions: Actions = {
-	signOut: async ({ request, locals, cookies }) => {
+	signOut: ({ request, locals, cookies }) => runExclusive(async () => {
 		const data = await request.formData();
 		const id = data.get('sessionId');
 		if (typeof id !== 'string' || id === '') return { success: false };
@@ -30,5 +31,5 @@ export const actions: Actions = {
 			redirect(303, '/login');
 		}
 		return { success: true };
-	}
+	})
 };

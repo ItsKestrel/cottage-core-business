@@ -5,13 +5,14 @@ import { getDb } from '../../lib/server/db';
 import { safeMakeReturn } from '../../lib/return-to';
 import { can, landingPath } from '../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ locals }) => ({
+export const load: PageServerLoad = ({ locals }) => runExclusive(async () => ({
 	displayName: locals.user?.displayName ?? ''
-});
+}));
 
 export const actions: Actions = {
-	default: async ({ request, locals, cookies, url }) => {
+	default: ({ request, locals, cookies, url }) => runExclusive(async () => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
 		const data = await request.formData();
 		const pin = data.get('pin');
@@ -39,5 +40,5 @@ export const actions: Actions = {
 			: null;
 		if (back) redirect(303, back);
 		redirect(303, landingPath(locals.user.areas));
-	}
+	})
 };

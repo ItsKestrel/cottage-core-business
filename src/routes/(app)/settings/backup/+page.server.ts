@@ -16,6 +16,7 @@ import { backupStatus } from '../../../../lib/server/backup/status';
 import { getDb } from '../../../../lib/server/db';
 import { getSettings } from '../../../../lib/core/settings';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const BUSY = 'A backup is already running';
 
@@ -29,7 +30,7 @@ function sizeText(bytes: number): string {
 	return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = () => runExclusive(async () => {
 	const tz = await timeZone();
 	const status = backupStatus(getDb(), tz);
 	const copyConfigured = copyDir() !== null;
@@ -61,7 +62,7 @@ export const load: PageServerLoad = async () => {
 		copyConfigured,
 		running: isBackupRunning()
 	};
-};
+});
 
 // This install's backups, dated in the business time zone.
 const own = async () => ({ allInstalls: false, date: { tz: await timeZone() } });
@@ -69,7 +70,7 @@ const own = async () => ({ allInstalls: false, date: { tz: await timeZone() } })
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const actions: Actions = {
-	backup: async () => {
+	backup: () => runExclusive(async () => {
 		try {
 			const made = await createBackup('manual');
 			return { action: 'backup', ok: true, name: made.name };
@@ -77,9 +78,9 @@ export const actions: Actions = {
 			if (e instanceof BackupBusyError) return fail(409, { action: 'backup', message: BUSY });
 			return fail(500, { action: 'backup', message: `Backup failed: ${message(e)}` });
 		}
-	},
+	}),
 
-	downloadNow: async () => {
+	downloadNow: () => runExclusive(async () => {
 		let name: string;
 		try {
 			name = (await createBackup('manual')).name;
@@ -88,10 +89,10 @@ export const actions: Actions = {
 			return fail(500, { action: 'backup', message: `Backup failed: ${message(e)}` });
 		}
 		redirect(303, `/settings/backup/download/${encodeURIComponent(name)}`);
-	},
+	}),
 
-	confirm: async ({ request }) => confirmAction(await request.formData(), await own()),
+	confirm: ({ request }) => runExclusive(async () => confirmAction(await request.formData(), await own())),
 
-	restore: async ({ request, cookies }) =>
-		restoreAction(await request.formData(), cookies, { ...await own(), freshInstall: false })
+	restore: ({ request, cookies }) =>
+		runExclusive(async () => restoreAction(await request.formData(), cookies, { ...await own(), freshInstall: false }))
 };

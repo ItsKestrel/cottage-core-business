@@ -3,11 +3,12 @@ import { lockSession } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
 import { safeMakeReturn, unlockUrl } from '../../lib/return-to';
 import type { Actions } from './$types';
+import { runExclusive } from '../../lib/core/db/lock';
 
 export const actions: Actions = {
-	default: async ({ locals, request }) => {
+	default: ({ locals, request }) => runExclusive(async () => {
 		const target = safeMakeReturn((await request.formData()).get('returnTo'));
 		if (locals.session) lockSession(getDb(), locals.session.id, Date.now());
 		redirect(303, unlockUrl(target));
-	}
+	})
 };

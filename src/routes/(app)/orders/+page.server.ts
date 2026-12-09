@@ -6,8 +6,9 @@ import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
 import { STATUS_TEXT, balanceText, dueText } from '../../../lib/order-text';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC');
@@ -28,4 +29,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			byName: creatorName(names, o.createdBy)
 		}))
 	};
-};
+});

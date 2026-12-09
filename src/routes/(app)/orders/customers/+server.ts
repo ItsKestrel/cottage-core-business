@@ -3,9 +3,10 @@ import { getDb } from '../../../../lib/server/db';
 import { searchCustomers } from '../../../../lib/core/orders/customers';
 import { getSettings } from '../../../../lib/core/settings';
 import type { RequestHandler } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 /** Past customers for the New order name field. Owner only, as part of (app). */
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const timeZone = (await getSettings(db))?.timezone ?? 'UTC';
 	const day = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' });
@@ -22,4 +23,4 @@ export const GET: RequestHandler = async ({ url }) => {
 		},
 		{ headers: { 'Cache-Control': 'no-store' } }
 	);
-};
+});

@@ -4,8 +4,9 @@ import { getExpense } from '../../../../../lib/core/expenses/expenses';
 import { readReceipt } from '../../../../../lib/core/expenses/receipts';
 import type { RequestHandler } from './$types';
 import { serverFiles } from '../../../../../lib/server/files';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
-export const GET: RequestHandler = async ({ params }) => {
+export const GET: RequestHandler = ({ params }) => runExclusive(async () => {
 	const e = await getExpense(getDb(), params.id);
 	if (!e?.receiptFile || !e.receiptMime) error(404, 'No receipt');
 	const bytes = await readReceipt(serverFiles(), e.receiptFile);
@@ -17,4 +18,4 @@ export const GET: RequestHandler = async ({ params }) => {
 			'X-Content-Type-Options': 'nosniff'
 		}
 	});
-};
+});

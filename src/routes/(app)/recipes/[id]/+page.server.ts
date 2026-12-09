@@ -13,11 +13,12 @@ import { formatMoney } from '../../../../lib/money';
 import { outlinePreview, recipeOutline } from '../../../../lib/core/recipes/outline';
 import type { Actions, PageServerLoad } from './$types';
 import { serverFiles } from '../../../../lib/server/files';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
 const perText = (per: 'batch' | 'item') => (per === 'item' ? 'per item' : 'per batch');
 
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
 	const db = getDb();
 	const r = await getRecipe(db, params.id);
 	if (!r) error(404, 'Recipe not found');
@@ -62,10 +63,10 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		warnings: r.warnings,
 		saved: url.searchParams.get('saved') === '1'
 	};
-};
+});
 
 export const actions: Actions = {
-	photo: async ({ request, params }) => {
+	photo: ({ request, params }) => runExclusive(async () => {
 		const db = getDb();
 		const r = await getRecipe(db, params.id);
 		if (!r) error(404, 'Recipe not found');
@@ -77,23 +78,23 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { photoSaved: true };
-	},
-	removePhoto: async ({ params }) => {
+	}),
+	removePhoto: ({ params }) => runExclusive(async () => {
 		const db = getDb();
 		const r = await getRecipe(db, params.id);
 		if (!r) error(404, 'Recipe not found');
 		if (r.photo) await removePhoto(serverFiles(), r.photo);
 		await setRecipePhoto(db, params.id, null);
 		return { photoRemoved: true };
-	},
-	archive: async ({ params }) => {
+	}),
+	archive: ({ params }) => runExclusive(async () => {
 		if (!await getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
 		await archiveRecipe(getDb(), params.id);
 		return { ok: true };
-	},
-	restore: async ({ params }) => {
+	}),
+	restore: ({ params }) => runExclusive(async () => {
 		if (!await getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
 		await restoreRecipe(getDb(), params.id);
 		return { ok: true };
-	}
+	})
 };

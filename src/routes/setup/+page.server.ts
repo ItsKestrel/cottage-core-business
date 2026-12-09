@@ -5,6 +5,7 @@ import { getDb } from '../../lib/server/db';
 import { ValidationError } from '../../lib/core/errors';
 import { createOwner } from '../../lib/server/users';
 import type { Actions } from './$types';
+import { runExclusive } from '../../lib/core/db/lock';
 
 const str = (data: FormData, key: string) => {
 	const v = data.get(key);
@@ -12,7 +13,7 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, url }) => {
+	default: ({ request, cookies, url }) => runExclusive(async () => {
 		const data = await request.formData();
 		const values = {
 			businessName: str(data, 'businessName'),
@@ -38,5 +39,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		redirect(303, '/');
-	}
+	})
 };

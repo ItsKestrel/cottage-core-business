@@ -5,6 +5,7 @@ import { getDb } from '../../../lib/server/db';
 import { ValidationError } from '../../../lib/core/errors';
 import { authenticate, setPassword } from '../../../lib/server/users';
 import type { Actions } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 const str = (data: FormData, key: string) => {
 	const v = data.get(key);
@@ -12,7 +13,7 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, locals, getClientAddress }) => {
+	default: ({ request, locals, getClientAddress }) => runExclusive(async () => {
 		const user = locals.user;
 		const session = locals.session;
 		if (!user || !session) redirect(303, '/login');
@@ -41,5 +42,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { changed: true };
-	}
+	})
 };

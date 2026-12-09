@@ -3,10 +3,11 @@ import { getSettings } from '../../../../lib/core/settings';
 import { pickEdit } from '../../../../lib/core/settings-form';
 import { cardActions } from '../../../../lib/server/settings-form';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => ({
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => ({
 	settings: await getSettings(getDb()),
 	edit: pickEdit(url, ['tax', 'cost'])
-});
+}));
 
 export const actions = cardActions('tax', 'cost');

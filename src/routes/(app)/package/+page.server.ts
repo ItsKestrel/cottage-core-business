@@ -3,10 +3,11 @@ import { packageView } from '../../../lib/core/products/pack-action';
 import { runPack } from '../../../lib/server/products/pack-action';
 import { takePackFlash } from '../../../lib/server/products/pack-flash';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 // What's ready to package, which products it packs into, and the pack form for the one picked.
 // No money, ever: every field is built in packageView.
-export const load: PageServerLoad = async ({ url, cookies }) => {
+export const load: PageServerLoad = ({ url, cookies }) => runExclusive(async () => {
 	const q = url.searchParams;
 	return {
 		...await packageView(getDb(), {
@@ -19,10 +20,10 @@ export const load: PageServerLoad = async ({ url, cookies }) => {
 		}),
 		packed: takePackFlash(cookies)
 	};
-};
+});
 
 export const actions: Actions = {
-	pack: async ({ url, request, locals, cookies }) => {
+	pack: ({ url, request, locals, cookies }) => runExclusive(async () => {
 		const fd = await request.formData();
 		return runPack(getDb(), {
 			productId: String(fd.get('product') ?? ''),
@@ -31,5 +32,5 @@ export const actions: Actions = {
 			url,
 			cookies
 		});
-	}
+	})
 };

@@ -13,6 +13,7 @@ import type { AppDb } from '../../../../lib/server/db';
 import { formatQty, fromBase, toBase } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
 import { withTransaction } from '../../../../lib/core/db/transaction';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 const MADE_BY_LOT = 'Made items are counted by lot';
@@ -34,7 +35,7 @@ async function settingsOrDefault() {
 /** Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today. */
 const occurredAtFrom = async (dateStr: string) => parseOccurredAt(dateStr, (await settingsOrDefault()).timezone);
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const currency = (await settingsOrDefault()).currency;
 	const k = url.searchParams.get('kind');
@@ -69,10 +70,10 @@ export const load: PageServerLoad = async ({ url }) => {
 		count: rows.length,
 		barcodes
 	};
-};
+});
 
 export const actions: Actions = {
-	save: async ({ request, locals }) => {
+	save: ({ request, locals }) => runExclusive(async () => {
 		const data = await request.formData();
 		const db = getDb();
 		const values = Object.fromEntries(
@@ -141,5 +142,5 @@ export const actions: Actions = {
 				return fail(400, { action: 'save', fields: e.fields, values });
 			throw e;
 		}
-	}
+	})
 };

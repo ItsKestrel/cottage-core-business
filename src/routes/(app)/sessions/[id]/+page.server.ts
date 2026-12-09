@@ -10,10 +10,11 @@ import { getItem } from '../../../../lib/core/inventory/items';
 import { UNITS, formatQty, fromBase } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
 import { mapSeq } from '../../../../lib/core/async';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const LOCALE = 'en-US';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = ({ params }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSession(db, params.id);
 	if (!s) error(404, 'Session not found');
@@ -86,10 +87,10 @@ export const load: PageServerLoad = async ({ params }) => {
 			}))
 		}
 	};
-};
+});
 
 export const actions: Actions = {
-	void: async ({ request, params }) => {
+	void: ({ request, params }) => runExclusive(async () => {
 		const data = await request.formData();
 		const reason = typeof data.get('reason') === 'string' ? (data.get('reason') as string) : '';
 		try {
@@ -100,5 +101,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { action: 'void', ok: true };
-	}
+	})
 };

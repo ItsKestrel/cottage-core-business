@@ -43,6 +43,7 @@ import {
 import { STATUS_TEXT, balanceText, daysAway, dueText, ordinal } from '../../../../lib/order-text';
 import { bpsToPercent } from '../../../../lib/tax-rate';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 /** A typed dollar amount as cents; blank or not money is a validation error. */
 function typedCents(text: string): number {
@@ -97,7 +98,7 @@ function profitView(p: Awaited<ReturnType<typeof orderProfit>>, money: (c: numbe
 	};
 }
 
-export const load: PageServerLoad = async ({ params, url, cookies }) => {
+export const load: PageServerLoad = ({ params, url, cookies }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC');
@@ -274,10 +275,10 @@ export const load: PageServerLoad = async ({ params, url, cookies }) => {
 		profit: profitView(await orderProfit(db, o.id), money),
 		statuses: HAND_STATUSES.map((v) => ({ value: v, text: STATUS_TEXT[v] }))
 	};
-};
+});
 
 export const actions: Actions = {
-	addExtra: async ({ request, params }) => {
+	addExtra: ({ request, params }) => runExclusive(async () => {
 		const fd = await request.formData();
 		const values = formValues(fd);
 		try {
@@ -292,8 +293,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { action: 'addExtra', ok: true };
-	},
-	removeExtra: async ({ request, params }) => {
+	}),
+	removeExtra: ({ request, params }) => runExclusive(async () => {
 		const fd = await request.formData();
 		const values = formValues(fd);
 		try {
@@ -311,8 +312,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { action: 'removeExtra', ok: true };
-	},
-	status: async ({ request, params }) => {
+	}),
+	status: ({ request, params }) => runExclusive(async () => {
 		const status = String((await request.formData()).get('status') ?? '') as HandStatus;
 		try {
 			await setStatusByHand(getDb(), params.id, status);
@@ -321,9 +322,9 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
+	}),
 	/** Sets aside `qty` of one line from stock (0 clears it). */
-	setAside: async ({ request, params }) => {
+	setAside: ({ request, params }) => runExclusive(async () => {
 		const fd = await request.formData();
 		try {
 			await setAside(
@@ -340,9 +341,9 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
+	}),
 	/** The owner's batches for one recipe; a blank box goes back to the rounded-up default. */
-	batches: async ({ request, params }) => {
+	batches: ({ request, params }) => runExclusive(async () => {
 		const fd = await request.formData();
 		const recipeId = String(fd.get('recipeId') ?? '');
 		const typed = String(fd.get('batches') ?? '').trim();
@@ -356,9 +357,9 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
+	}),
 	/** Records a deposit, payment or refund. */
-	pay: async ({ request, params, locals }) => {
+	pay: ({ request, params, locals }) => runExclusive(async () => {
 		const fd = await request.formData();
 		const kind = String(fd.get('kind') ?? '') as PaymentKind;
 		try {
@@ -379,8 +380,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
-	voidPayment: async ({ request, params }) => {
+	}),
+	voidPayment: ({ request, params }) => runExclusive(async () => {
 		const fd = await request.formData();
 		const id = String(fd.get('id') ?? '');
 		try {
@@ -393,9 +394,9 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
+	}),
 	/** Marks it picked up (or delivered): its items come out of stock, even when short. */
-	pickup: async ({ params, locals }) => {
+	pickup: ({ params, locals }) => runExclusive(async () => {
 		try {
 			await pickUpOrder(getDb(), params.id, locals.user?.id ?? null, Date.now());
 		} catch (e) {
@@ -403,9 +404,9 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
+	}),
 	/** Cancels the order; `refund=yes` also records the typed refund. */
-	cancel: async ({ request, params, locals }) => {
+	cancel: ({ request, params, locals }) => runExclusive(async () => {
 		const fd = await request.formData();
 		try {
 			const refund =
@@ -421,5 +422,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	}
+	})
 };

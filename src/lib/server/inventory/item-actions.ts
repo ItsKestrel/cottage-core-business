@@ -6,6 +6,7 @@ import { num, parseOccurredAt, str } from '../../core/inventory/form';
 import { getItem, type Item } from '../../core/inventory/items';
 import type { MeasureInput } from '../../core/inventory/measure';
 import { UNITS, UnitConversionError, densityFromCupGrams, toBase, type UnitId } from '../../units';
+import { runExclusive } from '../../core/db/lock';
 
 export { num, str };
 
@@ -30,7 +31,8 @@ export function handler(
 		item: Item
 	) => void | Record<string, unknown> | Promise<void | Record<string, unknown>>
 ) {
-	return async (ctx: Ctx) => {
+	return (ctx: Ctx) =>
+		runExclusive(async () => {
 		const data = await ctx.request.formData();
 		const db = getDb();
 		const item = await getItem(db, ctx.params.id);
@@ -46,7 +48,7 @@ export function handler(
 				return fail(400, { action, fields: { unit: e.message }, values });
 			throw e;
 		}
-	};
+	});
 }
 
 export const parseUnit = (s: string): UnitId =>

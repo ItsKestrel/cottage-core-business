@@ -5,13 +5,14 @@ import { ValidationError } from '../../../../lib/core/errors';
 import { createUser, disableUser, setAreas, setPassword } from '../../../../lib/server/users';
 import { listUsers } from '../../../../lib/core/users';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const str = (data: FormData, key: string) => {
 	const v = data.get(key);
 	return typeof v === 'string' ? v : '';
 };
 
-export const load: PageServerLoad = async ({ url, locals }) => {
+export const load: PageServerLoad = ({ url, locals }) => runExclusive(async () => {
 	const all = (await listUsers(getDb())).map((u) => {
 		const areas = areasText(u.areas);
 		return {
@@ -33,10 +34,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		selected: items.find((u) => u.id === want)?.id ?? null,
 		adding: url.searchParams.get('add') === '1'
 	};
-};
+});
 
 export const actions: Actions = {
-	create: async ({ request }) => {
+	create: ({ request }) => runExclusive(async () => {
 		const data = await request.formData();
 		const areas = parseAreas(data.getAll('areas'));
 		// Typed values go back as text: the ticked areas joined with commas.
@@ -58,8 +59,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
-	setAreas: async ({ request }) => {
+	}),
+	setAreas: ({ request }) => runExclusive(async () => {
 		const data = await request.formData();
 		const userId = str(data, 'userId');
 		const areas = parseAreas(data.getAll('areas'));
@@ -76,8 +77,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
-	resetPassword: async ({ request, locals }) => {
+	}),
+	resetPassword: ({ request, locals }) => runExclusive(async () => {
 		const data = await request.formData();
 		const userId = str(data, 'userId');
 		try {
@@ -90,8 +91,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	},
-	disable: async ({ request }) => {
+	}),
+	disable: ({ request }) => runExclusive(async () => {
 		const data = await request.formData();
 		const userId = str(data, 'userId');
 		try {
@@ -102,5 +103,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { success: true };
-	}
+	})
 };

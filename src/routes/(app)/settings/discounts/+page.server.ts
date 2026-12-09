@@ -10,8 +10,9 @@ import {
 	saveSavedDiscount
 } from '../../../../lib/core/selling/setup';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const all = (await listSavedDiscounts(getDb(), { includeArchived: true })).map((d) => ({
 		id: d.id,
 		name: d.label,
@@ -28,7 +29,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		selected: items.find((d) => d.id === want)?.id ?? null,
 		adding: url.searchParams.get('add') === '1'
 	};
-};
+});
 
 function discountInput(data: FormData) {
 	const parsed = parseDiscountText(str(data, 'amount'));

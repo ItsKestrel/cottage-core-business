@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { parseBackupName } from '../../../../../../lib/backup-rules';
 import { listBackups } from '../../../../../../lib/server/backup/list';
 import type { RequestHandler } from './$types';
+import { runExclusive } from '../../../../../../lib/core/db/lock';
 
 function fileSize(path: string): number | null {
 	try {
@@ -15,7 +16,7 @@ function fileSize(path: string): number | null {
 }
 
 /** Streams one of this install's listed backups; any other name is a 404. */
-export const GET: RequestHandler = ({ params }) => {
+export const GET: RequestHandler = ({ params }) => runExclusive(async () => {
 	const name = params.name;
 	if (!parseBackupName(name)) error(404, 'No such backup');
 	const found = listBackups({ allInstalls: false }).find((b) => b.name === name);
@@ -33,4 +34,4 @@ export const GET: RequestHandler = ({ params }) => {
 			'X-Content-Type-Options': 'nosniff'
 		}
 	});
-};
+});

@@ -30,6 +30,7 @@ import { can } from '../../../../lib/areas';
 import { amountNumber, lotAmountText, shownText, typedBase } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
 import { mapSeq } from '../../../../lib/core/async';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const EPSILON = 1e-9;
 
@@ -103,7 +104,7 @@ function requireRecipe(db: AppDb, id: string) {
 }
 
 // No money, ever: every field is built here, never spread from the plan or a lot.
-export const load: PageServerLoad = async ({ params, url, locals }) => {
+export const load: PageServerLoad = ({ params, url, locals }) => runExclusive(async () => {
 	const db = getDb();
 	const recipe = requireRecipe(db, params.recipeId);
 	let start, plan;
@@ -177,7 +178,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 			lots: await mapSeq(c.lots, async (l) => await makeLot(db, l, timeZone))
 		}))
 	};
-};
+});
 
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 
@@ -205,7 +206,7 @@ function linksOf(raw: FormDataEntryValue | null): Record<string, LinkChoice> | n
 }
 
 export const actions: Actions = {
-	save: async ({ params, url, request, locals, cookies }) => {
+	save: ({ params, url, request, locals, cookies }) => runExclusive(async () => {
 		const db = getDb();
 		requireRecipe(db, params.recipeId);
 		const fd = await request.formData();
@@ -263,5 +264,5 @@ export const actions: Actions = {
 				? `/orders/${orderId}?tab=kitchen&made=${made}`
 				: withBackOf(`/make/${params.recipeId}?made=${made}`, url)
 		);
-	}
+	})
 };

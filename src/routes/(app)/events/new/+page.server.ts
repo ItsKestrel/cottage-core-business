@@ -8,8 +8,9 @@ import { getSettings } from '../../../../lib/core/settings';
 import { safeBack } from '../../../../lib/back-link';
 import { todayYmd } from '../../../../lib/dates';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC');
 	return {
@@ -17,10 +18,10 @@ export const load: PageServerLoad = async ({ url }) => {
 		pastEvents: await pastEventChoices(db, today),
 		cancelHref: safeBack(url.searchParams.get('back')) ?? '/calendar'
 	};
-};
+});
 
 export const actions: Actions = {
-	default: async ({ request }) => {
+	default: ({ request }) => runExclusive(async () => {
 		const data = await request.formData();
 		let id: string;
 		try {
@@ -31,5 +32,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		redirect(303, `/events/${id}?tab=plan`);
-	}
+	})
 };

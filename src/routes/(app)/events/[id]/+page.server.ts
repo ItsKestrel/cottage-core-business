@@ -41,6 +41,7 @@ import { bpsToPercent } from '../../../../lib/tax-rate';
 import { daysAway } from '../../../../lib/order-text';
 import type { Actions, PageServerLoad } from './$types';
 import { serverFiles } from '../../../../lib/server/files';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) =>
 	new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(
@@ -120,7 +121,7 @@ function wholeNumber(raw: FormDataEntryValue | null): number {
 	return /^-?\d+$/.test(t) ? Number(t) : NaN;
 }
 
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
 	const db = getDb();
 	const e = await getEvent(db, params.id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
@@ -253,7 +254,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			notes: e.notes ?? null
 		}
 	};
-};
+});
 
 /** The event being changed, or a 404. */
 async function liveEvent(id: string) {
@@ -295,7 +296,8 @@ function supplyAction(
 		userId: string | null
 	) => unknown
 ) {
-	return async ({ params, request, locals }: SupplyEvent) => {
+	return ({ params, request, locals }: SupplyEvent) =>
+		runExclusive(async () => {
 		const e = await liveEvent(params.id);
 		const data = await request.formData();
 		const values = Object.fromEntries(
@@ -309,7 +311,7 @@ function supplyAction(
 			if (err instanceof ValidationError) return fail(400, { action, fields: err.fields, values });
 			throw err;
 		}
-	};
+	});
 }
 
 export const actions: Actions = {
@@ -331,7 +333,7 @@ export const actions: Actions = {
 		for (let i = 0; data.has(`q${i}`); i++) quarters.push(wholeNumber(data.get(`q${i}`)));
 		await setCameBack(getDb(), id, quarters, userId, Date.now());
 	}),
-	boothFee: async ({ params, locals }) => {
+	boothFee: ({ params, locals }) => runExclusive(async () => {
 		const db = getDb();
 		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
@@ -342,8 +344,8 @@ export const actions: Actions = {
 			throw err;
 		}
 		return { boothFeeRecorded: true };
-	},
-	setQty: async ({ params, request }) => {
+	}),
+	setQty: ({ params, request }) => runExclusive(async () => {
 		const db = getDb();
 		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
@@ -356,14 +358,14 @@ export const actions: Actions = {
 			throw err;
 		}
 		return { planSaved: true };
-	},
-	copyLast: async ({ params }) => {
+	}),
+	copyLast: ({ params }) => runExclusive(async () => {
 		const db = getDb();
 		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
 		return { copied: await copyLastTime(db, e.id) };
-	},
-	till: async ({ params, request, locals }) => {
+	}),
+	till: ({ params, request, locals }) => runExclusive(async () => {
 		const db = getDb();
 		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
@@ -383,9 +385,9 @@ export const actions: Actions = {
 			throw err;
 		}
 		return { tillSaved: true };
-	},
-	archive: async ({ params }) => {
+	}),
+	archive: ({ params }) => runExclusive(async () => {
 		await archiveEvent(getDb(), params.id);
 		redirect(303, '/calendar');
-	}
+	})
 };

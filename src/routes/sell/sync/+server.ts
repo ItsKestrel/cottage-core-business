@@ -4,6 +4,7 @@ import { getDb } from '../../../lib/server/db';
 import { applyOps } from '../../../lib/core/selling/sync';
 import { MAX_OPS } from '../../../lib/sync-ops';
 import type { RequestHandler } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 const noStore = { 'Cache-Control': 'no-store' };
 
@@ -11,7 +12,7 @@ const noStore = { 'Cache-Control': 'no-store' };
  * The device's queued sales, giveaways and undos. The hook lets a locked session through so the
  * queue drains before the PIN is typed, and checks it passively so syncing is not activity.
  */
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = ({ request, locals }) => runExclusive(async () => {
 	if (!locals.user) redirect(303, '/login');
 	if (!can(locals.user.areas, 'selling'))
 		return new Response('No access to Selling', { status: 403, headers: noStore });
@@ -31,4 +32,4 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		status: 200,
 		headers: { ...noStore, 'Content-Type': 'application/json' }
 	});
-};
+});

@@ -20,8 +20,9 @@ import { stockByProduct } from '../../../../../lib/core/products/stock';
 import { moneyInput } from '../../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
 import { serverFiles } from '../../../../../lib/server/files';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = ({ params }) => runExclusive(async () => {
 	const db = getDb();
 	const p = await getProduct(db, params.id);
 	if (!p) error(404, 'Product not found');
@@ -51,10 +52,10 @@ export const load: PageServerLoad = async ({ params }) => {
 		// What has been stocked; the form uses it whenever it has no content lines.
 		stockAvgCents: avg > 0 ? avg : (null as number | null)
 	};
-};
+});
 
 export const actions: Actions = {
-	save: async ({ request, params }) => {
+	save: ({ request, params }) => runExclusive(async () => {
 		const db = getDb();
 		if (!await getProduct(db, params.id)) error(404, 'Product not found');
 		const data = await request.formData();
@@ -67,23 +68,23 @@ export const actions: Actions = {
 		}
 		const photoOk = await savePhotoFromForm(db, serverFiles(), params.id, data);
 		redirect(303, `/products/${params.id}${photoOk ? '' : '?photoError=1'}`);
-	},
-	removePhoto: async ({ params }) => {
+	}),
+	removePhoto: ({ params }) => runExclusive(async () => {
 		const db = getDb();
 		const p = await getProduct(db, params.id);
 		if (!p) error(404, 'Product not found');
 		if (p.photo) await removePhoto(serverFiles(), p.photo);
 		await setProductPhoto(db, params.id, null);
 		return { photoRemoved: true };
-	},
-	archive: async ({ params }) => {
+	}),
+	archive: ({ params }) => runExclusive(async () => {
 		if (!await getProduct(getDb(), params.id)) error(404, 'Product not found');
 		await archiveProduct(getDb(), params.id);
 		redirect(303, `/products/${params.id}`);
-	},
-	restore: async ({ params }) => {
+	}),
+	restore: ({ params }) => runExclusive(async () => {
 		if (!await getProduct(getDb(), params.id)) error(404, 'Product not found');
 		await restoreProduct(getDb(), params.id);
 		redirect(303, `/products/${params.id}`);
-	}
+	})
 };

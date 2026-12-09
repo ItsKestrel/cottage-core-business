@@ -29,6 +29,7 @@ import {
 	type BackupState
 } from '../../lib/server/backup/state';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../lib/core/db/lock';
 
 // Fixed locale for now so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -133,7 +134,7 @@ const quickFor = (areas: readonly Area[]) =>
 		return area !== null && can(areas, area);
 	});
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = ({ locals }) => runExclusive(async () => {
 	const areas = locals.user?.areas ?? [];
 	const orders = can(areas, 'orders');
 	const kitchen = can(areas, 'kitchen');
@@ -289,4 +290,4 @@ export const load: PageServerLoad = async ({ locals }) => {
 		grossProfitText: formatMoney(grossProfitCents, currency, LOCALE),
 		netText: formatMoney(netCents, currency, LOCALE)
 	};
-};
+});

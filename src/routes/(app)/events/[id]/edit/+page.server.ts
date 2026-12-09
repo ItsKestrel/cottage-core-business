@@ -4,15 +4,16 @@ import { ValidationError } from '../../../../../lib/core/errors';
 import { getEvent, updateEvent } from '../../../../../lib/core/events/events';
 import { eventInputFrom, formValues, rowValues } from '../../../../../lib/core/events/form';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = ({ params }) => runExclusive(async () => {
 	const e = await getEvent(getDb(), params.id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
 	return { id: e.id, name: e.name, values: rowValues(e), cancelHref: `/events/${e.id}` };
-};
+});
 
 export const actions: Actions = {
-	default: async ({ request, params }) => {
+	default: ({ request, params }) => runExclusive(async () => {
 		const db = getDb();
 		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
@@ -25,5 +26,5 @@ export const actions: Actions = {
 			throw err;
 		}
 		redirect(303, `/events/${e.id}`);
-	}
+	})
 };

@@ -7,10 +7,11 @@ import { orderFormValues, readOrderForm, toOrderInput } from '../../../../../lib
 import { getOrder, orderTitle, updateOrder } from '../../../../../lib/core/orders/orders';
 import { stepsData } from '../../../../../lib/core/orders/steps-data';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
 const STEPS = ['customer', 'items', 'when', 'review'] as const;
 
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
 	const db = getDb();
 	const steps = await stepsData(db, new Date(), params.id);
 	const o = await getOrder(db, params.id, steps.today);
@@ -35,10 +36,10 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		values: orderFormValues(o, customer),
 		step
 	};
-};
+});
 
 export const actions: Actions = {
-	default: async ({ request, params }) => {
+	default: ({ request, params }) => runExclusive(async () => {
 		const values = readOrderForm(await request.formData());
 		try {
 			await updateOrder(getDb(), params.id, toOrderInput(values), Date.now());
@@ -47,5 +48,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		redirect(303, `/orders/${params.id}`);
-	}
+	})
 };

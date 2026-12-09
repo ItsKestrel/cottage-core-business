@@ -9,15 +9,16 @@ import { getDb } from '../../../lib/server/db';
 import { safeExitTarget } from '../../../lib/return-to';
 import { isSellingOnly } from '../../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = ({ locals }) => runExclusive(async () => {
 	// Selling-only users stay in Selling mode; there is nothing for them to exit to.
 	if (!locals.user || isSellingOnly(locals.user.areas)) redirect(303, '/sell');
 	return { displayName: locals.user.displayName };
-};
+});
 
 export const actions: Actions = {
-	default: async ({ request, locals, cookies, url }) => {
+	default: ({ request, locals, cookies, url }) => runExclusive(async () => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
 		if (isSellingOnly(locals.user.areas)) error(403, 'Not allowed for this account');
 		const pin = (await request.formData()).get('pin');
@@ -40,5 +41,5 @@ export const actions: Actions = {
 			});
 		leaveSelling(db, locals.session.id);
 		redirect(303, safeExitTarget(url.searchParams.get('to')) ?? '/');
-	}
+	})
 };

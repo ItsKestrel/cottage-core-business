@@ -16,6 +16,7 @@ import {
 	type Period
 } from '../../../lib/report-period';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -29,7 +30,7 @@ const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) => {
 	);
 };
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	// An old ?month=YYYY-MM link opens that month on the reports' period params.
 	const old = url.searchParams.get('month');
 	if (old && OLD_MONTH.test(old)) redirect(303, `/expenses?p=month&d=${old}-01`);
@@ -174,4 +175,4 @@ export const load: PageServerLoad = async ({ url }) => {
 		cat,
 		reportHref: `/reports?${q}`
 	};
-};
+});

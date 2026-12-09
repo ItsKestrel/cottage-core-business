@@ -5,8 +5,9 @@ import { groupRecipes } from '../../../lib/recipe-groups';
 import { getSettings } from '../../../lib/core/settings';
 import { formatMoney } from '../../../lib/money';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const currency = (await getSettings(db))?.currency ?? 'USD';
 	const archived = url.searchParams.get('archived') === '1';
@@ -24,4 +25,4 @@ export const load: PageServerLoad = async ({ url }) => {
 	// The Archived tab is a flat A to Z list; the Recipes tab groups by active category.
 	const groups = groupRecipes(recipes, archived ? [] : await listRecipeCategories(db));
 	return { groups, count: recipes.length, archived };
-};
+});

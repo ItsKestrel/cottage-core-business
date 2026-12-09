@@ -10,6 +10,7 @@ import { getSettings } from '../../../lib/core/settings';
 import { listUsers } from '../../../lib/core/users';
 import { bpsToPercent } from '../../../lib/tax-rate';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 export type HomeRow = {
 	label: string;
@@ -44,7 +45,7 @@ function readableBackupStatus(db: AppDb, tz: string) {
 	}
 }
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = () => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const tz = s?.timezone ?? 'UTC';
@@ -162,6 +163,6 @@ export const load: PageServerLoad = async () => {
 		}
 	];
 	return { groups };
-};
+});
 
 export const actions = {};

@@ -10,6 +10,7 @@ import { formatMoney } from '../../../../../../lib/money';
 import { todayYmd } from '../../../../../../lib/dates';
 import { periodQuery, parsePeriod } from '../../../../../../lib/report-period';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../../../lib/core/db/lock';
 
 const LOCALE = 'en-US';
 
@@ -29,7 +30,7 @@ function backHref(url: URL, saleDay: string): string {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
 	const db = getDb();
 	const sale = await getSale(db, params.id);
 	if (!sale) error(404, 'Sale not found');
@@ -115,10 +116,10 @@ export const load: PageServerLoad = async ({ params, url }) => {
 				l.productId === null ? '—' : l.unitCostCents === null ? 'No cost' : money(l.costCents)
 		}))
 	};
-};
+});
 
 export const actions: Actions = {
-	void: async ({ request, params }) => {
+	void: ({ request, params }) => runExclusive(async () => {
 		const data = await request.formData();
 		if (!await getSale(getDb(), params.id)) error(404, 'Sale not found');
 		const reason = str(data, 'reason');
@@ -130,8 +131,8 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { action: 'void', ok: true };
-	},
-	event: async ({ request, params }) => {
+	}),
+	event: ({ request, params }) => runExclusive(async () => {
 		const data = await request.formData();
 		if (!await getSale(getDb(), params.id)) error(404, 'Sale not found');
 		const eventId = str(data, 'eventId') || null;
@@ -142,5 +143,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { action: 'event', ok: true };
-	}
+	})
 };

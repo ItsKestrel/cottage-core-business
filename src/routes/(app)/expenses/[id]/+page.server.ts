@@ -14,6 +14,7 @@ import { getSettings } from '../../../../lib/core/settings';
 import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatMoney } from '../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const LOCALE = 'en-US';
 const INLINE_IMAGES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -56,7 +57,7 @@ function spentText(ymd: string, thisYear: string): string {
 	return ymd.slice(0, 4) === thisYear ? day : `${day}, ${ymd.slice(0, 4)}`;
 }
 
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
 	const db = getDb();
 	const e = await getExpense(db, params.id);
 	if (!e) error(404, 'Expense not found');
@@ -114,10 +115,10 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			amountText: money(l.lineCents)
 		}))
 	};
-};
+});
 
 export const actions: Actions = {
-	void: async ({ request, params }) => {
+	void: ({ request, params }) => runExclusive(async () => {
 		const data = await request.formData();
 		if (!await getExpense(getDb(), params.id)) error(404, 'Expense not found');
 		const reason = str(data, 'reason');
@@ -130,5 +131,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { action: 'void', ok: true, recosted };
-	}
+	})
 };

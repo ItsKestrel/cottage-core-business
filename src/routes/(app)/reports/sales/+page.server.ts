@@ -14,12 +14,13 @@ import {
 import { channelSummary, type ChannelFigures } from '../../../../lib/core/reports/channels';
 import { productSales } from '../../../../lib/core/reports/products';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
 const TOP_PRODUCTS = 5;
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
@@ -136,4 +137,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			})),
 		allProductsHref: `/reports/products?${q}`
 	};
-};
+});

@@ -10,10 +10,11 @@ import {
 	restoreRecipeCategory
 } from '../../../../lib/core/recipes/categories';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const recipesText = (n: number) => (n === 0 ? 'No recipes' : n === 1 ? '1 recipe' : `${n} recipes`);
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const counts = await recipeCountsByCategory(db);
 	const all = (await listRecipeCategories(db, { includeArchived: true })).map((c) => {
@@ -28,7 +29,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		selected: items.find((c) => c.id === want)?.id ?? null,
 		adding: url.searchParams.get('add') === '1'
 	};
-};
+});
 
 export const actions: Actions = {
 	add: handler('add', async (data) => {

@@ -10,8 +10,9 @@ import { stockByProduct } from '../../../lib/core/products/stock';
 import { productCost } from '../../../lib/core/products/contents';
 import type { PageServerLoad } from './$types';
 import { mapSeq } from '../../../lib/core/async';
+import { runExclusive } from '../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
@@ -42,4 +43,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			};
 		});
 	return { products, archived };
-};
+});

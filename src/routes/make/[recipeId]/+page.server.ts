@@ -19,9 +19,10 @@ import { shownText, typedBase } from '../../../lib/lot-amount';
 import type { AppDb } from '../../../lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
 import { mapSeq } from '../../../lib/core/async';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 // No money, ever: every field is built here, never spread from a lot or recipe.
-export const load: PageServerLoad = async ({ params, url, cookies }) => {
+export const load: PageServerLoad = ({ params, url, cookies }) => runExclusive(async () => {
 	const db = getDb();
 	const points = await startingPoints(db, params.recipeId);
 	if (!points) error(404, 'Recipe not found');
@@ -71,7 +72,7 @@ export const load: PageServerLoad = async ({ params, url, cookies }) => {
 		finished,
 		stored
 	};
-};
+});
 
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 
@@ -96,14 +97,14 @@ async function lotAction(
 // Move, count and toss a lot from the starting screen. Give away and return are on Inventory.
 export const actions: Actions = {
 	move: ({ request, locals }) =>
-		lotAction(request, async (lotId, fd, db) => {
+		runExclusive(async () => lotAction(request, async (lotId, fd, db) => {
 			const to = String(fd.get('to') ?? '') as LotLocation;
 			if (!LOCATIONS.includes(to))
 				throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
 			await moveLot(db, lotId, { to, occurredAt: Date.now(), userId: locals.user?.id ?? null });
-		}),
+		})),
 	count: ({ request, locals }) =>
-		lotAction(request, async (lotId, fd, db) => {
+		runExclusive(async () => lotAction(request, async (lotId, fd, db) => {
 			const lot = await getLot(db, lotId);
 			if (!lot) throw new ValidationError({ lot: 'Lot not found' });
 			// What the lot holds typed back as shown (rounded) is no change.
@@ -118,14 +119,14 @@ export const actions: Actions = {
 				occurredAt: Date.now(),
 				userId: locals.user?.id ?? null
 			});
-		}),
+		})),
 	toss: ({ request, locals }) =>
-		lotAction(request, async (lotId, fd, db) => {
+		runExclusive(async () => lotAction(request, async (lotId, fd, db) => {
 			await writeOffLot(db, lotId, {
 				kind: 'tossed',
 				reason: String(fd.get('reason') ?? ''),
 				occurredAt: Date.now(),
 				userId: locals.user?.id ?? null
 			});
-		})
+		}))
 };

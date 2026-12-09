@@ -10,6 +10,7 @@ import { getSettings } from '../../lib/core/settings';
 import { authenticate } from '../../lib/server/users';
 import { landingPath } from '../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../lib/core/db/lock';
 
 /** The restored backup's date (an ISO time) in the business time zone, or null. */
 async function restoredText(value: string | null): Promise<string | null> {
@@ -26,11 +27,11 @@ async function restoredText(value: string | null): Promise<string | null> {
 	}).format(at);
 }
 
-export const load: PageServerLoad = async ({ url }) => ({
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => ({
 	insecureHttp: cookieSecure(url, ALLOW_INSECURE_HTTP) && url.protocol === 'http:',
 	reason: url.searchParams.get('reason'),
 	restored: await restoredText(url.searchParams.get('restored'))
-});
+}));
 
 const str = (data: FormData, key: string) => {
 	const v = data.get(key);
@@ -38,7 +39,7 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, url, getClientAddress }) => {
+	default: ({ request, cookies, url, getClientAddress }) => runExclusive(async () => {
 		const data = await request.formData();
 		const username = str(data, 'username');
 		const name = normalizeUsername(username);
@@ -62,5 +63,5 @@ export const actions: Actions = {
 		});
 		setSessionCookie(cookies, url, token, session.expiresAt);
 		redirect(303, landingPath(user.areas));
-	}
+	})
 };

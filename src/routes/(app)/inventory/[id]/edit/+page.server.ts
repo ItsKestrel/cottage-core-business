@@ -37,6 +37,7 @@ import {
 	type UnitId
 } from '../../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
 const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
 	mass: 'weight',
@@ -44,7 +45,7 @@ const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
 	count: 'count'
 };
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = ({ params }) => runExclusive(async () => {
 	const db = getDb();
 	const item = await getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
@@ -76,7 +77,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		// With stock or packages the switch has to convert them, so it goes through the sheet.
 		measureSheet: await hasStockOrPackages(db, item.id)
 	};
-};
+});
 
 export const actions: Actions = {
 	save: handler('save', async ({ params }, data, item) => {

@@ -6,6 +6,7 @@ import { getSettings, updateSettings, type Settings } from '../core/settings';
 import type { CardId } from '../core/settings-form';
 import { percentToBps } from '../tax-rate';
 import { withTransaction } from '../core/db/transaction';
+import { runExclusive } from '../core/db/lock';
 
 const TAX_MODES = ['off', 'added', 'included'] as const;
 
@@ -82,8 +83,8 @@ export function cardActions(...cards: CardId[]): Actions {
 	return Object.fromEntries(
 		cards.map((card) => [
 			card,
-			async ({ request }: { request: Request }) =>
-				await saveSettingsCard(getDb(), card, await request.formData())
+			({ request }: { request: Request }) =>
+				runExclusive(async () => saveSettingsCard(getDb(), card, await request.formData()))
 		])
 	);
 }

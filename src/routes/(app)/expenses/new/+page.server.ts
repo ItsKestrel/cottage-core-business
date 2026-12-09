@@ -38,6 +38,7 @@ import type { LineDraft } from './lines';
 import type { Actions, PageServerLoad } from './$types';
 import { flatMapSeq } from '../../../../lib/core/async';
 import { serverFiles } from '../../../../lib/server/files';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const PAYMENT_METHODS = ['Cash', 'Card', 'Check', 'Bank transfer'];
 const LINES_ERROR = 'Something went wrong with the items - try again';
@@ -162,7 +163,7 @@ function forIds(v: string): { eventId: string | null; orderId: string | null } {
 	};
 }
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const today = todayIn(s?.timezone ?? 'UTC');
@@ -229,7 +230,7 @@ export const load: PageServerLoad = async ({ url }) => {
 					}
 				: null
 	};
-};
+});
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -321,7 +322,7 @@ function toLine(
 }
 
 export const actions: Actions = {
-	default: async ({ request, locals }) => {
+	default: ({ request, locals }) => runExclusive(async () => {
 		const data = await request.formData();
 		const values = {
 			spentOn: str(data, 'spentOn'),
@@ -396,5 +397,5 @@ export const actions: Actions = {
 				? `&sessions=${sessions}&packs=${packs}&sales=${sales}&orders=${orders}`
 				: '';
 		redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
-	}
+	})
 };

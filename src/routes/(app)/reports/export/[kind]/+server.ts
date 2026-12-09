@@ -5,8 +5,9 @@ import { todayYmd } from '../../../../../lib/dates';
 import { parsePeriod } from '../../../../../lib/report-period';
 import { CSV_KINDS, csvFor, type CsvKind } from '../../../../../lib/core/reports/csv';
 import type { RequestHandler } from './$types';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
-export const GET: RequestHandler = async ({ url, params }) => {
+export const GET: RequestHandler = ({ url, params }) => runExclusive(async () => {
 	if (!(CSV_KINDS as readonly string[]).includes(params.kind)) error(404, 'Not found');
 	const db = getDb();
 	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC');
@@ -22,4 +23,4 @@ export const GET: RequestHandler = async ({ url, params }) => {
 			'Cache-Control': 'no-store'
 		}
 	});
-};
+});

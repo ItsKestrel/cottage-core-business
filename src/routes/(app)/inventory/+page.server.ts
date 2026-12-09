@@ -3,10 +3,11 @@ import { listItems, type ItemKind } from '../../../lib/core/inventory/items';
 import { itemView } from '../../../lib/core/inventory/present';
 import { getSettings } from '../../../lib/core/settings';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const currency = (await getSettings(db))?.currency ?? 'USD';
 	const q = url.searchParams.get('q')?.trim() ?? '';
@@ -32,4 +33,4 @@ export const load: PageServerLoad = async ({ url }) => {
 		hasAny: archived || items.length > 0 || !!q || !!kind || untrackedCount > 0,
 		imported
 	};
-};
+});

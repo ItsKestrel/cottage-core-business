@@ -9,6 +9,7 @@ import { STATUS_TEXT, balanceText, dayText, timeText } from '../../../lib/order-
 import { withBack } from '../../../lib/back-link';
 import { pastEventChoices } from '../../../lib/core/events/past';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const validDay = (s: string | null): s is string =>
@@ -28,7 +29,7 @@ function shortLabel(e: CalendarEntry): string {
 
 type Show = 'all' | 'events' | 'orders';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC');
@@ -204,4 +205,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			grid
 		}
 	};
-};
+});

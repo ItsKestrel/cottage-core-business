@@ -3,6 +3,7 @@ import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd } from '../../../../lib/dates';
 import { parsePeriod, periodQuery, shiftPeriod, type Period } from '../../../../lib/report-period';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const KINDS = [
 	['sales', 'Sales'],
@@ -15,7 +16,7 @@ const KINDS = [
 	['waste', 'Giveaways & waste']
 ] as const;
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
 	const period = parsePeriod(url.searchParams, today);
 	const q = periodQuery(period);
@@ -28,4 +29,4 @@ export const load: PageServerLoad = async ({ url }) => {
 		nextHref: hrefFor(shiftPeriod(period, 1)),
 		downloads: KINDS.map(([kind, label]) => ({ kind, label, href: `/reports/export/${kind}?${q}` }))
 	};
-};
+});

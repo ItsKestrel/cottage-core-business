@@ -15,15 +15,18 @@ import { tillStates } from '../../lib/core/selling/till';
 import { getSettings } from '../../lib/core/settings';
 import type { Actions, PageServerLoad } from './$types';
 import { mapSeq } from '../../lib/core/async';
+import { runExclusive } from '../../lib/core/db/lock';
 
 /**
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the
  * loader's JSON is checked against /cost|margin/i.
  */
 export const load: PageServerLoad = async ({ parent, depends }) => {
+	// Outside the lock: the layout's load takes it too.
 	await parent();
 	// The device refreshes this after a sync, so prices and stock follow the server.
 	depends('app:sell');
+	return runExclusive(async () => {
 	const db = getDb();
 	const now = Date.now();
 	const s = await getSettings(db);
@@ -65,6 +68,7 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 		timezone,
 		todayCount: (await todaySummary(db, now)).count
 	};
+	});
 };
 
 export const actions: Actions = {
@@ -72,7 +76,8 @@ export const actions: Actions = {
 	 * Today's total, for this response only: nothing is stored, and only a user with Money can see it.
 	 * The PIN counts toward the same 5-attempt limit as unlocking.
 	 */
-	reveal: async ({ request, locals, cookies }) => {
+	reveal: ({ request, locals, cookies }) =>
+		runExclusive(async () => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
 		if (!can(locals.user.areas, 'money')) error(403, 'Not allowed for this account');
 		const pin = (await request.formData()).get('pin');
@@ -95,5 +100,5 @@ export const actions: Actions = {
 			});
 		const currency = (await getSettings(db))?.currency ?? 'USD';
 		return { todayTotalText: formatMoney((await todaySummary(db, now)).totalCents, currency, 'en-US') };
-	}
+	})
 };

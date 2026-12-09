@@ -75,6 +75,7 @@ import { creatorName, creatorNames } from '../../../../lib/core/users';
 import type { Actions, PageServerLoad } from './$types';
 import { withTransaction } from '../../../../lib/core/db/transaction';
 import { mapSeq } from '../../../../lib/core/async';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const LOCALE = 'en-US';
 const TYPE_LABELS: Record<MovementType, string> = {
@@ -171,7 +172,7 @@ async function ownVariant(itemId: string, variantId: string): Promise<string> {
 	return variantId;
 }
 
-export const load: PageServerLoad = async ({ params, url, cookies }) => {
+export const load: PageServerLoad = ({ params, url, cookies }) => runExclusive(async () => {
 	const db = getDb();
 	const item = await getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
@@ -319,7 +320,7 @@ export const load: PageServerLoad = async ({ params, url, cookies }) => {
 		variantParent: unitWord(item.displayUnit, item.countLabel),
 		measureFlash: flashRaw ?? null
 	};
-};
+});
 
 const MADE_BY_LOT = 'Made items are counted by lot';
 

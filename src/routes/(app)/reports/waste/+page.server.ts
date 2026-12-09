@@ -5,11 +5,12 @@ import { formatMoney } from '../../../../lib/money';
 import { parsePeriod, periodQuery, shiftPeriod, type Period } from '../../../../lib/report-period';
 import { wasteSummary } from '../../../../lib/core/reports/waste';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
@@ -62,4 +63,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			costText: money(w.countAdjustments.costCents)
 		}
 	};
-};
+});

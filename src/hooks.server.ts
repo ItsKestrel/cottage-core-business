@@ -15,6 +15,7 @@ import { getDb } from './lib/server/db';
 import { THEME_COOKIE, parseTheme } from './lib/theme';
 import { makeReturnOf, unlockUrl } from './lib/return-to';
 import { getSettings, hasOwner } from './lib/core/settings';
+import { runExclusive } from './lib/core/db/lock';
 
 // SvelteKit runs this once when the server starts.
 export const init: ServerInit = () => startScheduler();
@@ -36,38 +37,43 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Decide on the path SvelteKit routes by, so an encoded path can't dodge an area check.
 	const path = decodePath(event.url.pathname);
 	if (path === null) error(400, 'Bad request');
-	const db = getDb();
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
-	const now = Date.now();
-	const token = event.cookies.get(SESSION_COOKIE);
-	const s = token ? await getSettings(db) : null;
-	// Make pages (the baking area) have their own idle clock; every other path checks the main one.
-	let found = token
-		? await validateSessionToken(db, token, {
-				now,
-				autoLockMinutes: s?.autoLockMinutes ?? 5,
-				bakingLockMinutes: s?.bakingLockMinutes ?? 60,
-				area: isBakingPath(path) ? 'baking' : 'app',
-				// Background syncing must never keep a session awake.
-				passive: isSyncPost(path, event.request.method)
-			})
-		: null;
-	// A locked session with no PIN could never be unlocked: sign it out instead.
-	if (token && found?.session.locked && !found.user.hasPin) {
-		invalidateSession(db, found.session.id);
-		found = null;
-	}
-	if (token && !found) clearSessionCookie(event.cookies);
-	// Sliding renewal: the browser's cookie must carry the extended expiry too.
-	if (token && found?.renewed)
-		setSessionCookie(event.cookies, event.url, token, found.session.expiresAt);
+	// The database part runs one request at a time; resolve() below stays outside, so a page's
+	// own fetches during rendering can't wait on it.
+	const { found, owner } = await runExclusive(async () => {
+		const db = getDb();
+		const now = Date.now();
+		const token = event.cookies.get(SESSION_COOKIE);
+		const s = token ? await getSettings(db) : null;
+		// Make pages (the baking area) have their own idle clock; every other path checks the main one.
+		let found = token
+			? await validateSessionToken(db, token, {
+					now,
+					autoLockMinutes: s?.autoLockMinutes ?? 5,
+					bakingLockMinutes: s?.bakingLockMinutes ?? 60,
+					area: isBakingPath(path) ? 'baking' : 'app',
+					// Background syncing must never keep a session awake.
+					passive: isSyncPost(path, event.request.method)
+				})
+			: null;
+		// A locked session with no PIN could never be unlocked: sign it out instead.
+		if (token && found?.session.locked && !found.user.hasPin) {
+			invalidateSession(db, found.session.id);
+			found = null;
+		}
+		if (token && !found) clearSessionCookie(event.cookies);
+		// Sliding renewal: the browser's cookie must carry the extended expiry too.
+		if (token && found?.renewed)
+			setSessionCookie(event.cookies, event.url, token, found.session.expiresAt);
+		return { found, owner: await hasOwner(db) };
+	});
 	event.locals.user = found?.user ?? null;
 	event.locals.session = found?.session ?? null;
 
 	const access = decideAccess({
 		path,
 		method: event.request.method,
-		hasOwner: await hasOwner(db),
+		hasOwner: owner,
 		user: found ? { areas: found.user.areas, hasPin: found.user.hasPin } : null,
 		locked: found?.session.locked ?? false,
 		selling: found?.session.selling ?? false

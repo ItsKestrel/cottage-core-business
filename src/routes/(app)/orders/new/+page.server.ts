@@ -5,11 +5,12 @@ import { readOrderForm, toOrderInput } from '../../../../lib/core/orders/form';
 import { createOrder } from '../../../../lib/core/orders/orders';
 import { stepsData } from '../../../../lib/core/orders/steps-data';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async () => await stepsData(getDb(), new Date());
+export const load: PageServerLoad = () => runExclusive(async () => await stepsData(getDb(), new Date()));
 
 export const actions: Actions = {
-	default: async ({ request, locals }) => {
+	default: ({ request, locals }) => runExclusive(async () => {
 		const data = await request.formData();
 		const values = readOrderForm(data);
 		let id: string;
@@ -25,5 +26,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		redirect(303, data.get('then') === 'deposit' ? `/orders/${id}?tab=payments` : `/orders/${id}`);
-	}
+	})
 };

@@ -30,15 +30,16 @@ import {
 } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
 import { withTransaction } from '../../../../lib/core/db/transaction';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url, fetch }) => {
+export const load: PageServerLoad = ({ url, fetch }) => runExclusive(async () => {
 	const db = getDb();
 	const raw = url.searchParams.get('barcode');
 	return {
 		categories: await listCategories(db),
 		scan: raw ? await scanOf(db, raw, fetch) : null
 	};
-};
+});
 
 async function scanOf(db: AppDb, raw: string, fetch: typeof globalThis.fetch) {
 	const { code, known, name } = await barcodeAnswer(db, raw, fetch);
@@ -46,7 +47,7 @@ async function scanOf(db: AppDb, raw: string, fetch: typeof globalThis.fetch) {
 }
 
 export const actions: Actions = {
-	default: async ({ request, locals, cookies, url }) => {
+	default: ({ request, locals, cookies, url }) => runExclusive(async () => {
 		const data = await request.formData();
 		const values = {
 			name: str(data, 'name'),
@@ -172,5 +173,5 @@ export const actions: Actions = {
 			}
 			throw e;
 		}
-	}
+	})
 };

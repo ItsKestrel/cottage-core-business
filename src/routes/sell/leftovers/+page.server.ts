@@ -10,11 +10,12 @@ import {
 	type LeftoversInput
 } from '../../../lib/core/selling/leftovers';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 const OUTCOMES: LeftoverOutcome[] = ['stock', 'frozen', 'given_away', 'tossed'];
 
 /** End of day: the products with fresh stock left. No costs here, like the selling screen. */
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = () => runExclusive(async () => {
 	const db = getDb();
 	const stock = await stockByProduct(db);
 	// The page picks the event on the device, from these.
@@ -27,11 +28,11 @@ export const load: PageServerLoad = async () => {
 			.map((p) => ({ id: p.id, name: p.name, fresh: stock.get(p.id)?.fresh ?? 0 }))
 			.filter((p) => p.fresh > 0)
 	};
-};
+});
 
 export const actions: Actions = {
 	/** Fields are `outcome-<productId>`, `qty-<productId>` and `reason-<productId>`. */
-	save: async ({ request, locals }) => {
+	save: ({ request, locals }) => runExclusive(async () => {
 		if (!locals.session || !locals.user) redirect(303, '/login');
 		const form = await request.formData();
 		const db = getDb();
@@ -73,5 +74,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		return { saved: true };
-	}
+	})
 };

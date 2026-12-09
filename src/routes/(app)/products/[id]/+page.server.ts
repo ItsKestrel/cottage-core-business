@@ -30,6 +30,7 @@ import { productMovements, products, writeOffs } from '../../../../lib/core/db/s
 import { voidWriteOff } from '../../../../lib/core/selling/leftovers';
 import { eq, inArray } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const MOVE_LABEL = {
 	opening: 'Added by hand',
@@ -51,7 +52,7 @@ const movementText = (fresh: number, frozen: number) =>
 
 const wholeNumber = (text: string) => (/^[0-9]+$/.test(text) ? Number(text) : NaN);
 
-export const load: PageServerLoad = async ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
 	const db = getDb();
 	const p = await getProduct(db, params.id);
 	if (!p) error(404, 'Product not found');
@@ -148,7 +149,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 			margin.marginPercent !== null &&
 			margin.marginPercent < (s?.marginWarningPercent ?? 30)
 	};
-};
+});
 
 type StockAction = 'freeze' | 'thaw' | 'addStock' | 'voidMove' | 'counted';
 
@@ -157,7 +158,7 @@ function stockAction(
 	stock: StockAction,
 	run: (data: FormData, id: string, userId: string | null) => unknown
 ) {
-	return async ({
+	return ({
 		request,
 		params,
 		locals
@@ -165,7 +166,8 @@ function stockAction(
 		request: Request;
 		params: { id: string };
 		locals: App.Locals;
-	}) => {
+	}) =>
+		runExclusive(async () => {
 		if (!await getProduct(getDb(), params.id)) error(404, 'Product not found');
 		try {
 			await run(await request.formData(), params.id, locals.user?.id ?? null);
@@ -174,7 +176,7 @@ function stockAction(
 			throw e;
 		}
 		return { stock, saved: true };
-	};
+	});
 }
 
 const text = (data: FormData, key: string) => {
@@ -183,13 +185,13 @@ const text = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	forSale: async ({ request, params }) => {
+	forSale: ({ request, params }) => runExclusive(async () => {
 		const db = getDb();
 		if (!await getProduct(db, params.id)) error(404, 'Product not found');
 		const data = await request.formData();
 		await setProductForSale(db, params.id, data.get('forSale') === 'on');
 		return { forSaleSaved: true };
-	},
+	}),
 	freeze: stockAction('freeze', async (data, productId, userId) =>
 		await freeze(getDb(), {
 			productId,

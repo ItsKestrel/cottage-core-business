@@ -6,6 +6,7 @@ import { UNITS, fromBase, formatQty } from '../../../../lib/units';
 import { getItem, type ItemKind } from '../../../../lib/core/inventory/items';
 import type { PageServerLoad } from './$types';
 import { mapSeq } from '../../../../lib/core/async';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const GROUPS: { kind: ItemKind; title: string }[] = [
 	{ kind: 'ingredient', title: 'Ingredients' },
@@ -13,7 +14,7 @@ const GROUPS: { kind: ItemKind; title: string }[] = [
 	{ kind: 'supply', title: 'Supplies' }
 ];
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = () => runExclusive(async () => {
 	const db = getDb();
 	// An item short for an order or event and below its minimum is listed once, under those.
 	const { lines, forPlans: planned } = await shoppingWithPlans(
@@ -60,4 +61,4 @@ export const load: PageServerLoad = async () => {
 		};
 	});
 	return { groups, forPlans };
-};
+});

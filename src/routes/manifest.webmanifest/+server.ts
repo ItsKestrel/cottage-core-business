@@ -1,13 +1,14 @@
 import { getDb } from '../../lib/server/db';
 import { getSettings } from '../../lib/core/settings';
 import type { RequestHandler } from './$types';
+import { runExclusive } from '../../lib/core/db/lock';
 
 // Light theme tokens from src/app.css: --bg and --accent.
 const BACKGROUND = '#fffdf8';
 const THEME = '#8a5a2b';
 
 // Public (like /health): the browser fetches it without the session cookie.
-export const GET: RequestHandler = async () => {
+export const GET: RequestHandler = () => runExclusive(async () => {
 	const name = (await getSettings(getDb()))?.businessName ?? 'My Business';
 	const manifest = {
 		name,
@@ -26,4 +27,4 @@ export const GET: RequestHandler = async () => {
 	return new Response(JSON.stringify(manifest), {
 		headers: { 'Content-Type': 'application/manifest+json' }
 	});
-};
+});

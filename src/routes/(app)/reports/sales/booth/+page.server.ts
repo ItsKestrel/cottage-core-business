@@ -16,6 +16,7 @@ import { ValidationError } from '../../../../../lib/core/errors';
 import { AMOUNT_ERROR, correctTill } from '../../../../../lib/core/selling/till';
 import { tillAmounts, tillView } from '../../../../../lib/core/selling/till-view';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../../lib/core/db/lock';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -36,7 +37,7 @@ const dayHeading = (ymd: string) => {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
@@ -187,10 +188,10 @@ export const load: PageServerLoad = async ({ url }) => {
 			? `Showing the newest ${LIMIT}. Narrow the period to see more.`
 			: null
 	};
-};
+});
 
 export const actions: Actions = {
-	till: async ({ request, locals }) => {
+	till: ({ request, locals }) => runExclusive(async () => {
 		const data = await request.formData();
 		const day = String(data.get('day') ?? '');
 		const amounts = tillAmounts(data);
@@ -209,5 +210,5 @@ export const actions: Actions = {
 			throw err;
 		}
 		return { tillSaved: true };
-	}
+	})
 };

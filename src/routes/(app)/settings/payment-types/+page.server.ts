@@ -9,8 +9,9 @@ import {
 	savePaymentType
 } from '../../../../lib/core/selling/setup';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const all = (await listPaymentTypes(getDb(), { includeArchived: true })).map((p) => ({
 		id: p.id,
 		name: p.label,
@@ -26,7 +27,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		selected: items.find((p) => p.id === want)?.id ?? null,
 		adding: url.searchParams.get('add') === '1'
 	};
-};
+});
 
 export const actions: Actions = {
 	addPayment: handler('addPayment', async (data) => {

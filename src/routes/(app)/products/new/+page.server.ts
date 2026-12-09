@@ -11,16 +11,17 @@ import {
 import { lineChoices } from '../../../../lib/core/products/contents';
 import type { Actions, PageServerLoad } from './$types';
 import { serverFiles } from '../../../../lib/server/files';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = async () => ({
+export const load: PageServerLoad = () => runExclusive(async () => ({
 	colors: PRODUCT_COLORS,
 	stockAvgCents: null as number | null,
 	currency: (await getSettings(getDb()))?.currency ?? 'USD',
 	...await lineChoices(getDb())
-});
+}));
 
 export const actions: Actions = {
-	default: async ({ request }) => {
+	default: ({ request }) => runExclusive(async () => {
 		const data = await request.formData();
 		const values = readProductForm(data);
 		const db = getDb();
@@ -34,5 +35,5 @@ export const actions: Actions = {
 		// A refused photo never undoes the product: the product page says what happened.
 		const photoOk = await savePhotoFromForm(db, serverFiles(), id, data);
 		redirect(303, `/products/${id}${photoOk ? '' : '?photoError=1'}`);
-	}
+	})
 };

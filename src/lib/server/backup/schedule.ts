@@ -9,6 +9,7 @@ import { BackupBusyError, createBackup, isBackupRunning } from './create';
 import { isRestoring } from './flags';
 import { backupsDir, readState } from './state';
 import { cleanStaleTemp } from './upload';
+import { runExclusive } from '../../core/db/lock';
 
 export type TickResult = 'made' | 'skipped' | 'busy' | 'no-owner' | 'failed';
 
@@ -47,18 +48,21 @@ export async function tick(now: number = Date.now()): Promise<TickResult> {
 		// tried again next minute
 	}
 	try {
-		const db = getDb();
-		if (!await hasOwner(db)) return 'no-owner';
-		const timeZone = (await getSettings(db))?.timezone ?? 'UTC';
-		// From an event's day on, its planned supplies come out of stock.
-		try {
-			await takeDueSupplies(db, todayYmd(timeZone, new Date(now)), now);
-		} catch {
-			// tried again next minute
-		}
-		if (!isDailyDue(newestDailyAt(), now, timeZone)) return 'skipped';
-		await createBackup('daily', { now });
-		return 'made';
+		// Like a request: never in the middle of another one's database work.
+		return await runExclusive(async () => {
+			const db = getDb();
+			if (!(await hasOwner(db))) return 'no-owner';
+			const timeZone = (await getSettings(db))?.timezone ?? 'UTC';
+			// From an event's day on, its planned supplies come out of stock.
+			try {
+				await takeDueSupplies(db, todayYmd(timeZone, new Date(now)), now);
+			} catch {
+				// tried again next minute
+			}
+			if (!isDailyDue(newestDailyAt(), now, timeZone)) return 'skipped';
+			await createBackup('daily', { now });
+			return 'made';
+		});
 	} catch (e) {
 		// a failed backup is already recorded in the backup state
 		return e instanceof BackupBusyError ? 'busy' : 'failed';

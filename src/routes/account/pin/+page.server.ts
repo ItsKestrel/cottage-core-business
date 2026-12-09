@@ -7,8 +7,9 @@ import { authenticate, setPin } from '../../../lib/server/users';
 import { isValidPin } from '../../../lib/core/users';
 import { landingPath } from '../../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ locals }) => ({ hasPin: locals.user?.hasPin ?? false });
+export const load: PageServerLoad = ({ locals }) => runExclusive(async () => ({ hasPin: locals.user?.hasPin ?? false }));
 
 const str = (data: FormData, key: string) => {
 	const v = data.get(key);
@@ -16,7 +17,7 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, locals, getClientAddress }) => {
+	default: ({ request, locals, getClientAddress }) => runExclusive(async () => {
 		const user = locals.user;
 		if (!user) redirect(303, '/login');
 		const data = await request.formData();
@@ -45,5 +46,5 @@ export const actions: Actions = {
 			throw e;
 		}
 		redirect(303, landingPath(user.areas));
-	}
+	})
 };

@@ -7,6 +7,7 @@ import { getSettings } from '../../../../lib/core/settings';
 import { formatUnitPrice } from '../../../../lib/money';
 import { UNITS, formatQty } from '../../../../lib/units';
 import type { Actions } from './$types';
+import { runExclusive } from '../../../../lib/core/db/lock';
 
 const SIZE_ERROR = 'File is too large (256 KB maximum)';
 const EMPTY_ERROR = 'Choose a CSV file or paste its contents';
@@ -37,7 +38,7 @@ async function readCsv(data: FormData): Promise<{ csv: string; error?: string }>
 }
 
 export const actions: Actions = {
-	preview: async ({ request }) => {
+	preview: ({ request }) => runExclusive(async () => {
 		const { csv, error } = await readCsv(await request.formData());
 		if (error) return fail(400, { action: 'preview', fields: { file: error } });
 		const { lines, headerError } = await previewImport(getDb(), csv);
@@ -58,9 +59,9 @@ export const actions: Actions = {
 			minimumText: l.minimum === null ? '' : formatQty(l.minimum)
 		}));
 		return { action: 'preview', csv, lines: rows, headerError, totals };
-	},
+	}),
 
-	confirm: async ({ request, locals }) => {
+	confirm: ({ request, locals }) => runExclusive(async () => {
 		const data = await request.formData();
 		const raw = data.get('csv');
 		const csv = typeof raw === 'string' ? raw : '';
@@ -75,5 +76,5 @@ export const actions: Actions = {
 			return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });
 		}
 		redirect(303, `/inventory?imported=${result.created},${result.updated}`);
-	}
+	})
 };

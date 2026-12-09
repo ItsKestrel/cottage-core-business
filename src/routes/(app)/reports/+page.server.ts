@@ -15,6 +15,7 @@ import { dayRows, salesSummary } from '../../../lib/core/reports/sales';
 import { cashFlow } from '../../../lib/core/reports/cash';
 import { productSales } from '../../../lib/core/reports/products';
 import type { PageServerLoad } from './$types';
+import { runExclusive } from '../../../lib/core/db/lock';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -26,7 +27,7 @@ const VS: Record<Exclude<Period['kind'], 'range'>, string> = {
 	year: 'vs last year'
 };
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
 	const db = getDb();
 	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
@@ -168,4 +169,4 @@ export const load: PageServerLoad = async ({ url }) => {
 			})),
 		allProductsHref: `/reports/products?${q}`
 	};
-};
+});
