@@ -15,9 +15,18 @@
 			// the page ready. Forms to the screens that still handle plain posts go through.
 			(function () {
 				var plain = [
-					'/login', '/logout', '/lock', '/unlock', '/setup', '/account/password',
-					'/account/pin', '/no-access', '/sell/exit', '/settings/users',
-					'/settings/devices', '/settings/backup'
+					'/login',
+					'/logout',
+					'/lock',
+					'/unlock',
+					'/setup',
+					'/account/password',
+					'/account/pin',
+					'/no-access',
+					'/sell/exit',
+					'/settings/users',
+					'/settings/devices',
+					'/settings/backup'
 				];
 				document.addEventListener(
 					'submit',
@@ -30,7 +39,10 @@
 						};
 						var method = (attr(by, 'formmethod') || attr(form, 'method') || 'get').toLowerCase();
 						if (method !== 'post') return;
-						var target = new URL(attr(by, 'formaction') || attr(form, 'action') || '', location.href);
+						var target = new URL(
+							attr(by, 'formaction') || attr(form, 'action') || '',
+							location.href
+						);
 						var path = target.pathname;
 						for (var i = 0; i < plain.length; i++) {
 							if (path === plain[i] || path.indexOf(plain[i] + '/') === 0) return;
