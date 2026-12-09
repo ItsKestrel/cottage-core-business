@@ -49,7 +49,7 @@ const EVENTS_MAX = 2;
  * Open lots of made items not at a recipe's Finished stage, one row per producing recipe: the recipe with the
  * oldest lot first, and its lots oldest first.
  */
-function inProgressRows(db: AppDb, finishedIds: Set<string>) {
+async function inProgressRows(db: AppDb, finishedIds: Set<string>) {
 	const names = new Map(
 		db
 			.select({ id: recipes.id, name: recipes.name })
@@ -58,9 +58,9 @@ function inProgressRows(db: AppDb, finishedIds: Set<string>) {
 			.map((r) => [r.id, r.name])
 	);
 	const rows = new Map<string, { recipeId: string | null; name: string; parts: string[] }>();
-	for (const l of openLots(db)) {
+	for (const l of await openLots(db)) {
 		if (finishedIds.has(l.itemId)) continue;
-		const recipeId = producingStage(db, l.itemId)?.recipeId ?? l.recipeId;
+		const recipeId = (await producingStage(db, l.itemId))?.recipeId ?? l.recipeId;
 		const key = recipeId ?? `item:${l.itemId}`;
 		const name = (recipeId && names.get(recipeId)) || l.itemName;
 		let row = rows.get(key);
@@ -133,7 +133,7 @@ const quickFor = (areas: readonly Area[]) =>
 		return area !== null && can(areas, area);
 	});
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
 	const areas = locals.user?.areas ?? [];
 	const orders = can(areas, 'orders');
 	const kitchen = can(areas, 'kitchen');
@@ -141,7 +141,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	const money = can(areas, 'money');
 	const admin = can(areas, 'admin');
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const timezone = s?.timezone ?? 'UTC';
 	const currency = s?.currency ?? 'USD';
 	const today = businessDate(new Date(), timezone);
@@ -149,22 +149,22 @@ export const load: PageServerLoad = ({ locals }) => {
 	const todayIso = `${month}-${String(today.day).padStart(2, '0')}`;
 	// The same functions Reports uses, for the month to date.
 	const range = { from: `${month}-01`, to: todayIso };
-	const summary = money ? salesSummary(db, range) : null;
+	const summary = money ? await salesSummary(db, range) : null;
 	const salesCents = summary?.salesCents ?? 0;
 	// Costs are real cents: round as Reports does so the two screens agree to the cent.
 	const grossProfitCents = Math.round(summary?.grossProfitCents ?? 0);
-	const netCents = money ? cashFlow(db, range).netCents : 0;
-	const low = inventory ? lowStock(db) : [];
+	const netCents = money ? (await cashFlow(db, range)).netCents : 0;
+	const low = inventory ? await lowStock(db) : [];
 	// Finished items (and anything a product packs) are ready to package. Everything not
 	// finished is in progress, even a dough a product packs: usable either way.
-	const ready = kitchen ? packOptions(db).ready : [];
-	const progress = kitchen ? inProgressRows(db, new Set(finishedItemIds(db))) : [];
+	const ready = kitchen ? (await packOptions(db)).ready : [];
+	const progress = kitchen ? await inProgressRows(db, new Set(await finishedItemIds(db))) : [];
 	// Make lines first (only you can make them), then items short for confirmed orders and upcoming
 	// events (they have a date), then the rest to buy. An item both below its minimum and short for
 	// a plan shows once, as the plan line.
-	const shortForOrders = inventory ? plannedShortfalls(db, todayYmd(timezone)) : [];
+	const shortForOrders = inventory ? await plannedShortfalls(db, todayYmd(timezone)) : [];
 	const orderItemIds = new Set(shortForOrders.map((o) => o.itemId));
-	const allItems = listItems(db);
+	const allItems = await listItems(db);
 	const items = new Map(inventory ? allItems.map((i) => [i.id, i]) : []);
 	type Row = {
 		item: Item;
@@ -206,7 +206,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	const lowShown = lowRows.slice(0, LIST_MAX);
 	const runningLowCount = lowRows.length;
 	const todayDate = todayYmd(timezone);
-	const open = orders ? listOrders(db, { status: 'open', today: todayDate }) : [];
+	const open = orders ? await listOrders(db, { status: 'open', today: todayDate }) : [];
 	const ordersDue = open.slice(0, LIST_MAX).map((o) => ({
 		id: o.id,
 		title: orderTitle(o),
@@ -217,12 +217,12 @@ export const load: PageServerLoad = ({ locals }) => {
 		balanceText: balanceText(o.balanceCents, (c) => formatMoney(c, currency, LOCALE)),
 		overdue: o.overdue
 	}));
-	const upcoming = (orders ? listEvents(db).upcoming : [])
+	const upcoming = (orders ? (await listEvents(db)).upcoming : [])
 		.slice(0, EVENTS_MAX)
 		.map((e) => ({ id: e.id, name: e.name, dateText: shortDay(e.date) }));
 	// Products are Kitchen's: without it none of their stock is looked up.
-	const stock = kitchen ? stockByProduct(db) : new Map<string, never>();
-	const held = kitchen ? heldByProduct(db) : new Map<string, number>();
+	const stock = kitchen ? await stockByProduct(db) : new Map<string, never>();
+	const held = kitchen ? await heldByProduct(db) : new Map<string, number>();
 	const flagged = new Set(
 		kitchen
 			? db
@@ -233,7 +233,7 @@ export const load: PageServerLoad = ({ locals }) => {
 					.map((r) => r.id)
 			: []
 	);
-	const readyToSell = (kitchen ? listProducts(db) : [])
+	const readyToSell = (kitchen ? await listProducts(db) : [])
 		.map((p) => ({ p, s: stock.get(p.id) }))
 		.filter(({ s }) => s && (s.fresh !== 0 || s.frozen !== 0))
 		.map(({ p, s }) => ({

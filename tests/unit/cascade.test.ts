@@ -44,15 +44,15 @@ let flour: string;
 let sugar: string;
 let box: string;
 
-function stockItem(name: string, kind: 'ingredient' | 'packaging', cents: number): string {
+async function stockItem(name: string, kind: 'ingredient' | 'packaging', cents: number): Promise<string> {
 	const count = kind === 'packaging';
-	const id = createItem(db, {
+	const id = (await createItem(db, {
 		name,
 		kind,
 		dimension: count ? 'count' : 'mass',
 		displayUnit: count ? 'each' : 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: id,
 		qtyBase: 10000,
 		unitCostCents: cents,
@@ -63,15 +63,15 @@ function stockItem(name: string, kind: 'ingredient' | 'packaging', cents: number
 }
 
 /** A backdated purchase-like row, returning its cascade. */
-const backdate = (itemId: string, cents: number, at = T0 - DAY) =>
-	recordOpening(db, { itemId, qtyBase: 100, unitCostCents: cents, occurredAt: at, userId: null })
+const backdate = async (itemId: string, cents: number, at = T0 - DAY) =>
+	(await recordOpening(db, { itemId, qtyBase: 100, unitCostCents: cents, occurredAt: at, userId: null }))
 		.cascade;
 
-const stagesOf = (id: string) => getRecipe(db, id)!.stages;
-const stage = (id: string, name: string) => stagesOf(id).find((s) => s.name === name)!;
+const stagesOf = async (id: string) => (await getRecipe(db, id))!.stages;
+const stage = async (id: string, name: string) => (await stagesOf(id)).find((s) => s.name === name)!;
 
-function save(recipeId: string, stopStageId: string, count: number, at = T0) {
-	return saveSession(db, {
+async function save(recipeId: string, stopStageId: string, count: number, at = T0) {
+	return await saveSession(db, {
 		recipeId,
 		stopStageId,
 		from: { kind: 'scratch', batches: 1 },
@@ -94,8 +94,8 @@ const lotIn = (lotId: string) =>
 		.get()!;
 
 /** 600 g flour makes 12 cookies: 50 cents a cookie at 1 cent a gram. */
-function cookies(): string {
-	return saveRecipe(
+async function cookies(): Promise<string> {
+	return await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Cookies',
@@ -107,8 +107,8 @@ function cookies(): string {
 }
 
 /** Cutouts: 1 batch of Sugar cookie dough and 20 g flour, then 200 g Royal icing. */
-function cutouts() {
-	const dough = saveRecipe(
+async function cutouts() {
+	const dough = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Sugar cookie dough',
@@ -122,7 +122,7 @@ function cutouts() {
 			]
 		})
 	);
-	const icing = saveRecipe(
+	const icing = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Royal icing',
@@ -130,7 +130,7 @@ function cutouts() {
 			lines: [ingDraft(sugar, { amount: '300' })]
 		})
 	);
-	const id = saveRecipe(
+	const id = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Cutouts',
@@ -140,13 +140,13 @@ function cutouts() {
 				stageDraft({ key: 'dec', name: 'Decorate', unit: 'count', countLabel: 'cookie' })
 			],
 			lines: [
-				ingDraft(stage(dough, 'Mix dough').outputItem!.id, {
+				ingDraft((await stage(dough, 'Mix dough')).outputItem!.id, {
 					amount: '1',
 					unit: 'batch',
 					stage: 'roll'
 				}),
 				ingDraft(flour, { amount: '20', stage: 'roll' }),
-				ingDraft(stage(icing, 'Make').outputItem!.id, { amount: '200', unit: 'g', stage: 'dec' })
+				ingDraft((await stage(icing, 'Make')).outputItem!.id, { amount: '200', unit: 'g', stage: 'dec' })
 			]
 		})
 	);
@@ -162,15 +162,15 @@ const line = (kind: 'content' | 'packaging', itemId: string, amount: string) => 
 });
 
 /** A product of 6 of the item in 1 box, packed once at T0. */
-function packed(itemId: string, n = 1) {
-	const productId = createProduct(db, {
+async function packed(itemId: string, n = 1) {
+	const productId = (await createProduct(db, {
 		name: 'Half dozen',
 		priceCents: 1200,
 		taxable: false,
 		forSale: true
-	}).id;
-	saveProductLines(db, productId, [line('content', itemId, '6'), line('packaging', box, '1')]);
-	const { packId } = recordPack(db, {
+	})).id;
+	await saveProductLines(db, productId, [line('content', itemId, '6'), line('packaging', box, '1')]);
+	const { packId } = await recordPack(db, {
 		productId,
 		packs: n,
 		location: 'fresh',
@@ -186,18 +186,18 @@ const packIdOf = (productId: string) =>
 const productAvg = (id: string) =>
 	db.select().from(products).where(eq(products.id, id)).get()!.avgCostCents;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	flour = stockItem('Flour', 'ingredient', 1);
-	sugar = stockItem('Sugar', 'ingredient', 2);
-	box = stockItem('Kraft box', 'packaging', 50);
+	flour = await stockItem('Flour', 'ingredient', 1);
+	sugar = await stockItem('Sugar', 'ingredient', 2);
+	box = await stockItem('Kraft box', 'packaging', 50);
 });
 
 describe('cascadeCosts', () => {
-	it('a backdated purchase re-costs a later session and its lot', () => {
-		const recipe = cookies();
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
-		const cookie = stage(recipe, 'Bake').outputItem!.id;
+	it('a backdated purchase re-costs a later session and its lot', async () => {
+		const recipe = await cookies();
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		const cookie = (await stage(recipe, 'Bake')).outputItem!.id;
 		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
 		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
 
@@ -222,14 +222,14 @@ describe('cascadeCosts', () => {
 		expect(make.unitCostCents).toBeCloseTo(2.5, 9);
 		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(125, 9);
 		expect(lotIn(r.lotIds[0]).unitCostCents).toBeCloseTo(125, 9);
-		expect(getItem(db, cookie)!.avgCostCentsPerBase).toBeCloseTo(125, 9);
+		expect((await getItem(db, cookie))!.avgCostCentsPerBase).toBeCloseTo(125, 9);
 	});
 
-	it('the change flows through a linked recipe and a pack', () => {
-		const { id, dough } = cutouts();
-		const r = save(id, stage(id, 'Decorate').id, 24);
-		const cutout = stage(id, 'Decorate').outputItem!.id;
-		const { productId, packId } = packed(cutout);
+	it('the change flows through a linked recipe and a pack', async () => {
+		const { id, dough } = await cutouts();
+		const r = await save(id, (await stage(id, 'Decorate')).id, 24);
+		const cutout = (await stage(id, 'Decorate')).outputItem!.id;
+		const { productId, packId } = await packed(cutout);
 		const children = db
 			.select()
 			.from(makeSessions)
@@ -264,10 +264,10 @@ describe('cascadeCosts', () => {
 		expect(productAvg(productId)).toBeCloseTo(after.costCents, 9);
 	});
 
-	it('sessions dated before the purchase are untouched', () => {
-		const recipe = cookies();
-		const early = save(recipe, stage(recipe, 'Bake').id, 12, T0 - 3 * DAY);
-		const late = save(recipe, stage(recipe, 'Bake').id, 12, T0);
+	it('sessions dated before the purchase are untouched', async () => {
+		const recipe = await cookies();
+		const early = await save(recipe, (await stage(recipe, 'Bake')).id, 12, T0 - 3 * DAY);
+		const late = await save(recipe, (await stage(recipe, 'Bake')).id, 12, T0);
 		expect(backdate(flour, 4, T0 - 2 * DAY)).toEqual({
 			sessions: 1,
 			packs: 0,
@@ -279,10 +279,10 @@ describe('cascadeCosts', () => {
 		expect(session(late.sessionId).costCents).toBeCloseTo(1500, 9);
 	});
 
-	it('a packaging purchase re-costs packs only', () => {
-		const recipe = cookies();
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
-		const { productId, packId } = packed(stage(recipe, 'Bake').outputItem!.id);
+	it('a packaging purchase re-costs packs only', async () => {
+		const recipe = await cookies();
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		const { productId, packId } = await packed((await stage(recipe, 'Bake')).outputItem!.id);
 		expect(pack(packId).costCents).toBeCloseTo(300 + 50, 9);
 
 		// The box's average becomes (50 + 150) / 2 = 100.
@@ -299,10 +299,10 @@ describe('cascadeCosts', () => {
 		expect(productAvg(productId)).toBeCloseTo(400, 9);
 	});
 
-	it("a tossed lot's write-off follows its new cost", () => {
-		const recipe = cookies();
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
-		writeOffLot(db, r.lotIds[0], {
+	it("a tossed lot's write-off follows its new cost", async () => {
+		const recipe = await cookies();
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		await writeOffLot(db, r.lotIds[0], {
 			kind: 'tossed',
 			reason: 'burnt',
 			occurredAt: T0,
@@ -320,8 +320,8 @@ describe('cascadeCosts', () => {
 		expect(out.unitCostCents).toBeCloseTo(125, 9);
 	});
 
-	it("a kit return follows its line's new cost", () => {
-		const recipe = saveRecipe(
+	it("a kit return follows its line's new cost", async () => {
+		const recipe = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Kit cookies',
@@ -332,8 +332,8 @@ describe('cascadeCosts', () => {
 				lines: [ingDraft(flour, { amount: '500', stage: 'prep' })]
 			})
 		);
-		const r = save(recipe, stage(recipe, 'Prep').id, 1);
-		returnKitLot(db, r.lotIds[0], { occurredAt: T0, userId: null });
+		const r = await save(recipe, (await stage(recipe, 'Prep')).id, 1);
+		await returnKitLot(db, r.lotIds[0], { occurredAt: T0, userId: null });
 		const ret = () =>
 			db
 				.select()
@@ -345,21 +345,21 @@ describe('cascadeCosts', () => {
 		expect(ret().unitCostCents).toBeCloseTo(2.5, 9);
 	});
 
-	it('changes nothing when no later record used the item', () => {
-		const recipe = cookies();
-		save(recipe, stage(recipe, 'Bake').id, 12);
+	it('changes nothing when no later record used the item', async () => {
+		const recipe = await cookies();
+		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		expect(backdate(sugar, 9)).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 0 });
 	});
 });
 
 describe('cascadeCosts: sales', () => {
-	const sell = (productId: string, qty: number, at: number) => {
+	const sell = async (productId: string, qty: number, at: number) => {
 		const id = crypto.randomUUID();
-		recordSale(db, {
+		await recordSale(db, {
 			id,
 			occurredAt: at,
 			eventId: null,
-			paymentTypeId: listPaymentTypes(db).find((p) => p.label === 'Card')!.id,
+			paymentTypeId: (await listPaymentTypes(db)).find((p) => p.label === 'Card')!.id,
 			saleDiscount: { kind: 'amount', cents: 50 },
 			lines: [{ kind: 'product', productId, qty, discount: null }],
 			userId: null
@@ -369,14 +369,14 @@ describe('cascadeCosts: sales', () => {
 	const saleRow = (id: string) => db.select().from(sales).where(eq(sales.id, id)).get()!;
 	const lineOf = (id: string) => db.select().from(saleLines).where(eq(saleLines.saleId, id)).get()!;
 
-	beforeEach(() => updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' }));
+	beforeEach(async () => await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' }));
 
-	it('a backdated purchase re-costs a later sale line through its pack', () => {
-		const recipe = cookies();
-		save(recipe, stage(recipe, 'Bake').id, 12);
-		const { productId, packId } = packed(stage(recipe, 'Bake').outputItem!.id, 2);
-		const early = sell(productId, 1, T0 - 1000);
-		const late = sell(productId, 2, T0 + 1000);
+	it('a backdated purchase re-costs a later sale line through its pack', async () => {
+		const recipe = await cookies();
+		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		const { productId, packId } = await packed((await stage(recipe, 'Bake')).outputItem!.id, 2);
+		const early = await sell(productId, 1, T0 - 1000);
+		const late = await sell(productId, 2, T0 + 1000);
 		expect(lineOf(late).unitCostCents).toBeCloseTo(350, 9);
 
 		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 1, sales: 1, orders: 0 });
@@ -390,13 +390,13 @@ describe('cascadeCosts: sales', () => {
 		expect(saleRow(early).costCents).toBeCloseTo(0, 9);
 	});
 
-	it('a corrected resale expense re-costs later sales of that product', () => {
-		const mug = createProduct(db, {
+	it('a corrected resale expense re-costs later sales of that product', async () => {
+		const mug = (await createProduct(db, {
 			name: 'Mug',
 			priceCents: 1500,
 			taxable: false,
 			forSale: true
-		}).id;
+		})).id;
 		const resale = (price: number) => ({
 			spentOn: '2026-11-20',
 			amountCents: 10 * price,
@@ -406,11 +406,11 @@ describe('cascadeCosts: sales', () => {
 			userId: null
 		});
 		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = recordExpense(db, resale(200), opts);
-		const id = sell(mug, 2, T0 + 1000);
+		const first = await recordExpense(db, resale(200), opts);
+		const id = await sell(mug, 2, T0 + 1000);
 		expect(saleRow(id).costCents).toBeCloseTo(400, 9);
 
-		const fixed = recordExpense(
+		const fixed = await recordExpense(
 			db,
 			{ ...resale(300), replaces: { id: first.id, reason: 'wrong price' } },
 			{ ...opts, now: T0 + 5 }
@@ -420,13 +420,13 @@ describe('cascadeCosts: sales', () => {
 		expect(saleRow(id).costCents).toBeCloseTo(600, 9);
 	});
 
-	const mugWithResale = () => {
-		const mug = createProduct(db, {
+	const mugWithResale = async () => {
+		const mug = (await createProduct(db, {
 			name: 'Mug',
 			priceCents: 1500,
 			taxable: false,
 			forSale: true
-		}).id;
+		})).id;
 		const resale = (price: number) => ({
 			spentOn: '2026-11-20',
 			amountCents: 10 * price,
@@ -436,17 +436,17 @@ describe('cascadeCosts: sales', () => {
 			userId: null
 		});
 		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = recordExpense(db, resale(200), opts);
-		const correct = (price: number) =>
-			recordExpense(
+		const first = await recordExpense(db, resale(200), opts);
+		const correct = async (price: number) =>
+			await recordExpense(
 				db,
 				{ ...resale(price), replaces: { id: first.id, reason: 'wrong price' } },
 				{ ...opts, now: T0 + 5 }
 			);
 		return { mug, correct };
 	};
-	const hand = (productId: string, qty: number, cents: number, at: number) =>
-		addStockByHand(db, {
+	const hand = async (productId: string, qty: number, cents: number, at: number) =>
+		await addStockByHand(db, {
 			productId,
 			qty,
 			unitCostCents: cents,
@@ -454,8 +454,8 @@ describe('cascadeCosts: sales', () => {
 			occurredAt: at,
 			userId: null
 		});
-	const toss = (productId: string, qty: number, at: number) =>
-		recordLeftovers(db, {
+	const toss = async (productId: string, qty: number, at: number) =>
+		await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: at,
@@ -476,15 +476,15 @@ describe('cascadeCosts: sales', () => {
 		return { cost: w.costCents, unit: m.unitCostCents };
 	};
 
-	it('a product write-off after the change re-costs; one before it is left alone', () => {
-		const mug = createProduct(db, {
+	it('a product write-off after the change re-costs; one before it is left alone', async () => {
+		const mug = (await createProduct(db, {
 			name: 'Mug',
 			priceCents: 1500,
 			taxable: false,
 			forSale: true
-		}).id;
-		hand(mug, 10, 100, T0 - 5 * DAY);
-		toss(mug, 2, T0 - 2 * DAY);
+		})).id;
+		await hand(mug, 10, 100, T0 - 5 * DAY);
+		await toss(mug, 2, T0 - 2 * DAY);
 		const resale = (price: number) => ({
 			spentOn: '2026-11-20',
 			amountCents: 10 * price,
@@ -494,17 +494,17 @@ describe('cascadeCosts: sales', () => {
 			userId: null
 		});
 		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = recordExpense(db, resale(200), opts);
+		const first = await recordExpense(db, resale(200), opts);
 		const purchaseAt = db
 			.select()
 			.from(productMovements)
 			.where(eq(productMovements.type, 'purchase'))
 			.get()!.occurredAt;
 		const after = purchaseAt + 1000;
-		toss(mug, 3, after);
+		await toss(mug, 3, after);
 		expect(offOf(mug, after)).toEqual({ cost: 3 * 150, unit: 150 });
 
-		recordExpense(
+		await recordExpense(
 			db,
 			{ ...resale(400), replaces: { id: first.id, reason: 'wrong price' } },
 			{ ...opts, now: T0 + 5 }
@@ -514,20 +514,20 @@ describe('cascadeCosts: sales', () => {
 		expect(offOf(mug, T0 - 2 * DAY)).toEqual({ cost: 2 * 100, unit: 100 });
 	});
 
-	it('a voided sale is not re-costed', () => {
-		const { mug, correct } = mugWithResale();
-		const id = sell(mug, 2, T0 + 1000);
-		voidSale(db, id, 'Undone', T0 + 2000);
-		expect(correct(300).cascade).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 0 });
+	it('a voided sale is not re-costed', async () => {
+		const { mug, correct } = await mugWithResale();
+		const id = await sell(mug, 2, T0 + 1000);
+		await voidSale(db, id, 'Undone', T0 + 2000);
+		expect((await correct(300)).cascade).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 0 });
 		expect(lineOf(id).unitCostCents).toBeCloseTo(200, 9);
 		expect(saleRow(id).costCents).toBeCloseTo(400, 9);
 	});
 
-	it('a sale whose cost becomes complete counts as changed, even at the same total', () => {
-		const mk = (name: string) =>
-			createProduct(db, { name, priceCents: 1500, taxable: false, forSale: true }).id;
-		const mug = mk('Mug');
-		const cup = mk('Cup');
+	it('a sale whose cost becomes complete counts as changed, even at the same total', async () => {
+		const mk = async (name: string) =>
+			(await createProduct(db, { name, priceCents: 1500, taxable: false, forSale: true })).id;
+		const mug = await mk('Mug');
+		const cup = await mk('Cup');
 		const buy = (lines: { productId: string; price: number }[]) => ({
 			spentOn: '2026-11-20',
 			amountCents: lines.reduce((s, l) => s + 10 * l.price, 0),
@@ -542,14 +542,14 @@ describe('cascadeCosts: sales', () => {
 			userId: null
 		});
 		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = recordExpense(db, buy([{ productId: mug, price: 200 }]), opts);
+		const first = await recordExpense(db, buy([{ productId: mug, price: 200 }]), opts);
 		// One mug at 200 and one cup with no cost yet: 200, cost incomplete.
 		const id = crypto.randomUUID();
-		recordSale(db, {
+		await recordSale(db, {
 			id,
 			occurredAt: T0 + 1000,
 			eventId: null,
-			paymentTypeId: listPaymentTypes(db).find((p) => p.label === 'Card')!.id,
+			paymentTypeId: (await listPaymentTypes(db)).find((p) => p.label === 'Card')!.id,
 			saleDiscount: null,
 			lines: [
 				{ kind: 'product', productId: mug, qty: 1, discount: null },
@@ -559,7 +559,7 @@ describe('cascadeCosts: sales', () => {
 		});
 		expect(saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: true });
 		// The receipt really was both at 100 each: the same 200, now complete.
-		const fixed = recordExpense(
+		const fixed = await recordExpense(
 			db,
 			{
 				...buy([
@@ -574,29 +574,29 @@ describe('cascadeCosts: sales', () => {
 		expect(fixed.cascade).toEqual({ sessions: 0, packs: 0, sales: 1, orders: 0 });
 	});
 
-	it('each product re-costs from its own changed date, not the earliest of the save', () => {
-		const recipe = cookies();
-		save(recipe, stage(recipe, 'Bake').id, 12);
+	it('each product re-costs from its own changed date, not the earliest of the save', async () => {
+		const recipe = await cookies();
+		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		// The cookie product: hand stock early, then its pack at T0.
-		const { productId: box6 } = packed(stage(recipe, 'Bake').outputItem!.id, 2);
-		hand(box6, 4, 100, T0 - 5 * DAY);
+		const { productId: box6 } = await packed((await stage(recipe, 'Bake')).outputItem!.id, 2);
+		await hand(box6, 4, 100, T0 - 5 * DAY);
 		// Sold between the mug's purchase date and the pack, at a non-zero average.
-		const mid = sell(box6, 1, T0 - DAY / 2);
+		const mid = await sell(box6, 1, T0 - DAY / 2);
 		expect(lineOf(mid).unitCostCents).toBeCloseTo(100, 9);
 		// Stock added by hand, backdated before that sale: no cascade, so the sale keeps 100 while
 		// its date's average is now 250. A re-cost of that sale would show.
-		hand(box6, 4, 400, T0 - 3 * DAY);
+		await hand(box6, 4, 400, T0 - 3 * DAY);
 
-		const mug = createProduct(db, {
+		const mug = (await createProduct(db, {
 			name: 'Mug',
 			priceCents: 1500,
 			taxable: false,
 			forSale: true
-		}).id;
+		})).id;
 		// One save: flour bought before the pack (its pack re-costs, from T0), and a mug change
 		// two days back.
 		const before = pack(packIdOf(box6)).perPackCents!;
-		recordPurchase(
+		await recordPurchase(
 			db,
 			{
 				itemId: flour,
@@ -608,19 +608,19 @@ describe('cascadeCosts: sales', () => {
 			},
 			{ cascade: false }
 		);
-		const r = cascadeCosts(db, [flour], T0 - DAY, [{ productId: mug, at: T0 - 2 * DAY }]);
+		const r = await cascadeCosts(db, [flour], T0 - DAY, [{ productId: mug, at: T0 - 2 * DAY }]);
 		expect(r.packs).toBe(1);
 		expect(pack(packIdOf(box6)).perPackCents).toBeGreaterThan(before);
 		expect(lineOf(mid).unitCostCents).toBeCloseTo(100, 9);
 	});
 
-	it('prices and tax on the sale never change', () => {
-		const recipe = cookies();
-		save(recipe, stage(recipe, 'Bake').id, 12);
-		const { productId } = packed(stage(recipe, 'Bake').outputItem!.id, 2);
-		const id = sell(productId, 2, T0 + 1000);
+	it('prices and tax on the sale never change', async () => {
+		const recipe = await cookies();
+		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		const { productId } = await packed((await stage(recipe, 'Bake')).outputItem!.id, 2);
+		const id = await sell(productId, 2, T0 + 1000);
 		const before = { sale: saleRow(id), line: lineOf(id) };
-		backdate(flour, 4);
+		await backdate(flour, 4);
 		const { costCents: _sc, costIncomplete: _si, ...saleRest } = saleRow(id);
 		const { costCents: _bc, costIncomplete: _bi, ...saleBefore } = before.sale;
 		expect(saleRest).toEqual(saleBefore);
@@ -631,16 +631,16 @@ describe('cascadeCosts: sales', () => {
 });
 
 describe('cascadeCosts: orders', () => {
-	beforeEach(() => updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' }));
+	beforeEach(async () => await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' }));
 
-	it("voiding the purchase that set a product's average re-costs a picked-up order", () => {
-		const mug = createProduct(db, {
+	it("voiding the purchase that set a product's average re-costs a picked-up order", async () => {
+		const mug = (await createProduct(db, {
 			name: 'Mug',
 			priceCents: 1500,
 			taxable: false,
 			forSale: true
-		}).id;
-		addStockByHand(db, {
+		})).id;
+		await addStockByHand(db, {
 			productId: mug,
 			qty: 10,
 			unitCostCents: 100,
@@ -649,7 +649,7 @@ describe('cascadeCosts: orders', () => {
 			userId: null
 		});
 		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const bought = recordExpense(
+		const bought = await recordExpense(
 			db,
 			{
 				spentOn: '2026-11-20',
@@ -661,7 +661,7 @@ describe('cascadeCosts: orders', () => {
 			},
 			opts
 		);
-		const o = createOrder(
+		const o = (await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -673,14 +673,14 @@ describe('cascadeCosts: orders', () => {
 			},
 			null,
 			T0
-		).id;
-		pickUpOrder(db, o, null, T0 + 1000);
+		)).id;
+		await pickUpOrder(db, o, null, T0 + 1000);
 		const line = () => db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!;
 		const row = () => db.select().from(orders).where(eq(orders.id, o)).get()!;
 		// The average is (100 + 300) / 2 = 200.
 		expect(line()).toMatchObject({ unitCostCents: 200, costCents: 400 });
 
-		const r = voidExpense(db, bought.id, 'wrong receipt', T0 + 5000);
+		const r = await voidExpense(db, bought.id, 'wrong receipt', T0 + 5000);
 		expect(r.cascade).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 1 });
 		expect(line()).toMatchObject({ unitCostCents: 100, costCents: 200 });
 		expect(row()).toMatchObject({ costCents: 200, costIncomplete: false });
@@ -692,10 +692,10 @@ describe('cascadeCosts: orders', () => {
 		expect(m.unitCostCents).toBe(100);
 	});
 
-	it("voiding the purchase behind a picked-up custom line's lot re-costs the line", () => {
-		const recipe = cookies();
+	it("voiding the purchase behind a picked-up custom line's lot re-costs the line", async () => {
+		const recipe = await cookies();
 		// A second flour cost before the session: the average is (1 + 4) / 2 = 2.5 cents a gram.
-		const bought = recordOpening(db, {
+		const bought = await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 100,
 			unitCostCents: 4,
@@ -711,7 +711,7 @@ describe('cascadeCosts: orders', () => {
 			taxable: false,
 			discount: null
 		});
-		const o = createOrder(
+		const o = (await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -723,10 +723,10 @@ describe('cascadeCosts: orders', () => {
 			},
 			null,
 			T0 - 2 * DAY
-		).id;
-		const r = saveSession(db, {
+		)).id;
+		const r = await saveSession(db, {
 			recipeId: recipe,
-			stopStageId: stage(recipe, 'Bake').id,
+			stopStageId: (await stage(recipe, 'Bake')).id,
 			from: { kind: 'scratch', batches: 1 },
 			count: 12,
 			location: 'pantry',
@@ -737,14 +737,14 @@ describe('cascadeCosts: orders', () => {
 		} as SaveInput);
 		const made = db.select().from(lots).where(eq(lots.sessionId, r.sessionId)).get()!;
 		expect(made.unitCostCents).toBeCloseTo(125, 9);
-		pickUpOrder(db, o, null, T0 + 1000);
+		await pickUpOrder(db, o, null, T0 + 1000);
 		const line = () => db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!;
 		const row = () => db.select().from(orders).where(eq(orders.id, o)).get()!;
 		expect(line().unitCostCents).toBeCloseTo(125, 9);
 		expect(row().costCents).toBeCloseTo(1500, 9);
 
 		// Without it, flour is back to 1 cent a gram: 50 cents a cookie.
-		const result = voidMovement(db, bought.id, 'typed wrong', T0 + 5000);
+		const result = await voidMovement(db, bought.id, 'typed wrong', T0 + 5000);
 		expect(result).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 1 });
 		expect(lot(made.id).unitCostCents).toBeCloseTo(50, 9);
 		expect(line().unitCostCents).toBeCloseTo(50, 9);
@@ -753,15 +753,15 @@ describe('cascadeCosts: orders', () => {
 		expect(row().costCents).toBeCloseTo(600, 9);
 	});
 
-	it('an order moved back from Picked up is not re-costed', () => {
-		const mug = createProduct(db, {
+	it('an order moved back from Picked up is not re-costed', async () => {
+		const mug = (await createProduct(db, {
 			name: 'Mug',
 			priceCents: 1500,
 			taxable: false,
 			forSale: true
-		}).id;
+		})).id;
 		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const bought = recordExpense(
+		const bought = await recordExpense(
 			db,
 			{
 				spentOn: '2026-11-20',
@@ -773,7 +773,7 @@ describe('cascadeCosts: orders', () => {
 			},
 			opts
 		);
-		const o = createOrder(
+		const o = (await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -785,10 +785,10 @@ describe('cascadeCosts: orders', () => {
 			},
 			null,
 			T0
-		).id;
-		pickUpOrder(db, o, null, T0 + 1000);
-		undoPickup(db, o, 'Moved back from Picked up', T0 + 2000);
-		const r = voidExpense(db, bought.id, 'wrong receipt', T0 + 5000);
+		)).id;
+		await pickUpOrder(db, o, null, T0 + 1000);
+		await undoPickup(db, o, 'Moved back from Picked up', T0 + 2000);
+		const r = await voidExpense(db, bought.id, 'wrong receipt', T0 + 5000);
 		expect(r.cascade.orders).toBe(0);
 		expect(
 			db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!.unitCostCents
@@ -797,9 +797,9 @@ describe('cascadeCosts: orders', () => {
 });
 
 describe('No cost items', () => {
-	const water = () => {
-		const id = stockItem('Tap water', 'ingredient', 0.5);
-		updateItem(db, id, {
+	const water = async () => {
+		const id = await stockItem('Tap water', 'ingredient', 0.5);
+		await updateItem(db, id, {
 			name: 'Tap water',
 			kind: 'ingredient',
 			dimension: 'mass',
@@ -808,8 +808,8 @@ describe('No cost items', () => {
 		});
 		return id;
 	};
-	const withWater = (waterId: string) =>
-		saveRecipe(
+	const withWater = async (waterId: string) =>
+		await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Wet cookies',
@@ -822,26 +822,26 @@ describe('No cost items', () => {
 			})
 		);
 
-	it('a No cost ingredient leaves the recipe cost complete', () => {
-		const recipe = getRecipe(db, withWater(water()))!;
+	it('a No cost ingredient leaves the recipe cost complete', async () => {
+		const recipe = (await getRecipe(db, await withWater(await water())))!;
 		expect(recipe.cost.missingCost).toBe(false);
 		expect(recipe.cost.batchCents).toBeCloseTo(600, 9);
 		const line = recipe.lines.find((l) => l.kind === 'ingredient' && l.itemName === 'Tap water');
 		expect(line).toMatchObject({ hasCost: true, centsPerBase: 0 });
 	});
 
-	it('a make session using a No cost item is not cost incomplete', () => {
-		const recipe = withWater(water());
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+	it('a make session using a No cost item is not cost incomplete', async () => {
+		const recipe = await withWater(await water());
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		expect(session(r.sessionId).costIncomplete).toBe(false);
 		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
 	});
 
-	it('turning No cost on re-costs earlier make sessions', () => {
-		const recipe = cookies();
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+	it('turning No cost on re-costs earlier make sessions', async () => {
+		const recipe = await cookies();
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
-		updateItem(db, flour, {
+		await updateItem(db, flour, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
@@ -852,26 +852,26 @@ describe('No cost items', () => {
 		expect(session(r.sessionId).costIncomplete).toBe(false);
 	});
 
-	it('a No cost packaging item leaves the pack complete', () => {
-		updateItem(db, box, {
+	it('a No cost packaging item leaves the pack complete', async () => {
+		await updateItem(db, box, {
 			name: 'Kraft box',
 			kind: 'packaging',
 			dimension: 'count',
 			displayUnit: 'each',
 			noCost: true
 		});
-		const recipe = cookies();
-		save(recipe, stage(recipe, 'Bake').id, 12);
-		const { packId } = packed(stage(recipe, 'Bake').outputItem!.id);
+		const recipe = await cookies();
+		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		const { packId } = await packed((await stage(recipe, 'Bake')).outputItem!.id);
 		expect(pack(packId).costIncomplete).toBe(false);
 		expect(pack(packId).costCents).toBeCloseTo(300, 9);
 	});
 
-	it('a No cost made item makes $0 lots and complete estimates', () => {
-		const recipe = cookies();
-		const cookie = stage(recipe, 'Bake').outputItem!.id;
-		const item = getItem(db, cookie)!;
-		updateItem(db, cookie, {
+	it('a No cost made item makes $0 lots and complete estimates', async () => {
+		const recipe = await cookies();
+		const cookie = (await stage(recipe, 'Bake')).outputItem!.id;
+		const item = (await getItem(db, cookie))!;
+		await updateItem(db, cookie, {
 			name: item.name,
 			kind: 'made',
 			dimension: item.dimension,
@@ -880,45 +880,45 @@ describe('No cost items', () => {
 			countLabel: item.countLabel,
 			noCost: true
 		});
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		expect(lot(r.lotIds[0]).unitCostCents).toBe(0);
 		expect(madeItemCost(db, cookie)).toEqual({ centsPerBase: 0, incomplete: false });
 	});
 
-	it('turning No cost on and off re-flags past sessions and packs for an unpriced item', () => {
-		const tap = createItem(db, {
+	it('turning No cost on and off re-flags past sessions and packs for an unpriced item', async () => {
+		const tap = (await createItem(db, {
 			name: 'Tap water',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		const twine = createItem(db, {
+		})).id;
+		const twine = (await createItem(db, {
 			name: 'Twine',
 			kind: 'packaging',
 			dimension: 'count',
 			displayUnit: 'each'
-		}).id;
-		const set = (id: string, kind: 'ingredient' | 'packaging', noCost: boolean) =>
-			updateItem(db, id, {
+		})).id;
+		const set = async (id: string, kind: 'ingredient' | 'packaging', noCost: boolean) =>
+			await updateItem(db, id, {
 				name: id === tap ? 'Tap water' : 'Twine',
 				kind,
 				dimension: kind === 'ingredient' ? 'mass' : 'count',
 				displayUnit: kind === 'ingredient' ? 'g' : 'each',
 				noCost
 			});
-		const recipe = withWater(tap);
-		const r = save(recipe, stage(recipe, 'Bake').id, 12);
-		const productId = createProduct(db, {
+		const recipe = await withWater(tap);
+		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
+		const productId = (await createProduct(db, {
 			name: 'Tied half dozen',
 			priceCents: 1200,
 			taxable: false,
 			forSale: true
-		}).id;
-		saveProductLines(db, productId, [
-			line('content', stage(recipe, 'Bake').outputItem!.id, '6'),
+		})).id;
+		await saveProductLines(db, productId, [
+			line('content', (await stage(recipe, 'Bake')).outputItem!.id, '6'),
 			line('packaging', twine, '1')
 		]);
-		const { packId } = recordPack(db, {
+		const { packId } = await recordPack(db, {
 			productId,
 			packs: 1,
 			location: 'fresh',
@@ -928,22 +928,22 @@ describe('No cost items', () => {
 		expect(session(r.sessionId).costIncomplete).toBe(true);
 		expect(pack(packId).costIncomplete).toBe(true);
 
-		set(tap, 'ingredient', true);
-		set(twine, 'packaging', true);
+		await set(tap, 'ingredient', true);
+		await set(twine, 'packaging', true);
 		expect(session(r.sessionId).costIncomplete).toBe(false);
 		expect(pack(packId).costIncomplete).toBe(false);
 		// A later cascade through the session keeps it complete.
-		backdate(flour, 2, T0 - DAY);
+		await backdate(flour, 2, T0 - DAY);
 		expect(session(r.sessionId).costIncomplete).toBe(false);
 
-		set(tap, 'ingredient', false);
-		set(twine, 'packaging', false);
+		await set(tap, 'ingredient', false);
+		await set(twine, 'packaging', false);
 		expect(session(r.sessionId).costIncomplete).toBe(true);
 		expect(pack(packId).costIncomplete).toBe(true);
 	});
 
-	it('a made item whose recipe has no ingredients yet has an unknown cost, not $0', () => {
-		const id = saveRecipe(
+	it('a made item whose recipe has no ingredients yet has an unknown cost, not $0', async () => {
+		const id = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Plain base',
@@ -951,13 +951,13 @@ describe('No cost items', () => {
 				lines: []
 			})
 		);
-		const base = stage(id, 'Mix').outputItem!.id;
+		const base = (await stage(id, 'Mix')).outputItem!.id;
 		expect(madeItemCost(db, base)).toEqual({ centsPerBase: 0, incomplete: true });
-		const user = withWater(base);
-		const line = getRecipe(db, user)!.lines.find(
+		const user = await withWater(base);
+		const line = (await getRecipe(db, user))!.lines.find(
 			(l) => l.kind === 'ingredient' && l.itemId === base
 		);
 		expect(line).toMatchObject({ hasCost: false });
-		expect(getRecipe(db, user)!.cost.missingCost).toBe(true);
+		expect((await getRecipe(db, user))!.cost.missingCost).toBe(true);
 	});
 });

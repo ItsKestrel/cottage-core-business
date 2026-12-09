@@ -36,9 +36,9 @@ const dayHeading = (ymd: string) => {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
@@ -64,7 +64,7 @@ export const load: PageServerLoad = ({ url }) => {
 	};
 	const hrefFor = (p: typeof period) => withFilters(periodQuery(p));
 
-	const booth = channelSummary(db, period).booth;
+	const booth = (await channelSummary(db, period)).booth;
 	const average = (f: Figures) => (f.count === 0 ? null : Math.round(f.salesCents / f.count));
 	const averageText = (f: Figures) => {
 		const a = average(f);
@@ -77,9 +77,9 @@ export const load: PageServerLoad = ({ url }) => {
 	let countChange: string | null = null;
 	let averageChange: string | null = null;
 	if (cmp) {
-		const now = cmp.current.to === period.to ? booth : channelSummary(db, cmp.current).booth;
-		const before = channelSummary(db, cmp.previous).booth;
-		const whole = channelSummary(db, shiftPeriod(period, -1)).booth;
+		const now = cmp.current.to === period.to ? booth : (await channelSummary(db, cmp.current)).booth;
+		const before = (await channelSummary(db, cmp.previous)).booth;
+		const whole = (await channelSummary(db, shiftPeriod(period, -1))).booth;
 		const args = { period, today, none: 'No sales' };
 		salesChange = changeText({
 			...args,
@@ -99,8 +99,8 @@ export const load: PageServerLoad = ({ url }) => {
 		}
 	}
 
-	const trends = boothTrends(db, period);
-	const list = boothList(db, period, filter, LIMIT);
+	const trends = await boothTrends(db, period);
+	const list = await boothList(db, period, filter, LIMIT);
 	const hasFilter = extra !== '';
 
 	return {
@@ -179,7 +179,7 @@ export const load: PageServerLoad = ({ url }) => {
 		// A day's till when selling with no event; events' tills are on their own pages.
 		till:
 			period.kind === 'day'
-				? { title: 'Till (no event)', day: period.from, ...tillView(db, null, period.from, money) }
+				? { title: 'Till (no event)', day: period.from, ...await tillView(db, null, period.from, money) }
 				: null,
 		emptyText:
 			list.days.length > 0 ? null : hasFilter ? 'No sales match' : 'No booth sales in this period',
@@ -196,7 +196,7 @@ export const actions: Actions = {
 		const amounts = tillAmounts(data);
 		if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
 		try {
-			correctTill(getDb(), {
+			await correctTill(getDb(), {
 				eventId: null,
 				day,
 				...amounts,

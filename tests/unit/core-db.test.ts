@@ -85,10 +85,10 @@ describe('runExclusive', () => {
 	});
 
 	it('still runs the next call after a rejection', async () => {
-		const first = runExclusive(async () => {
+		const first = await runExclusive(async () => {
 			throw new Error('boom');
 		});
-		const second = runExclusive(async () => 'ok');
+		const second = await runExclusive(async () => 'ok');
 		await expect(first).rejects.toThrow('boom');
 		expect(await second).toBe('ok');
 	});
@@ -99,7 +99,7 @@ describe('openTestDb', () => {
 		'proxy returns rows only when awaited',
 		async () => {
 			const db = await openTestDb();
-			const pending = db.select().from(settings).all();
+			const pending = await db.select().from(settings).all();
 			expect(pending).toBeInstanceOf(Promise);
 			expect(Array.isArray(await pending)).toBe(true);
 		}

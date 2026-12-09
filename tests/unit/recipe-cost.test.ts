@@ -140,15 +140,15 @@ describe('qtyBaseOf', () => {
 describe('madeItemCost', () => {
 	let db: AppDb;
 	let sugar: string;
-	beforeEach(() => {
+	beforeEach(async () => {
 		db = openDb(':memory:');
-		sugar = createItem(db, {
+		sugar = (await createItem(db, {
 			name: 'Sugar',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: sugar,
 			qtyBase: 5000,
 			unitCostCents: 1,
@@ -156,8 +156,8 @@ describe('madeItemCost', () => {
 			userId: null
 		});
 	});
-	const icing = (amountPerBatch = '600') =>
-		saveRecipe(
+	const icing = async (amountPerBatch = '600') =>
+		await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Royal icing',
@@ -165,32 +165,32 @@ describe('madeItemCost', () => {
 				lines: [ingDraft(sugar, { amount: '300' })]
 			})
 		);
-	const itemOf = (id: string) => getRecipe(db, id)!.stages[0].outputItem!.id;
+	const itemOf = async (id: string) => (await getRecipe(db, id))!.stages[0].outputItem!.id;
 
-	it('costs a never-made item from its recipe', () => {
-		expect(madeItemCost(db, itemOf(icing()))).toEqual({ centsPerBase: 0.5, incomplete: false });
+	it('costs a never-made item from its recipe', async () => {
+		expect(madeItemCost(db, await itemOf(await icing()))).toEqual({ centsPerBase: 0.5, incomplete: false });
 	});
 
-	it('uses the average once lots are made', () => {
-		const item = itemOf(icing());
-		recordOpening(db, {
+	it('uses the average once lots are made', async () => {
+		const item = await itemOf(await icing());
+		await recordOpening(db, {
 			itemId: item,
 			qtyBase: 600,
 			unitCostCents: 0.8,
 			occurredAt: Date.now() - 500,
 			userId: null
 		});
-		expect(madeItemCost(db, item).centsPerBase).toBeCloseTo(0.8, 9);
+		expect((await madeItemCost(db, item)).centsPerBase).toBeCloseTo(0.8, 9);
 		// Before that row, it falls back to the recipe.
-		expect(madeItemCost(db, item, Date.now() - 900).centsPerBase).toBeCloseTo(0.5, 9);
+		expect((await madeItemCost(db, item, Date.now() - 900)).centsPerBase).toBeCloseTo(0.5, 9);
 	});
 
-	it('is incomplete with no amount per batch', () => {
-		expect(madeItemCost(db, itemOf(icing('')))).toEqual({ centsPerBase: 0, incomplete: true });
+	it('is incomplete with no amount per batch', async () => {
+		expect(madeItemCost(db, await itemOf(await icing('')))).toEqual({ centsPerBase: 0, incomplete: true });
 	});
 
-	it('rolls up only to the producing stage', () => {
-		const id = saveRecipe(
+	it('rolls up only to the producing stage', async () => {
+		const id = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Cookies',
@@ -204,13 +204,13 @@ describe('madeItemCost', () => {
 				]
 			})
 		);
-		const r = getRecipe(db, id)!;
+		const r = (await getRecipe(db, id))!;
 		expect(madeItemCost(db, r.stages[0].outputItem!.id)).toEqual({
 			centsPerBase: 100,
 			incomplete: false
 		});
 		// 150 cents per batch of 12.
-		expect(madeItemCost(db, r.stages[1].outputItem!.id).centsPerBase).toBeCloseTo(12.5, 9);
+		expect((await madeItemCost(db, r.stages[1].outputItem!.id)).centsPerBase).toBeCloseTo(12.5, 9);
 		expect(r.cost.batchCents).toBeCloseTo(150, 9);
 	});
 });

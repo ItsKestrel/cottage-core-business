@@ -19,9 +19,9 @@ let db: AppDb;
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const RANGE = { from: '2026-11-23', to: '2026-11-29' };
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
 		timezone: 'UTC',
@@ -30,12 +30,12 @@ beforeEach(() => {
 	});
 });
 
-function cake() {
-	return createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });
+async function cake() {
+	return await createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });
 }
 
-function giveaway(id: string, productId: string, eventId: string | null, day = '2026-11-25') {
-	const [w] = recordGiveaway(db, {
+async function giveaway(id: string, productId: string, eventId: string | null, day = '2026-11-25') {
+	const [w] = await recordGiveaway(db, {
 		id,
 		occurredAt: NOON(day),
 		eventId,
@@ -46,8 +46,8 @@ function giveaway(id: string, productId: string, eventId: string | null, day = '
 	return w;
 }
 
-function toss(productId: string, eventId: string | null = null) {
-	recordLeftovers(db, {
+async function toss(productId: string, eventId: string | null = null) {
+	await recordLeftovers(db, {
 		id: crypto.randomUUID(),
 		eventId,
 		occurredAt: NOON('2026-11-25'),
@@ -63,11 +63,11 @@ function toss(productId: string, eventId: string | null = null) {
 }
 
 describe('wasteSummary', () => {
-	it('splits giveaways and tossed products with cost and retail', () => {
-		const p = cake();
-		giveaway('g1', p.id, null);
-		toss(p.id);
-		const s = wasteSummary(db, RANGE);
+	it('splits giveaways and tossed products with cost and retail', async () => {
+		const p = await cake();
+		await giveaway('g1', p.id, null);
+		await toss(p.id);
+		const s = await wasteSummary(db, RANGE);
 		expect(s.givenAway).toEqual({ costCents: 300, retailCents: 2000, qty: 2 });
 		expect(s.tossed).toEqual({ costCents: 150, retailCents: 1000, qty: 1 });
 		expect(s.byProduct).toEqual([
@@ -82,31 +82,31 @@ describe('wasteSummary', () => {
 		]);
 	});
 
-	it('leaves out write-offs outside the range', () => {
-		giveaway('g1', cake().id, null, '2026-11-30');
-		expect(wasteSummary(db, RANGE).givenAway.qty).toBe(0);
+	it('leaves out write-offs outside the range', async () => {
+		await giveaway('g1', (await cake()).id, null, '2026-11-30');
+		expect((await wasteSummary(db, RANGE)).givenAway.qty).toBe(0);
 	});
 
-	it('puts a write-off with no event under No event', () => {
-		const p = cake();
-		const ev = createEvent(db, { name: 'Market', date: '2026-11-25', boothFeeCents: null });
-		giveaway('g1', p.id, ev.id);
-		giveaway('g2', p.id, null);
-		const s = wasteSummary(db, RANGE);
+	it('puts a write-off with no event under No event', async () => {
+		const p = await cake();
+		const ev = await createEvent(db, { name: 'Market', date: '2026-11-25', boothFeeCents: null });
+		await giveaway('g1', p.id, ev.id);
+		await giveaway('g2', p.id, null);
+		const s = await wasteSummary(db, RANGE);
 		expect(s.byEvent).toEqual([
 			{ eventId: ev.id, name: 'Market', costCents: 300, retailCents: 2000 },
 			{ eventId: null, name: 'No event', costCents: 300, retailCents: 2000 }
 		]);
 	});
 
-	it('lists a tossed prep kit in lotsTossed', () => {
-		const dough = createItem(db, {
+	it('lists a tossed prep kit in lotsTossed', async () => {
+		const dough = (await createItem(db, {
 			name: 'Cookie dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
-		const lotId = createLot(db, {
+		})).id;
+		const lotId = await createLot(db, {
 			itemId: dough,
 			sessionId: null,
 			madeBase: 2,
@@ -118,13 +118,13 @@ describe('wasteSummary', () => {
 			occurredAt: NOON('2026-11-24'),
 			userId: null
 		});
-		writeOffLot(db, lotId, {
+		await writeOffLot(db, lotId, {
 			kind: 'tossed',
 			reason: 'Mouldy',
 			occurredAt: NOON('2026-11-25'),
 			userId: null
 		});
-		const s = wasteSummary(db, RANGE);
+		const s = await wasteSummary(db, RANGE);
 		expect(s.lotsTossed).toEqual([
 			{ lotId, itemName: 'Cookie dough', kind: 'tossed', costCents: 800, occurredOn: '2026-11-25' }
 		]);
@@ -132,15 +132,15 @@ describe('wasteSummary', () => {
 		expect(s.byProduct).toEqual([]);
 	});
 
-	it('lists tossed and given-away lots in date order', () => {
-		const dough = createItem(db, {
+	it('lists tossed and given-away lots in date order', async () => {
+		const dough = (await createItem(db, {
 			name: 'Cookie dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
-		const lot = () =>
-			createLot(db, {
+		})).id;
+		const lot = async () =>
+			await createLot(db, {
 				itemId: dough,
 				sessionId: null,
 				madeBase: 1,
@@ -152,58 +152,58 @@ describe('wasteSummary', () => {
 				occurredAt: NOON('2026-11-20'),
 				userId: null
 			});
-		const later = lot();
-		const earlier = lot();
-		writeOffLot(db, later, {
+		const later = await lot();
+		const earlier = await lot();
+		await writeOffLot(db, later, {
 			kind: 'tossed',
 			reason: 'Old',
 			occurredAt: NOON('2026-11-27'),
 			userId: null
 		});
-		writeOffLot(db, earlier, {
+		await writeOffLot(db, earlier, {
 			kind: 'given_away',
 			reason: 'Gift',
 			occurredAt: NOON('2026-11-24'),
 			userId: null
 		});
-		expect(wasteSummary(db, RANGE).lotsTossed.map((l) => [l.lotId, l.kind, l.occurredOn])).toEqual([
+		expect((await wasteSummary(db, RANGE)).lotsTossed.map((l) => [l.lotId, l.kind, l.occurredOn])).toEqual([
 			[earlier, 'given_away', '2026-11-24'],
 			[later, 'tossed', '2026-11-27']
 		]);
 	});
 
-	it('excludes a voided write-off', () => {
-		const p = cake();
-		const id = giveaway('g1', p.id, null);
-		voidWriteOff(db, id, 'Mistake', NOON('2026-11-26'));
-		expect(wasteSummary(db, RANGE).givenAway.qty).toBe(0);
+	it('excludes a voided write-off', async () => {
+		const p = await cake();
+		const id = await giveaway('g1', p.id, null);
+		await voidWriteOff(db, id, 'Mistake', NOON('2026-11-26'));
+		expect((await wasteSummary(db, RANGE)).givenAway.qty).toBe(0);
 	});
 
-	it('values an ingredient count down at average cost', () => {
-		const flour = createItem(db, {
+	it('values an ingredient count down at average cost', async () => {
+		const flour = (await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 1000,
 			unitCostCents: 1,
 			occurredAt: NOON('2026-11-01'),
 			userId: null
 		});
-		recordCount(db, {
+		await recordCount(db, {
 			occurredAt: NOON('2026-11-25'),
 			userId: null,
 			counts: [{ itemId: flour, actualBase: 900, reason: 'Spilled' }]
 		});
-		expect(wasteSummary(db, RANGE).countAdjustments).toEqual({ costCents: -100, rows: 1 });
+		expect((await wasteSummary(db, RANGE)).countAdjustments).toEqual({ costCents: -100, rows: 1 });
 	});
 
-	it('values a product count at its average cost', () => {
-		const p = cake();
-		addStockByHand(db, {
+	it('values a product count at its average cost', async () => {
+		const p = await cake();
+		await addStockByHand(db, {
 			productId: p.id,
 			qty: 5,
 			unitCostCents: 200,
@@ -211,13 +211,13 @@ describe('wasteSummary', () => {
 			occurredAt: NOON('2026-11-01'),
 			userId: null
 		});
-		recordProductCount(db, {
+		await recordProductCount(db, {
 			productId: p.id,
 			fresh: 3,
 			frozen: 0,
 			occurredAt: NOON('2026-11-25'),
 			userId: null
 		});
-		expect(wasteSummary(db, RANGE).countAdjustments).toEqual({ costCents: -400, rows: 1 });
+		expect((await wasteSummary(db, RANGE)).countAdjustments).toEqual({ costCents: -400, rows: 1 });
 	});
 });

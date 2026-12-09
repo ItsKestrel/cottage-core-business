@@ -18,7 +18,7 @@ let keep: string;
 async function run(fields: Record<string, string>) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-	const user = getUser(db, listUsers(db)[0].id);
+	const user = await getUser(db, (await listUsers(db))[0].id);
 	try {
 		return (await (actions.default as unknown as (e: unknown) => Promise<unknown>)({
 			request: new Request('http://localhost/account/password', { method: 'POST', body: fd }),
@@ -43,7 +43,7 @@ beforeEach(async () => {
 		currency: 'USD',
 		timezone: 'UTC'
 	});
-	const userId = listUsers(db)[0].id;
+	const userId = (await listUsers(db))[0].id;
 	keep = createSession(db, userId, { userAgent: 'this phone', now: Date.now() }).session.id;
 	createSession(db, userId, { userAgent: 'other phone', now: Date.now() });
 });

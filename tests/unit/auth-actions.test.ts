@@ -57,16 +57,16 @@ function login(username: string, password: string) {
 }
 
 async function seedSession(username: string) {
-	const user = (await import('../../src/lib/core/users'))
-		.listUsers(db)
+	const user = (await (await import('../../src/lib/core/users'))
+		.listUsers(db))
 		.find((u) => u.username === username)!;
 	const { token, session } = createSession(db, user.id, { userAgent: '', now: Date.now() });
-	const found = validateSessionToken(db, token, {
+	const found = (await validateSessionToken(db, token, {
 		now: Date.now(),
 		autoLockMinutes: 5,
 		bakingLockMinutes: 60,
 		area: 'app' as const
-	})!;
+	}))!;
 	return { token, locals: { user: found.user, session: found.session } };
 }
 

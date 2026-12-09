@@ -6,15 +6,15 @@ import { listPacks } from '../../../lib/core/products/packing';
 import { byNewest, packRow, sessionRow } from '../../../lib/core/kitchen/history';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
 	const db = getDb();
-	const { currency, timezone } = getSettings(db) ?? { currency: 'USD', timezone: 'UTC' };
-	const { names, many } = creatorNames(db);
+	const { currency, timezone } = await getSettings(db) ?? { currency: 'USD', timezone: 'UTC' };
+	const { names, many } = await creatorNames(db);
 	return {
 		showBy: many,
 		entries: byNewest([
-			...listSessions(db).map((s) => sessionRow(s, currency, timezone, names)),
-			...listPacks(db).map((p) => packRow(p, currency, timezone))
+			...(await listSessions(db)).map((s) => sessionRow(s, currency, timezone, names)),
+			...(await listPacks(db)).map((p) => packRow(p, currency, timezone))
 		])
 	};
 };

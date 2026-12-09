@@ -38,9 +38,9 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	cookie = createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true }).id;
-	empty = createProduct(db, { name: 'Bar', priceCents: 300, taxable: true, forSale: true }).id;
-	addStockByHand(db, {
+	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })).id;
+	empty = (await createProduct(db, { name: 'Bar', priceCents: 300, taxable: true, forSale: true })).id;
+	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
 		unitCostCents: 120,
@@ -50,7 +50,7 @@ beforeEach(async () => {
 	});
 });
 
-const locals = () => ({ user: getUser(db, ownerId), session: { id: 's', selling: true } });
+const locals = async () => ({ user: await getUser(db, ownerId), session: { id: 's', selling: true } });
 const cookies = { get: () => undefined, set: vi.fn(), delete: () => {} };
 
 let saveId = 0;
@@ -62,7 +62,7 @@ async function save(fields: Record<string, string>) {
 	return actions.save({
 		request: new Request(url, { method: 'POST', body: fd }),
 		url,
-		locals: locals(),
+		locals: await locals(),
 		cookies
 	} as never);
 }
@@ -117,7 +117,7 @@ describe('/sell/leftovers', () => {
 	});
 
 	it("one of today's events is accepted and tags the leftovers", async () => {
-		const ev = createEvent(db, {
+		const ev = await createEvent(db, {
 			name: 'Fair',
 			date: todayYmd('UTC', new Date()),
 			boothFeeCents: 0

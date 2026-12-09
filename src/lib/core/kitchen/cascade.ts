@@ -21,6 +21,7 @@ import { avgCostAt, costKnown, isNoCost, recomputeItem } from '../inventory/ledg
 import { productAvgAt, recomputeProduct } from '../products/stock';
 import { extrasCost } from '../orders/extras';
 import type { CascadeResult } from '../../cascade-message';
+import { someSeq } from '../async';
 
 export type { CascadeResult } from '../../cascade-message';
 
@@ -35,19 +36,19 @@ type SessionLine = typeof makeSessionLines.$inferSelect;
 /** What make-save marks incomplete from the lines alone: an unconverted or uncosted ingredient
  *  (a No cost item's 0 is a cost), or a lot with no cost. Uncosted extras are stored at 0 and
  *  can't be told apart here. */
-const linesIncomplete = (
+const linesIncomplete = async (
 	db: CoreDb,
 	lines: SessionLine[],
 	/** No cost as it was before a switch, for items whose switch just flipped. */
 	noCostWas: ReadonlyMap<string, boolean> = new Map()
 ) =>
-	lines.some(
-		(l) =>
+	await someSeq(lines, 
+		async (l) =>
 			(l.kind === 'ingredient' &&
 				(l.qtyBase === null ||
 					!(noCostWas.has(l.itemId!)
 						? (l.unitCostCents ?? 0) > 0 || noCostWas.get(l.itemId!)
-						: costKnown(db, l.itemId!, l.unitCostCents)))) ||
+						: await costKnown(db, l.itemId!, l.unitCostCents)))) ||
 			(l.kind === 'lot' && l.unitCostCents === null)
 	);
 
@@ -78,7 +79,7 @@ const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out', 'lot_retur
  * incomplete flipped. Rows are ordered by their stored timestamp, and re-derivation uses each
  * item's current cost window, as in Stage 5b.
  */
-export function cascadeCosts(
+export async function cascadeCosts(
 	db: CoreDb,
 	itemIds: string[],
 	from: number,
@@ -89,15 +90,15 @@ export function cascadeCosts(
 	 * whether that 0 counts as a cost did.
 	 */
 	noCostFlips: ReadonlyMap<string, boolean> = new Map()
-): CascadeResult {
+): Promise<CascadeResult> {
 	const ids = [...new Set(itemIds)];
 	if (ids.length === 0 && productChanges.length === 0)
 		return { sessions: 0, packs: 0, sales: 0, orders: 0 };
-	return withTransaction(db, async (t) => {
+	return await withTransaction(db, async (t) => {
 		const avg = new Map<string, number>();
-		const avgAt = (itemId: string, at: number) => {
+		const avgAt = async (itemId: string, at: number) => {
 			const key = `${itemId}@${at}`;
-			if (!avg.has(key)) avg.set(key, avgCostAt(t, itemId, at));
+			if (!avg.has(key)) avg.set(key, await avgCostAt(t, itemId, at));
 			return avg.get(key)!;
 		};
 		const forget = (itemId: string) => {
@@ -121,10 +122,10 @@ export function cascadeCosts(
 		// An uncosted extra leaves no trace on its line, so a session's flag from extras is taken
 		// from what it was before any of its lines changed.
 		const extrasIncomplete = new Map<string, boolean>();
-		const touchSession = (sessionId: string) => {
+		const touchSession = async (sessionId: string) => {
 			if (!extrasIncomplete.has(sessionId)) {
-				const s = t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get()!;
-				const lines = t
+				const s = (await t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get())!;
+				const lines = await t
 					.select()
 					.from(makeSessionLines)
 					.where(eq(makeSessionLines.sessionId, sessionId))
@@ -132,7 +133,7 @@ export function cascadeCosts(
 				extrasIncomplete.set(
 					sessionId,
 					s.costIncomplete &&
-						(!linesIncomplete(t, lines, noCostFlips) ||
+						(!await linesIncomplete(t, lines, noCostFlips) ||
 							lines.some((l) => l.kind === 'extra' && l.unitCostCents === 0))
 				);
 			}
@@ -141,8 +142,8 @@ export function cascadeCosts(
 
 		// 1 and 2. Ingredient lines at the item's average on the session's date; their make and kit
 		// return rows follow. Packaging lines likewise on the pack's date.
-		const recostItem = (itemId: string, since: number) => {
-			const rows = t
+		const recostItem = async (itemId: string, since: number) => {
+			const rows = await t
 				.select({ line: makeSessionLines, at: makeSessions.occurredAt })
 				.from(makeSessionLines)
 				.innerJoin(makeSessions, eq(makeSessions.id, makeSessionLines.sessionId))
@@ -156,16 +157,16 @@ export function cascadeCosts(
 				)
 				.all();
 			for (const { line, at } of rows) {
-				const unit = avgAt(itemId, at);
+				const unit = await avgAt(itemId, at);
 				const cost = line.qtyBase === null ? 0 : line.qtyBase * unit;
-				if (noCostFlips.has(itemId)) touchSession(line.sessionId);
+				if (noCostFlips.has(itemId)) await touchSession(line.sessionId);
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
-				touchSession(line.sessionId);
-				t.update(makeSessionLines)
+				await touchSession(line.sessionId);
+				await t.update(makeSessionLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(makeSessionLines.id, line.id))
 					.run();
-				t.update(stockMovements)
+				await t.update(stockMovements)
 					.set({ unitCostCents: unit })
 					.where(
 						and(
@@ -176,7 +177,7 @@ export function cascadeCosts(
 					.run();
 			}
 
-			const packRows = t
+			const packRows = await t
 				.select({ line: packLines, at: packs.occurredAt })
 				.from(packLines)
 				.innerJoin(packs, eq(packs.id, packLines.packId))
@@ -190,16 +191,16 @@ export function cascadeCosts(
 				)
 				.all();
 			for (const { line, at } of packRows) {
-				const unit = avgAt(itemId, at);
+				const unit = await avgAt(itemId, at);
 				const cost = line.qtyBase === null ? null : line.qtyBase * unit;
 				if (noCostFlips.has(itemId)) pendingPacks.add(line.packId);
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				pendingPacks.add(line.packId);
-				t.update(packLines)
+				await t.update(packLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(packLines.id, line.id))
 					.run();
-				t.update(stockMovements)
+				await t.update(stockMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(stockMovements.packLineId, line.id), eq(stockMovements.type, 'pack')))
 					.run();
@@ -207,29 +208,29 @@ export function cascadeCosts(
 		};
 
 		// 4. A lot's new unit cost: its own rows, write-offs and made item, then what used it.
-		const recostLot = (lot: typeof lots.$inferSelect, unit: number | null) => {
-			t.update(lots).set({ unitCostCents: unit }).where(eq(lots.id, lot.id)).run();
-			t.update(stockMovements)
+		const recostLot = async (lot: typeof lots.$inferSelect, unit: number | null) => {
+			await t.update(lots).set({ unitCostCents: unit }).where(eq(lots.id, lot.id)).run();
+			await t.update(stockMovements)
 				.set({ unitCostCents: unit })
 				.where(
 					and(eq(stockMovements.lotId, lot.id), inArray(stockMovements.type, [...LOT_COST_TYPES]))
 				)
 				.run();
 			// As writeOffLot: the base amount written off times the lot's unit cost.
-			for (const w of t
+			for (const w of await t
 				.select()
 				.from(writeOffs)
 				.where(and(eq(writeOffs.lotId, lot.id), isNull(writeOffs.voidedAt)))
 				.all())
-				t.update(writeOffs)
+				await t.update(writeOffs)
 					.set({ costCents: w.qty * (unit ?? 0) })
 					.where(eq(writeOffs.id, w.id))
 					.run();
-			recomputeItem(t, lot.itemId);
+			await recomputeItem(t, lot.itemId);
 			forget(lot.itemId);
 			queueItem(lot.itemId, lot.occurredAt);
 
-			const uses = t
+			const uses = await t
 				.select({ line: makeSessionLines })
 				.from(makeSessionLines)
 				.innerJoin(makeSessions, eq(makeSessions.id, makeSessionLines.sessionId))
@@ -242,13 +243,13 @@ export function cascadeCosts(
 				)
 				.all();
 			for (const { line } of uses) {
-				touchSession(line.sessionId);
-				t.update(makeSessionLines)
+				await touchSession(line.sessionId);
+				await t.update(makeSessionLines)
 					.set({ unitCostCents: unit, costCents: unit === null ? 0 : (line.qtyBase ?? 0) * unit })
 					.where(eq(makeSessionLines.id, line.id))
 					.run();
 			}
-			const packed = t
+			const packed = await t
 				.select({ line: packLines })
 				.from(packLines)
 				.innerJoin(packs, eq(packs.id, packLines.packId))
@@ -256,7 +257,7 @@ export function cascadeCosts(
 					and(eq(packLines.lotId, lot.id), eq(packLines.kind, 'content'), isNull(packs.voidedAt))
 				)
 				.all();
-			for (const r of t
+			for (const r of await t
 				.select({ id: stockMovements.orderLineId })
 				.from(stockMovements)
 				.where(
@@ -270,7 +271,7 @@ export function cascadeCosts(
 				.all())
 				pendingOrderLines.add(r.id!);
 			// A free extra taken from the lot: its order's total carries the extra's cost.
-			for (const r of t
+			for (const r of await t
 				.select({ orderId: orderExtras.orderId })
 				.from(stockMovements)
 				.innerJoin(orderExtras, eq(orderExtras.id, stockMovements.orderExtraId))
@@ -285,7 +286,7 @@ export function cascadeCosts(
 				touchedOrders.add(r.orderId);
 			for (const { line } of packed) {
 				pendingPacks.add(line.packId);
-				t.update(packLines)
+				await t.update(packLines)
 					.set({
 						unitCostCents: unit,
 						costCents: unit === null ? null : (line.qtyBase ?? line.qty) * unit
@@ -296,32 +297,32 @@ export function cascadeCosts(
 		};
 
 		// 3. A session's total and flag, then its output lots at total / amount made.
-		const recostSession = (sessionId: string) => {
-			const s = t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get()!;
-			const lines = t
+		const recostSession = async (sessionId: string) => {
+			const s = (await t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get())!;
+			const lines = await t
 				.select()
 				.from(makeSessionLines)
 				.where(eq(makeSessionLines.sessionId, sessionId))
 				.all();
 			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
-			const costIncomplete = linesIncomplete(t, lines) || extrasIncomplete.get(sessionId) === true;
+			const costIncomplete = await linesIncomplete(t, lines) || extrasIncomplete.get(sessionId) === true;
 			if (!moved(s.costCents, costCents) && s.costIncomplete === costIncomplete) return;
 			changedSessions.add(sessionId);
-			t.update(makeSessions)
+			await t.update(makeSessions)
 				.set({ costCents, costIncomplete })
 				.where(eq(makeSessions.id, sessionId))
 				.run();
 			// Separate kit sets split the cost by their share of what was made: one unit cost.
-			const output = t.select().from(lots).where(eq(lots.sessionId, sessionId)).all();
+			const output = await t.select().from(lots).where(eq(lots.sessionId, sessionId)).all();
 			const made = output.reduce((sum, l) => sum + l.madeBase, 0);
 			if (!(made > 0)) return;
-			const unit = isNoCost(t, output[0].itemId) ? 0 : costCents / made;
-			for (const lot of output) if (moved(lot.unitCostCents, unit)) recostLot(lot, unit);
+			const unit = await isNoCost(t, output[0].itemId) ? 0 : costCents / made;
+			for (const lot of output) if (moved(lot.unitCostCents, unit)) await recostLot(lot, unit);
 		};
 
 		// Sessions in date order, so a child settles before the parent that used its lot.
-		const nextSession = (): string => {
-			const rows = t
+		const nextSession = async (): Promise<string> => {
+			const rows = await t
 				.select({ id: makeSessions.id })
 				.from(makeSessions)
 				.where(inArray(makeSessions.id, [...pendingSessions]))
@@ -334,18 +335,18 @@ export function cascadeCosts(
 			if (items.size) {
 				const [itemId, since] = items.entries().next().value!;
 				items.delete(itemId);
-				recostItem(itemId, since);
+				await recostItem(itemId, since);
 				continue;
 			}
-			const sessionId = nextSession();
+			const sessionId = await nextSession();
 			pendingSessions.delete(sessionId);
-			recostSession(sessionId);
+			await recostSession(sessionId);
 		}
 
 		// 4b. Picked-up custom lines re-total from the lots they used, as pickup costed them: complete
 		// only when the lots covered the line and all had a cost.
 		for (const lineId of pendingOrderLines) {
-			const row = t
+			const row = await t
 				.select({ line: orderLines, status: orders.status })
 				.from(orderLines)
 				.innerJoin(orders, eq(orders.id, orderLines.orderId))
@@ -353,7 +354,7 @@ export function cascadeCosts(
 				.get();
 			if (!row || row.status !== 'picked_up') continue;
 			const { line } = row;
-			const uses = t
+			const uses = await t
 				.select({ qty: stockMovements.qtyBase, unit: stockMovements.unitCostCents, lot: lots })
 				.from(stockMovements)
 				.innerJoin(lots, eq(lots.id, stockMovements.lotId))
@@ -366,11 +367,11 @@ export function cascadeCosts(
 				)
 				.all();
 			const yieldCount = line.recipeId
-				? (t
+				? ((await t
 						.select({ y: recipes.yieldCount })
 						.from(recipes)
 						.where(eq(recipes.id, line.recipeId))
-						.get()?.y ?? 0)
+						.get())?.y ?? 0)
 				: 0;
 			const cost = uses.reduce((sum, u) => sum + -u.qty * (u.unit ?? 0), 0);
 			const batches = uses.reduce(
@@ -382,7 +383,7 @@ export function cascadeCosts(
 			const unit = complete ? cost / line.qty : null;
 			if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 			touchedOrders.add(line.orderId);
-			t.update(orderLines)
+			await t.update(orderLines)
 				.set({ unitCostCents: unit, costCents: cost })
 				.where(eq(orderLines.id, lineId))
 				.run();
@@ -399,22 +400,22 @@ export function cascadeCosts(
 			productIds.add(c.productId);
 		}
 		for (const packId of pendingPacks) {
-			const p = t.select().from(packs).where(eq(packs.id, packId)).get()!;
-			const lines = t.select().from(packLines).where(eq(packLines.packId, packId)).all();
+			const p = (await t.select().from(packs).where(eq(packs.id, packId)).get())!;
+			const lines = await t.select().from(packLines).where(eq(packLines.packId, packId)).all();
 			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
-			const costIncomplete = lines.some(
-				(l) =>
+			const costIncomplete = await someSeq(lines, 
+				async (l) =>
 					l.costCents === null ||
-					(l.kind === 'packaging' && !costKnown(t, l.itemId!, l.unitCostCents))
+					(l.kind === 'packaging' && !await costKnown(t, l.itemId!, l.unitCostCents))
 			);
 			if (!moved(p.costCents, costCents) && p.costIncomplete === costIncomplete) continue;
 			changedPacks.add(packId);
 			const perPackCents = costCents / p.packs;
-			t.update(packs)
+			await t.update(packs)
 				.set({ costCents, perPackCents, costIncomplete })
 				.where(eq(packs.id, packId))
 				.run();
-			t.update(productMovements)
+			await t.update(productMovements)
 				.set({ unitCostCents: perPackCents })
 				.where(
 					and(
@@ -427,13 +428,13 @@ export function cascadeCosts(
 			productIds.add(p.productId);
 			queueProduct(p.productId, p.occurredAt);
 		}
-		for (const productId of productIds) recomputeProduct(t, productId);
+		for (const productId of productIds) await recomputeProduct(t, productId);
 
 		// 6. Sale lines, picked-up order lines and product write-offs at the product's average on
 		// their own date.
 		const touchedSales = new Set<string>();
 		for (const [productId, since] of productSince) {
-			const lineRows = t
+			const lineRows = await t
 				.select({ line: saleLines, at: sales.occurredAt })
 				.from(saleLines)
 				.innerJoin(sales, eq(sales.id, saleLines.saleId))
@@ -447,21 +448,21 @@ export function cascadeCosts(
 				)
 				.all();
 			for (const { line, at } of lineRows) {
-				const avgNow = productAvgAt(t, productId, at);
+				const avgNow = await productAvgAt(t, productId, at);
 				const unit = avgNow > 0 ? avgNow : null;
 				const cost = unit === null ? 0 : line.qty * unit;
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				touchedSales.add(line.saleId);
-				t.update(saleLines)
+				await t.update(saleLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(saleLines.id, line.id))
 					.run();
-				t.update(productMovements)
+				await t.update(productMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(productMovements.saleLineId, line.id), isNull(productMovements.voidedAt)))
 					.run();
 			}
-			const orderRows = t
+			const orderRows = await t
 				.select({ line: orderLines, at: orders.pickedUpAt })
 				.from(orderLines)
 				.innerJoin(orders, eq(orders.id, orderLines.orderId))
@@ -476,21 +477,21 @@ export function cascadeCosts(
 				.all();
 			for (const { line, at } of orderRows) {
 				if (at === null) continue;
-				const avgNow = productAvgAt(t, productId, at);
+				const avgNow = await productAvgAt(t, productId, at);
 				const unit = avgNow > 0 ? avgNow : null;
 				const cost = unit === null ? 0 : line.qty * unit;
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				touchedOrders.add(line.orderId);
-				t.update(orderLines)
+				await t.update(orderLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(orderLines.id, line.id))
 					.run();
-				t.update(productMovements)
+				await t.update(productMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(productMovements.orderLineId, line.id), isNull(productMovements.voidedAt)))
 					.run();
 			}
-			const offs = t
+			const offs = await t
 				.select()
 				.from(writeOffs)
 				.where(
@@ -503,11 +504,11 @@ export function cascadeCosts(
 				)
 				.all();
 			for (const w of offs) {
-				const avgNow = productAvgAt(t, productId, w.occurredAt);
+				const avgNow = await productAvgAt(t, productId, w.occurredAt);
 				const cost = w.qty * avgNow;
 				if (!moved(w.costCents, cost)) continue;
-				t.update(writeOffs).set({ costCents: cost }).where(eq(writeOffs.id, w.id)).run();
-				t.update(productMovements)
+				await t.update(writeOffs).set({ costCents: cost }).where(eq(writeOffs.id, w.id)).run();
+				await t.update(productMovements)
 					.set({ unitCostCents: avgNow > 0 ? avgNow : null })
 					.where(and(eq(productMovements.writeOffId, w.id), isNull(productMovements.voidedAt)))
 					.run();
@@ -515,25 +516,25 @@ export function cascadeCosts(
 		}
 		let changedSales = 0;
 		for (const saleId of touchedSales) {
-			const s = t.select().from(sales).where(eq(sales.id, saleId)).get()!;
-			const lines = t.select().from(saleLines).where(eq(saleLines.saleId, saleId)).all();
+			const s = (await t.select().from(sales).where(eq(sales.id, saleId)).get())!;
+			const lines = await t.select().from(saleLines).where(eq(saleLines.saleId, saleId)).all();
 			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0);
 			const costIncomplete = lines.some((l) => l.kind === 'product' && l.unitCostCents === null);
 			// Like a pack: a cost-incomplete flip is a change even when the total holds.
 			if (moved(s.costCents, costCents) || s.costIncomplete !== costIncomplete) changedSales++;
-			t.update(sales).set({ costCents, costIncomplete }).where(eq(sales.id, saleId)).run();
+			await t.update(sales).set({ costCents, costIncomplete }).where(eq(sales.id, saleId)).run();
 		}
 
 		let changedOrders = 0;
 		for (const orderId of touchedOrders) {
-			const o = t.select().from(orders).where(eq(orders.id, orderId)).get()!;
-			const lines = t.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
+			const o = (await t.select().from(orders).where(eq(orders.id, orderId)).get())!;
+			const lines = await t.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
 			// Free extras: read back from their stock rows (made ones re-costed above).
-			const extras = extrasCost(t, orderId);
+			const extras = await extrasCost(t, orderId);
 			const costCents = lines.reduce((sum, l) => sum + l.costCents, 0) + extras.costCents;
 			const costIncomplete = lines.some((l) => l.unitCostCents === null) || !extras.complete;
 			if (moved(o.costCents, costCents) || o.costIncomplete !== costIncomplete) changedOrders++;
-			t.update(orders).set({ costCents, costIncomplete }).where(eq(orders.id, orderId)).run();
+			await t.update(orders).set({ costCents, costIncomplete }).where(eq(orders.id, orderId)).run();
 		}
 
 		return {

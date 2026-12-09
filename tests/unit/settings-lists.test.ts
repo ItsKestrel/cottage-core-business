@@ -49,10 +49,10 @@ describe('settings list pages', () => {
 	});
 
 	it('payment types list active items in order with a cash detail, and archived apart', async () => {
-		const zelle = savePaymentType(db, { label: 'Zelle', isCash: false });
-		archivePaymentType(db, zelle.id);
+		const zelle = await savePaymentType(db, { label: 'Zelle', isCash: false });
+		await archivePaymentType(db, zelle.id);
 		const d = await call(payLoad, '/settings/payment-types');
-		const live = listPaymentTypes(db);
+		const live = await listPaymentTypes(db);
 		expect(d.items.map((i) => i.id)).toEqual(live.map((p) => p.id));
 		const cash = live.find((p) => p.isCash)!;
 		expect(d.items.find((i) => i.id === cash.id)).toMatchObject({
@@ -67,8 +67,8 @@ describe('settings list pages', () => {
 	});
 
 	it('discounts show 10% or $2.00 as the detail', async () => {
-		saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
-		saveSavedDiscount(db, { label: 'Coupon', kind: 'amount', value: 200 });
+		await saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
+		await saveSavedDiscount(db, { label: 'Coupon', kind: 'amount', value: 200 });
 		const d = await call(discLoad, '/settings/discounts');
 		expect(d.items.map((i) => [i.name, i.detail])).toEqual([
 			['Regulars', '10%'],
@@ -77,16 +77,16 @@ describe('settings list pages', () => {
 	});
 
 	it('?item=<unknown> and ?item=<archived> give selected null', async () => {
-		const zelle = savePaymentType(db, { label: 'Zelle', isCash: false });
-		archivePaymentType(db, zelle.id);
+		const zelle = await savePaymentType(db, { label: 'Zelle', isCash: false });
+		await archivePaymentType(db, zelle.id);
 		expect((await call(payLoad, '/settings/payment-types?item=nope')).selected).toBeNull();
 		expect((await call(payLoad, `/settings/payment-types?item=${zelle.id}`)).selected).toBeNull();
-		const live = listPaymentTypes(db)[0];
+		const live = (await listPaymentTypes(db))[0];
 		expect((await call(payLoad, `/settings/payment-types?item=${live.id}`)).selected).toBe(live.id);
 
-		const gone = saveSavedDiscount(db, { label: 'Gone', kind: 'percent', value: 500 });
-		archiveSavedDiscount(db, gone.id);
-		const kept = saveSavedDiscount(db, { label: 'Kept', kind: 'percent', value: 500 });
+		const gone = await saveSavedDiscount(db, { label: 'Gone', kind: 'percent', value: 500 });
+		await archiveSavedDiscount(db, gone.id);
+		const kept = await saveSavedDiscount(db, { label: 'Kept', kind: 'percent', value: 500 });
 		expect((await call(discLoad, '/settings/discounts?item=nope')).selected).toBeNull();
 		expect((await call(discLoad, `/settings/discounts?item=${gone.id}`)).selected).toBeNull();
 		expect((await call(discLoad, `/settings/discounts?item=${kept.id}`)).selected).toBe(kept.id);
@@ -99,9 +99,9 @@ describe('settings list pages', () => {
 	});
 
 	it("categories ?item= opens the sheet; the stock category's sheet has no Archive", async () => {
-		const all = listExpenseCategories(db);
+		const all = await listExpenseCategories(db);
 		const stock = all.find((c) => c.systemKind)!;
-		const plain = addExpenseCategory(db, 'Classes');
+		const plain = await addExpenseCategory(db, 'Classes');
 		const d = (await call(catLoad, `/settings/categories?item=${plain.id}`)) as ListData & {
 			items: (Item & { canArchive: boolean })[];
 		};
@@ -130,7 +130,7 @@ describe('settings list pages', () => {
 		disableUser(db, gone.id);
 		const d = (await (usersLoad as unknown as (e: unknown) => unknown)({
 			url: new URL('http://localhost/settings/users'),
-			locals: { user: listUsers(db).find((u) => u.id === me.id) }
+			locals: { user: (await listUsers(db)).find((u) => u.id === me.id) }
 		})) as ListData & { items: (Item & { canDisable: boolean })[] };
 		expect(d.items.find((i) => i.id === me.id)).toMatchObject({
 			name: 'Me',
@@ -141,7 +141,7 @@ describe('settings list pages', () => {
 		await setPin(db, me.id, '1234');
 		const after = (await (usersLoad as unknown as (e: unknown) => unknown)({
 			url: new URL('http://localhost/settings/users'),
-			locals: { user: listUsers(db).find((u) => u.id === me.id) }
+			locals: { user: (await listUsers(db)).find((u) => u.id === me.id) }
 		})) as ListData;
 		expect(after.items.find((i) => i.id === me.id)!.detail).toBe('Everything · Admin');
 		expect(d.items.some((i) => i.id === gone.id)).toBe(false);
@@ -177,6 +177,6 @@ describe('settings list pages', () => {
 			data: { fields: { areas: 'Tick at least one area.' }, values: { areas: '' } }
 		});
 		expect(await post(me.id, ['admin', 'kitchen'])).toEqual({ success: true });
-		expect(getUser(db, me.id)?.areas).toEqual(['kitchen', 'admin']);
+		expect((await getUser(db, me.id))?.areas).toEqual(['kitchen', 'admin']);
 	});
 });

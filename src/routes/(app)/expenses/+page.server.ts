@@ -35,7 +35,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	if (old && OLD_MONTH.test(old)) redirect(303, `/expenses?p=month&d=${old}-01`);
 
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
@@ -48,19 +48,19 @@ export const load: PageServerLoad = async ({ url }) => {
 	const hrefFor = (p: Period) => `/expenses?${periodQuery(p)}`;
 	const q = periodQuery(period);
 
-	const { names, many } = creatorNames(db);
-	const totals = expenseTotals(db, period);
+	const { names, many } = await creatorNames(db);
+	const totals = await expenseTotals(db, period);
 	const cmp = comparison(period, today);
-	const rows = listExpenses(db, period);
+	const rows = await listExpenses(db, period);
 
 	// Tile: the same stretch of the period so far against the previous one, as the reports compare.
 	const changeText = cmp
 		? changeTextFor({
 				period,
 				today,
-				current: expenseTotals(db, cmp.current).businessCents,
-				previous: expenseTotals(db, cmp.previous).businessCents,
-				wholePrevious: expenseTotals(db, shiftPeriod(period, -1)).businessCents,
+				current: (await expenseTotals(db, cmp.current)).businessCents,
+				previous: (await expenseTotals(db, cmp.previous)).businessCents,
+				wholePrevious: (await expenseTotals(db, shiftPeriod(period, -1))).businessCents,
 				none: 'Nothing spent'
 			})
 		: null;
@@ -68,7 +68,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	// Spent per month: the 12 months ending with the period's last month.
 	const fromMonth = period.from.slice(0, 7);
 	const toMonth = period.to.slice(0, 7);
-	const months = monthlyTotals(db, toMonth).map((m) => ({
+	const months = (await monthlyTotals(db, toMonth)).map((m) => ({
 		month: m.month,
 		label: fmt(`${m.month}-01`, { month: 'short', year: 'numeric' }),
 		short: fmt(`${m.month}-01`, { month: 'narrow' }),
@@ -78,7 +78,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	}));
 
 	// By category, set against the previous period (nothing to set against for a custom range).
-	const changes = categoryChanges(db, period, cmp ? cmp.previous : null);
+	const changes = await categoryChanges(db, period, cmp ? cmp.previous : null);
 	const categories = changes
 		.sort((a, b) => b.cents - a.cents)
 		.map((c) => ({
@@ -98,7 +98,7 @@ export const load: PageServerLoad = async ({ url }) => {
 							}
 		}));
 
-	const allRises = priceWatch(db, period).map((r) => ({
+	const allRises = (await priceWatch(db, period)).map((r) => ({
 		...r,
 		nowText: `${money(r.centsPerUnit)}/${r.unit}`,
 		wasText: `was ${money(r.previousCentsPerUnit)}`,
@@ -110,7 +110,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const text = (url.searchParams.get('q') ?? '').trim();
 	const cat = url.searchParams.get('cat') ?? '';
 	const shown =
-		text || cat ? listExpenses(db, { ...period, q: text, categoryId: cat || undefined }) : rows;
+		text || cat ? await listExpenses(db, { ...period, q: text, categoryId: cat || undefined }) : rows;
 	type DayRow = {
 		id: string;
 		payeeName: string;
@@ -166,7 +166,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		allRises,
 		showBy: many,
 		days,
-		categoryOptions: listExpenseCategories(db, { includeArchived: true }).map((c) => ({
+		categoryOptions: (await listExpenseCategories(db, { includeArchived: true })).map((c) => ({
 			id: c.id,
 			name: c.name
 		})),

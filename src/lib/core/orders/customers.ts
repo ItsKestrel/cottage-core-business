@@ -12,11 +12,11 @@ export type CustomerInput = { name: string; phone?: string; email?: string; note
  * Finds the customer with this name (ignoring case and spacing) or makes one.
  * Phone, email and notes are filled in when given; a blank leaves what is saved.
  */
-export function findOrCreateCustomer(
+export async function findOrCreateCustomer(
 	db: CoreDb,
 	input: CustomerInput,
 	now: number = Date.now()
-): CustomerRow {
+): Promise<CustomerRow> {
 	const name = input.name.trim().replace(/\s+/g, ' ');
 	if (name.length < 1 || name.length > 60) {
 		throw new ValidationError({ customer: 'Enter the customer name (up to 60 letters)' });
@@ -25,7 +25,7 @@ export function findOrCreateCustomer(
 	const phone = input.phone?.trim() || null;
 	const email = input.email?.trim() || null;
 	const notes = input.notes?.trim() || null;
-	const found = db.select().from(customers).where(eq(customers.nameKey, key)).get();
+	const found = await db.select().from(customers).where(eq(customers.nameKey, key)).get();
 	if (found) {
 		const fill = {
 			...(phone ? { phone } : {}),
@@ -33,9 +33,9 @@ export function findOrCreateCustomer(
 			...(notes ? { notes } : {})
 		};
 		if (Object.keys(fill).length === 0) return found;
-		return db.update(customers).set(fill).where(eq(customers.id, found.id)).returning().get();
+		return await db.update(customers).set(fill).where(eq(customers.id, found.id)).returning().get();
 	}
-	return db
+	return await db
 		.insert(customers)
 		.values({ id: crypto.randomUUID(), name, nameKey: key, phone, email, notes, createdAt: now })
 		.returning()
@@ -47,19 +47,19 @@ function escapeLike(s: string): string {
 }
 
 /** Names starting with `q` first, then names containing it; newest order first within each. */
-export function searchCustomers(db: CoreDb, q: string, limit = 8): CustomerRow[] {
+export async function searchCustomers(db: CoreDb, q: string, limit = 8): Promise<CustomerRow[]> {
 	const key = nameKey(q);
 	const order = [desc(sql`coalesce(${customers.lastOrderAt}, 0)`), desc(customers.createdAt)];
 	const pattern = (p: string) => sql`${customers.nameKey} like ${p} escape '\\'`;
 	if (key === '')
-		return db
+		return await db
 			.select()
 			.from(customers)
 			.orderBy(...order)
 			.limit(limit)
 			.all();
 	const esc = escapeLike(key);
-	const starts = db
+	const starts = await db
 		.select()
 		.from(customers)
 		.where(pattern(`${esc}%`))
@@ -68,12 +68,12 @@ export function searchCustomers(db: CoreDb, q: string, limit = 8): CustomerRow[]
 		.all();
 	if (starts.length >= limit) return starts;
 	const seen = new Set(starts.map((c) => c.id));
-	const contains = db
+	const contains = (await db
 		.select()
 		.from(customers)
 		.where(pattern(`%${esc}%`))
 		.orderBy(...order)
-		.all()
+		.all())
 		.filter((c) => !seen.has(c.id));
 	return [...starts, ...contains].slice(0, limit);
 }

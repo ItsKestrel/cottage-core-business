@@ -14,15 +14,15 @@ import { listOrders, orderTitle } from './orders';
  * the selling screen), active recipes, saved discounts, the tax setup and what is already due
  * on each day from today on. `exceptOrderId` leaves the order being edited out of the days.
  */
-export function stepsData(db: CoreDb, now: Date, exceptOrderId?: string) {
-	const s = getSettings(db);
+export async function stepsData(db: CoreDb, now: Date, exceptOrderId?: string) {
+	const s = await getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC', now);
-	const stock = stockByProduct(db);
+	const stock = await stockByProduct(db);
 	const due: Record<string, string[]> = {};
 	const add = (date: string, text: string) => (due[date] ??= []).push(text);
-	for (const o of listOrders(db, { status: 'open', today }))
+	for (const o of await listOrders(db, { status: 'open', today }))
 		if (o.id !== exceptOrderId && o.dueDate >= today) add(o.dueDate, orderTitle(o));
-	for (const e of db
+	for (const e of await db
 		.select()
 		.from(events)
 		.where(and(isNull(events.archivedAt), gte(events.date, today)))
@@ -32,15 +32,15 @@ export function stepsData(db: CoreDb, now: Date, exceptOrderId?: string) {
 		currency: s?.currency ?? 'USD',
 		today,
 		tax: { mode: s?.taxMode ?? 'off', rateBps: s?.taxRateBps ?? 0 },
-		products: listProducts(db).map((p) => ({
+		products: (await listProducts(db)).map((p) => ({
 			id: p.id,
 			name: p.name,
 			priceCents: p.priceCents,
 			taxable: p.taxable,
 			fresh: stock.get(p.id)?.fresh ?? 0
 		})),
-		recipes: listRecipes(db).map((r) => ({ id: r.id, name: r.name })),
-		savedDiscounts: listSavedDiscounts(db).map((d) => ({
+		recipes: (await listRecipes(db)).map((r) => ({ id: r.id, name: r.name })),
+		savedDiscounts: (await listSavedDiscounts(db)).map((d) => ({
 			id: d.id,
 			label: d.label,
 			kind: d.kind,
@@ -50,4 +50,4 @@ export function stepsData(db: CoreDb, now: Date, exceptOrderId?: string) {
 	};
 }
 
-export type StepsData = ReturnType<typeof stepsData>;
+export type StepsData = Awaited<ReturnType<typeof stepsData>>;

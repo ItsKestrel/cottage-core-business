@@ -44,11 +44,11 @@ const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
 	count: 'count'
 };
 
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = async ({ params }) => {
 	const db = getDb();
-	const item = getItem(db, params.id);
+	const item = await getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
-	const { costWindow } = settingsOrDefault();
+	const { costWindow } = await settingsOrDefault();
 	const unit = item.displayUnit;
 	return {
 		item: {
@@ -71,15 +71,15 @@ export const load: PageServerLoad = ({ params }) => {
 			untracked: item.untracked
 		},
 		units: unitsFor(item).map((u) => ({ id: u, label: UNITS[u].label })),
-		categories: listCategories(db),
+		categories: await listCategories(db),
 		canChangeMeasure: canChangeMeasure(item),
 		// With stock or packages the switch has to convert them, so it goes through the sheet.
-		measureSheet: hasStockOrPackages(db, item.id)
+		measureSheet: await hasStockOrPackages(db, item.id)
 	};
 };
 
 export const actions: Actions = {
-	save: handler('save', ({ params }, data, item) => {
+	save: handler('save', async ({ params }, data, item) => {
 		const gramsPerCup = num(str(data, 'gramsPerCup'));
 		const errors: Record<string, string> = {};
 		if (gramsPerCup !== null && !(Number.isFinite(gramsPerCup) && gramsPerCup > 0))
@@ -110,20 +110,20 @@ export const actions: Actions = {
 		};
 		// Fail before writing anything when the form-level checks found problems.
 		if (Object.keys(errors).length) throw new ValidationError(errors);
-		updateItem(getDb(), params.id, input);
+		await updateItem(getDb(), params.id, input);
 		redirect(303, `/inventory/${params.id}?saved=1`);
 	}),
 
-	measurePreview: handler('measurePreview', (_ctx, data, item) => {
+	measurePreview: handler('measurePreview', async (_ctx, data, item) => {
 		const input = measureInput(data);
 		if (input.dimension === item.dimension)
 			throw new ValidationError({ dimension: 'Choose a different way to measure it' });
-		return { action: 'measurePreview', preview: measurePreview(getDb(), item.id, input) };
+		return { action: 'measurePreview', preview: await measurePreview(getDb(), item.id, input) };
 	}),
 
-	changeMeasure: handler('changeMeasure', ({ params, locals, cookies, url }, data, item) => {
+	changeMeasure: handler('changeMeasure', async ({ params, locals, cookies, url }, data, item) => {
 		const input = measureInput(data);
-		const { converted } = changeMeasure(
+		const { converted } = await changeMeasure(
 			getDb(),
 			params.id,
 			input,
@@ -141,13 +141,13 @@ export const actions: Actions = {
 		redirect(303, `/inventory/${params.id}`);
 	}),
 
-	archive: handler('archive', ({ params }) => {
-		archiveItem(getDb(), params.id);
+	archive: handler('archive', async ({ params }) => {
+		await archiveItem(getDb(), params.id);
 		redirect(303, `/inventory/${params.id}`);
 	}),
 
-	restore: handler('restore', ({ params }) => {
-		restoreItem(getDb(), params.id);
+	restore: handler('restore', async ({ params }) => {
+		await restoreItem(getDb(), params.id);
 		redirect(303, `/inventory/${params.id}`);
 	})
 };

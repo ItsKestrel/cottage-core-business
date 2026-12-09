@@ -7,17 +7,17 @@ import { formatMoney } from '../../../lib/money';
 import { STATUS_TEXT, balanceText, dueText } from '../../../lib/order-text';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const show = url.searchParams.get('show') === 'all' ? 'all' : 'open';
 	const money = (c: number) => formatMoney(c, s?.currency ?? 'USD', 'en-US');
-	const { names, many } = creatorNames(db);
+	const { names, many } = await creatorNames(db);
 	return {
 		show,
 		showBy: many,
-		orders: listOrders(db, { status: show, today }).map((o) => ({
+		orders: (await listOrders(db, { status: show, today })).map((o) => ({
 			id: o.id,
 			title: orderTitle(o),
 			dueText: dueText(o),

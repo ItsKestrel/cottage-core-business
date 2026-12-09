@@ -41,13 +41,13 @@ function message(fn: () => unknown): string {
 	throw new Error('expected a ValidationError');
 }
 
-const stageOf = (id: string, name: string) =>
-	getRecipe(db, id)!.stages.find((s) => s.name === name)!;
+const stageOf = async (id: string, name: string) =>
+	(await getRecipe(db, id))!.stages.find((s) => s.name === name)!;
 
-function bake(count: number, at = T0) {
-	return saveSession(db, {
+async function bake(count: number, at = T0) {
+	return await saveSession(db, {
 		recipeId: recipe,
-		stopStageId: stageOf(recipe, 'Bake').id,
+		stopStageId: (await stageOf(recipe, 'Bake')).id,
 		from: { kind: 'scratch', batches: 1 },
 		count,
 		location: 'pantry',
@@ -65,31 +65,31 @@ const line = (kind: 'content' | 'packaging', itemId: string, amount: string, uni
 	unit
 });
 
-const onHand = (id: string) => getItem(db, id)!.onHandBase;
-const stock = () => stockByProduct(db).get(dozen)!;
+const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
+const stock = async () => (await stockByProduct(db)).get(dozen)!;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	flour = createItem(db, {
+	flour = (await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 10000,
 		unitCostCents: 1,
 		occurredAt: T0 - DAY,
 		userId: null
 	});
-	box = createItem(db, {
+	box = (await createItem(db, {
 		name: 'Kraft box',
 		kind: 'packaging',
 		dimension: 'count',
 		displayUnit: 'each'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: box,
 		qtyBase: 10,
 		unitCostCents: 50,
@@ -97,7 +97,7 @@ beforeEach(() => {
 		userId: null
 	});
 	// 600 g of flour per batch of 12 cookies: 50 cents a cookie at 12, 60 at 10.
-	recipe = saveRecipe(
+	recipe = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Chocolate chip',
@@ -106,21 +106,21 @@ beforeEach(() => {
 			lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
 		})
 	);
-	cookie = stageOf(recipe, 'Bake').outputItem!.id;
-	dozen = createProduct(db, {
+	cookie = (await stageOf(recipe, 'Bake')).outputItem!.id;
+	dozen = (await createProduct(db, {
 		name: 'Half dozen',
 		priceCents: 1200,
 		taxable: false,
 		forSale: true
-	}).id;
-	saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '1')]);
+	})).id;
+	await saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '1')]);
 });
 
 describe('recordPack', () => {
-	it('packs oldest lots first', () => {
-		const first = bake(10, T0).lotIds[0];
-		const second = bake(12, T0 + DAY).lotIds[0];
-		const { packId, warnings } = recordPack(db, {
+	it('packs oldest lots first', async () => {
+		const first = (await bake(10, T0)).lotIds[0];
+		const second = (await bake(12, T0 + DAY)).lotIds[0];
+		const { packId, warnings } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			location: 'fresh',
@@ -128,10 +128,10 @@ describe('recordPack', () => {
 			userId: null
 		});
 		expect(warnings).toEqual([]);
-		expect(getLot(db, first)!.remainingBase).toBe(0);
-		expect(getLot(db, first)!.status).toBe('closed');
-		expect(getLot(db, second)!.remainingBase).toBe(10);
-		const lines = getPack(db, packId)!.lines.filter((l) => l.kind === 'content');
+		expect((await getLot(db, first))!.remainingBase).toBe(0);
+		expect((await getLot(db, first))!.status).toBe('closed');
+		expect((await getLot(db, second))!.remainingBase).toBe(10);
+		const lines = (await getPack(db, packId))!.lines.filter((l) => l.kind === 'content');
 		expect(lines.map((l) => [l.lotId, l.qtyBase])).toEqual([
 			[first, 10],
 			[second, 2]
@@ -145,9 +145,9 @@ describe('recordPack', () => {
 		expect(uses.every((u) => u.packLineId !== null)).toBe(true);
 	});
 
-	it('edited takes override the scaled amounts and warn on a mismatch', () => {
-		const lot = bake(12).lotIds[0];
-		const { warnings } = recordPack(db, {
+	it('edited takes override the scaled amounts and warn on a mismatch', async () => {
+		const lot = (await bake(12)).lotIds[0];
+		const { warnings } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			takes: { [cookie]: 11 },
@@ -156,21 +156,21 @@ describe('recordPack', () => {
 			userId: null
 		});
 		expect(warnings).toEqual(['11 items for 2 packs - expected 12']);
-		expect(getLot(db, lot)!.remainingBase).toBe(1);
-		expect(stock().fresh).toBe(2);
+		expect((await getLot(db, lot))!.remainingBase).toBe(1);
+		expect((await stock()).fresh).toBe(2);
 	});
 
-	it('pack cost is lot cost plus packaging, per pack', () => {
-		bake(10, T0); // 60 c a cookie
-		bake(12, T0 + DAY); // 50 c a cookie
-		const { packId } = recordPack(db, {
+	it('pack cost is lot cost plus packaging, per pack', async () => {
+		await bake(10, T0); // 60 c a cookie
+		await bake(12, T0 + DAY); // 50 c a cookie
+		const { packId } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			location: 'fresh',
 			occurredAt: T0 + 2 * DAY,
 			userId: null
 		});
-		const pack = getPack(db, packId)!;
+		const pack = (await getPack(db, packId))!;
 		// 10 x 60 + 2 x 50 + 2 boxes x 50 = 800.
 		expect(pack.costCents).toBeCloseTo(800, 6);
 		expect(pack.perPackCents).toBeCloseTo(400, 6);
@@ -187,16 +187,16 @@ describe('recordPack', () => {
 		expect(move.unitCostCents).toBeCloseTo(400, 6);
 	});
 
-	it('product stock goes up fresh or frozen', () => {
-		bake(12);
-		recordPack(db, {
+	it('product stock goes up fresh or frozen', async () => {
+		await bake(12);
+		await recordPack(db, {
 			productId: dozen,
 			packs: 1,
 			location: 'fresh',
 			occurredAt: T0 + DAY,
 			userId: null
 		});
-		recordPack(db, {
+		await recordPack(db, {
 			productId: dozen,
 			packs: 1,
 			location: 'frozen',
@@ -204,11 +204,11 @@ describe('recordPack', () => {
 			userId: null
 		});
 		expect(stock()).toMatchObject({ fresh: 1, frozen: 1 });
-		expect(listPacks(db).map((p) => p.location)).toEqual(['frozen', 'fresh']);
+		expect((await listPacks(db)).map((p) => p.location)).toEqual(['frozen', 'fresh']);
 	});
 
-	it('refuses to take more than on hand', () => {
-		const lot = bake(10).lotIds[0];
+	it('refuses to take more than on hand', async () => {
+		const lot = (await bake(10)).lotIds[0];
 		const input = {
 			productId: dozen,
 			packs: 2,
@@ -223,13 +223,13 @@ describe('recordPack', () => {
 		expect(message(() => recordPack(db, { ...input, packs: 1.5 }))).toBe(
 			'Packs must be a whole number of 1 or more'
 		);
-		expect(getLot(db, lot)!.remainingBase).toBe(10);
+		expect((await getLot(db, lot))!.remainingBase).toBe(10);
 		expect(listPacks(db)).toEqual([]);
 		expect(onHand(box)).toBe(10);
 	});
 
-	it('refuses a pack dated before the lot was made', () => {
-		bake(12, T0 + DAY);
+	it('refuses a pack dated before the lot was made', async () => {
+		await bake(12, T0 + DAY);
 		expect(
 			message(() =>
 				recordPack(db, {
@@ -243,10 +243,10 @@ describe('recordPack', () => {
 		).toBe("Can't be before the day it was made");
 	});
 
-	it('warns when packaging goes below zero, but packs', () => {
-		bake(12);
-		saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '6')]);
-		const { warnings } = recordPack(db, {
+	it('warns when packaging goes below zero, but packs', async () => {
+		await bake(12);
+		await saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '6')]);
+		const { warnings } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			location: 'fresh',
@@ -255,13 +255,13 @@ describe('recordPack', () => {
 		});
 		expect(warnings).toEqual(['Kraft box is below zero: -2 each']);
 		expect(onHand(box)).toBe(-2);
-		expect(stock().fresh).toBe(2);
+		expect((await stock()).fresh).toBe(2);
 	});
 
-	it('keeps a same-day pack, its packaging and its stock just after the latest lot used', () => {
-		bake(6, T0);
-		bake(6, T0 + 3_600_000);
-		const { packId } = recordPack(db, {
+	it('keeps a same-day pack, its packaging and its stock just after the latest lot used', async () => {
+		await bake(6, T0);
+		await bake(6, T0 + 3_600_000);
+		const { packId } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			location: 'fresh',
@@ -270,7 +270,7 @@ describe('recordPack', () => {
 			userId: null
 		});
 		const at = T0 + 3_600_000 + 1;
-		expect(getPack(db, packId)!.occurredAt).toBe(at);
+		expect((await getPack(db, packId))!.occurredAt).toBe(at);
 		const rows = db
 			.select()
 			.from(stockMovements)
@@ -287,17 +287,17 @@ describe('recordPack', () => {
 });
 
 describe('voidPack', () => {
-	it('void restores the lots and packaging', () => {
-		const lot = bake(12).lotIds[0];
-		const { packId } = recordPack(db, {
+	it('void restores the lots and packaging', async () => {
+		const lot = (await bake(12)).lotIds[0];
+		const { packId } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			location: 'frozen',
 			occurredAt: T0 + DAY,
 			userId: null
 		});
-		expect(getLot(db, lot)!.status).toBe('closed');
-		voidPack(db, packId, 'Miscounted', T0 + 2 * DAY);
+		expect((await getLot(db, lot))!.status).toBe('closed');
+		await voidPack(db, packId, 'Miscounted', T0 + 2 * DAY);
 		expect(getLot(db, lot)).toMatchObject({ remainingBase: 12, status: 'open' });
 		expect(onHand(box)).toBe(10);
 		expect(onHand(cookie)).toBe(12);
@@ -319,9 +319,9 @@ describe('voidPack', () => {
 		);
 	});
 
-	it('refuses once some of the packs have left stock', () => {
-		bake(12);
-		const { packId } = recordPack(db, {
+	it('refuses once some of the packs have left stock', async () => {
+		await bake(12);
+		const { packId } = await recordPack(db, {
 			productId: dozen,
 			packs: 2,
 			location: 'fresh',
@@ -341,15 +341,15 @@ describe('voidPack', () => {
 				createdAt: Date.now() + 1000
 			})
 			.run();
-		recomputeProduct(db, dozen);
+		await recomputeProduct(db, dozen);
 		expect(message(() => voidPack(db, packId, 'Oops', T0 + 2 * DAY))).toBe(
 			'Some of these packs have already left stock'
 		);
 	});
 
-	it('refuses to void a session whose lot was packed until the pack is voided', () => {
-		const session = bake(12);
-		const { packId } = recordPack(db, {
+	it('refuses to void a session whose lot was packed until the pack is voided', async () => {
+		const session = await bake(12);
+		const { packId } = await recordPack(db, {
 			productId: dozen,
 			packs: 1,
 			location: 'fresh',
@@ -359,16 +359,16 @@ describe('voidPack', () => {
 		expect(message(() => voidSession(db, session.sessionId, 'Wrong', T0 + 2 * DAY))).toBe(
 			'Void the pack that used this first'
 		);
-		voidPack(db, packId, 'Wrong', T0 + 2 * DAY);
-		voidSession(db, session.sessionId, 'Wrong', T0 + 2 * DAY);
-		expect(getLot(db, session.lotIds[0])!.voided).toBe(true);
+		await voidPack(db, packId, 'Wrong', T0 + 2 * DAY);
+		await voidSession(db, session.sessionId, 'Wrong', T0 + 2 * DAY);
+		expect((await getLot(db, session.lotIds[0]))!.voided).toBe(true);
 		expect(onHand(flour)).toBe(10000);
 	});
 });
 
 describe('packOptions and packPreview', () => {
-	it('packOptions lists a take & bake product whose contents are dough balls', () => {
-		const tb = saveRecipe(
+	it('packOptions lists a take & bake product whose contents are dough balls', async () => {
+		const tb = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Sugar',
@@ -380,17 +380,17 @@ describe('packOptions and packPreview', () => {
 				lines: [ingDraft(flour, { amount: '600', stage: 'balls' })]
 			})
 		);
-		const balls = stageOf(tb, 'Dough balls').outputItem!.id;
-		const takeBake = createProduct(db, {
+		const balls = (await stageOf(tb, 'Dough balls')).outputItem!.id;
+		const takeBake = (await createProduct(db, {
 			name: 'Take & bake',
 			priceCents: 900,
 			taxable: false,
 			forSale: true
-		}).id;
-		saveProductLines(db, takeBake, [line('content', balls, '6')]);
-		saveSession(db, {
+		})).id;
+		await saveProductLines(db, takeBake, [line('content', balls, '6')]);
+		await saveSession(db, {
 			recipeId: tb,
-			stopStageId: stageOf(tb, 'Dough balls').id,
+			stopStageId: (await stageOf(tb, 'Dough balls')).id,
 			from: { kind: 'scratch', batches: 1 },
 			count: 12,
 			location: 'freezer',
@@ -398,8 +398,8 @@ describe('packOptions and packPreview', () => {
 			occurredAt: T0,
 			userId: null
 		} as SaveInput);
-		bake(4);
-		const opts = packOptions(db);
+		await bake(4);
+		const opts = await packOptions(db);
 		expect(opts.ready.map((r) => [r.itemName, r.amountText])).toEqual(
 			expect.arrayContaining([
 				['Chocolate chip', '4 cookies'],
@@ -414,9 +414,9 @@ describe('packOptions and packPreview', () => {
 		expect(JSON.stringify(opts)).not.toMatch(/cost|cents/i);
 	});
 
-	it('packPreview scales the contents with before and after', () => {
-		bake(12);
-		const p = packPreview(db, dozen, 2);
+	it('packPreview scales the contents with before and after', async () => {
+		await bake(12);
+		const p = await packPreview(db, dozen, 2);
 		expect(p.takes).toEqual([
 			{
 				itemId: cookie,
@@ -436,14 +436,14 @@ describe('packOptions and packPreview', () => {
 		expect(p.expectedItems).toBe(12);
 	});
 
-	it('packPreview flags a content line it cannot convert, and recordPack needs its amount', () => {
-		bake(12);
-		saveProductLines(db, dozen, [line('content', cookie, '100', 'g')]);
-		const p = packPreview(db, dozen, 2);
+	it('packPreview flags a content line it cannot convert, and recordPack needs its amount', async () => {
+		await bake(12);
+		await saveProductLines(db, dozen, [line('content', cookie, '100', 'g')]);
+		const p = await packPreview(db, dozen, 2);
 		expect(p.takes[0]).toMatchObject({ qtyBase: 0, known: false, amountText: '0 cookies' });
 		expect(p.expectedItems).toBe(0);
-		const pack = (takes?: Record<string, number>) =>
-			recordPack(db, {
+		const pack = async (takes?: Record<string, number>) =>
+			await recordPack(db, {
 				productId: dozen,
 				packs: 2,
 				takes,
@@ -452,6 +452,6 @@ describe('packOptions and packPreview', () => {
 				userId: null
 			});
 		expect(message(() => pack())).toBe('Enter how much Chocolate chip to take');
-		expect(pack({ [cookie]: 12 }).warnings).toEqual([]);
+		expect((await pack({ [cookie]: 12 })).warnings).toEqual([]);
 	});
 });

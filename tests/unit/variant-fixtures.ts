@@ -22,31 +22,31 @@ export type VariantKit = {
  * Eggs at 30¢ each (one yolk and one white per egg) and lemons at 60¢ each (1 tbsp of zest and
  * 3 tbsp of juice per lemon), with `eggs` and `lemons` on hand.
  */
-export function variantKit(opts: { eggs?: number; lemons?: number } = {}): VariantKit {
+export async function variantKit(opts: { eggs?: number; lemons?: number } = {}): Promise<VariantKit> {
 	const db = openDb(':memory:');
-	const count = (name: string, countLabel: string) =>
-		createItem(db, {
+	const count = async (name: string, countLabel: string) =>
+		(await createItem(db, {
 			name,
 			kind: 'ingredient',
 			dimension: 'count',
 			displayUnit: 'each',
 			countLabel
-		}).id;
-	const egg = count('Egg', '');
-	const lemon = count('Lemon', 'lemon');
-	const stock = (itemId: string, qtyBase: number, cents: number) =>
-		recordOpening(db, { itemId, qtyBase, unitCostCents: cents, occurredAt: T0, userId: null });
-	stock(egg, opts.eggs ?? 12, 30);
-	stock(lemon, opts.lemons ?? 6, 60);
+		})).id;
+	const egg = await count('Egg', '');
+	const lemon = await count('Lemon', 'lemon');
+	const stock = async (itemId: string, qtyBase: number, cents: number) =>
+		await recordOpening(db, { itemId, qtyBase, unitCostCents: cents, occurredAt: T0, userId: null });
+	await stock(egg, opts.eggs ?? 12, 30);
+	await stock(lemon, opts.lemons ?? 6, 60);
 	return {
 		db,
 		egg,
 		lemon,
-		yolk: createVariant(db, egg, { name: 'Egg yolk', unit: 'each', countLabel: 'yolk', gives: 1 })
+		yolk: (await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', countLabel: 'yolk', gives: 1 }))
 			.id,
-		white: createVariant(db, egg, { name: 'Egg white', unit: 'each', gives: 1 }).id,
-		zest: createVariant(db, lemon, { name: 'Lemon zest', unit: 'tbsp', gives: 1 }).id,
-		juice: createVariant(db, lemon, { name: 'Lemon juice', unit: 'tbsp', gives: 3 }).id
+		white: (await createVariant(db, egg, { name: 'Egg white', unit: 'each', gives: 1 })).id,
+		zest: (await createVariant(db, lemon, { name: 'Lemon zest', unit: 'tbsp', gives: 1 })).id,
+		juice: (await createVariant(db, lemon, { name: 'Lemon juice', unit: 'tbsp', gives: 3 })).id
 	};
 }
 
@@ -59,6 +59,6 @@ export const variantLine = (
 ): RecipeLineDraft => ingDraft(`variant:${variantId}`, { amount, unit, ...over });
 
 /** A one-stage recipe of 12 with these lines. */
-export function recipeOf(db: AppDb, lines: RecipeLineDraft[], name = 'Tart'): string {
-	return saveRecipe(db, recipeDraft({ name, lines }));
+export async function recipeOf(db: AppDb, lines: RecipeLineDraft[], name = 'Tart'): Promise<string> {
+	return await saveRecipe(db, recipeDraft({ name, lines }));
 }

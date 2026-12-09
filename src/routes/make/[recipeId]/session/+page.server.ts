@@ -29,6 +29,7 @@ import { todayYmd } from '../../../../lib/dates';
 import { can } from '../../../../lib/areas';
 import { amountNumber, lotAmountText, shownText, typedBase } from '../../../../lib/lot-amount';
 import type { Actions, PageServerLoad } from './$types';
+import { mapSeq } from '../../../../lib/core/async';
 
 const EPSILON = 1e-9;
 
@@ -102,26 +103,26 @@ function requireRecipe(db: AppDb, id: string) {
 }
 
 // No money, ever: every field is built here, never spread from the plan or a lot.
-export const load: PageServerLoad = ({ params, url, locals }) => {
+export const load: PageServerLoad = async ({ params, url, locals }) => {
 	const db = getDb();
 	const recipe = requireRecipe(db, params.recipeId);
 	let start, plan;
 	try {
 		start = startOf(params.recipeId, url);
-		plan = planSession(db, start);
+		plan = await planSession(db, start);
 	} catch (e) {
 		if (e instanceof ValidationError) error(400, firstMessage(e));
 		throw e;
 	}
-	const timeZone = timeZoneOf(db);
+	const timeZone = await timeZoneOf(db);
 
 	// What the session starts from: the lots it uses, what's taken and what stays.
 	const startStage = plan.startStageId ? findStage(plan.blocks, plan.startStageId) : null;
 	const stageWord = (startStage?.name ?? '').toLowerCase();
 	const startLots = start.from.kind === 'lots' ? start.from.lots : [];
-	const using = startLots.map((p) => {
-		const lot = getLot(db, p.lotId)!;
-		return { lot, view: makeLot(db, lot, timeZone), qtyBase: p.qtyBase };
+	const using = await mapSeq(startLots, async (p) => {
+		const lot = (await getLot(db, p.lotId))!;
+		return { lot, view: await makeLot(db, lot, timeZone), qtyBase: p.qtyBase };
 	});
 	const used = using.map(({ lot, view, qtyBase }) => {
 		const left = lot.remainingBase - qtyBase;
@@ -154,26 +155,26 @@ export const load: PageServerLoad = ({ params, url, locals }) => {
 		used,
 		stages: plan.blocks.map(makeStage),
 		/** "Check before making": short ingredients and lines that can't be used. No money. */
-		warnings: sessionWarnings(db, plan),
-		stops: plan.stops.map((s) => {
-			const setup = storeSetup(db, s.stageId);
+		warnings: await sessionWarnings(db, plan),
+		stops: await mapSeq(plan.stops, async (s) => {
+			const setup = await storeSetup(db, s.stageId);
 			return {
 				stageId: s.stageId,
 				label: s.label,
 				outputName: s.outputName,
 				expectedBase: s.expectedBase,
-				shown: setup ? shownUnit(db, setup.itemId, s.unitLabel) : { label: s.unitLabel, factor: 1 },
+				shown: setup ? await shownUnit(db, setup.itemId, s.unitLabel) : { label: s.unitLabel, factor: 1 },
 				/** The count is in another unit from here on (dough in batches, balls in cookies). */
 				unitChanges: s.unitLabel !== startUnit,
 				kit: s.kit,
 				defaultLocation: s.defaultLocation
 			};
 		}),
-		linkChoices: plan.linkChoices.map((c) => ({
+		linkChoices: await mapSeq(plan.linkChoices, async (c) => ({
 			lineKey: c.lineKey,
 			itemName: c.itemName,
 			neededBase: c.neededBase,
-			lots: c.lots.map((l) => makeLot(db, l, timeZone))
+			lots: await mapSeq(c.lots, async (l) => await makeLot(db, l, timeZone))
 		}))
 	};
 };
@@ -181,9 +182,9 @@ export const load: PageServerLoad = ({ params, url, locals }) => {
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 
 /** What the plan expects at a stop, when it can say; a start it can't plan saves to a refusal. */
-function expectedAt(db: AppDb, start: SessionStart, stopStageId: string): number[] {
+async function expectedAt(db: AppDb, start: SessionStart, stopStageId: string): Promise<number[]> {
 	try {
-		const e = planSession(db, start).stops.find((s) => s.stageId === stopStageId)?.expectedBase;
+		const e = (await planSession(db, start)).stops.find((s) => s.stageId === stopStageId)?.expectedBase;
 		return e === null || e === undefined ? [] : [e];
 	} catch (e) {
 		if (e instanceof ValidationError) return [];
@@ -218,19 +219,19 @@ export const actions: Actions = {
 		if (!links) return fail(400, { message: 'Choose how to get each linked item' });
 		// The count is typed in the unit it's shown in (kg for a dough set up in kg); the expected
 		// amount typed back as shown (rounded) is exactly what's expected.
-		const setup = storeSetup(db, stopStageId);
-		const shown = setup ? shownUnit(db, setup.itemId, setup.unitLabel) : { label: '', factor: 1 };
+		const setup = await storeSetup(db, stopStageId);
+		const shown = setup ? await shownUnit(db, setup.itemId, setup.unitLabel) : { label: '', factor: 1 };
 		const count = typedBase(
 			countText,
 			shown,
-			expectedAt(db, startOf(params.recipeId, url), stopStageId)
+			await expectedAt(db, startOf(params.recipeId, url), stopStageId)
 		)!;
 
 		let result;
 		try {
 			// A backdated day is stored at noon; blank or today is now.
-			const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), timeZoneOf(db));
-			result = saveSession(db, {
+			const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), await timeZoneOf(db));
+			result = await saveSession(db, {
 				...startOf(params.recipeId, url),
 				stopStageId,
 				count,

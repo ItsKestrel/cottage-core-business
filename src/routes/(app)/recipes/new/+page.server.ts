@@ -4,8 +4,8 @@ import { saveFromForm } from '../../../../lib/server/recipes/save-form';
 import { parseViewPref, VIEW_COOKIE } from '../../../../lib/view-pref';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ cookies }) => ({
-	...editorData(getDb()),
+export const load: PageServerLoad = async ({ cookies }) => ({
+	...await editorData(getDb()),
 	view: parseViewPref(cookies.get(VIEW_COOKIE))
 });
 

@@ -110,7 +110,7 @@ it('createUser keeps known areas, in order, once', async () => {
 		areas: ['money', 'kitchen', 'money']
 	});
 	expect(u.areas).toEqual(['kitchen', 'money']);
-	expect(getUser(d, u.id)?.areas).toEqual(['kitchen', 'money']);
+	expect((await getUser(d, u.id))?.areas).toEqual(['kitchen', 'money']);
 });
 
 it('cannot disable the last Admin', async () => {
@@ -140,7 +140,7 @@ it('can disable one of two Admins', async () => {
 		areas: ['admin']
 	});
 	disableUser(d, u.id);
-	expect(getUser(d, u.id)?.disabled).toBe(true);
+	expect((await getUser(d, u.id))?.disabled).toBe(true);
 });
 
 it('disabling a helper blocks login and deletes sessions', async () => {
@@ -167,7 +167,7 @@ it('disabling a helper blocks login and deletes sessions', async () => {
 	disableUser(d, h.id);
 	expect(await authenticate(d, 'helper', 'password123')).toBeNull();
 	expect(d.select().from(sessions).all()).toEqual([]);
-	expect(getUser(d, h.id)?.disabled).toBe(true);
+	expect((await getUser(d, h.id))?.disabled).toBe(true);
 	expect(listUsers(d)).toHaveLength(2);
 });
 
@@ -182,7 +182,7 @@ it('a user whose areas are not readable loads with none', async () => {
 	const d = openDb(':memory:');
 	const u = await createOwner(d, owner);
 	d.update(users).set({ areas: 'not json' }).run();
-	expect(getUser(d, u.id)?.areas).toEqual([]);
+	expect((await getUser(d, u.id))?.areas).toEqual([]);
 });
 
 describe('setAreas', () => {
@@ -202,7 +202,7 @@ describe('setAreas', () => {
 		const u = await mk(d, 'sam', ['selling']);
 		const out = setAreas(d, u.id, ['selling', 'kitchen']);
 		expect(out.areas).toEqual(['selling', 'kitchen']);
-		expect(getUser(d, u.id)?.areas).toEqual(['selling', 'kitchen']);
+		expect((await getUser(d, u.id))?.areas).toEqual(['selling', 'kitchen']);
 	});
 
 	it("taking Selling away ends that user's Selling mode, and only theirs", async () => {
@@ -239,7 +239,7 @@ describe('setAreas', () => {
 		expect(msg(() => setAreas(d, a.id, ['selling']))).toEqual({
 			areas: 'Someone else needs Admin first.'
 		});
-		expect(getUser(d, a.id)?.areas).toEqual(['selling', 'admin']);
+		expect((await getUser(d, a.id))?.areas).toEqual(['selling', 'admin']);
 	});
 
 	it('with a second active Admin it succeeds', async () => {
@@ -271,9 +271,9 @@ describe('creatorNames', () => {
 			password: 'password123',
 			areas: ['kitchen']
 		});
-		expect(creatorNames(d).many).toBe(true);
+		expect((await creatorNames(d)).many).toBe(true);
 		disableUser(d, b.id);
-		const { names, many } = creatorNames(d);
+		const { names, many } = await creatorNames(d);
 		expect(many).toBe(true);
 		expect(names.get(b.id)).toBe('Cook One');
 	});

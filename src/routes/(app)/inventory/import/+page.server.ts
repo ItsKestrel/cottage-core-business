@@ -40,13 +40,13 @@ export const actions: Actions = {
 	preview: async ({ request }) => {
 		const { csv, error } = await readCsv(await request.formData());
 		if (error) return fail(400, { action: 'preview', fields: { file: error } });
-		const { lines, headerError } = previewImport(getDb(), csv);
+		const { lines, headerError } = await previewImport(getDb(), csv);
 		const totals = {
 			new: lines.filter((l) => l.status === 'new').length,
 			update: lines.filter((l) => l.status === 'update').length,
 			error: lines.filter((l) => l.status === 'error').length
 		};
-		const currency = getSettings(getDb())?.currency ?? 'USD';
+		const currency = (await getSettings(getDb()))?.currency ?? 'USD';
 		const rows = lines.map((l) => ({
 			...l,
 			packageText:
@@ -69,7 +69,7 @@ export const actions: Actions = {
 			return fail(400, { action: 'preview', fields: { file: SIZE_ERROR } });
 		let result;
 		try {
-			result = applyImport(getDb(), csv, locals.user?.id ?? null, Date.now());
+			result = await applyImport(getDb(), csv, locals.user?.id ?? null, Date.now());
 		} catch (e) {
 			if (!(e instanceof ValidationError)) throw e;
 			return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });

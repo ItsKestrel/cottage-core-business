@@ -7,8 +7,8 @@ const BACKGROUND = '#fffdf8';
 const THEME = '#8a5a2b';
 
 // Public (like /health): the browser fetches it without the session cookie.
-export const GET: RequestHandler = () => {
-	const name = getSettings(getDb())?.businessName ?? 'My Business';
+export const GET: RequestHandler = async () => {
+	const name = (await getSettings(getDb()))?.businessName ?? 'My Business';
 	const manifest = {
 		name,
 		short_name: [...name].slice(0, 12).join('').trimEnd(),

@@ -36,15 +36,15 @@ export type ReadyRow = {
 	detailText: string;
 };
 
-export function readyRow(
+export async function readyRow(
 	db: CoreDb,
 	r: { itemId: string; itemName: string; lots: LotView[] },
 	timeZone: string
-): ReadyRow {
+): Promise<ReadyRow> {
 	const base = r.lots.reduce((s, l) => s + l.remainingBase, 0);
 	const label = r.lots[0]?.unitLabel ?? 'each';
 	const amountText = MEASURED.has(label)
-		? shownText(base, shownUnit(db, r.itemId, label))
+		? shownText(base, await shownUnit(db, r.itemId, label))
 		: amountNumber(base, label);
 	const days = [...new Set(r.lots.map((l) => monthDay(l.occurredAt, timeZone)))];
 	const places = [...new Set(r.lots.map((l) => PLACES[l.location]))];

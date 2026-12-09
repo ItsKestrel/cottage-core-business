@@ -27,22 +27,22 @@ let cookie: string;
 let recipeId: string;
 let bakeStage: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	cookie = createProduct(db, {
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	cookie = (await createProduct(db, {
 		name: 'Sugar cookie',
 		priceCents: 250,
 		taxable: false,
 		forSale: true
-	}).id;
-	const flour = createItem(db, {
+	})).id;
+	const flour = (await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 100000,
 		unitCostCents: 1,
@@ -50,7 +50,7 @@ beforeEach(() => {
 		userId: null
 	});
 	// 30 cookies a batch from 600 g of flour: 20 cents a cookie.
-	recipeId = saveRecipe(
+	recipeId = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Cookies',
@@ -59,11 +59,11 @@ beforeEach(() => {
 			lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
 		})
 	);
-	bakeStage = getRecipe(db, recipeId)!.stages[0].id;
+	bakeStage = (await getRecipe(db, recipeId))!.stages[0].id;
 });
 
-const stock = (qty: number, cents: number) =>
-	addStockByHand(db, {
+const stock = async (qty: number, cents: number) =>
+	await addStockByHand(db, {
 		productId: cookie,
 		qty,
 		unitCostCents: cents,
@@ -72,8 +72,8 @@ const stock = (qty: number, cents: number) =>
 		userId: null
 	});
 
-const order = (lines: OrderLineInput[]) =>
-	createOrder(
+const order = async (lines: OrderLineInput[]) =>
+	(await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -86,7 +86,7 @@ const order = (lines: OrderLineInput[]) =>
 		},
 		null,
 		NOW - 2 * DAY
-	).id;
+	)).id;
 
 const productLine = (qty: number): OrderLineInput => ({
 	kind: 'product',
@@ -114,8 +114,8 @@ const linesOf = (id: string) =>
 const lotRow = (id: string) => db.select().from(lots).where(eq(lots.id, id)).get()!;
 
 /** One batch to the last stage, for an order or not, made `daysAgo` days back. */
-function make(orderId: string | null, daysAgo: number, count = 30): string {
-	const r = saveSession(db, {
+async function make(orderId: string | null, daysAgo: number, count = 30): Promise<string> {
+	const r = await saveSession(db, {
 		recipeId,
 		from: { kind: 'scratch', batches: 1 },
 		stopStageId: bakeStage,
@@ -130,10 +130,10 @@ function make(orderId: string | null, daysAgo: number, count = 30): string {
 }
 
 describe('pickUpOrder', () => {
-	it('takes the stock and fixes the line cost at the average', () => {
-		stock(5, 120);
-		const o = order([productLine(2)]);
-		pickUpOrder(db, o, null, NOW);
+	it('takes the stock and fixes the line cost at the average', async () => {
+		await stock(5, 120);
+		const o = await order([productLine(2)]);
+		await pickUpOrder(db, o, null, NOW);
 		expect(fresh()).toBe(3);
 		expect(linesOf(o)[0]).toMatchObject({ unitCostCents: 120, costCents: 240 });
 		expect(orderRow(o)).toMatchObject({
@@ -147,36 +147,36 @@ describe('pickUpOrder', () => {
 		expect(m).toMatchObject({ orderLineId: linesOf(o)[0].id, freshDelta: -2, unitCostCents: 120 });
 	});
 
-	it('warns about short stock but still picks up, taking stock below zero', () => {
-		stock(1, 120);
-		const o = order([productLine(3)]);
-		expect(pickupPreview(db, o).shortages).toEqual([
+	it('warns about short stock but still picks up, taking stock below zero', async () => {
+		await stock(1, 120);
+		const o = await order([productLine(3)]);
+		expect((await pickupPreview(db, o)).shortages).toEqual([
 			'Only 1 Sugar cookie in stock; this takes 3 (stock goes to -2)'
 		]);
-		pickUpOrder(db, o, null, NOW);
+		await pickUpOrder(db, o, null, NOW);
 		expect(fresh()).toBe(-2);
 		expect(orderRow(o).status).toBe('picked_up');
 	});
 
-	it('has no shortages when there is enough', () => {
-		stock(5, 120);
-		expect(pickupPreview(db, order([productLine(5)])).shortages).toEqual([]);
+	it('has no shortages when there is enough', async () => {
+		await stock(5, 120);
+		expect((await pickupPreview(db, await order([productLine(5)]))).shortages).toEqual([]);
 	});
 
-	it('leaves the cost incomplete when the product has no cost yet', () => {
-		const o = order([productLine(1)]);
-		pickUpOrder(db, o, null, NOW);
+	it('leaves the cost incomplete when the product has no cost yet', async () => {
+		const o = await order([productLine(1)]);
+		await pickUpOrder(db, o, null, NOW);
 		expect(linesOf(o)[0]).toMatchObject({ unitCostCents: null, costCents: 0 });
 		expect(orderRow(o).costIncomplete).toBe(true);
 	});
 
-	it("a custom line uses this order's finished lots only", () => {
-		const untagged = make(null, 5);
-		const o = order([customLine(20)]);
-		const other = order([customLine(10)]);
-		const otherLot = make(other, 4);
-		const mine = make(o, 3);
-		pickUpOrder(db, o, null, NOW);
+	it("a custom line uses this order's finished lots only", async () => {
+		const untagged = await make(null, 5);
+		const o = await order([customLine(20)]);
+		const other = await order([customLine(10)]);
+		const otherLot = await make(other, 4);
+		const mine = await make(o, 3);
+		await pickUpOrder(db, o, null, NOW);
 		expect(lotRow(untagged).remainingBase).toBe(30);
 		expect(lotRow(otherLot).remainingBase).toBe(30);
 		expect(lotRow(mine).remainingBase).toBeCloseTo(10, 9);
@@ -188,17 +188,17 @@ describe('pickUpOrder', () => {
 		expect(orderRow(o).costIncomplete).toBe(false);
 	});
 
-	it('a custom line with no recipe takes its rough cost at pickup', () => {
-		const o = order([{ ...customLine(2, null), roughCostCents: 900 }]);
-		pickUpOrder(db, o, null, NOW);
+	it('a custom line with no recipe takes its rough cost at pickup', async () => {
+		const o = await order([{ ...customLine(2, null), roughCostCents: 900 }]);
+		await pickUpOrder(db, o, null, NOW);
 		expect(linesOf(o)[0]).toMatchObject({ unitCostCents: 900, costCents: 1800 });
 		expect(orderRow(o).costIncomplete).toBe(false);
 	});
 
-	it('a custom line with no lots of its own, or no recipe, has no cost', () => {
-		make(null, 5);
-		const o = order([customLine(5), customLine(2, null)]);
-		pickUpOrder(db, o, null, NOW);
+	it('a custom line with no lots of its own, or no recipe, has no cost', async () => {
+		await make(null, 5);
+		const o = await order([customLine(5), customLine(2, null)]);
+		await pickUpOrder(db, o, null, NOW);
 		expect(linesOf(o).map((l) => [l.unitCostCents, l.costCents])).toEqual([
 			[null, 0],
 			[null, 0]
@@ -206,77 +206,77 @@ describe('pickUpOrder', () => {
 		expect(orderRow(o)).toMatchObject({ costCents: 0, costIncomplete: true });
 	});
 
-	it('refuses a cancelled or already picked-up order', () => {
-		const o = order([productLine(1)]);
-		pickUpOrder(db, o, null, NOW);
+	it('refuses a cancelled or already picked-up order', async () => {
+		const o = await order([productLine(1)]);
+		await pickUpOrder(db, o, null, NOW);
 		expect(() => pickUpOrder(db, o, null, NOW)).toThrow();
-		const c = order([productLine(1)]);
-		cancelOrder(db, c, null, null, NOW);
+		const c = await order([productLine(1)]);
+		await cancelOrder(db, c, null, null, NOW);
 		expect(() => pickUpOrder(db, c, null, NOW)).toThrow();
 	});
 });
 
 describe('set-aside custom lines', () => {
 	/** An untagged finished lot trimmed to `items` finished items. */
-	const spare = (items: number) => make(null, 5, items);
+	const spare = async (items: number) => await make(null, 5, items);
 
-	it('takes a set-aside custom line from finished lots not made for an order', () => {
-		const lot = spare(2);
-		const o = order([customLine(2)]);
-		setAside(db, o, linesOf(o)[0].id, 2, NOW);
-		pickUpOrder(db, o, null, NOW);
+	it('takes a set-aside custom line from finished lots not made for an order', async () => {
+		const lot = await spare(2);
+		const o = await order([customLine(2)]);
+		await setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		await pickUpOrder(db, o, null, NOW);
 		expect(linesOf(o)[0].unitCostCents).not.toBeNull();
 		expect(lotRow(lot).remainingBase).toBe(0);
 	});
 
-	it('skips lots made for another open order', () => {
-		const other = order([customLine(10)]);
-		const lot = make(other, 4);
-		const o = order([customLine(2)]);
-		setAside(db, o, linesOf(o)[0].id, 2, NOW);
-		pickUpOrder(db, o, null, NOW);
+	it('skips lots made for another open order', async () => {
+		const other = await order([customLine(10)]);
+		const lot = await make(other, 4);
+		const o = await order([customLine(2)]);
+		await setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		await pickUpOrder(db, o, null, NOW);
 		expect(linesOf(o)[0].unitCostCents).toBeNull();
 		expect(lotRow(lot).remainingBase).toBe(30);
 	});
 
-	it('takes only the set-aside part from untagged lots', () => {
-		const lot = spare(5);
-		const o = order([customLine(3)]);
-		setAside(db, o, linesOf(o)[0].id, 1, NOW);
-		pickUpOrder(db, o, null, NOW);
+	it('takes only the set-aside part from untagged lots', async () => {
+		const lot = await spare(5);
+		const o = await order([customLine(3)]);
+		await setAside(db, o, linesOf(o)[0].id, 1, NOW);
+		await pickUpOrder(db, o, null, NOW);
 		expect(lotRow(lot).remainingBase).toBeCloseTo(4, 9);
 		expect(linesOf(o)[0].unitCostCents).toBeNull();
 	});
 
-	it('uses the own lot first, then the untagged lot for the rest of the set-aside part', () => {
-		const untagged = spare(5);
-		const o = order([customLine(3)]);
-		const own = make(o, 3, 1);
-		setAside(db, o, linesOf(o)[0].id, 2, NOW);
-		pickUpOrder(db, o, null, NOW);
+	it('uses the own lot first, then the untagged lot for the rest of the set-aside part', async () => {
+		const untagged = await spare(5);
+		const o = await order([customLine(3)]);
+		const own = await make(o, 3, 1);
+		await setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		await pickUpOrder(db, o, null, NOW);
 		expect(lotRow(own).remainingBase).toBeCloseTo(0, 9);
 		expect(lotRow(untagged).remainingBase).toBeCloseTo(3, 9);
 		expect(linesOf(o)[0].unitCostCents).not.toBeNull();
 		expect(orderRow(o).costIncomplete).toBe(false);
 	});
 
-	it('undo pickup restores the untagged lot', () => {
-		const lot = spare(2);
-		const o = order([customLine(2)]);
-		setAside(db, o, linesOf(o)[0].id, 2, NOW);
-		pickUpOrder(db, o, null, NOW);
-		undoPickup(db, o, 'oops', NOW);
+	it('undo pickup restores the untagged lot', async () => {
+		const lot = await spare(2);
+		const o = await order([customLine(2)]);
+		await setAside(db, o, linesOf(o)[0].id, 2, NOW);
+		await pickUpOrder(db, o, null, NOW);
+		await undoPickup(db, o, 'oops', NOW);
 		expect(lotRow(lot).remainingBase).toBe(2);
 	});
 });
 
 describe('undoPickup', () => {
-	it('puts the stock and lots back, clears the costs and makes it Ready', () => {
-		stock(5, 120);
-		const o = order([productLine(2), customLine(20)]);
-		const mine = make(o, 3);
-		pickUpOrder(db, o, null, NOW);
-		undoPickup(db, o, 'Moved back from Picked up', NOW + 1000);
+	it('puts the stock and lots back, clears the costs and makes it Ready', async () => {
+		await stock(5, 120);
+		const o = await order([productLine(2), customLine(20)]);
+		const mine = await make(o, 3);
+		await pickUpOrder(db, o, null, NOW);
+		await undoPickup(db, o, 'Moved back from Picked up', NOW + 1000);
 		expect(fresh()).toBe(5);
 		expect(lotRow(mine)).toMatchObject({ remainingBase: 30, status: 'open' });
 		expect(linesOf(o).map((l) => [l.unitCostCents, l.costCents])).toEqual([
@@ -301,13 +301,13 @@ describe('undoPickup', () => {
 		).toEqual([]);
 	});
 
-	it('voiding a session whose lot went to a picked-up order says to move the order back', () => {
-		const o = order([customLine(20)]);
-		const mine = make(o, 3);
-		pickUpOrder(db, o, null, NOW);
+	it('voiding a session whose lot went to a picked-up order says to move the order back', async () => {
+		const o = await order([customLine(20)]);
+		const mine = await make(o, 3);
+		await pickUpOrder(db, o, null, NOW);
 		const n = orderRow(o).number;
 		try {
-			voidSession(db, lotRow(mine).sessionId!, 'oops', NOW + 1000);
+			await voidSession(db, lotRow(mine).sessionId!, 'oops', NOW + 1000);
 			throw new Error('voided');
 		} catch (e) {
 			expect(e).toBeInstanceOf(ValidationError);
@@ -315,30 +315,30 @@ describe('undoPickup', () => {
 				session: `Move order #${n} back from Picked up first`
 			});
 		}
-		undoPickup(db, o, 'Moved back from Picked up', NOW + 2000);
+		await undoPickup(db, o, 'Moved back from Picked up', NOW + 2000);
 		expect(() => voidSession(db, lotRow(mine).sessionId!, 'oops', NOW + 3000)).not.toThrow();
 	});
 
-	it('a lot the pickup used up re-opens', () => {
-		const o = order([customLine(30)]);
-		const mine = make(o, 3);
-		pickUpOrder(db, o, null, NOW);
+	it('a lot the pickup used up re-opens', async () => {
+		const o = await order([customLine(30)]);
+		const mine = await make(o, 3);
+		await pickUpOrder(db, o, null, NOW);
 		expect(lotRow(mine).status).toBe('closed');
-		undoPickup(db, o, 'Moved back from Picked up', NOW + 1000);
+		await undoPickup(db, o, 'Moved back from Picked up', NOW + 1000);
 		expect(lotRow(mine)).toMatchObject({ remainingBase: 30, status: 'open' });
 	});
 
-	it('setting a status by hand moves a picked-up order back first', () => {
-		stock(5, 120);
-		const o = order([productLine(2)]);
-		pickUpOrder(db, o, null, NOW);
-		setStatusByHand(db, o, 'confirmed');
+	it('setting a status by hand moves a picked-up order back first', async () => {
+		await stock(5, 120);
+		const o = await order([productLine(2)]);
+		await pickUpOrder(db, o, null, NOW);
+		await setStatusByHand(db, o, 'confirmed');
 		expect(fresh()).toBe(5);
 		expect(orderRow(o)).toMatchObject({ status: 'confirmed', statusAuto: false, pickedUpAt: null });
 		const m = db.select().from(productMovements).where(eq(productMovements.type, 'order')).get()!;
 		expect(m.voidReason).toBe('Moved back from Picked up');
 		// And it can be picked up again.
-		pickUpOrder(db, o, null, NOW + 2000);
+		await pickUpOrder(db, o, null, NOW + 2000);
 		expect(fresh()).toBe(3);
 	});
 });

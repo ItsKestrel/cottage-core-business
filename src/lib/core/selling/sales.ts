@@ -15,6 +15,7 @@ import {
 } from '../products/stock';
 import { priceSale, type Discount, type MathLine, type TaxSetup } from '../../sale-math';
 import { todayYmd } from '../../dates';
+import { mapSeq } from '../async';
 
 export type SaleLineInput =
 	| {
@@ -67,16 +68,16 @@ function checkDiscount(d: Discount | null | undefined): void {
 const discountCols = (d: Discount | null) =>
 	d ? { kind: d.kind, value: d.kind === 'percent' ? d.bps : d.cents } : { kind: null, value: null };
 
-export function checkEvent(db: CoreDb, eventId: string | null): void {
+export async function checkEvent(db: CoreDb, eventId: string | null): Promise<void> {
 	if (eventId === null) return;
-	if (!db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
+	if (!await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
 		throw new ValidationError({ event: 'Event not found' });
 }
 
-export function getSale(db: CoreDb, id: string): SaleDetail | null {
-	const row = db.select().from(sales).where(eq(sales.id, id)).get();
+export async function getSale(db: CoreDb, id: string): Promise<SaleDetail | null> {
+	const row = await db.select().from(sales).where(eq(sales.id, id)).get();
 	if (!row) return null;
-	const lines = db
+	const lines = await db
 		.select()
 		.from(saleLines)
 		.where(eq(saleLines.saleId, id))
@@ -90,10 +91,10 @@ export function getSale(db: CoreDb, id: string): SaleDetail | null {
  * each line now. Stock comes off fresh first, then frozen; it may go below zero,
  * which flags the product for a count.
  */
-export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
-	return withTransaction(db, async (t) => {
+export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDetail> {
+	return await withTransaction(db, async (t) => {
 		// First: an offline re-sync posts the same id again and must not deduct twice.
-		const existing = getSale(t, input.id);
+		const existing = await getSale(t, input.id);
 		if (existing) return existing;
 
 		if (!input.id?.trim()) throw new ValidationError({ sale: 'Missing sale id' });
@@ -118,11 +119,11 @@ export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
 			productId: string | null;
 			description: string;
 		};
-		const prepared: Prepared[] = input.lines.map((l) => {
+		const prepared: Prepared[] = await mapSeq(input.lines, async (l): Promise<Prepared> => {
 			checkDiscount(l.discount);
 			if (l.kind === 'product') {
 				if (!(isInt(l.qty) && l.qty >= 1)) throw new ValidationError({ qty: QTY_ERROR });
-				const p = t
+				const p = await t
 					.select({ name: products.name, price: products.priceCents, taxable: products.taxable })
 					.from(products)
 					.where(eq(products.id, l.productId))
@@ -153,11 +154,11 @@ export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
 			};
 		});
 
-		const pay = t.select().from(paymentTypes).where(eq(paymentTypes.id, input.paymentTypeId)).get();
+		const pay = await t.select().from(paymentTypes).where(eq(paymentTypes.id, input.paymentTypeId)).get();
 		if (!pay) throw new ValidationError({ paymentType: 'Choose how they paid' });
-		checkEvent(t, input.eventId);
+		await checkEvent(t, input.eventId);
 
-		const tax = input.tax ?? taxFor(t, input.eventId);
+		const tax = input.tax ?? await taxFor(t, input.eventId);
 		const priced = priceSale(prepared, input.saleDiscount, tax);
 
 		let cashReceived: number | null = null;
@@ -169,15 +170,15 @@ export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
 			cashReceived = input.cashReceivedCents;
 		}
 
-		const costs = prepared.map((l) => {
+		const costs = await mapSeq(prepared, async (l) => {
 			if (l.productId === null) return { unit: null, cost: 0, missing: false };
-			const avg = productAvgAt(t, l.productId, occurredAt);
+			const avg = await productAvgAt(t, l.productId, occurredAt);
 			return avg > 0
 				? { unit: avg, cost: l.qty * avg, missing: false }
 				: { unit: null, cost: 0, missing: true };
 		});
 		const sd = discountCols(input.saleDiscount);
-		t.insert(sales)
+		await t.insert(sales)
 			.values({
 				id: input.id,
 				occurredAt,
@@ -200,11 +201,11 @@ export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
 			})
 			.run();
 
-		prepared.forEach((l, i) => {
+		for (const [i, l] of prepared.entries()) {
 			const lineId = crypto.randomUUID();
 			const d = discountCols(l.discount);
 			const pl = priced.lines[i];
-			t.insert(saleLines)
+			await t.insert(saleLines)
 				.values({
 					id: lineId,
 					saleId: input.id,
@@ -224,19 +225,19 @@ export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
 					costCents: costs[i].cost
 				})
 				.run();
-			if (l.productId === null) return;
-			recordSaleStock(t, {
+			if (l.productId === null) continue;
+			await recordSaleStock(t, {
 				productId: l.productId,
 				saleLineId: lineId,
-				...takeStockAt(t, l.productId, l.qty, occurredAt),
+				...await takeStockAt(t, l.productId, l.qty, occurredAt),
 				unitCostCents: costs[i].unit,
 				occurredAt: occurredAt,
 				userId: input.userId
 			});
-			flagIfShort(t, l.productId, occurredAt);
-		});
+			await flagIfShort(t, l.productId, occurredAt);
+		}
 
-		return getSale(t, input.id)!;
+		return (await getSale(t, input.id))!;
 	});
 }
 
@@ -254,15 +255,15 @@ export type ProductWriteOffInput = {
 };
 
 /** A product write-off at cost (regular price kept as retail value) and its stock row. Runs inside the caller's transaction. */
-export function insertProductWriteOff(db: CoreDb, input: ProductWriteOffInput): void {
-	const p = db
+export async function insertProductWriteOff(db: CoreDb, input: ProductWriteOffInput): Promise<void> {
+	const p = await db
 		.select({ price: products.priceCents })
 		.from(products)
 		.where(eq(products.id, input.productId))
 		.get();
 	if (!p) throw new ValidationError({ product: 'Product not found' });
-	const avg = productAvgAt(db, input.productId, input.occurredAt);
-	db.insert(writeOffs)
+	const avg = await productAvgAt(db, input.productId, input.occurredAt);
+	await db.insert(writeOffs)
 		.values({
 			id: input.id,
 			kind: input.kind,
@@ -278,17 +279,17 @@ export function insertProductWriteOff(db: CoreDb, input: ProductWriteOffInput): 
 			createdBy: input.userId
 		})
 		.run();
-	recordWriteOffStock(db, {
+	await recordWriteOffStock(db, {
 		productId: input.productId,
 		writeOffId: input.id,
 		...(input.freshOnly
 			? { freshDelta: -input.qty, frozenDelta: 0 }
-			: takeStockAt(db, input.productId, input.qty, input.occurredAt)),
+			: await takeStockAt(db, input.productId, input.qty, input.occurredAt)),
 		unitCostCents: avg > 0 ? avg : null,
 		occurredAt: input.occurredAt,
 		userId: input.userId
 	});
-	flagIfShort(db, input.productId, input.occurredAt);
+	await flagIfShort(db, input.productId, input.occurredAt);
 }
 
 export type GiveawayInput = {
@@ -301,19 +302,19 @@ export type GiveawayInput = {
 };
 
 /** The write-off ids `<id>:1..n` that exist for a giveaway. */
-export function giveawayIds(db: CoreDb, id: string): string[] {
-	const has = (wid: string) =>
-		!!db.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, wid)).get();
+export async function giveawayIds(db: CoreDb, id: string): Promise<string[]> {
+	const has = async (wid: string) =>
+		!!await db.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, wid)).get();
 	const ids: string[] = [];
-	for (let n = 1; has(`${id}:${n}`); n++) ids.push(`${id}:${n}`);
+	for (let n = 1; await has(`${id}:${n}`); n++) ids.push(`${id}:${n}`);
 	return ids;
 }
 
 /** Samples and giveaways: a write-off per line at cost, with the regular price as retail value. */
-export function recordGiveaway(db: CoreDb, input: GiveawayInput): string[] {
-	return withTransaction(db, async (t) => {
+export async function recordGiveaway(db: CoreDb, input: GiveawayInput): Promise<string[]> {
+	return await withTransaction(db, async (t) => {
 		const idFor = (n: number) => `${input.id}:${n}`;
-		const existing = giveawayIds(t, input.id);
+		const existing = await giveawayIds(t, input.id);
 		if (existing.length > 0) return existing;
 
 		if (!input.id?.trim()) throw new ValidationError({ giveaway: 'Missing giveaway id' });
@@ -323,11 +324,11 @@ export function recordGiveaway(db: CoreDb, input: GiveawayInput): string[] {
 			throw new ValidationError({ lines: 'Add something to the sale' });
 		for (const l of input.lines)
 			if (!(isInt(l.qty) && l.qty >= 1)) throw new ValidationError({ qty: QTY_ERROR });
-		checkEvent(t, input.eventId);
+		await checkEvent(t, input.eventId);
 
-		return input.lines.map((l, i) => {
+		return await mapSeq(input.lines, async (l, i) => {
 			const id = idFor(i + 1);
-			insertProductWriteOff(t, {
+			await insertProductWriteOff(t, {
 				id,
 				kind: 'given_away',
 				productId: l.productId,
@@ -359,51 +360,51 @@ export function undoElapsed(
 }
 
 /** Voids a sale and its stock rows. Undo calls this with `Undone`. */
-export function voidSale(db: CoreDb, id: string, reason: string, now: number): void {
+export async function voidSale(db: CoreDb, id: string, reason: string, now: number): Promise<void> {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Enter a reason' });
-	withTransaction(db, async (t) => {
-		const row = t.select().from(sales).where(eq(sales.id, id)).get();
+	await withTransaction(db, async (t) => {
+		const row = await t.select().from(sales).where(eq(sales.id, id)).get();
 		if (!row) throw new ValidationError({ sale: 'Sale not found' });
 		if (row.voidedAt !== null) throw new ValidationError({ sale: 'This sale is already voided' });
-		t.update(sales).set({ voidedAt: now, voidReason: why }).where(eq(sales.id, id)).run();
-		const lineIds = t
+		await t.update(sales).set({ voidedAt: now, voidReason: why }).where(eq(sales.id, id)).run();
+		const lineIds = (await t
 			.select({ id: saleLines.id })
 			.from(saleLines)
 			.where(eq(saleLines.saleId, id))
-			.all()
+			.all())
 			.map((l) => l.id);
-		voidProductMovementsFor(t, 'saleLine', lineIds, why, now);
+		await voidProductMovementsFor(t, 'saleLine', lineIds, why, now);
 	});
 }
 
 /** Changes only the event tag; tax and prices stay as recorded. */
-export function setSaleEvent(db: CoreDb, id: string, eventId: string | null): void {
-	withTransaction(db, async (t) => {
-		if (!t.select({ id: sales.id }).from(sales).where(eq(sales.id, id)).get())
+export async function setSaleEvent(db: CoreDb, id: string, eventId: string | null): Promise<void> {
+	await withTransaction(db, async (t) => {
+		if (!await t.select({ id: sales.id }).from(sales).where(eq(sales.id, id)).get())
 			throw new ValidationError({ sale: 'Sale not found' });
-		checkEvent(t, eventId);
-		t.update(sales).set({ eventId }).where(eq(sales.id, id)).run();
+		await checkEvent(t, eventId);
+		await t.update(sales).set({ eventId }).where(eq(sales.id, id)).run();
 	});
 }
 
 /** Sales with `from <= occurredAt < to`, newest first. Voided sales only on request. */
-export function listSales(
+export async function listSales(
 	db: CoreDb,
 	opts: { from: number; to: number; eventId?: string | null; includeVoided?: boolean }
-): SaleDetail[] {
+): Promise<SaleDetail[]> {
 	const conds = [gte(sales.occurredAt, opts.from), lt(sales.occurredAt, opts.to)];
 	if (opts.eventId === null) conds.push(isNull(sales.eventId));
 	else if (opts.eventId !== undefined) conds.push(eq(sales.eventId, opts.eventId));
 	if (!opts.includeVoided) conds.push(isNull(sales.voidedAt));
-	const rows = db
+	const rows = await db
 		.select()
 		.from(sales)
 		.where(and(...conds))
 		.orderBy(desc(sales.occurredAt), desc(sales.createdAt))
 		.all();
 	if (rows.length === 0) return [];
-	const lines = db
+	const lines = await db
 		.select()
 		.from(saleLines)
 		.where(
@@ -422,11 +423,11 @@ export function listSales(
 const DAY = 86_400_000;
 
 /** Count and total of live sales on the business day that contains `now`. */
-export function todaySummary(db: CoreDb, now: number): { count: number; totalCents: number } {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
+export async function todaySummary(db: CoreDb, now: number): Promise<{ count: number; totalCents: number }> {
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const today = todayYmd(tz, new Date(now));
 	// Any business day lies within a day and a half of `now`; filter by its date exactly.
-	const rows = db
+	const rows = (await db
 		.select({ at: sales.occurredAt, total: sales.totalCents })
 		.from(sales)
 		.where(
@@ -436,7 +437,7 @@ export function todaySummary(db: CoreDb, now: number): { count: number; totalCen
 				isNull(sales.voidedAt)
 			)
 		)
-		.all()
+		.all())
 		.filter((r) => todayYmd(tz, new Date(r.at)) === today);
 	return { count: rows.length, totalCents: rows.reduce((s, r) => s + r.total, 0) };
 }

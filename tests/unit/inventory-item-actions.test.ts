@@ -52,12 +52,12 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	itemId = createItem(db, {
+	itemId = (await createItem(db, {
 		name: 'Sugar',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'lb'
-	}).id;
+	})).id;
 });
 
 /** A stand-in for the request's cookies: what an action sets, the next load reads. */
@@ -100,12 +100,12 @@ const saveValues = (over: Record<string, string> = {}) => ({
 
 describe('made items have no opening or set cost', () => {
 	it('refuses opening stock and a set cost on a made item', async () => {
-		const made = createItem(db, {
+		const made = (await createItem(db, {
 			name: 'Cookie dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
+		})).id;
 		const open = await act('opening', { qty: '2', unit: 'batch', cost: '5' }, made);
 		expect(open.status).toBe(400);
 		expect(open.data.fields.qty).toBe('Made items are counted by lot');
@@ -129,7 +129,7 @@ describe('item detail', () => {
 
 	it('an item below zero is flagged', async () => {
 		expect((await page()).item.isNegative).toBe(false);
-		recordDerivedMovement(db, {
+		await recordDerivedMovement(db, {
 			itemId,
 			type: 'make',
 			qtyBase: -5,
@@ -162,7 +162,7 @@ describe('item detail', () => {
 
 	it('does not round per-unit costs before converting', async () => {
 		await opening({ qty: '1', unit: 'oz', cost: '0.045' });
-		const row = getItem(db, itemId)!;
+		const row = (await getItem(db, itemId))!;
 		expect(row.avgCostCentsPerBase).toBeCloseTo(4.5 / 28.349523125, 10);
 	});
 
@@ -196,7 +196,7 @@ describe('item detail', () => {
 		const r = await opening({ date: '2999-01-01' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.occurredAt).toBe("Date can't be in the future");
-		expect(getItem(db, itemId)!.onHandBase).toBe(0);
+		expect((await getItem(db, itemId))!.onHandBase).toBe(0);
 	});
 
 	it('stores a chosen opening date as local noon in the business time zone', async () => {
@@ -210,12 +210,12 @@ describe('item detail', () => {
 	});
 
 	it('will not void a movement or archive a package of another item', async () => {
-		const other = createItem(db, {
+		const other = (await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'lb'
-		}).id;
+		})).id;
 		await act('opening', { qty: '1', unit: 'lb', cost: '1' }, other);
 		await act('addPackage', { size: '5', unit: 'lb', label: '' }, other);
 		const od = await page('', other);
@@ -234,21 +234,21 @@ describe('item page tabs', () => {
 		expect((await page('?tab=packages')).tab).toBe('packages');
 		expect((await page('?tab=lots')).tab).toBe('overview');
 		expect((await page()).tab).toBe('overview');
-		const made = createItem(db, {
+		const made = (await createItem(db, {
 			name: 'Dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
+		})).id;
 		expect((await page('', made)).tab).toBe('lots');
 	});
 });
 
 describe('purchases from an expense', () => {
 	it('shows the store and refuses to void the purchase row', async () => {
-		const pkg = addPackage(db, itemId, { size: 10, unit: 'lb' }).id;
+		const pkg = (await addPackage(db, itemId, { size: 10, unit: 'lb' })).id;
 		const dir = mkdtempSync(join(tmpdir(), 'item-exp-'));
-		const { id: expenseId } = recordExpense(
+		const { id: expenseId } = await recordExpense(
 			db,
 			{
 				spentOn: '',
@@ -320,7 +320,7 @@ describe('rows from make sessions and packs', () => {
 			})
 			.run();
 		db.run(sql`pragma foreign_keys = ON`);
-		recordDerivedMovement(db, {
+		await recordDerivedMovement(db, {
 			itemId,
 			type: 'make',
 			qtyBase: -10,
@@ -329,7 +329,7 @@ describe('rows from make sessions and packs', () => {
 			createdBy: null,
 			makeLineId
 		});
-		recordDerivedMovement(db, {
+		await recordDerivedMovement(db, {
 			itemId,
 			type: 'pack',
 			qtyBase: -5,
@@ -352,20 +352,20 @@ describe('rows from make sessions and packs', () => {
 });
 
 describe('package barcodes', () => {
-	const otherItem = () =>
-		createItem(db, { name: 'Flour', kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' }).id;
+	const otherItem = async () =>
+		(await createItem(db, { name: 'Flour', kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' })).id;
 
 	it('addBarcode attaches and the page lists it', async () => {
-		const pkg = addPackage(db, itemId, { size: 4, unit: 'lb' }).id;
+		const pkg = (await addPackage(db, itemId, { size: 4, unit: 'lb' })).id;
 		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291452' });
 		expect(r).toEqual({ action: 'addBarcode', ok: true });
-		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(pkg);
+		expect((await findByBarcode(db, '0036000291452'))?.packageId).toBe(pkg);
 		const d = await page();
 		expect(d.packages[0].barcodes).toEqual([{ code: '0036000291452', text: '036000291452' }]);
 	});
 
 	it('addBarcode refuses a bad code with fields.barcode', async () => {
-		const pkg = addPackage(db, itemId, { size: 4, unit: 'lb' }).id;
+		const pkg = (await addPackage(db, itemId, { size: 4, unit: 'lb' })).id;
 		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291453' });
 		expect(r.status).toBe(400);
 		expect(r.data).toMatchObject({
@@ -376,7 +376,7 @@ describe('package barcodes', () => {
 	});
 
 	it("addBarcode for another item's package fails with Not found", async () => {
-		const pkg = addPackage(db, otherItem(), { size: 5, unit: 'lb' }).id;
+		const pkg = (await addPackage(db, await otherItem(), { size: 5, unit: 'lb' })).id;
 		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291452' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.id).toBe('Not found');
@@ -397,8 +397,8 @@ describe('package barcodes', () => {
 	});
 
 	it('addPackage with a taken barcode fails with fields.barcode and creates no package', async () => {
-		const flourPkg = addPackage(db, otherItem(), { size: 5, unit: 'lb' }).id;
-		attachBarcode(db, flourPkg, '036000291452');
+		const flourPkg = (await addPackage(db, await otherItem(), { size: 5, unit: 'lb' })).id;
+		await attachBarcode(db, flourPkg, '036000291452');
 		const r = await act('addPackage', {
 			size: '10',
 			unit: 'lb',
@@ -418,8 +418,8 @@ describe('package barcodes', () => {
 	});
 
 	it('removeBarcode detaches', async () => {
-		const pkg = addPackage(db, itemId, { size: 4, unit: 'lb' }).id;
-		attachBarcode(db, pkg, '036000291452');
+		const pkg = (await addPackage(db, itemId, { size: 4, unit: 'lb' })).id;
+		await attachBarcode(db, pkg, '036000291452');
 		const r = await act('removeBarcode', { packageId: pkg, code: '0036000291452' });
 		expect(r).toEqual({ action: 'removeBarcode', ok: true });
 		expect(findByBarcode(db, '0036000291452')).toBeNull();
@@ -427,26 +427,26 @@ describe('package barcodes', () => {
 	});
 
 	it("removeBarcode for another item's package fails with Not found", async () => {
-		const pkg = addPackage(db, otherItem(), { size: 5, unit: 'lb' }).id;
-		attachBarcode(db, pkg, '036000291452');
+		const pkg = (await addPackage(db, await otherItem(), { size: 5, unit: 'lb' })).id;
+		await attachBarcode(db, pkg, '036000291452');
 		const r = await act('removeBarcode', { packageId: pkg, code: '0036000291452' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.id).toBe('Not found');
-		expect(findByBarcode(db, '0036000291452')?.packageId).toBe(pkg);
+		expect((await findByBarcode(db, '0036000291452'))?.packageId).toBe(pkg);
 	});
 });
 
 describe('made item page', () => {
-	function madeItem(): { itemId: string; recipeId: string; sessionId: string } {
-		const recipeId = saveRecipe(
+	async function madeItem(): Promise<{ itemId: string; recipeId: string; sessionId: string }> {
+		const recipeId = await saveRecipe(
 			db,
 			recipeDraft({ name: 'Cookies', stages: [stageDraft({ countLabel: 'cookie' })] })
 		);
-		const item = listItems(db).find((i) => i.kind === 'made')!;
+		const item = (await listItems(db)).find((i) => i.kind === 'made')!;
 		return { itemId: item.id, recipeId, sessionId: insertSession(db, recipeId) };
 	}
-	const lotOf = (m: { itemId: string; sessionId: string }, kit = false) =>
-		createLot(db, {
+	const lotOf = async (m: { itemId: string; sessionId: string }, kit = false) =>
+		await createLot(db, {
 			itemId: m.itemId,
 			sessionId: m.sessionId,
 			madeBase: 12,
@@ -460,8 +460,8 @@ describe('made item page', () => {
 		});
 
 	it('lists lots and hides purchases', async () => {
-		const m = madeItem();
-		const lotId = lotOf(m);
+		const m = await madeItem();
+		const lotId = await lotOf(m);
 		const d = await page('', m.itemId);
 		expect(d.made).toMatchObject({ recipeId: m.recipeId, recipeName: 'Cookies' });
 		expect(d.made.lots).toHaveLength(1);
@@ -475,48 +475,48 @@ describe('made item page', () => {
 	});
 
 	it('toss action writes off a lot', async () => {
-		const m = madeItem();
-		const lotId = lotOf(m);
+		const m = await madeItem();
+		const lotId = await lotOf(m);
 		const bad = await act('toss', { lotId, reason: '' }, m.itemId);
 		expect(bad.status).toBe(400);
 		expect(bad.data.fields.reason).toBe('Give a reason');
 		await act('toss', { lotId, reason: 'Dropped' }, m.itemId);
-		expect(getLot(db, lotId)?.status).toBe('written_off');
+		expect((await getLot(db, lotId))?.status).toBe('written_off');
 		const d = await page('', m.itemId);
 		expect(d.made.lots).toHaveLength(0);
 		expect(d.made.closed).toHaveLength(1);
 		await act('undoClose', { lotId, reason: 'Oops' }, m.itemId);
-		expect(getLot(db, lotId)?.status).toBe('open');
+		expect((await getLot(db, lotId))?.status).toBe('open');
 	});
 
 	it('return action is refused for a non-kit lot', async () => {
-		const m = madeItem();
-		const lotId = lotOf(m);
+		const m = await madeItem();
+		const lotId = await lotOf(m);
 		const r = await act('returnLot', { lotId }, m.itemId);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.lot).toBe('Only a prep kit can be returned');
 	});
 
 	it('refuses a lot of another item', async () => {
-		const m = madeItem();
-		const lotId = lotOf(m);
+		const m = await madeItem();
+		const lotId = await lotOf(m);
 		const r = await act('toss', { lotId, reason: 'x' }, itemId);
 		expect(r.status).toBe(400);
-		expect(getLot(db, lotId)?.status).toBe('open');
+		expect((await getLot(db, lotId))?.status).toBe('open');
 	});
 
 	it('move and count change a lot', async () => {
-		const m = madeItem();
-		const lotId = lotOf(m);
+		const m = await madeItem();
+		const lotId = await lotOf(m);
 		await act('moveLot', { lotId, to: 'freezer' }, m.itemId);
-		expect(getLot(db, lotId)?.location).toBe('freezer');
+		expect((await getLot(db, lotId))?.location).toBe('freezer');
 		await act('countLot', { lotId, qty: '10' }, m.itemId);
-		expect(getLot(db, lotId)?.remainingBase).toBe(10);
+		expect((await getLot(db, lotId))?.remainingBase).toBe(10);
 	});
 
 	it('movement rows from a lot carry the lot id', async () => {
-		const m = madeItem();
-		const lotId = lotOf(m);
+		const m = await madeItem();
+		const lotId = await lotOf(m);
 		const d = await page('', m.itemId);
 		expect(d.movements.some((x: { lotId: string | null }) => x.lotId === lotId)).toBe(true);
 	});
@@ -524,14 +524,14 @@ describe('made item page', () => {
 
 describe('change measure', () => {
 	let vanilla: string;
-	beforeEach(() => {
+	beforeEach(async () => {
 		jar.clear();
-		vanilla = createItem(db, {
+		vanilla = (await createItem(db, {
 			name: 'Vanilla',
 			kind: 'ingredient',
 			dimension: 'volume',
 			displayUnit: 'ml'
-		}).id;
+		})).id;
 	});
 	const stock = () => act('opening', { qty: '250', unit: 'ml', cost: '0.05' }, vanilla);
 	const redirected = async (values: Record<string, string>, id = vanilla) => {
@@ -559,7 +559,7 @@ describe('change measure', () => {
 
 	it('lists packages that need a size, and saves the size to clear the flag', async () => {
 		await stock();
-		addPackage(db, vanilla, { size: 100, unit: 'ml' });
+		await addPackage(db, vanilla, { size: 100, unit: 'ml' });
 		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
 		const pkg = (await page('', vanilla)).packages[0];
 		expect(pkg).toMatchObject({ needsSize: true, sizeText: null });
@@ -574,8 +574,8 @@ describe('change measure', () => {
 
 	it('rewrites an automatic label with the new size, and keeps a typed one', async () => {
 		await stock();
-		addPackage(db, vanilla, { size: 250, unit: 'ml' });
-		addPackage(db, vanilla, { size: 500, unit: 'ml', label: 'Big bottle' });
+		await addPackage(db, vanilla, { size: 250, unit: 'ml' });
+		await addPackage(db, vanilla, { size: 500, unit: 'ml', label: 'Big bottle' });
 		await redirected({ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' });
 		const before = (await page('', vanilla)).packages;
 		expect(before.map((p: any) => p.label).sort()).toEqual(['Big bottle', 'Package']);
@@ -585,7 +585,7 @@ describe('change measure', () => {
 	});
 
 	it('only sets the size of a package that needs one', async () => {
-		addPackage(db, vanilla, { size: 250, unit: 'ml' });
+		await addPackage(db, vanilla, { size: 250, unit: 'ml' });
 		const pkg = (await page('', vanilla)).packages[0];
 		const r = await act('packageSize', { packageId: pkg.id, size: '999' }, vanilla);
 		expect(r.status).toBe(400);
@@ -594,17 +594,17 @@ describe('change measure', () => {
 });
 
 describe("add what's on hand", () => {
-	const dough = () =>
-		createItem(db, {
+	const dough = async () =>
+		(await createItem(db, {
 			name: 'Cookie dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
+		})).id;
 	const lotsOf = (id: string) => db.select().from(lots).where(eq(lots.itemId, id)).all();
 
 	it('onHand adds a lot in the chosen place', async () => {
-		const id = dough();
+		const id = await dough();
 		const r = await act('onHand', { qty: '2', location: 'freezer', cost: '', date: '' }, id);
 		expect(r).toMatchObject({ action: 'onHand', ok: true });
 		const [lot] = lotsOf(id);
@@ -617,13 +617,13 @@ describe("add what's on hand", () => {
 	});
 
 	it('onHand takes the cost for the whole amount', async () => {
-		const id = dough();
+		const id = await dough();
 		await act('onHand', { qty: '2', location: 'fridge', cost: '6.00', date: '' }, id);
 		expect(lotsOf(id)[0].unitCostCents).toBe(300);
 	});
 
 	it('onHand checks the amount and cost', async () => {
-		const id = dough();
+		const id = await dough();
 		const r = await act('onHand', { qty: '0', location: 'fridge', cost: 'abc', date: '' }, id);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.qty).toBe('Enter how much is on hand');
@@ -632,7 +632,7 @@ describe("add what's on hand", () => {
 	});
 
 	it('the made item page offers a cost per unit, a unit label and a place', async () => {
-		const id = dough();
+		const id = await dough();
 		const d = await page('', id);
 		expect(d.made).toMatchObject({
 			costPerUnitCents: null,
@@ -648,17 +648,17 @@ describe("add what's on hand", () => {
 });
 
 describe('variants', () => {
-	const lemonId = () =>
-		createItem(db, {
+	const lemonId = async () =>
+		(await createItem(db, {
 			name: 'Lemon',
 			kind: 'ingredient',
 			dimension: 'count',
 			displayUnit: 'each',
 			countLabel: 'lemon'
-		}).id;
+		})).id;
 
 	it('adds, edits and archives a variant', async () => {
-		const lemon = lemonId();
+		const lemon = await lemonId();
 		const added = await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
 		expect(added).toEqual({ action: 'addVariant', ok: true });
 		expect((await page('', lemon)).variantParent).toBe('lemon');
@@ -687,7 +687,7 @@ describe('variants', () => {
 	});
 
 	it('a bad variant keeps the form', async () => {
-		const lemon = lemonId();
+		const lemon = await lemonId();
 		const r = await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '0' }, lemon);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.gives).toBe('Must be greater than 0');
@@ -695,7 +695,7 @@ describe('variants', () => {
 	});
 
 	it('only edits a variant of this item', async () => {
-		const lemon = lemonId();
+		const lemon = await lemonId();
 		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
 		const id = (await page('', lemon)).variants[0].id;
 		const r = await act('archiveVariant', { variantId: id }, itemId);
@@ -704,14 +704,14 @@ describe('variants', () => {
 	});
 
 	it('a yield needing re-entry is not offered again', async () => {
-		const lemon = lemonId();
+		const lemon = await lemonId();
 		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
 		db.run(sql`update item_variants set needs_yield = 1`);
 		expect((await page('', lemon)).variants[0]).toMatchObject({ needsYield: true, givesInput: '' });
 	});
 
 	it('lists archived variants and restores one', async () => {
-		const lemon = lemonId();
+		const lemon = await lemonId();
 		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
 		const id = (await page('', lemon)).variants[0].id;
 		await act('archiveVariant', { variantId: id }, lemon);
@@ -726,12 +726,12 @@ describe('variants', () => {
 	});
 
 	it('made items have no variants', async () => {
-		const made = createItem(db, {
+		const made = (await createItem(db, {
 			name: 'Lemon curd',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
+		})).id;
 		expect((await page('', made)).variants).toBeNull();
 	});
 });

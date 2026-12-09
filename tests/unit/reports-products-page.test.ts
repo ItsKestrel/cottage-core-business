@@ -26,9 +26,9 @@ const run = async (query: string) =>
 		url: new URL(`http://localhost/reports/products${query}`)
 	})) as Data;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	productSales.mockReset();
 	productSales.mockReturnValue([
 		{

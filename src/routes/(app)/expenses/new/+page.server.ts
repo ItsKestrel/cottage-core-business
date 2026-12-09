@@ -15,7 +15,7 @@ import {
 	type StockLineInput
 } from '../../../../lib/core/expenses/expenses';
 import { listPayees } from '../../../../lib/core/expenses/payees';
-import { MAX_RECEIPT_BYTES, receiptsDir } from '../../../../lib/core/expenses/receipts';
+import { MAX_RECEIPT_BYTES } from '../../../../lib/core/expenses/receipts';
 import { barcodeMap } from '../../../../lib/core/inventory/barcodes';
 import { str } from '../../../../lib/core/inventory/form';
 import {
@@ -36,6 +36,8 @@ import { moneyInput, parseMoney } from '../../../../lib/money';
 import { UNITS, fromBase, unitsFor, type UnitId } from '../../../../lib/units';
 import type { LineDraft } from './lines';
 import type { Actions, PageServerLoad } from './$types';
+import { flatMapSeq } from '../../../../lib/core/async';
+import { serverFiles } from '../../../../lib/server/files';
 
 const PAYMENT_METHODS = ['Cash', 'Card', 'Check', 'Bank transfer'];
 const LINES_ERROR = 'Something went wrong with the items - try again';
@@ -124,7 +126,7 @@ type ForOption = { value: string; label: string };
  * What an expense can be for: events from the last 30 days on, soonest first, and open orders by
  * due date. `keep` (a copied or corrected expense's tag) is offered even when out of range.
  */
-function forOptions(db: AppDb, today: string, keep: string) {
+async function forOptions(db: AppDb, today: string, keep: string) {
 	const eventLabel = (e: { name: string; date: string }) => `${e.name} · ${dayText(e.date)}`;
 	const orderLabel = (o: { number: number; customerName: string; dueDate: string }) =>
 		`${orderTitle(o)} · ${dayText(o.dueDate)}`;
@@ -135,17 +137,17 @@ function forOptions(db: AppDb, today: string, keep: string) {
 		.all()
 		.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
 		.map((e) => ({ value: `event:${e.id}`, label: eventLabel(e) }));
-	const ords: ForOption[] = listOrders(db, { status: 'open', today }).map((o) => ({
+	const ords: ForOption[] = (await listOrders(db, { status: 'open', today })).map((o) => ({
 		value: `order:${o.id}`,
 		label: orderLabel(o)
 	}));
 	const [kind, id] = keep.split(':');
 	if (kind === 'event' && !evs.some((o) => o.value === keep)) {
-		const e = getEvent(db, id);
+		const e = await getEvent(db, id);
 		if (e) evs.unshift({ value: keep, label: eventLabel(e) });
 	}
 	if (kind === 'order' && !ords.some((o) => o.value === keep)) {
-		const o = getOrder(db, id, today);
+		const o = await getOrder(db, id, today);
 		if (o) ords.unshift({ value: keep, label: orderLabel(o) });
 	}
 	return { events: evs, orders: ords };
@@ -160,11 +162,11 @@ function forIds(v: string): { eventId: string | null; orderId: string | null } {
 	};
 }
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const today = todayIn(s?.timezone ?? 'UTC');
-	const items = listItems(db).filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made');
+	const items = (await listItems(db)).filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made');
 	const withContents = new Set(
 		db
 			.selectDistinct({ id: productLines.productId })
@@ -173,12 +175,12 @@ export const load: PageServerLoad = ({ url }) => {
 			.map((r) => r.id)
 	);
 	const from = url.searchParams.get('from');
-	const source = from ? getExpense(db, from) : null;
+	const source = from ? await getExpense(db, from) : null;
 	return {
 		today,
 		currency: s?.currency ?? 'USD',
-		categories: listExpenseCategories(db).map((c) => ({ id: c.id, name: c.name })),
-		payees: listPayees(db).map((p) => ({ ...p, key: nameKey(p.name) })),
+		categories: (await listExpenseCategories(db)).map((c) => ({ id: c.id, name: c.name })),
+		payees: (await listPayees(db)).map((p) => ({ ...p, key: nameKey(p.name) })),
 		paymentMethods: paymentMethods(db),
 		items: items.map((i) => ({
 			id: i.id,
@@ -190,8 +192,8 @@ export const load: PageServerLoad = ({ url }) => {
 				label: UNITS[u].label
 			}))
 		})),
-		packages: items.flatMap((i) =>
-			listPackages(db, i.id).map((p) => ({
+		packages: await flatMapSeq(items, async (i) =>
+			(await listPackages(db, i.id)).map((p) => ({
 				id: p.id,
 				itemId: p.itemId,
 				label: p.label,
@@ -203,18 +205,18 @@ export const load: PageServerLoad = ({ url }) => {
 		),
 		// Products you only buy and resell: the ones with no content lines.
 		// A correction keeps the products its lines bought, even one archived since.
-		products: listProducts(db, { includeArchived: true })
+		products: (await listProducts(db, { includeArchived: true }))
 			.filter(
 				(p) =>
 					!withContents.has(p.id) &&
 					(!p.archived || (source?.lines ?? []).some((l) => l.productId === p.id))
 			)
 			.map((p) => ({ id: p.id, name: p.archived ? `${p.name} (archived)` : p.name })),
-		prices: lastPrices(db),
-		barcodes: barcodeMap(db),
+		prices: await lastPrices(db),
+		barcodes: await barcodeMap(db),
 		lookupEnabled: s?.barcodeLookup ?? false,
 		prefill: source ? prefillFrom(source) : null,
-		forOptions: forOptions(db, today, source ? prefillFrom(source).for : ''),
+		forOptions: await forOptions(db, today, source ? prefillFrom(source).for : ''),
 		// "Correct this expense": saving voids this one in the same step.
 		replacing:
 			source && !source.voided && url.searchParams.get('replace') === '1'
@@ -377,13 +379,12 @@ export const actions: Actions = {
 		};
 
 		const db = getDb();
-		const s = getSettings(db);
-		let saved: ReturnType<typeof recordExpense>;
+		const s = await getSettings(db);
+		let saved: Awaited<ReturnType<typeof recordExpense>>;
 		try {
 			// Any money that failed to parse is NaN here, so this throws rather than saves.
-			saved = recordExpense(db, input, {
-				timeZone: s?.timezone ?? 'UTC',
-				receiptsDir: receiptsDir()
+			saved = await recordExpense(db, serverFiles(), input, {
+				timeZone: s?.timezone ?? 'UTC'
 			});
 		} catch (e) {
 			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });

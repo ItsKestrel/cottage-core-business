@@ -8,6 +8,7 @@ import { makeFor } from '../kitchen/make-for';
 import { shortDay } from '../../order-text';
 import { UNITS } from '../../units';
 import { isBelowMinimum, listItems, listPackages, type Item, type ItemKind } from './items';
+import { filterSeq } from '../async';
 
 export type ShoppingLine = {
 	item: Item;
@@ -28,13 +29,13 @@ const KIND_ORDER: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 const EPS = 1e-9;
 
 /** The package (and how many) that covers `neededBase` with the least left over, or null with no sized packages. */
-export function suggestPackage(
+export async function suggestPackage(
 	db: CoreDb,
 	itemId: string,
 	neededBase: number
-): ShoppingLine['suggestion'] {
+): Promise<ShoppingLine['suggestion']> {
 	let best: { label: string; count: number; total: number } | null = null;
-	for (const p of listPackages(db, itemId)) {
+	for (const p of await listPackages(db, itemId)) {
 		// A size waiting for re-entry is in the old measure.
 		if (p.needsSize || !(p.sizeBase > 0)) continue;
 		const count = Math.max(1, Math.ceil(neededBase / p.sizeBase - EPS));
@@ -50,23 +51,23 @@ export function suggestPackage(
 }
 
 /** Every item below its minimum: bought items to buy, made items to make. */
-export function lowStock(db: CoreDb): LowLine[] {
+export async function lowStock(db: CoreDb): Promise<LowLine[]> {
 	const lines: LowLine[] = [];
-	for (const item of listItems(db, { untracked: 'hide' })) {
+	for (const item of await listItems(db, { untracked: 'hide' })) {
 		if (item.minimumBase === null || !isBelowMinimum(item.onHandBase, item.minimumBase)) continue;
 		const neededBase = item.minimumBase - item.onHandBase;
 		if (item.kind === 'made') {
 			const recipeId = item.producingStageId
-				? (db
+				? ((await db
 						.select({ recipeId: recipeStages.recipeId })
 						.from(recipeStages)
 						.where(eq(recipeStages.id, item.producingStageId))
-						.get()?.recipeId ?? null)
+						.get())?.recipeId ?? null)
 				: null;
 			lines.push({ item, neededBase, action: 'make', recipeId, suggestion: null });
 			continue;
 		}
-		const suggestion = suggestPackage(db, item.id, neededBase);
+		const suggestion = await suggestPackage(db, item.id, neededBase);
 		lines.push({
 			item,
 			neededBase,
@@ -79,8 +80,8 @@ export function lowStock(db: CoreDb): LowLine[] {
 	return lines.sort((a, b) => KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind));
 }
 
-export function shoppingList(db: CoreDb): ShoppingLine[] {
-	return lowStock(db)
+export async function shoppingList(db: CoreDb): Promise<ShoppingLine[]> {
+	return (await lowStock(db))
 		.filter((l) => l.action === 'buy')
 		.map(({ item, neededBase, suggestion }) => ({ item, neededBase, suggestion }));
 }
@@ -102,23 +103,24 @@ export type PlannedShortfall = {
  * to make still needs buying) and the menus of events from `today` on. Each item's need is summed
  * across them and compared once with what is on hand.
  */
-export function plannedShortfalls(db: CoreDb, today: string): PlannedShortfall[] {
+export async function plannedShortfalls(db: CoreDb, today: string): Promise<PlannedShortfall[]> {
 	const byItem = new Map<string, { needed: number; orders: string[]; events: string[] }>();
 	const entry = (itemId: string) => {
 		const e = byItem.get(itemId) ?? { needed: 0, orders: [], events: [] };
 		byItem.set(itemId, e);
 		return e;
 	};
-	const confirmed = db
+	const open = await db
 		.select()
 		.from(orders)
 		.where(inArray(orders.status, ['confirmed', 'prepping']))
 		.orderBy(asc(orders.number))
-		.all()
-		.filter(
-			(o) =>
+		.all();
+	const confirmed = await filterSeq(
+			open,
+			async (o) =>
 				o.status === 'confirmed' ||
-				!db
+				!await db
 					.select({ id: makeSessions.id })
 					.from(makeSessions)
 					.where(
@@ -131,7 +133,7 @@ export function plannedShortfalls(db: CoreDb, today: string): PlannedShortfall[]
 					.get()
 		);
 	for (const o of confirmed) {
-		for (const n of orderNeeds(db, o.id).ingredients) {
+		for (const n of (await orderNeeds(db, o.id)).ingredients) {
 			const e = entry(n.itemId);
 			e.needed += n.neededBase;
 			e.orders.push(orderTitle(o));
@@ -140,14 +142,14 @@ export function plannedShortfalls(db: CoreDb, today: string): PlannedShortfall[]
 	// Orders above are made from scratch, so they take no packaged stock from the events. Events
 	// go soonest first, each leaving what it brings out of the stock the later ones see.
 	const madeElsewhere = new Set(confirmed.map((o) => o.id));
-	for (const { event: ev, plan } of planUpcoming(db, today, { madeElsewhere })) {
-		for (const [itemId, base] of planNeeds(db, plan)) {
+	for (const { event: ev, plan } of await planUpcoming(db, today, { madeElsewhere })) {
+		for (const [itemId, base] of await planNeeds(db, plan)) {
 			const e = entry(itemId);
 			e.needed += base;
 			e.events.push(`${ev.name} ${shortDay(ev.date)}`);
 		}
 	}
-	const items = new Map(listItems(db, { includeArchived: true }).map((i) => [i.id, i]));
+	const items = new Map((await listItems(db, { includeArchived: true })).map((i) => [i.id, i]));
 	// A made item is made, never bought: what it is short of becomes batches of its recipe, whose
 	// ingredients join the list for the same orders and events. Each made item is worked out once.
 	const expanded = new Set<string>();
@@ -159,7 +161,7 @@ export function plannedShortfalls(db: CoreDb, today: string): PlannedShortfall[]
 			expanded.add(itemId);
 			const short = e.needed - item.onHandBase;
 			if (!(short > EPS)) continue;
-			const m = makeFor(db, itemId, short);
+			const m = await makeFor(db, itemId, short);
 			if (!m) continue;
 			for (const [id, base] of m.needs) {
 				const x = entry(id);
@@ -200,17 +202,17 @@ export type PlannedShoppingLine = PlannedShortfall & {
  * The shopping page's lines. An item short for orders or events is listed once, with what needs
  * it, at the shortfall plus its minimum (if it has one); it leaves its below-minimum group.
  */
-export function shoppingWithPlans(
+export async function shoppingWithPlans(
 	db: CoreDb,
 	today: string
-): {
+): Promise<{
 	lines: ShoppingLine[];
 	forPlans: PlannedShoppingLine[];
-} {
-	const all = shoppingList(db);
-	const shortfalls = plannedShortfalls(db, today);
+}> {
+	const all = await shoppingList(db);
+	const shortfalls = await plannedShortfalls(db, today);
 	const minimums = new Map(
-		shortfalls.length ? listItems(db).map((i) => [i.id, i.minimumBase] as const) : []
+		shortfalls.length ? (await listItems(db)).map((i) => [i.id, i.minimumBase] as const) : []
 	);
 	const forPlans = shortfalls.map((o) => {
 		const minimum = minimums.get(o.itemId) ?? null;

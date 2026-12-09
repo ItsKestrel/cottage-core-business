@@ -29,31 +29,31 @@ let older: string;
 let newer: string;
 let eventId: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	napkins = createItem(db, {
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	napkins = (await createItem(db, {
 		name: 'Napkins',
 		kind: 'supply',
 		dimension: 'count',
 		displayUnit: 'each'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: napkins,
 		qtyBase: 100,
 		unitCostCents: 2,
 		occurredAt: T0 - 3 * DAY,
 		userId: null
 	});
-	drizzle = createItem(db, {
+	drizzle = (await createItem(db, {
 		name: 'Chocolate drizzle',
 		kind: 'made',
 		dimension: 'volume',
 		displayUnit: 'ml',
 		basePerBatch: 480
-	}).id;
-	const lot = (at: number, cost: number | null) =>
-		createLot(db, {
+	})).id;
+	const lot = async (at: number, cost: number | null) =>
+		await createLot(db, {
 			itemId: drizzle,
 			sessionId: null,
 			madeBase: 240,
@@ -65,9 +65,9 @@ beforeEach(() => {
 			occurredAt: at,
 			userId: null
 		});
-	older = lot(T0 - 2 * DAY, 1);
-	newer = lot(T0 - DAY, null);
-	eventId = createEvent(db, { name: 'Saturday Market', date: '2026-12-06' }).id;
+	older = await lot(T0 - 2 * DAY, 1);
+	newer = await lot(T0 - DAY, null);
+	eventId = (await createEvent(db, { name: 'Saturday Market', date: '2026-12-06' })).id;
 });
 
 /** A bare supply line to link the rows to. */
@@ -90,10 +90,10 @@ function supply(itemId: string): { eventSupplyId: string } {
 }
 
 const remaining = (id: string) => db.select().from(lots).where(eq(lots.id, id)).get()!;
-const onHand = (id: string) => getItem(db, id)!.onHandBase;
-const take = (itemId: string, qtyBase: number, link = supply(itemId)) => ({
+const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
+const take = async (itemId: string, qtyBase: number, link = supply(itemId)) => ({
 	link,
-	r: db.transaction((tx) =>
+	r: await db.transaction((tx) =>
 		takeStock(tx as unknown as AppDb, {
 			itemId,
 			qtyBase,
@@ -104,20 +104,20 @@ const take = (itemId: string, qtyBase: number, link = supply(itemId)) => ({
 		})
 	)
 });
-const back = (link: TakeLink, qtyBase: number) =>
-	db.transaction((tx) => bringBack(tx as unknown as AppDb, link, qtyBase, T0 + 1000, null));
+const back = async (link: TakeLink, qtyBase: number) =>
+	await db.transaction((tx) => bringBack(tx as unknown as AppDb, link, qtyBase, T0 + 1000, null));
 
 describe('takeStock', () => {
-	it('takes a bought item at its average cost', () => {
-		const { r } = take(napkins, 30);
+	it('takes a bought item at its average cost', async () => {
+		const { r } = await take(napkins, 30);
 		expect(onHand(napkins)).toBe(70);
 		expect(r).toEqual({ takenBase: 30, costCents: 60, costKnown: true });
 		const row = db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get()!;
 		expect(row).toMatchObject({ qtyBase: -30, unitCostCents: 2, note: 'Taken to Saturday Market' });
 	});
 
-	it('takes a made item from its oldest lots first', () => {
-		const { r } = take(drizzle, 300);
+	it('takes a made item from its oldest lots first', async () => {
+		const { r } = await take(drizzle, 300);
 		expect(remaining(older)).toMatchObject({ remainingBase: 0, status: 'closed' });
 		expect(remaining(newer).remainingBase).toBe(180);
 		expect(r.takenBase).toBe(300);
@@ -125,8 +125,8 @@ describe('takeStock', () => {
 		expect(onHand(drizzle)).toBe(180);
 	});
 
-	it('a made item short in its lots takes what is there', () => {
-		const { r } = take(drizzle, 600);
+	it('a made item short in its lots takes what is there', async () => {
+		const { r } = await take(drizzle, 600);
 		expect(r.takenBase).toBe(480);
 		expect(r.costKnown).toBe(false);
 		expect(remaining(older).status).toBe('closed');
@@ -135,26 +135,26 @@ describe('takeStock', () => {
 });
 
 describe('bringBack', () => {
-	it('what comes back goes into the lot it came from', () => {
-		const { link } = take(drizzle, 300);
-		back(link, 120);
+	it('what comes back goes into the lot it came from', async () => {
+		const { link } = await take(drizzle, 300);
+		await back(link, 120);
 		expect(remaining(newer).remainingBase).toBe(240);
 		expect(remaining(older)).toMatchObject({ remainingBase: 60, status: 'open' });
-		expect(usedCost(db, link).usedBase).toBe(180);
+		expect((await usedCost(db, link)).usedBase).toBe(180);
 	});
 
-	it('bringing back again replaces the earlier rows', () => {
-		const { link } = take(drizzle, 300);
-		back(link, 120);
-		back(link, 0);
+	it('bringing back again replaces the earlier rows', async () => {
+		const { link } = await take(drizzle, 300);
+		await back(link, 120);
+		await back(link, 0);
 		expect(remaining(older).remainingBase).toBe(0);
 		expect(remaining(newer).remainingBase).toBe(180);
-		expect(usedCost(db, link).usedBase).toBe(300);
+		expect((await usedCost(db, link)).usedBase).toBe(300);
 	});
 
-	it('a bought item comes back at the cost it went out at', () => {
-		const { link } = take(napkins, 30);
-		back(link, 10);
+	it('a bought item comes back at the cost it went out at', async () => {
+		const { link } = await take(napkins, 30);
+		await back(link, 10);
 		expect(onHand(napkins)).toBe(80);
 		expect(usedCost(db, link)).toEqual({
 			takenBase: 30,
@@ -166,10 +166,10 @@ describe('bringBack', () => {
 });
 
 describe('voidTaken', () => {
-	it('puts everything back', () => {
-		const { link } = take(drizzle, 300);
-		back(link, 50);
-		const n = take(napkins, 30).link;
+	it('puts everything back', async () => {
+		const { link } = await take(drizzle, 300);
+		await back(link, 50);
+		const n = (await take(napkins, 30)).link;
 		db.transaction((tx) => {
 			voidTaken(tx as unknown as AppDb, link, 'Removed', T0 + 2000);
 			voidTaken(tx as unknown as AppDb, n, 'Removed', T0 + 2000);
@@ -190,29 +190,29 @@ describe('voidTaken', () => {
 });
 
 describe('undoing what a supply touched', () => {
-	it("a supply's rows can't be voided from the item page", () => {
-		take(napkins, 30);
+	it("a supply's rows can't be voided from the item page", async () => {
+		await take(napkins, 30);
 		const row = db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get()!;
 		expect(() => voidMovement(db, row.id, 'oops', T0 + 1000)).toThrow(
 			"This came from an event's supplies - change it on the event"
 		);
 	});
 
-	it('a session whose lot a supply used names the event', () => {
-		const flour = createItem(db, {
+	it('a session whose lot a supply used names the event', async () => {
+		const flour = (await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 10000,
 			unitCostCents: 1,
 			occurredAt: T0 - 5 * DAY,
 			userId: null
 		});
-		const recipeId = saveRecipe(
+		const recipeId = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Cookies',
@@ -221,8 +221,8 @@ describe('undoing what a supply touched', () => {
 				lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
 			})
 		);
-		const stage = getRecipe(db, recipeId)!.stages[0];
-		const r = saveSession(db, {
+		const stage = (await getRecipe(db, recipeId))!.stages[0];
+		const r = await saveSession(db, {
 			recipeId,
 			from: { kind: 'scratch', batches: 1 },
 			stopStageId: stage.id,
@@ -233,9 +233,9 @@ describe('undoing what a supply touched', () => {
 			userId: null,
 			orderId: null
 		} as SaveInput);
-		take(stage.outputItem!.id, 10);
+		await take(stage.outputItem!.id, 10);
 		try {
-			voidSession(db, r.sessionId, 'oops', T0 + 1000);
+			await voidSession(db, r.sessionId, 'oops', T0 + 1000);
 			throw new Error('voided');
 		} catch (e) {
 			expect(e).toBeInstanceOf(ValidationError);

@@ -19,9 +19,9 @@ import type { PageServerLoad } from './$types';
 const LOCALE = 'en-US';
 const TOP_PRODUCTS = 5;
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
@@ -29,7 +29,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const period = parsePeriod(url.searchParams, today);
 	const q = periodQuery(period);
 	const hrefFor = (p: typeof period) => `/reports/sales?${periodQuery(p)}`;
-	const summary = channelSummary(db, period);
+	const summary = await channelSummary(db, period);
 	const { total } = summary;
 
 	const average = (f: Pick<ChannelFigures, 'salesCents' | 'count'>) =>
@@ -45,9 +45,9 @@ export const load: PageServerLoad = ({ url }) => {
 	let countChange: string | null = null;
 	let averageChange: string | null = null;
 	if (cmp) {
-		const now = cmp.current.to === period.to ? total : channelSummary(db, cmp.current).total;
-		const before = channelSummary(db, cmp.previous).total;
-		const whole = channelSummary(db, shiftPeriod(period, -1)).total;
+		const now = cmp.current.to === period.to ? total : (await channelSummary(db, cmp.current)).total;
+		const before = (await channelSummary(db, cmp.previous)).total;
+		const whole = (await channelSummary(db, shiftPeriod(period, -1))).total;
 		const args = { period, today, none: 'No sales' };
 		salesChange = changeText({
 			...args,
@@ -126,7 +126,7 @@ export const load: PageServerLoad = ({ url }) => {
 			{ ...row('Orders', summary.orders), href: `/reports/orders?${q}` }
 		],
 		totalRow: row('Total', total),
-		topProducts: productSales(db, period, 'sales')
+		topProducts: (await productSales(db, period, 'sales'))
 			.slice(0, TOP_PRODUCTS)
 			.map((p) => ({
 				label: p.name,

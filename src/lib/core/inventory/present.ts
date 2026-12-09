@@ -61,10 +61,10 @@ export function itemView(item: Item, currency: string): ItemView {
  * "Flour is below zero: -5000 g" for each of these items now below zero (made items aside:
  * their lots can't go below zero). A warning after a save, never a refusal.
  */
-export function belowZeroWarnings(db: CoreDb, itemIds: Iterable<string>): string[] {
+export async function belowZeroWarnings(db: CoreDb, itemIds: Iterable<string>): Promise<string[]> {
 	const out: string[] = [];
 	for (const id of itemIds) {
-		const item = getItem(db, id);
+		const item = await getItem(db, id);
 		if (
 			!item ||
 			item.kind === 'made' ||

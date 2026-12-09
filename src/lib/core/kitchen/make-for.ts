@@ -13,26 +13,26 @@ const EPSILON = 1e-9;
  * stores it, and the ingredients (by item id, in base units) those batches use up to that stage.
  * Null when no recipe makes it or its stage has no amount per batch.
  */
-export function makeFor(
+export async function makeFor(
 	db: CoreDb,
 	itemId: string,
 	shortBase: number
-): {
+): Promise<{
 	recipeId: string;
 	recipeName: string;
 	stagePosition: number;
 	batches: number;
 	needs: Map<string, number>;
-} | null {
-	const p = producingStage(db, itemId);
+} | null> {
+	const p = await producingStage(db, itemId);
 	if (!p) return null;
-	const recipe = db.select().from(recipes).where(eq(recipes.id, p.recipeId)).get();
-	const stage = db.select().from(recipeStages).where(eq(recipeStages.id, p.stageId)).get();
+	const recipe = await db.select().from(recipes).where(eq(recipes.id, p.recipeId)).get();
+	const stage = await db.select().from(recipeStages).where(eq(recipeStages.id, p.stageId)).get();
 	if (!recipe || !stage) return null;
 	const perBatch = stageBasePerBatch(stage, recipe.yieldCount);
 	if (!perBatch || !(perBatch > 0)) return null;
 	const batches = Math.max(1, Math.ceil(shortBase / perBatch - EPSILON));
-	const outline = recipeOutline(db, recipe.id, batches, p.position);
+	const outline = await recipeOutline(db, recipe.id, batches, p.position);
 	return {
 		recipeId: recipe.id,
 		recipeName: recipe.name,

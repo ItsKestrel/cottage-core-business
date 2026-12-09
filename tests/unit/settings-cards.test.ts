@@ -33,11 +33,11 @@ beforeEach(async () => {
 });
 
 describe('settings cards', () => {
-	it('tax card saves only tax', () => {
-		updateSettings(db, { costWindow: 3 });
-		const r = saveSettingsCard(db, 'tax', form({ taxMode: 'added', taxRatePercent: '8.25' }));
+	it('tax card saves only tax', async () => {
+		await updateSettings(db, { costWindow: 3 });
+		const r = await saveSettingsCard(db, 'tax', form({ taxMode: 'added', taxRatePercent: '8.25' }));
 		expect(r).toEqual({ card: 'tax', saved: true });
-		const s = getSettings(db)!;
+		const s = (await getSettings(db))!;
 		expect(s.taxRateBps).toBe(825);
 		expect(s.taxMode).toBe('added');
 		expect(s.businessName).toBe('A');
@@ -47,7 +47,7 @@ describe('settings cards', () => {
 	it('cost card with a new window recomputes', async () => {
 		const { createItem, getItem } = await import('../../src/lib/core/inventory/items');
 		const { recordOpening } = await import('../../src/lib/core/inventory/ledger');
-		const item = createItem(db, {
+		const item = await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
@@ -62,14 +62,14 @@ describe('settings cards', () => {
 				userId: null
 			})
 		);
-		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBeCloseTo(0.55);
-		const r = saveSettingsCard(db, 'cost', form({ costWindow: '1', marginWarningPercent: '30' }));
+		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBeCloseTo(0.55);
+		const r = await saveSettingsCard(db, 'cost', form({ costWindow: '1', marginWarningPercent: '30' }));
 		expect(r).toEqual({ card: 'cost', saved: true });
-		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBe(0.9);
+		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBe(0.9);
 	});
 
-	it('a bad value fails in its card only', () => {
-		const r = saveSettingsCard(
+	it('a bad value fails in its card only', async () => {
+		const r = await saveSettingsCard(
 			db,
 			'cost',
 			form({ costWindow: '11', marginWarningPercent: '30' })
@@ -77,43 +77,43 @@ describe('settings cards', () => {
 		expect(r.status).toBe(400);
 		expect(r.data.card).toBe('cost');
 		expect(r.data.fields.costWindow).toBeTruthy();
-		expect(getSettings(db)!.costWindow).toBe(3);
+		expect((await getSettings(db))!.costWindow).toBe(3);
 	});
 
-	it('a bad tax rate fails in the tax card', () => {
-		const r = saveSettingsCard(db, 'tax', form({ taxMode: 'added', taxRatePercent: 'abc' })) as any;
+	it('a bad tax rate fails in the tax card', async () => {
+		const r = await saveSettingsCard(db, 'tax', form({ taxMode: 'added', taxRatePercent: 'abc' })) as any;
 		expect(r.status).toBe(400);
 		expect(r.data.card).toBe('tax');
 		expect(r.data.fields.taxRateBps).toBeTruthy();
-		expect(getSettings(db)!.taxMode).toBe('off');
+		expect((await getSettings(db))!.taxMode).toBe('off');
 	});
 
-	it('an invalid tax mode fails in the tax card', () => {
-		const r = saveSettingsCard(db, 'tax', form({ taxMode: 'bogus', taxRatePercent: '5' })) as any;
+	it('an invalid tax mode fails in the tax card', async () => {
+		const r = await saveSettingsCard(db, 'tax', form({ taxMode: 'bogus', taxRatePercent: '5' })) as any;
 		expect(r.status).toBe(400);
 		expect(r.data.card).toBe('tax');
 		expect(r.data.fields.taxMode).toBeTruthy();
 	});
 
-	it('tax Off keeps the stored rate', () => {
-		updateSettings(db, { taxMode: 'added', taxRateBps: 825 });
-		saveSettingsCard(db, 'tax', form({ taxMode: 'off', taxRatePercent: '8.25' }));
-		const s = getSettings(db)!;
+	it('tax Off keeps the stored rate', async () => {
+		await updateSettings(db, { taxMode: 'added', taxRateBps: 825 });
+		await saveSettingsCard(db, 'tax', form({ taxMode: 'off', taxRatePercent: '8.25' }));
+		const s = (await getSettings(db))!;
 		expect(s.taxMode).toBe('off');
 		expect(s.taxRateBps).toBe(825);
-		saveSettingsCard(db, 'tax', form({ taxMode: 'off', taxRatePercent: '' }));
-		expect(getSettings(db)!.taxRateBps).toBe(825);
+		await saveSettingsCard(db, 'tax', form({ taxMode: 'off', taxRatePercent: '' }));
+		expect((await getSettings(db))!.taxRateBps).toBe(825);
 	});
 
-	it('locks: baking 0 allowed, auto-lock 0 refused', () => {
-		const ok = saveSettingsCard(
+	it('locks: baking 0 allowed, auto-lock 0 refused', async () => {
+		const ok = await saveSettingsCard(
 			db,
 			'locks',
 			form({ autoLockMinutes: '5', bakingLockMinutes: '0' })
 		);
 		expect(ok).toEqual({ card: 'locks', saved: true });
-		expect(getSettings(db)!.bakingLockMinutes).toBe(0);
-		const bad = saveSettingsCard(
+		expect((await getSettings(db))!.bakingLockMinutes).toBe(0);
+		const bad = await saveSettingsCard(
 			db,
 			'locks',
 			form({ autoLockMinutes: '0', bakingLockMinutes: '0' })
@@ -122,21 +122,21 @@ describe('settings cards', () => {
 		expect(bad.data.fields.autoLockMinutes).toBeTruthy();
 	});
 
-	it('barcodes: unchecked saves false', () => {
-		updateSettings(db, { barcodeLookup: true });
-		saveSettingsCard(db, 'barcodes', form({}));
-		expect(getSettings(db)!.barcodeLookup).toBe(false);
-		saveSettingsCard(db, 'barcodes', form({ barcodeLookup: 'on' }));
-		expect(getSettings(db)!.barcodeLookup).toBe(true);
+	it('barcodes: unchecked saves false', async () => {
+		await updateSettings(db, { barcodeLookup: true });
+		await saveSettingsCard(db, 'barcodes', form({}));
+		expect((await getSettings(db))!.barcodeLookup).toBe(false);
+		await saveSettingsCard(db, 'barcodes', form({ barcodeLookup: 'on' }));
+		expect((await getSettings(db))!.barcodeLookup).toBe(true);
 	});
 
-	it('business: currency is upper-cased', () => {
-		saveSettingsCard(
+	it('business: currency is upper-cased', async () => {
+		await saveSettingsCard(
 			db,
 			'business',
 			form({ businessName: 'B', currency: ' eur ', timezone: 'UTC' })
 		);
-		const s = getSettings(db)!;
+		const s = (await getSettings(db))!;
 		expect(s.currency).toBe('EUR');
 		expect(s.businessName).toBe('B');
 	});

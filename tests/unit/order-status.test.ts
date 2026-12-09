@@ -31,16 +31,16 @@ let bakeStage: string;
 let cookieProduct: string;
 let doughProduct: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	const flour = createItem(db, {
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	const flour = (await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 10000,
 		unitCostCents: 1,
@@ -48,7 +48,7 @@ beforeEach(() => {
 		userId: null
 	});
 	// Cookies: a dough stage (in batches), then a bake stage of 30 cookies a batch.
-	recipeId = saveRecipe(
+	recipeId = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Cookies',
@@ -60,16 +60,16 @@ beforeEach(() => {
 			lines: [ingDraft(flour, { amount: '500', stage: 'dough' })]
 		})
 	);
-	const stages = getRecipe(db, recipeId)!.stages;
+	const stages = (await getRecipe(db, recipeId))!.stages;
 	doughStage = stages.find((s) => s.name === 'Dough')!.id;
 	bakeStage = stages.find((s) => s.name === 'Bake')!.id;
-	const product = (name: string, itemId: string, unit: string) => {
-		const id = createProduct(db, { name, priceCents: 300, taxable: false, forSale: true }).id;
-		saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount: '1', unit }]);
+	const product = async (name: string, itemId: string, unit: string) => {
+		const id = (await createProduct(db, { name, priceCents: 300, taxable: false, forSale: true })).id;
+		await saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount: '1', unit }]);
 		return id;
 	};
-	cookieProduct = product('Cookie', stages.find((s) => s.name === 'Bake')!.outputItem!.id, 'each');
-	doughProduct = product(
+	cookieProduct = await product('Cookie', stages.find((s) => s.name === 'Bake')!.outputItem!.id, 'each');
+	doughProduct = await product(
 		'Dough tub',
 		stages.find((s) => s.name === 'Dough')!.outputItem!.id,
 		'batch'
@@ -88,16 +88,16 @@ function orderInput(productId: string, qty: number): OrderInput {
 }
 
 /** A confirmed order of 44 cookies: 2 batches. */
-const order = (productId = cookieProduct, qty = 44) =>
-	createOrder(db, { ...orderInput(productId, qty), status: 'confirmed' }, null, NOW).id;
+const order = async (productId = cookieProduct, qty = 44) =>
+	(await createOrder(db, { ...orderInput(productId, qty), status: 'confirmed' }, null, NOW)).id;
 
 const statusOf = (id: string) => {
 	const o = db.select().from(orders).where(eq(orders.id, id)).get()!;
 	return { status: o.status, statusAuto: o.statusAuto };
 };
 
-function make(orderId: string | null, batches: number, stopStageId = bakeStage) {
-	return saveSession(db, {
+async function make(orderId: string | null, batches: number, stopStageId = bakeStage) {
+	return await saveSession(db, {
 		recipeId,
 		from: { kind: 'scratch', batches },
 		stopStageId,
@@ -111,82 +111,82 @@ function make(orderId: string | null, batches: number, stopStageId = bakeStage) 
 }
 
 describe('refreshOrderStatus', () => {
-	it('a session for a confirmed order makes it Prepping', () => {
-		const o = order();
-		make(o, 1);
+	it('a session for a confirmed order makes it Prepping', async () => {
+		const o = await order();
+		await make(o, 1);
 		expect(statusOf(o)).toEqual({ status: 'prepping', statusAuto: true });
 	});
 
-	it('a session without an order changes no order', () => {
-		const o = order();
-		make(null, 2);
+	it('a session without an order changes no order', async () => {
+		const o = await order();
+		await make(null, 2);
 		expect(statusOf(o)).toEqual({ status: 'confirmed', statusAuto: false });
 	});
 
-	it('sessions of 1 and then 1 batch to the last stage make a 2-batch order Ready', () => {
-		const o = order();
-		make(o, 1);
+	it('sessions of 1 and then 1 batch to the last stage make a 2-batch order Ready', async () => {
+		const o = await order();
+		await make(o, 1);
 		expect(statusOf(o).status).toBe('prepping');
-		make(o, 1);
+		await make(o, 1);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 
-	it('a session stopping at an earlier stage does not count toward Ready', () => {
-		const o = order();
-		make(o, 2, doughStage);
+	it('a session stopping at an earlier stage does not count toward Ready', async () => {
+		const o = await order();
+		await make(o, 2, doughStage);
 		expect(statusOf(o)).toEqual({ status: 'prepping', statusAuto: true });
-		expect(orderProgress(db, o).get(recipeId)).toBe(0);
+		expect((await orderProgress(db, o)).get(recipeId)).toBe(0);
 	});
 
-	it('an order needing only the dough is Ready once the dough is made', () => {
-		const o = order(doughProduct, 1);
-		make(o, 1, doughStage);
+	it('an order needing only the dough is Ready once the dough is made', async () => {
+		const o = await order(doughProduct, 1);
+		await make(o, 1, doughStage);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 
-	it('voiding a session moves an automatic Ready back to Prepping, then to Confirmed', () => {
-		const o = order();
-		const a = make(o, 1);
-		const b = make(o, 1);
+	it('voiding a session moves an automatic Ready back to Prepping, then to Confirmed', async () => {
+		const o = await order();
+		const a = await make(o, 1);
+		const b = await make(o, 1);
 		expect(statusOf(o).status).toBe('ready');
-		voidSession(db, a.sessionId, 'oops', NOW + 1);
+		await voidSession(db, a.sessionId, 'oops', NOW + 1);
 		expect(statusOf(o)).toEqual({ status: 'prepping', statusAuto: true });
-		expect(orderProgress(db, o).get(recipeId)).toBe(1);
-		voidSession(db, b.sessionId, 'oops', NOW + 2);
+		expect((await orderProgress(db, o)).get(recipeId)).toBe(1);
+		await voidSession(db, b.sessionId, 'oops', NOW + 2);
 		expect(statusOf(o)).toEqual({ status: 'confirmed', statusAuto: true });
 	});
 
-	it('never moves a hand-set Ready back', () => {
-		const o = order();
-		setStatusByHand(db, o, 'ready');
-		refreshOrderStatus(db, o, NOW);
+	it('never moves a hand-set Ready back', async () => {
+		const o = await order();
+		await setStatusByHand(db, o, 'ready');
+		await refreshOrderStatus(db, o, NOW);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: false });
-		const a = make(o, 1);
+		const a = await make(o, 1);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: false });
-		voidSession(db, a.sessionId, 'oops', NOW + 1);
+		await voidSession(db, a.sessionId, 'oops', NOW + 1);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: false });
 	});
 
-	it('a hand-set Prepping moves forward to Ready on its own', () => {
-		const o = order();
-		setStatusByHand(db, o, 'prepping');
-		make(o, 2);
+	it('a hand-set Prepping moves forward to Ready on its own', async () => {
+		const o = await order();
+		await setStatusByHand(db, o, 'prepping');
+		await make(o, 2);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 
-	it('never changes a picked-up or cancelled order', () => {
+	it('never changes a picked-up or cancelled order', async () => {
 		for (const status of ['picked_up', 'cancelled'] as const) {
-			const o = order();
-			make(o, 1);
+			const o = await order();
+			await make(o, 1);
 			db.update(orders).set({ status, statusAuto: false }).where(eq(orders.id, o)).run();
-			make(o, 1);
-			refreshOrderStatus(db, o, NOW);
+			await make(o, 1);
+			await refreshOrderStatus(db, o, NOW);
 			expect(statusOf(o)).toEqual({ status, statusAuto: false });
 		}
 	});
 
-	it('a recipe with no batch size neither blocks Ready nor makes it alone', () => {
-		const icing = saveRecipe(
+	it('a recipe with no batch size neither blocks Ready nor makes it alone', async () => {
+		const icing = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Icing',
@@ -194,22 +194,22 @@ describe('refreshOrderStatus', () => {
 				stages: [stageDraft({ unit: 'mass', amountPerBatch: '', amountUnit: 'g' })]
 			})
 		);
-		const tub = createProduct(db, {
+		const tub = (await createProduct(db, {
 			name: 'Icing tub',
 			priceCents: 300,
 			taxable: false,
 			forSale: true
-		}).id;
-		const item = getRecipe(db, icing)!.stages[0].outputItem!.id;
-		saveProductLines(db, tub, [
+		})).id;
+		const item = (await getRecipe(db, icing))!.stages[0].outputItem!.id;
+		await saveProductLines(db, tub, [
 			{ key: 'k', kind: 'content', itemId: item, amount: '100', unit: 'g' }
 		]);
 		// Only the icing: a session for it can't be saved, so a cookie session stands in.
-		const alone = order(tub, 1);
-		make(alone, 2);
+		const alone = await order(tub, 1);
+		await make(alone, 2);
 		expect(statusOf(alone)).toEqual({ status: 'prepping', statusAuto: true });
 		// Icing and cookies: the cookies being covered is enough.
-		const both = createOrder(
+		const both = (await createOrder(
 			db,
 			{
 				...orderInput(cookieProduct, 44),
@@ -221,69 +221,69 @@ describe('refreshOrderStatus', () => {
 			},
 			null,
 			NOW
-		).id;
-		make(both, 2);
+		)).id;
+		await make(both, 2);
 		expect(statusOf(both)).toEqual({ status: 'ready', statusAuto: true });
 	});
 
-	it('changing the batches or the items refreshes the status', () => {
-		const o = order();
-		make(o, 2);
+	it('changing the batches or the items refreshes the status', async () => {
+		const o = await order();
+		await make(o, 2);
 		expect(statusOf(o).status).toBe('ready');
-		setOrderBatches(db, o, recipeId, 3);
+		await setOrderBatches(db, o, recipeId, 3);
 		expect(statusOf(o)).toEqual({ status: 'prepping', statusAuto: true });
-		setOrderBatches(db, o, recipeId, null);
+		await setOrderBatches(db, o, recipeId, null);
 		expect(statusOf(o).status).toBe('ready');
-		updateOrder(db, o, orderInput(cookieProduct, 90), NOW);
+		await updateOrder(db, o, orderInput(cookieProduct, 90), NOW);
 		expect(statusOf(o).status).toBe('prepping');
-		updateOrder(db, o, orderInput(cookieProduct, 20), NOW);
+		await updateOrder(db, o, orderInput(cookieProduct, 20), NOW);
 		expect(statusOf(o).status).toBe('ready');
 	});
 });
 
 describe('refreshOrderStatus with stock set aside', () => {
-	const lineIds = (o: string) => getOrder(db, o, '2026-11-27')!.lines.map((l) => l.id);
+	const lineIds = async (o: string) => (await getOrder(db, o, '2026-11-27'))!.lines.map((l) => l.id);
 
-	it('moves a confirmed order to Prepping when something is set aside', () => {
-		const o = order();
-		setAside(db, o, lineIds(o)[0], 10, NOW);
+	it('moves a confirmed order to Prepping when something is set aside', async () => {
+		const o = await order();
+		await setAside(db, o, (await lineIds(o))[0], 10, NOW);
 		expect(statusOf(o)).toEqual({ status: 'prepping', statusAuto: true });
 	});
 
-	it('moves an order to Ready when every line is set aside, with no sessions', () => {
-		const o = order();
-		setAside(db, o, lineIds(o)[0], 44, NOW);
+	it('moves an order to Ready when every line is set aside, with no sessions', async () => {
+		const o = await order();
+		await setAside(db, o, (await lineIds(o))[0], 44, NOW);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 
-	it('falls back to Confirmed when the hold is removed and there are no sessions', () => {
-		const o = order();
-		const [line] = lineIds(o);
-		setAside(db, o, line, 44, NOW);
+	it('falls back to Confirmed when the hold is removed and there are no sessions', async () => {
+		const o = await order();
+		const [line] = await lineIds(o);
+		await setAside(db, o, line, 44, NOW);
 		expect(statusOf(o).status).toBe('ready');
-		setAside(db, o, line, 0, NOW);
+		await setAside(db, o, line, 0, NOW);
 		expect(statusOf(o)).toEqual({ status: 'confirmed', statusAuto: true });
 	});
 
-	it('keeps a hand-set Ready when the hold is removed', () => {
-		const o = order();
-		const [line] = lineIds(o);
-		setAside(db, o, line, 10, NOW);
-		setStatusByHand(db, o, 'ready');
-		setAside(db, o, line, 0, NOW);
+	it('keeps a hand-set Ready when the hold is removed', async () => {
+		const o = await order();
+		const [line] = await lineIds(o);
+		await setAside(db, o, line, 10, NOW);
+		await setStatusByHand(db, o, 'ready');
+		await setAside(db, o, line, 0, NOW);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: false });
 	});
 
-	it('is Ready with part set aside and sessions covering the rest', () => {
-		const o = order(cookieProduct, 60);
-		setAside(db, o, lineIds(o)[0], 30, NOW);
+	it('is Ready with part set aside and sessions covering the rest', async () => {
+		const o = await order(cookieProduct, 60);
+		await setAside(db, o, (await lineIds(o))[0], 30, NOW);
 		expect(statusOf(o).status).toBe('prepping');
-		make(o, 1);
+		await make(o, 1);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 
-	it('does not block Ready on an unticked custom line with no recipe', () => {
-		const o = createOrder(
+	it('does not block Ready on an unticked custom line with no recipe', async () => {
+		const o = (await createOrder(
 			db,
 			{
 				...orderInput(cookieProduct, 44),
@@ -303,16 +303,16 @@ describe('refreshOrderStatus with stock set aside', () => {
 			},
 			null,
 			NOW
-		).id;
-		make(o, 2);
+		)).id;
+		await make(o, 2);
 		expect(statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});
 });
 
 describe('saving a session for an order', () => {
-	it('stores the order on the session and on every lot it makes', () => {
-		const o = order();
-		const r = make(o, 1);
+	it('stores the order on the session and on every lot it makes', async () => {
+		const o = await order();
+		const r = await make(o, 1);
 		expect(
 			db.select().from(makeSessions).where(eq(makeSessions.id, r.sessionId)).get()!.orderId
 		).toBe(o);
@@ -325,13 +325,13 @@ describe('saving a session for an order', () => {
 		expect(() => make('nope', 1)).toThrow(ValidationError);
 	});
 
-	it('lists what was made for the order, voided ones marked', () => {
-		const o = order();
-		const a = make(o, 1, doughStage);
-		make(o, 1);
-		make(null, 1);
-		voidSession(db, a.sessionId, 'oops', NOW + 1);
-		const made = madeForOrder(db, o);
+	it('lists what was made for the order, voided ones marked', async () => {
+		const o = await order();
+		const a = await make(o, 1, doughStage);
+		await make(o, 1);
+		await make(null, 1);
+		await voidSession(db, a.sessionId, 'oops', NOW + 1);
+		const made = await madeForOrder(db, o);
 		expect(made).toHaveLength(2);
 		expect(
 			made.map((m) => [m.recipeName, m.batches, m.stopStageName, m.finished, m.voided])
@@ -341,24 +341,24 @@ describe('saving a session for an order', () => {
 				['Cookies', 1, 'Bake', true, false]
 			])
 		);
-		expect(getOrder(db, o, '2026-11-27')!.status).toBe('prepping');
+		expect((await getOrder(db, o, '2026-11-27'))!.status).toBe('prepping');
 	});
 });
 
 describe('ingredients still to use', () => {
-	it('counts only the batches still to make', () => {
-		const o = order();
-		const flourLeft = () =>
-			orderNeeds(db, o, { made: orderProgress(db, o) }).ingredients.map((i) => [
+	it('counts only the batches still to make', async () => {
+		const o = await order();
+		const flourLeft = async () =>
+			(await orderNeeds(db, o, { made: await orderProgress(db, o) })).ingredients.map((i) => [
 				i.itemName,
 				i.neededBase
 			]);
 		expect(flourLeft()).toEqual([['Flour', 1000]]);
-		make(o, 1);
+		await make(o, 1);
 		expect(flourLeft()).toEqual([['Flour', 500]]);
 		// Without what is made, the full need stays (the shopping list's Confirmed orders).
-		expect(orderNeeds(db, o).ingredients[0].neededBase).toBe(1000);
-		make(o, 1);
+		expect((await orderNeeds(db, o)).ingredients[0].neededBase).toBe(1000);
+		await make(o, 1);
 		expect(flourLeft()).toEqual([]);
 	});
 });

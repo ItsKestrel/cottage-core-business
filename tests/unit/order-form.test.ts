@@ -45,13 +45,13 @@ describe('rough cost', () => {
 			{ kind: 'custom', description: 'Cake', qty: '1', price: '40.00', roughCost, taxable: '0' }
 		]);
 
-	it('the edit form round-trips the rough cost', () => {
+	it('the edit form round-trips the rough cost', async () => {
 		const db = openDb(':memory:');
-		updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+		await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 		const input = toOrderInput(readOrderForm(custom('9.00')));
 		expect(input.lines[0]).toMatchObject({ roughCostCents: 900 });
-		const o = createOrder(db, input, null, 1);
-		const v = orderFormValues(getOrder(db, o.id, '2026-12-01')!, null);
+		const o = await createOrder(db, input, null, 1);
+		const v = orderFormValues((await getOrder(db, o.id, '2026-12-01'))!, null);
 		expect(v.lines[0].roughCost).toBe('9.00');
 	});
 

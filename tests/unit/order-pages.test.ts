@@ -54,15 +54,15 @@ const redirected = async (p: Promise<unknown>) => {
 const NOW = Date.UTC(2026, 10, 27, 12);
 const noCookies = { get: () => undefined, delete: () => {} };
 let cookie: string;
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	cookie = createProduct(db, {
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	cookie = (await createProduct(db, {
 		name: 'Cookie',
 		priceCents: 300,
 		taxable: false,
 		forSale: false
-	}).id;
+	})).id;
 });
 
 const header = (fd: FormData, over: Record<string, string> = {}) => {
@@ -97,7 +97,7 @@ describe('order page actions', () => {
 	});
 
 	it('editing round-trips each line id, so a kept line keeps its saved price', async () => {
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -110,7 +110,7 @@ describe('order page actions', () => {
 			null,
 			NOW
 		);
-		updateProduct(db, cookie, {
+		await updateProduct(db, cookie, {
 			name: 'Big cookie',
 			priceCents: 500,
 			taxable: true,
@@ -128,7 +128,7 @@ describe('order page actions', () => {
 		const fd = header(new FormData());
 		addLine(fd, { ...line, qty: '3', taxable: line.taxable ? '1' : '0' });
 		expect(await redirected(post(editActions.default, fd, o.id))).toBe(`/orders/${o.id}`);
-		const after = getOrder(db, o.id, '2026-11-27')!;
+		const after = (await getOrder(db, o.id, '2026-11-27'))!;
 		expect(after.lines[0]).toMatchObject({
 			description: 'Cookie',
 			listPriceCents: 300,
@@ -139,7 +139,7 @@ describe('order page actions', () => {
 	});
 
 	it('sets a status by hand, picks up, and moves back from Picked up', async () => {
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -162,9 +162,9 @@ describe('order page actions', () => {
 		const bad = new FormData();
 		bad.set('status', 'picked_up');
 		expect((await post(orderActions.status, bad, o.id)).status).toBe(400);
-		expect(getOrder(db, o.id, '2026-11-27')!.status).toBe('prepping');
+		expect((await getOrder(db, o.id, '2026-11-27'))!.status).toBe('prepping');
 		expect(await post(orderActions.pickup, new FormData(), o.id)).toEqual({ success: true });
-		expect(getOrder(db, o.id, '2026-11-27')!.status).toBe('picked_up');
+		expect((await getOrder(db, o.id, '2026-11-27'))!.status).toBe('picked_up');
 		// A second tap (another tab) is refused, not doubled.
 		expect((await post(orderActions.pickup, new FormData(), o.id)).status).toBe(400);
 		const back = new FormData();
@@ -175,7 +175,7 @@ describe('order page actions', () => {
 	});
 
 	it('the Picked up sheet warns of short stock and says Delivered for a delivery', async () => {
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -205,20 +205,20 @@ describe('order page actions', () => {
 	});
 
 	it('the Kitchen tab shows batches and short ingredients, and saves batches typed', async () => {
-		const flour = createItem(db, {
+		const flour = (await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 600,
 			unitCostCents: 1,
 			occurredAt: NOW,
 			userId: null
 		});
-		const recipe = saveRecipe(
+		const recipe = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Sugar cookies',
@@ -227,7 +227,7 @@ describe('order page actions', () => {
 				lines: [ingDraft(flour, { amount: '500' })]
 			})
 		);
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -305,20 +305,20 @@ describe('order page actions', () => {
 	});
 
 	it('the Kitchen tab counts what is still to make, and nothing once the order is closed', async () => {
-		const flour = createItem(db, {
+		const flour = (await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 800,
 			unitCostCents: 1,
 			occurredAt: NOW,
 			userId: null
 		});
-		const recipe = saveRecipe(
+		const recipe = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Sugar cookies',
@@ -327,8 +327,8 @@ describe('order page actions', () => {
 				lines: [ingDraft(flour, { amount: '500' })]
 			})
 		);
-		const lastStage = getRecipe(db, recipe)!.stages.at(-1)!.id;
-		const o = createOrder(
+		const lastStage = (await getRecipe(db, recipe))!.stages.at(-1)!.id;
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -362,7 +362,7 @@ describe('order page actions', () => {
 			).kitchen;
 		// 2 batches need 1000 g with 800 g on hand: short.
 		expect((await kitchen()).shortCount).toBe(1);
-		const saved = saveSession(db, {
+		const saved = await saveSession(db, {
 			recipeId: recipe,
 			from: { kind: 'scratch', batches: 1 },
 			stopStageId: lastStage,
@@ -400,12 +400,12 @@ describe('order page actions', () => {
 			warnings: ['Expected about 60 cookies']
 		});
 		expect(jar.has('make-warnings')).toBe(false);
-		cancelOrder(db, o.id, null, null, NOW);
+		await cancelOrder(db, o.id, null, null, NOW);
 		expect(await kitchen()).toMatchObject({ ingredients: [], shortCount: 0 });
 	});
 
 	it('sets aside part of a line, warns past the free stock, and refuses too many', async () => {
-		addStockByHand(db, {
+		await addStockByHand(db, {
 			productId: cookie,
 			qty: 2,
 			unitCostCents: 100,
@@ -413,7 +413,7 @@ describe('order page actions', () => {
 			occurredAt: NOW,
 			userId: null
 		});
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -426,7 +426,7 @@ describe('order page actions', () => {
 			null,
 			NOW
 		);
-		const lineId = getOrder(db, o.id, '2026-11-27')!.lines[0].id;
+		const lineId = (await getOrder(db, o.id, '2026-11-27'))!.lines[0].id;
 		const data = async () =>
 			(await (orderLoad as unknown as Fn)({
 				cookies: noCookies,
@@ -464,12 +464,12 @@ describe('order page actions', () => {
 			kitchen: { allSetAside: true }
 		});
 		// Picked up: the stock warning no longer applies.
-		pickUpOrder(db, o.id, null, NOW);
+		await pickUpOrder(db, o.id, null, NOW);
 		expect((await data()).order.lines[0]).toMatchObject({ setAsideQty: 4, warnText: null });
 	});
 
 	it('suggests past customers as JSON', async () => {
-		findOrCreateCustomer(db, { name: 'Jane Doe', phone: '555-0142', email: 'j@x.com' }, NOW);
+		await findOrCreateCustomer(db, { name: 'Jane Doe', phone: '555-0142', email: 'j@x.com' }, NOW);
 		const r = await (customersGet as unknown as Fn)({
 			url: new URL('http://localhost/orders/customers?q=jan')
 		});
@@ -489,7 +489,7 @@ describe('balance words', () => {
 	});
 
 	it('the order list and the order page read an overpaid balance the same', async () => {
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -502,11 +502,11 @@ describe('balance words', () => {
 			null,
 			NOW
 		);
-		recordPayment(db, {
+		await recordPayment(db, {
 			orderId: o.id,
 			kind: 'payment',
 			amountCents: 1800,
-			paymentTypeId: listPaymentTypes(db)[0].id,
+			paymentTypeId: (await listPaymentTypes(db))[0].id,
 			userId: null,
 			now: NOW
 		});
@@ -544,8 +544,8 @@ describe('order words', () => {
 });
 
 describe('order extras on the Kitchen tab', () => {
-	const extraOrder = () =>
-		createOrder(
+	const extraOrder = async () =>
+		(await createOrder(
 			db,
 			{
 				customer: { name: 'Quinn' },
@@ -558,9 +558,9 @@ describe('order extras on the Kitchen tab', () => {
 			},
 			null,
 			NOW
-		).id;
-	const napkinsItem = () =>
-		createItem(db, { name: 'Napkins', kind: 'supply', dimension: 'count', displayUnit: 'each' }).id;
+		)).id;
+	const napkinsItem = async () =>
+		(await createItem(db, { name: 'Napkins', kind: 'supply', dimension: 'count', displayUnit: 'each' })).id;
 	const form = (v: Record<string, string>) => {
 		const fd = new FormData();
 		for (const [k, val] of Object.entries(v)) fd.set(k, val);
@@ -576,8 +576,8 @@ describe('order extras on the Kitchen tab', () => {
 		).kitchen;
 
 	it('addExtra adds a free extra and the page lists it', async () => {
-		const o = extraOrder();
-		const napkins = napkinsItem();
+		const o = await extraOrder();
+		const napkins = await napkinsItem();
 		const r = await post(
 			orderActions.addExtra,
 			form({ itemId: napkins, qty: '5', unit: 'each' }),
@@ -588,7 +588,7 @@ describe('order extras on the Kitchen tab', () => {
 	});
 
 	it('addExtra with errors keeps the values', async () => {
-		const o = extraOrder();
+		const o = await extraOrder();
 		const r = await post(orderActions.addExtra, form({ itemId: '', qty: '5', unit: 'each' }), o);
 		expect(r.status).toBe(400);
 		expect(r.data).toMatchObject({
@@ -599,8 +599,8 @@ describe('order extras on the Kitchen tab', () => {
 	});
 
 	it('removeExtra drops it', async () => {
-		const o = extraOrder();
-		const napkins = napkinsItem();
+		const o = await extraOrder();
+		const napkins = await napkinsItem();
 		await post(orderActions.addExtra, form({ itemId: napkins, qty: '5', unit: 'each' }), o);
 		const id = (await kitchen(o)).extras[0].id;
 		await post(orderActions.removeExtra, form({ extraId: id }), o);

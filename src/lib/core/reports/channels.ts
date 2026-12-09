@@ -21,17 +21,17 @@ const empty = (): ChannelFigures => ({
  * Sales split into booth (everything rung up on the selling screen) and orders (picked up, less
  * refunds after pickup), before tax, on the same rules as salesSummary so the totals agree.
  */
-export function channelSummary(
+export async function channelSummary(
 	db: CoreDb,
 	r: Range
-): {
+): Promise<{
 	booth: ChannelFigures;
 	orders: ChannelFigures;
 	total: ChannelFigures;
 	byDay: Map<string, { boothCents: number; ordersCents: number }>;
 	costsMissing: boolean;
-} {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
+}> {
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const booth = empty();
 	const orders = empty();
 	let costsMissing = false;
@@ -43,7 +43,7 @@ export function channelSummary(
 		if (!d) byDay.set(ymd, (d = { boothCents: 0, ordersCents: 0 }));
 		return d;
 	};
-	for (const sale of salesIn(db, r)) {
+	for (const sale of await salesIn(db, r)) {
 		const net = sale.totalCents - sale.taxCents;
 		booth.salesCents += net;
 		booth.count += 1;
@@ -52,7 +52,7 @@ export function channelSummary(
 		if (sale.costIncomplete) costsMissing = true;
 		day(ymdOf(sale.occurredAt, tz)).boothCents += net;
 	}
-	for (const o of pickedUpOrdersIn(db, r)) {
+	for (const o of await pickedUpOrdersIn(db, r)) {
 		const net = o.totalCents - o.taxCents;
 		orders.salesCents += net;
 		orders.count += 1;
@@ -61,7 +61,7 @@ export function channelSummary(
 		if (o.costIncomplete) costsMissing = true;
 		day(ymdOf(o.pickedUpAt!, tz)).ordersCents += net;
 	}
-	for (const f of refundsAfterPickup(db, paymentsIn(db, r))) {
+	for (const f of await refundsAfterPickup(db, await paymentsIn(db, r))) {
 		orders.salesCents += f.cents;
 		day(f.paidOn).ordersCents += f.cents;
 	}

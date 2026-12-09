@@ -9,16 +9,16 @@ import type { PageServerLoad } from './$types';
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
 
 	const period = parsePeriod(url.searchParams, today);
 	const hrefFor = (p: Period) => `/reports/waste?${periodQuery(p)}`;
-	const w = wasteSummary(db, period);
+	const w = await wasteSummary(db, period);
 	const total = (t: { costCents: number; retailCents: number; qty: number }) => ({
 		qty: t.qty,
 		costText: money(t.costCents),

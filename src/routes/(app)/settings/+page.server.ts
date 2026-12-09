@@ -44,16 +44,16 @@ function readableBackupStatus(db: AppDb, tz: string) {
 	}
 }
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const tz = s?.timezone ?? 'UTC';
 	const tax =
 		s?.taxMode === 'added' || s?.taxMode === 'included'
 			? `${TAX_WORD[s.taxMode]} · ${bpsToPercent(s.taxRateBps ?? 0)}%`
 			: 'Off';
-	const discounts = listSavedDiscounts(db).length;
-	const users = listUsers(db).filter((u) => !u.disabled);
+	const discounts = (await listSavedDiscounts(db)).length;
+	const users = (await listUsers(db)).filter((u) => !u.disabled);
 	const backup = readableBackupStatus(db, tz);
 	const backupRow: HomeRow =
 		backup === null
@@ -100,7 +100,7 @@ export const load: PageServerLoad = () => {
 			rows: [
 				{
 					label: 'Recipe categories',
-					value: categoriesText(listRecipeCategories(db).length),
+					value: categoriesText((await listRecipeCategories(db)).length),
 					href: '/settings/recipe-categories'
 				}
 			]
@@ -110,7 +110,7 @@ export const load: PageServerLoad = () => {
 			rows: [
 				{
 					label: 'Payment types',
-					value: paymentsText(listPaymentTypes(db).map((p) => p.label)),
+					value: paymentsText((await listPaymentTypes(db)).map((p) => p.label)),
 					href: '/settings/payment-types'
 				},
 				{
@@ -125,7 +125,7 @@ export const load: PageServerLoad = () => {
 			rows: [
 				{
 					label: 'Expense categories',
-					value: String(listExpenseCategories(db).length),
+					value: String((await listExpenseCategories(db)).length),
 					href: '/settings/categories'
 				},
 				{

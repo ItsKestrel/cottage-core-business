@@ -70,10 +70,10 @@ describe('lookupBarcodeName', () => {
 
 describe('barcodeAnswer and GET /inventory/barcode', () => {
 	let flourId: string;
-	beforeEach(() => {
+	beforeEach(async () => {
 		db = openDb(':memory:');
-		updateSettings(db, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
-		const flour = createItem(db, {
+		await updateSettings(db, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+		const flour = await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			category: 'Dry',
@@ -82,7 +82,7 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 			minimum: 0
 		});
 		flourId = flour.id;
-		attachBarcode(db, addPackage(db, flour.id, { size: 5, unit: 'lb' }).id, '0036000291452');
+		await attachBarcode(db, (await addPackage(db, flour.id, { size: 5, unit: 'lb' })).id, '0036000291452');
 	});
 	const call = async (code: string, fake: ReturnType<typeof vi.fn>) => {
 		const res = await (GET as unknown as (e: unknown) => Promise<Response>)({
@@ -95,13 +95,13 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 		vi.fn(() => reply({ status: 1, product: { product_name: 'Flour', brands: 'KA' } }));
 
 	it('answers nulls for a bad code, without a call', async () => {
-		updateSettings(db, { barcodeLookup: true });
+		await updateSettings(db, { barcodeLookup: true });
 		const f = ok();
 		expect(await call('%20', f)).toEqual({ code: null, known: null, name: null });
 		expect(f).not.toHaveBeenCalled();
 	});
 	it('knows a code given as UPC-A with spaces, without a call', async () => {
-		updateSettings(db, { barcodeLookup: true });
+		await updateSettings(db, { barcodeLookup: true });
 		const f = ok();
 		expect(await call('0%2036000-29145%202', f)).toEqual({
 			code: '0036000291452',
@@ -111,7 +111,7 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 		expect(f).not.toHaveBeenCalled();
 	});
 	it('looks up the name of an unknown code when on', async () => {
-		updateSettings(db, { barcodeLookup: true });
+		await updateSettings(db, { barcodeLookup: true });
 		const f = ok();
 		expect(await call('4006381333931', f)).toEqual({
 			code: '4006381333931',
@@ -130,7 +130,7 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 		expect(f).not.toHaveBeenCalled();
 	});
 	it('lookup: false skips the name lookup but still finds a known item', async () => {
-		updateSettings(db, { barcodeLookup: true });
+		await updateSettings(db, { barcodeLookup: true });
 		const f = ok();
 		const off = { lookup: false };
 		expect(await barcodeAnswer(db, '4006381333931', f as unknown as typeof fetch, off)).toEqual({
@@ -149,7 +149,7 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 		expect(f).not.toHaveBeenCalled();
 	});
 	it('barcodeAnswer works directly', async () => {
-		updateSettings(db, { barcodeLookup: true });
+		await updateSettings(db, { barcodeLookup: true });
 		const f = ok();
 		expect(await barcodeAnswer(db, '036000291452', f as unknown as typeof fetch)).toMatchObject({
 			code: '0036000291452',

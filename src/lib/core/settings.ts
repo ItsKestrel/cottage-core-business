@@ -16,8 +16,8 @@ export type Settings = {
 	taxRateBps: number;
 };
 
-export function getSettings(db: CoreDb): Settings | null {
-	const row = db.select().from(settings).where(eq(settings.id, 1)).get();
+export async function getSettings(db: CoreDb): Promise<Settings | null> {
+	const row = await db.select().from(settings).where(eq(settings.id, 1)).get();
 	if (!row) return null;
 	const {
 		businessName,
@@ -46,8 +46,8 @@ export function getSettings(db: CoreDb): Settings | null {
 }
 
 /** Any user exists: setup is done. (The first user, made at setup, has every area.) */
-export function hasOwner(db: CoreDb): boolean {
-	return !!db.select({ id: users.id }).from(users).get();
+export async function hasOwner(db: CoreDb): Promise<boolean> {
+	return !!await db.select({ id: users.id }).from(users).get();
 }
 
 function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings {
@@ -133,7 +133,7 @@ export function checkSettings(patch: Partial<Settings>): void {
 	);
 }
 
-export function updateSettings(db: CoreDb, patch: Partial<Settings>): Settings {
+export async function updateSettings(db: CoreDb, patch: Partial<Settings>): Promise<Settings> {
 	const clean: Partial<Settings> = {};
 	for (const k of [
 		'businessName',
@@ -149,7 +149,7 @@ export function updateSettings(db: CoreDb, patch: Partial<Settings>): Settings {
 	] as const) {
 		if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
 	}
-	const current = getSettings(db);
+	const current = await getSettings(db);
 	const merged = validate(
 		{
 			autoLockMinutes: 5,
@@ -165,6 +165,6 @@ export function updateSettings(db: CoreDb, patch: Partial<Settings>): Settings {
 		clean
 	);
 	const row = { id: 1, ...merged, updatedAt: Date.now() };
-	db.insert(settings).values(row).onConflictDoUpdate({ target: settings.id, set: row }).run();
+	await db.insert(settings).values(row).onConflictDoUpdate({ target: settings.id, set: row }).run();
 	return merged;
 }

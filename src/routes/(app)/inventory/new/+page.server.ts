@@ -29,12 +29,13 @@ import {
 	type UnitId
 } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
+import { withTransaction } from '../../../../lib/core/db/transaction';
 
 export const load: PageServerLoad = async ({ url, fetch }) => {
 	const db = getDb();
 	const raw = url.searchParams.get('barcode');
 	return {
-		categories: listCategories(db),
+		categories: await listCategories(db),
 		scan: raw ? await scanOf(db, raw, fetch) : null
 	};
 };
@@ -84,7 +85,7 @@ export const actions: Actions = {
 		if (values.barcode) {
 			if (!code) fields.barcode = BAD_BARCODE;
 			else {
-				const owner = barcodeOwnerMessage(db, code);
+				const owner = await barcodeOwnerMessage(db, code);
 				if (owner) fields.barcode = owner;
 			}
 		}
@@ -107,11 +108,10 @@ export const actions: Actions = {
 			untracked: values.untracked === 'on'
 		};
 		try {
-			const saved = db.transaction((tx) => {
-				const t = tx as unknown as AppDb;
+			const saved = await withTransaction(db, async (t) => {
 				let item;
 				try {
-					item = createItem(t, input);
+					item = await createItem(t, input);
 				} catch (e) {
 					if (e instanceof ValidationError) throw new ValidationError({ ...e.fields, ...fields });
 					throw e;
@@ -125,7 +125,7 @@ export const actions: Actions = {
 						if (!(e instanceof UnitConversionError)) throw e;
 						throw new ValidationError({ displayUnit: e.message });
 					}
-					recordOpening(t, {
+					await recordOpening(t, {
 						itemId: item.id,
 						qtyBase: toBase(onHand, item.displayUnit, item),
 						unitCostCents: perBase,
@@ -137,12 +137,12 @@ export const actions: Actions = {
 					barcodeSkipped = true;
 				} else if (code) {
 					try {
-						const pkg = addPackage(t, item.id, {
+						const pkg = await addPackage(t, item.id, {
 							size: packageSize ?? NaN,
 							unit: values.packageUnit as UnitId,
 							label: values.packageLabel || undefined
 						});
-						attachBarcode(t, pkg.id, code);
+						await attachBarcode(t, pkg.id, code);
 					} catch (e) {
 						if (!(e instanceof ValidationError)) throw e;
 						const mapped = {
@@ -167,7 +167,7 @@ export const actions: Actions = {
 		} catch (e) {
 			if (e instanceof ValidationError) {
 				const archivedId =
-					e.fields.name === ARCHIVED_NAME ? findItemByName(db, values.name)?.id : undefined;
+					e.fields.name === ARCHIVED_NAME ? (await findItemByName(db, values.name))?.id : undefined;
 				return fail(400, { fields: e.fields, values, ...(archivedId ? { archivedId } : {}) });
 			}
 			throw e;

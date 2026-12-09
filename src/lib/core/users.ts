@@ -29,12 +29,12 @@ export function toUser(r: Row): User {
 	};
 }
 
-export function listUsers(db: CoreDb): User[] {
-	return db.select().from(users).orderBy(users.createdAt).all().map(toUser);
+export async function listUsers(db: CoreDb): Promise<User[]> {
+	return (await db.select().from(users).orderBy(users.createdAt).all()).map(toUser);
 }
 
-export function getUser(db: CoreDb, id: string): User | null {
-	const r = db.select().from(users).where(eq(users.id, id)).get();
+export async function getUser(db: CoreDb, id: string): Promise<User | null> {
+	const r = await db.select().from(users).where(eq(users.id, id)).get();
 	return r ? toUser(r) : null;
 }
 
@@ -42,8 +42,8 @@ export function getUser(db: CoreDb, id: string): User | null {
  * Every user id (disabled included) to display name, for "Made by" lines. `many` is true when
  * more than one user row exists, which is when list rows show a name.
  */
-export function creatorNames(db: CoreDb): { names: Map<string, string>; many: boolean } {
-	const rows = db.select({ id: users.id, displayName: users.displayName }).from(users).all();
+export async function creatorNames(db: CoreDb): Promise<{ names: Map<string, string>; many: boolean }> {
+	const rows = await db.select({ id: users.id, displayName: users.displayName }).from(users).all();
 	return { names: new Map(rows.map((r) => [r.id, r.displayName])), many: rows.length > 1 };
 }
 

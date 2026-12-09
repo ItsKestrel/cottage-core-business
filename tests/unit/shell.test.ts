@@ -10,9 +10,9 @@ import { businessItems, countText, navFor } from '../../src/lib/nav';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
 let db: AppDb;
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'Bakes',
 		currency: 'USD',
 		timezone: 'UTC',
@@ -21,14 +21,14 @@ beforeEach(() => {
 	});
 });
 
-function orderIn(status: string, n: number) {
-	const p = createProduct(db, {
+async function orderIn(status: string, n: number) {
+	const p = await createProduct(db, {
 		name: `Cookie ${n}`,
 		priceCents: 300,
 		taxable: false,
 		forSale: true
 	});
-	const o = createOrder(
+	const o = await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },

@@ -77,33 +77,33 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	const flour = createItem(db, {
+	const flour = (await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 10000,
 		unitCostCents: 1,
 		occurredAt: T0 - 1,
 		userId: null
 	});
-	box = createItem(db, {
+	box = (await createItem(db, {
 		name: 'Kraft box',
 		kind: 'packaging',
 		dimension: 'count',
 		displayUnit: 'each'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: box,
 		qtyBase: 10,
 		unitCostCents: 50,
 		occurredAt: T0 - 1,
 		userId: null
 	});
-	const recipe = saveRecipe(
+	const recipe = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Chocolate chip',
@@ -112,9 +112,9 @@ beforeEach(async () => {
 			lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
 		})
 	);
-	const bake = getRecipe(db, recipe)!.stages.find((s) => s.name === 'Bake')!;
+	const bake = (await getRecipe(db, recipe))!.stages.find((s) => s.name === 'Bake')!;
 	cookie = bake.outputItem!.id;
-	saveSession(db, {
+	await saveSession(db, {
 		recipeId: recipe,
 		stopStageId: bake.id,
 		from: { kind: 'scratch', batches: 1 },
@@ -125,7 +125,7 @@ beforeEach(async () => {
 		userId: null
 	} as SaveInput);
 	// A weighed dough, shown in kg.
-	const shortbread = saveRecipe(
+	const shortbread = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Shortbread',
@@ -142,15 +142,15 @@ beforeEach(async () => {
 			lines: [ingDraft(flour, { amount: '600', stage: 'dough' })]
 		})
 	);
-	const doughStage = getRecipe(db, shortbread)!.stages.find((s) => s.name === 'Dough')!;
+	const doughStage = (await getRecipe(db, shortbread))!.stages.find((s) => s.name === 'Dough')!;
 	dough = doughStage.outputItem!.id;
-	dozen = createProduct(db, {
+	dozen = (await createProduct(db, {
 		name: 'Half dozen',
 		priceCents: 1200,
 		taxable: false,
 		forSale: true
-	}).id;
-	saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '1')]);
+	})).id;
+	await saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '1')]);
 });
 
 /** The /package load for a query string. */
@@ -177,7 +177,7 @@ async function pack(productId: string, fields: Record<string, string>, jar = coo
 }
 
 describe('Package pages', () => {
-	it('package data has no money', () => {
+	it('package data has no money', async () => {
 		const list = view();
 		expect(JSON.stringify(list)).not.toMatch(MONEY);
 		expect(list.goods).toEqual([
@@ -215,13 +215,13 @@ describe('Package pages', () => {
 		expect(data.packaging).toEqual([{ itemName: 'Kraft box', qty: 1, unitLabel: 'each' }]);
 
 		// A line that can't convert has no per-pack amount; a weighed item reads in its own unit.
-		saveProductLines(db, dozen, [line('content', cookie, '100', 'g'), line('content', dough, '1')]);
+		await saveProductLines(db, dozen, [line('content', cookie, '100', 'g'), line('content', dough, '1')]);
 		const odd = view(`?product=${dozen}`).form;
 		expect(odd.takes.map((t: { perPackBase: number | null }) => t.perPackBase)).toEqual([
 			null,
 			null
 		]);
-		saveProductLines(db, dozen, [line('content', dough, '0.5', 'kg')]);
+		await saveProductLines(db, dozen, [line('content', dough, '0.5', 'kg')]);
 		expect(view(`?product=${dozen}`).form.takes[0]).toMatchObject({
 			perPackBase: 500,
 			unitLabel: 'g'
@@ -231,22 +231,22 @@ describe('Package pages', () => {
 	describe('which good and product are picked', () => {
 		let tray: string;
 		let mixed: string;
-		beforeEach(() => {
+		beforeEach(async () => {
 			// A product that uses only the dough (none made yet), and a variety box of both.
-			tray = createProduct(db, {
+			tray = (await createProduct(db, {
 				name: 'Dough tray',
 				priceCents: 900,
 				taxable: false,
 				forSale: true
-			}).id;
-			saveProductLines(db, tray, [line('content', dough, '500', 'g')]);
-			mixed = createProduct(db, {
+			})).id;
+			await saveProductLines(db, tray, [line('content', dough, '500', 'g')]);
+			mixed = (await createProduct(db, {
 				name: 'Variety box',
 				priceCents: 2000,
 				taxable: false,
 				forSale: true
-			}).id;
-			saveProductLines(db, mixed, [
+			})).id;
+			await saveProductLines(db, mixed, [
 				line('content', cookie, '3'),
 				line('content', dough, '100', 'g')
 			]);
@@ -303,8 +303,8 @@ describe('Package pages', () => {
 			expect(view('?item=nope').product.id).toBe(dozen);
 		});
 
-		it('an archived product named in the url is ignored', () => {
-			archiveProduct(db, tray);
+		it('an archived product named in the url is ignored', async () => {
+			await archiveProduct(db, tray);
 			const v = view(`?product=${tray}`);
 			expect(v.picked.itemId).toBe(cookie);
 			expect(v.product.id).toBe(dozen);
@@ -362,7 +362,7 @@ describe('Package pages', () => {
 			location = e.location;
 		}
 		expect(location).toBe(`/package?item=${cookie}&product=${dozen}`);
-		expect(stockByProduct(db).get(dozen)).toMatchObject({ fresh: 1, frozen: 0 });
+		expect((await stockByProduct(db)).get(dozen)).toMatchObject({ fresh: 1, frozen: 0 });
 		expect(view('', jar).packed).toMatchObject({ message: 'Packed 1 Half dozen' });
 	});
 
@@ -374,8 +374,8 @@ describe('Package pages', () => {
 			jar
 		);
 		expect(location).toBe(`/package?item=${cookie}&product=${dozen}`);
-		expect(stockByProduct(db).get(dozen)).toMatchObject({ fresh: 0, frozen: 2 });
-		const [p] = listPacks(db);
+		expect((await stockByProduct(db)).get(dozen)).toMatchObject({ fresh: 0, frozen: 2 });
+		const [p] = await listPacks(db);
 		expect(p).toMatchObject({ packs: 2, location: 'frozen' });
 		expect(p.lines.find((l) => l.kind === 'content')!.qtyBase).toBe(11);
 		// The toast and the mismatch warning go to the Package page, once.
@@ -408,9 +408,9 @@ describe('Package pages', () => {
 
 	it('a take typed back as shown is the exact amount', async () => {
 		const shortbread = db.select().from(recipes).where(eq(recipes.name, 'Shortbread')).get()!;
-		saveSession(db, {
+		await saveSession(db, {
 			recipeId: shortbread.id,
-			stopStageId: getRecipe(db, shortbread.id)!.stages[0].id,
+			stopStageId: (await getRecipe(db, shortbread.id))!.stages[0].id,
 			from: { kind: 'scratch', batches: 1 },
 			count: 1675,
 			location: 'fridge',
@@ -418,23 +418,23 @@ describe('Package pages', () => {
 			occurredAt: T0,
 			userId: null
 		} as SaveInput);
-		const tub = createProduct(db, {
+		const tub = (await createProduct(db, {
 			name: 'Dough tub',
 			priceCents: 900,
 			taxable: false,
 			forSale: true
-		}).id;
+		})).id;
 		// 416.7 g a tub reads "0.42" kg: typed back, no mismatch.
-		saveProductLines(db, tub, [line('content', dough, '416.7', 'g')]);
+		await saveProductLines(db, tub, [line('content', dough, '416.7', 'g')]);
 		const jar = cookieJar();
 		await pack(tub, { packs: '1', location: 'fresh', [`take.${dough}`]: '0.42' }, jar);
-		const [p] = listPacks(db);
+		const [p] = await listPacks(db);
 		expect(p.lines[0].qtyBase).toBeCloseTo(416.7, 9);
 		expect(view('', jar).packed.warnings).toEqual([]);
 		// What's left (1258.3 g, "1.26" kg) typed back is all of it, not more than is on hand.
 		const all = await pack(tub, { packs: '3', location: 'fresh', [`take.${dough}`]: '1.26' });
 		expect(all.location).toBe(`/package?item=${dough}&product=${tub}`);
-		expect(listPacks(db)[0].lines[0].qtyBase).toBeCloseTo(1258.3, 9);
+		expect((await listPacks(db))[0].lines[0].qtyBase).toBeCloseTo(1258.3, 9);
 	});
 
 	it('pack action backdates a pack to noon of the day chosen', async () => {
@@ -446,7 +446,7 @@ describe('Package pages', () => {
 			date: '2026-11-23'
 		});
 		expect(location).toBe(`/package?item=${cookie}&product=${dozen}`);
-		const [p] = listPacks(db);
+		const [p] = await listPacks(db);
 		expect(p.occurredAt).toBe(Date.UTC(2026, 10, 23, 12));
 		// The day before the cookies were made is refused.
 		const early = await pack(dozen, {
@@ -464,7 +464,7 @@ describe('Package pages', () => {
 
 	it('Make history lists packs with sessions, and the pack page voids one', async () => {
 		await pack(dozen, { packs: '1', location: 'fresh', [`take.${cookie}`]: '6' });
-		const [p] = listPacks(db);
+		const [p] = await listPacks(db);
 		const history = (historyLoad as unknown as Fn)({});
 		expect(history.entries.map((e: { type: string }) => e.type)).toEqual(['pack', 'session']);
 		expect(history.entries[0]).toMatchObject({
@@ -490,7 +490,7 @@ describe('Package pages', () => {
 		};
 		expect((await voidIt(' ')).data.fields.reason).toBe('Give a reason for voiding');
 		expect((await voidIt('Wrong')).ok).toBe(true);
-		expect(stockByProduct(db).get(dozen)).toMatchObject({ fresh: 0, frozen: 0 });
+		expect((await stockByProduct(db)).get(dozen)).toMatchObject({ fresh: 0, frozen: 0 });
 		expect((packPageLoad as unknown as Fn)({ params: { id: p.id } }).pack.voided).toBe(true);
 	});
 });
@@ -543,7 +543,7 @@ describe('packWord', () => {
 	});
 
 	describe('for an order', () => {
-		function orderOf(qty: number) {
+		async function orderOf(qty: number) {
 			const input: OrderInput = {
 				customer: { name: 'Jane Doe' },
 				dueDate: '2026-12-13',
@@ -552,16 +552,16 @@ describe('packWord', () => {
 				taxRateOverrideBps: null,
 				lines: [{ kind: 'product', productId: dozen, qty, discount: null }]
 			};
-			const made = createOrder(db, { ...input, status: 'confirmed' }, null, T0);
-			return getOrder(db, made.id, '2026-11-22')!;
+			const made = await createOrder(db, { ...input, status: 'confirmed' }, null, T0);
+			return (await getOrder(db, made.id, '2026-11-22'))!;
 		}
 		// 24 more cookies: 36 on hand, so up to 6 packs.
-		function moreCookies() {
+		async function moreCookies() {
 			const recipeId = db.select().from(recipes).where(eq(recipes.name, 'Chocolate chip')).get()!
 				.id;
-			saveSession(db, {
+			await saveSession(db, {
 				recipeId,
-				stopStageId: getRecipe(db, recipeId)!.stages.find((s) => s.name === 'Bake')!.id,
+				stopStageId: (await getRecipe(db, recipeId))!.stages.find((s) => s.name === 'Bake')!.id,
 				from: { kind: 'scratch', batches: 2 },
 				count: 24,
 				location: 'pantry',
@@ -575,9 +575,9 @@ describe('packWord', () => {
 			line: o.lines[0].id
 		});
 
-		it('defaults the packs to what the line still needs', () => {
-			moreCookies();
-			const o = orderOf(4);
+		it('defaults the packs to what the line still needs', async () => {
+			await moreCookies();
+			const o = await orderOf(4);
 			const load = () => view(`?product=${dozen}&order=${o.id}&line=${o.lines[0].id}`).form;
 			expect(load().forOrder).toEqual({
 				orderId: o.id,
@@ -593,16 +593,16 @@ describe('packWord', () => {
 			expect(view(`?product=${dozen}`).form.forOrder).toBeNull();
 		});
 
-		it("the order line's default wins over the packs param", () => {
-			moreCookies();
-			const o = orderOf(4);
+		it("the order line's default wins over the packs param", async () => {
+			await moreCookies();
+			const o = await orderOf(4);
 			const f = view(`?product=${dozen}&packs=9&order=${o.id}&line=${o.lines[0].id}`).form;
 			expect(f.packsDefault).toBe(4);
 		});
 
 		it('sets the packs aside on the line and returns to the order', async () => {
-			moreCookies();
-			const o = orderOf(4);
+			await moreCookies();
+			const o = await orderOf(4);
 			db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
 			const jar = cookieJar();
 			const { location } = await pack(
@@ -611,7 +611,7 @@ describe('packWord', () => {
 				jar
 			);
 			expect(location).toBe(`/orders/${o.id}`);
-			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(4);
+			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(4);
 			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
 				`Packed 3 · 3 set aside for #${o.number}`
 			);
@@ -626,12 +626,12 @@ describe('packWord', () => {
 			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
 				"Packed 1 · the order can't take more"
 			);
-			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(4);
+			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(4);
 		});
 
 		it('pack on /package for an order line sets aside and redirects to the order', async () => {
-			moreCookies();
-			const o = orderOf(4);
+			await moreCookies();
+			const o = await orderOf(4);
 			const fd = new FormData();
 			for (const [k, v] of Object.entries({
 				product: dozen,
@@ -654,12 +654,12 @@ describe('packWord', () => {
 				location = e.location;
 			}
 			expect(location).toBe(`/orders/${o.id}`);
-			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(3);
+			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(3);
 		});
 
 		it('records the pack but leaves the hold when the order is picked up', async () => {
-			const o = orderOf(2);
-			pickUpOrder(db, o.id, null, T0);
+			const o = await orderOf(2);
+			await pickUpOrder(db, o.id, null, T0);
 			const jar = cookieJar();
 			const { location } = await pack(
 				dozen,
@@ -668,7 +668,7 @@ describe('packWord', () => {
 			);
 			expect(location).toBe(`/orders/${o.id}`);
 			expect(listPacks(db)).toHaveLength(1);
-			expect(getOrder(db, o.id, '2026-11-22')!.lines[0].setAsideQty).toBe(0);
+			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(0);
 			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
 				"Packed 1 · the order can't take more"
 			);

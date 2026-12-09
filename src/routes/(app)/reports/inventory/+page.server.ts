@@ -9,15 +9,15 @@ import type { PageServerLoad } from './$types';
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
 	// The report ignores the period; it is only carried so the back link returns to the same one.
 	const period = parsePeriod(url.searchParams, today);
-	const v = inventoryValue(db);
+	const v = await inventoryValue(db);
 
 	return {
 		today,

@@ -48,7 +48,7 @@ export async function writeReceipt(
 
 export async function readReceipt(files: Files, file: string): Promise<Uint8Array | null> {
 	if (!FILE_NAME.test(file)) return null;
-	return files.read('receipts', file);
+	return await files.read('receipts', file);
 }
 
 /** Copies a stored photo to `<toExpenseId>.<same ext>`; null when either name is unsafe or the photo is missing. */

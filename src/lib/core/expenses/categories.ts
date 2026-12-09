@@ -25,17 +25,17 @@ function toCategory(row: Row): ExpenseCategory {
 	};
 }
 
-function getRow(db: CoreDb, id: string): Row {
-	const row = db.select().from(expenseCategories).where(eq(expenseCategories.id, id)).get();
+async function getRow(db: CoreDb, id: string): Promise<Row> {
+	const row = await db.select().from(expenseCategories).where(eq(expenseCategories.id, id)).get();
 	if (!row) throw new ValidationError({ category: 'Category not found' });
 	return row;
 }
 
-function checkName(db: CoreDb, raw: string, selfId: string | null): { name: string; key: string } {
+async function checkName(db: CoreDb, raw: string, selfId: string | null): Promise<{ name: string; key: string }> {
 	const name = raw.trim().replace(/\s+/g, ' ');
 	if (name.length < 1 || name.length > 40) throw new ValidationError({ name: NAME_ERROR });
 	const key = nameKey(name);
-	const clash = db
+	const clash = await db
 		.select({ id: expenseCategories.id })
 		.from(expenseCategories)
 		.where(eq(expenseCategories.nameKey, key))
@@ -44,11 +44,11 @@ function checkName(db: CoreDb, raw: string, selfId: string | null): { name: stri
 	return { name, key };
 }
 
-export function listExpenseCategories(
+export async function listExpenseCategories(
 	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
-): ExpenseCategory[] {
-	const rows = db
+): Promise<ExpenseCategory[]> {
+	const rows = await db
 		.select()
 		.from(expenseCategories)
 		.where(opts.includeArchived ? undefined : isNull(expenseCategories.archivedAt))
@@ -57,16 +57,16 @@ export function listExpenseCategories(
 	return rows.map(toCategory);
 }
 
-export function addExpenseCategory(db: CoreDb, name: string): ExpenseCategory {
-	const { name: clean, key } = checkName(db, name, null);
-	const last = db
+export async function addExpenseCategory(db: CoreDb, name: string): Promise<ExpenseCategory> {
+	const { name: clean, key } = await checkName(db, name, null);
+	const last = (await db
 		.select({ sortOrder: expenseCategories.sortOrder })
 		.from(expenseCategories)
 		.orderBy(asc(expenseCategories.sortOrder))
-		.all()
+		.all())
 		.at(-1);
 	const id = crypto.randomUUID();
-	db.insert(expenseCategories)
+	await db.insert(expenseCategories)
 		.values({
 			id,
 			name: clean,
@@ -75,40 +75,40 @@ export function addExpenseCategory(db: CoreDb, name: string): ExpenseCategory {
 			createdAt: Date.now()
 		})
 		.run();
-	return toCategory(getRow(db, id));
+	return toCategory(await getRow(db, id));
 }
 
-export function renameExpenseCategory(db: CoreDb, id: string, name: string): ExpenseCategory {
-	getRow(db, id);
-	const { name: clean, key } = checkName(db, name, id);
-	db.update(expenseCategories)
+export async function renameExpenseCategory(db: CoreDb, id: string, name: string): Promise<ExpenseCategory> {
+	await getRow(db, id);
+	const { name: clean, key } = await checkName(db, name, id);
+	await db.update(expenseCategories)
 		.set({ name: clean, nameKey: key })
 		.where(eq(expenseCategories.id, id))
 		.run();
-	return toCategory(getRow(db, id));
+	return toCategory(await getRow(db, id));
 }
 
-export function archiveExpenseCategory(db: CoreDb, id: string): void {
-	const row = getRow(db, id);
+export async function archiveExpenseCategory(db: CoreDb, id: string): Promise<void> {
+	const row = await getRow(db, id);
 	if (row.systemKind) {
 		throw new ValidationError({
 			category: "This category is used for stock purchases and can't be archived"
 		});
 	}
-	db.update(expenseCategories)
+	await db.update(expenseCategories)
 		.set({ archivedAt: Date.now() })
 		.where(and(eq(expenseCategories.id, id), isNull(expenseCategories.archivedAt)))
 		.run();
 }
 
-export function restoreExpenseCategory(db: CoreDb, id: string): void {
-	getRow(db, id);
-	db.update(expenseCategories).set({ archivedAt: null }).where(eq(expenseCategories.id, id)).run();
+export async function restoreExpenseCategory(db: CoreDb, id: string): Promise<void> {
+	await getRow(db, id);
+	await db.update(expenseCategories).set({ archivedAt: null }).where(eq(expenseCategories.id, id)).run();
 }
 
 /** The system category that stock purchases of this kind are filed under. */
-export function categoryForKind(db: CoreDb, kind: BoughtKind): ExpenseCategory {
-	const row = db
+export async function categoryForKind(db: CoreDb, kind: BoughtKind): Promise<ExpenseCategory> {
+	const row = await db
 		.select()
 		.from(expenseCategories)
 		.where(eq(expenseCategories.systemKind, kind))

@@ -94,27 +94,27 @@ export type EventPlanOpts = {
 	suppliesTaken?: Map<string, number>;
 };
 
-export function eventPlan(db: CoreDb, eventId: string, opts: EventPlanOpts = {}): EventPlan {
-	const ev = db.select().from(events).where(eq(events.id, eventId)).get();
+export async function eventPlan(db: CoreDb, eventId: string, opts: EventPlanOpts = {}): Promise<EventPlan> {
+	const ev = await db.select().from(events).where(eq(events.id, eventId)).get();
 	if (!ev) return empty();
-	const lines = menuLines(db, eventId).filter((l) => l.qty > 0);
-	const last = lastSameName(db, eventId, { withSales: true });
-	const sold = last ? soldByProduct(db, last.id) : new Map<string, number>();
+	const lines = (await menuLines(db, eventId)).filter((l) => l.qty > 0);
+	const last = await lastSameName(db, eventId, { withSales: true });
+	const sold = last ? await soldByProduct(db, last.id) : new Map<string, number>();
 	const back = `/events/${eventId}?tab=plan`;
-	const planned = plannedSupplies(db, eventId);
+	const planned = await plannedSupplies(db, eventId);
 	const supplies = {
 		plannedSupplies: planned,
-		suppliesToMake: suppliesToMake(db, planned, opts, back)
+		suppliesToMake: await suppliesToMake(db, planned, opts, back)
 	};
 	if (!lines.length) return { ...empty(), ...supplies, canCopy: last !== null };
 
-	const stock = stockByProduct(db);
-	const held = heldByProduct(db);
-	const heldFinished = heldFinishedByRecipe(db);
-	const upTo = new Map(packOptions(db).products.map((p) => [p.productId, p.upTo]));
+	const stock = await stockByProduct(db);
+	const held = await heldByProduct(db);
+	const heldFinished = await heldFinishedByRecipe(db);
+	const upTo = new Map((await packOptions(db)).products.map((p) => [p.productId, p.upTo]));
 	// Open orders' product lines: each holds its set-aside count, and one due by the event needs
 	// the rest of it too.
-	const orderRows = db
+	const orderRows = await db
 		.select({
 			orderId: orders.id,
 			number: orders.number,
@@ -164,7 +164,7 @@ export function eventPlan(db: CoreDb, eventId: string, opts: EventPlanOpts = {})
 			heldText = `${forOrders} held for ${orderTitle([...takers.values()][0])}`;
 		else if (forOrders > 0 && takers.size > 1) heldText = `${forOrders} held for orders`;
 
-		const contents = productContents(db, pid);
+		const contents = await productContents(db, pid);
 		const first: ContentMake | undefined = contents[0];
 		let madeFree: number | null = null;
 		const packable = upTo.get(pid) ?? 0;
@@ -209,24 +209,24 @@ export function eventPlan(db: CoreDb, eventId: string, opts: EventPlanOpts = {})
 }
 
 /** The made items the planned supplies need more of than is free in stock, with what to make. */
-function suppliesToMake(
+async function suppliesToMake(
 	db: CoreDb,
 	planned: { itemId: string; qtyBase: number }[],
 	opts: EventPlanOpts,
 	back: string
-): SupplyToMake[] {
+): Promise<SupplyToMake[]> {
 	const wanted = new Map<string, number>();
 	for (const p of planned) wanted.set(p.itemId, (wanted.get(p.itemId) ?? 0) + p.qtyBase);
 	const out: SupplyToMake[] = [];
 	for (const [itemId, base] of wanted) {
-		const item = db.select().from(items).where(eq(items.id, itemId)).get();
+		const item = await db.select().from(items).where(eq(items.id, itemId)).get();
 		if (!item || item.kind !== 'made' || item.untracked) continue;
 		const free = Math.max(0, item.onHandBase - (opts.suppliesTaken?.get(itemId) ?? 0));
 		const shortBase = Math.round((base - free) * 1e9) / 1e9;
 		if (!(shortBase > EPSILON)) continue;
 		const unit = item.displayUnit as UnitId;
 		const shortText = `${formatQty(fromBase(shortBase, unit, unitsOf(item)))} ${UNITS[unit].label} short`;
-		const m = makeFor(db, itemId, shortBase);
+		const m = await makeFor(db, itemId, shortBase);
 		out.push({
 			itemId,
 			name: item.name,

@@ -10,6 +10,7 @@ import { ParentDraw } from '../../variants';
 import { extraNeeds } from './extras';
 import { amountNumber, shownText, type Shown } from '../../lot-amount';
 import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
+import { mapSeq } from '../async';
 
 // What one order needs from the kitchen: batches per recipe and the ingredients they use, with
 // what is short. Each order on its own (no planning across orders), and no money.
@@ -146,22 +147,22 @@ export type ContentMake = {
 };
 
 /** A product's content lines in position order, with what makes each one. */
-export function productContents(db: CoreDb, productId: string): ContentMake[] {
-	return db
+export async function productContents(db: CoreDb, productId: string): Promise<ContentMake[]> {
+	const rows = await db
 		.select({ line: productLines, item: items })
 		.from(productLines)
 		.innerJoin(items, eq(items.id, productLines.itemId))
 		.where(and(eq(productLines.productId, productId), eq(productLines.kind, 'content')))
 		.orderBy(asc(productLines.position))
-		.all()
-		.map(({ line, item }) => {
+		.all();
+	return await mapSeq(rows, async ({ line, item }) => {
 			const perBase = qtyBaseOf(line.qty, line.unit as UnitId, unitsOf(item));
-			const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
+			const producer = item.kind === 'made' ? await producingStage(db, item.id) : null;
 			const recipe = producer
-				? (db.select().from(recipes).where(eq(recipes.id, producer.recipeId)).get() ?? null)
+				? (await db.select().from(recipes).where(eq(recipes.id, producer.recipeId)).get() ?? null)
 				: null;
 			const stage = producer
-				? (db.select().from(recipeStages).where(eq(recipeStages.id, producer.stageId)).get() ??
+				? (await db.select().from(recipeStages).where(eq(recipeStages.id, producer.stageId)).get() ??
 					null)
 				: null;
 			const basePerBatch = recipe && stage ? stageBasePerBatch(stage, recipe.yieldCount) : null;
@@ -173,26 +174,26 @@ export function productContents(db: CoreDb, productId: string): ContentMake[] {
  * `made` (batches made so far per recipe, from `orderProgress`) counts the ingredients for the
  * batches still to make only; without it they are counted for every batch.
  */
-export function orderNeeds(
+export async function orderNeeds(
 	db: CoreDb,
 	orderId: string,
 	opts: { made?: Map<string, number> } = {}
-): OrderNeeds {
+): Promise<OrderNeeds> {
 	const warnings = new Set<string>();
 	const cantWorkOut = (name: string) => warnings.add(`${name}: amount can't be worked out yet`);
 	// recipeId -> slot key (a stage id, or 'custom') -> its share. Insertion order is line order.
 	const slots = new Map<string, Map<string, Slot>>();
 	const direct = new Map<string, number>();
 	const recipeRows = new Map<string, typeof recipes.$inferSelect>();
-	const recipeOf = (id: string) => {
+	const recipeOf = async (id: string) => {
 		if (!recipeRows.has(id)) {
-			const r = db.select().from(recipes).where(eq(recipes.id, id)).get();
+			const r = await db.select().from(recipes).where(eq(recipes.id, id)).get();
 			if (r) recipeRows.set(id, r);
 		}
 		return recipeRows.get(id);
 	};
-	const stagesOf = (recipeId: string) =>
-		db
+	const stagesOf = async (recipeId: string) =>
+		await db
 			.select()
 			.from(recipeStages)
 			.where(eq(recipeStages.recipeId, recipeId))
@@ -208,7 +209,7 @@ export function orderNeeds(
 		} else m.set(key, slot);
 	};
 
-	const lines = db
+	const lines = await db
 		.select()
 		.from(orderLines)
 		.where(eq(orderLines.orderId, orderId))
@@ -219,9 +220,9 @@ export function orderNeeds(
 		const qty = line.qty - line.setAsideQty;
 		const held = line.setAsideQty;
 		if (line.kind === 'custom') {
-			const r = line.recipeId ? recipeOf(line.recipeId) : undefined;
+			const r = line.recipeId ? await recipeOf(line.recipeId) : undefined;
 			if (!r) continue;
-			const last = stagesOf(r.id).at(-1);
+			const last = (await stagesOf(r.id)).at(-1);
 			if (!last) continue;
 			// A custom line is that many finished items: one batch makes yieldCount of them.
 			const asLast =
@@ -238,7 +239,7 @@ export function orderNeeds(
 		}
 		if (!line.productId) continue;
 		// An archived product still has its contents.
-		for (const c of productContents(db, line.productId)) {
+		for (const c of await productContents(db, line.productId)) {
 			const { item, perBase: per } = c;
 			if (per === null) {
 				if (qty > 0) cantWorkOut(item.name);
@@ -267,11 +268,11 @@ export function orderNeeds(
 	}
 
 	const overrides = new Map(
-		db
+		(await db
 			.select()
 			.from(orderBatches)
 			.where(eq(orderBatches.orderId, orderId))
-			.all()
+			.all())
 			.map((o) => [o.recipeId, o.batches])
 	);
 
@@ -279,7 +280,7 @@ export function orderNeeds(
 	// The furthest stage each recipe is needed at: its ingredients count only up to there.
 	const upTo = new Map<string, number>();
 	for (const [recipeId, m] of slots) {
-		const r = recipeOf(recipeId)!;
+		const r = (await recipeOf(recipeId))!;
 		// Only what is still to make; a recipe that is all set aside isn't needed.
 		const all = [...m.entries()].filter(([, s]) => s.base > EPSILON);
 		if (!all.length) continue;
@@ -345,7 +346,7 @@ export function orderNeeds(
 
 	const needed = new Map(direct);
 	// Free extras come from stock whatever has been made.
-	for (const [itemId, base] of extraNeeds(db, orderId))
+	for (const [itemId, base] of await extraNeeds(db, orderId))
 		needed.set(itemId, (needed.get(itemId) ?? 0) + base);
 	for (const need of recipeNeeds) {
 		if (!(need.batches > 0)) {
@@ -356,14 +357,14 @@ export function orderNeeds(
 			? tidy(Math.max(0, need.batches - (opts.made.get(need.recipeId) ?? 0)))
 			: need.batches;
 		if (!(toMake > EPSILON)) continue;
-		const outline = recipeOutline(db, need.recipeId, toMake, upTo.get(need.recipeId));
+		const outline = await recipeOutline(db, need.recipeId, toMake, upTo.get(need.recipeId));
 		if (!outline) continue;
 		const one = outlineNeeds(outline.blocks);
 		one.unknown.forEach(cantWorkOut);
 		for (const [itemId, base] of one.needs) needed.set(itemId, (needed.get(itemId) ?? 0) + base);
 	}
 
-	const byId = new Map(listItems(db, { includeArchived: true }).map((i) => [i.id, i]));
+	const byId = new Map((await listItems(db, { includeArchived: true })).map((i) => [i.id, i]));
 	const ingredients: IngredientNeed[] = [];
 	for (const item of byId.values()) {
 		const raw = needed.get(item.id);

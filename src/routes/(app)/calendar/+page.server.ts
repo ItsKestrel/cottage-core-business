@@ -28,9 +28,9 @@ function shortLabel(e: CalendarEntry): string {
 
 type Show = 'all' | 'events' | 'orders';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (c: number) => formatMoney(c, s?.currency ?? 'USD', 'en-US');
 
@@ -50,14 +50,14 @@ export const load: PageServerLoad = ({ url }) => {
 	const back = (href: string) =>
 		show === 'all' ? href : withBack(href, url.pathname + url.search);
 
-	const all = calendarEntries(db, today);
+	const all = await calendarEntries(db, today);
 	const upcoming = all.upcoming.filter(shown);
 	const past = all.past.filter(shown);
 	const dayEntries = day
-		? (monthEntries(db, day.slice(0, 7), today).get(day) ?? []).filter(shown)
+		? ((await monthEntries(db, day.slice(0, 7), today)).get(day) ?? []).filter(shown)
 		: [];
 	// Past events show what they sold; one query for every event row that can appear.
-	const sales = eventSalesByIds(
+	const sales = await eventSalesByIds(
 		db,
 		[...past, ...dayEntries].filter((e) => e.kind === 'event' && e.date < today).map((e) => e.id)
 	);
@@ -166,7 +166,7 @@ export const load: PageServerLoad = ({ url }) => {
 			? 'Nothing coming up.'
 			: `No ${pastRows.length ? 'upcoming ' : ''}${show === 'events' ? 'events' : 'orders'}`;
 
-	const grid = [...monthEntries(db, month, today)].map(([date, entries]) => ({
+	const grid = [...await monthEntries(db, month, today)].map(([date, entries]) => ({
 		date,
 		day: Number(date.slice(8)),
 		out: date.slice(0, 7) !== month,
@@ -192,7 +192,7 @@ export const load: PageServerLoad = ({ url }) => {
 		view,
 		show,
 		newEventHref: back('/events/new'),
-		pastEvents: pastEventChoices(db, today),
+		pastEvents: await pastEventChoices(db, today),
 		list: { overdue, days, past: pastRows, noneText },
 		month: {
 			month,

@@ -33,6 +33,7 @@ import {
 	type SessionStart,
 	type StartLot
 } from './make-plan';
+import { mapSeq } from '../async';
 
 export type LinkChoice =
 	| { kind: 'use'; lots: StartLot[] }
@@ -91,12 +92,12 @@ type Acc = { sessionId: string; cost: number; incomplete: boolean; position: num
 
 type LotRow = typeof lots.$inferSelect;
 
-function addLotUse(ctx: Ctx, acc: Acc, row: LotRow, qtyBase: number, stage: OutlineStage | null) {
+async function addLotUse(ctx: Ctx, acc: Acc, row: LotRow, qtyBase: number, stage: OutlineStage | null) {
 	const id = crypto.randomUUID();
 	const unitCost = row.unitCostCents;
 	const cost = unitCost === null ? 0 : qtyBase * unitCost;
 	if (unitCost === null) acc.incomplete = true;
-	ctx.t
+	await ctx.t
 		.insert(makeSessionLines)
 		.values({
 			id,
@@ -115,7 +116,7 @@ function addLotUse(ctx: Ctx, acc: Acc, row: LotRow, qtyBase: number, stage: Outl
 			costCents: cost
 		})
 		.run();
-	useLot(ctx.t, {
+	await useLot(ctx.t, {
 		lotId: row.id,
 		qtyBase,
 		occurredAt: ctx.occurredAt,
@@ -126,7 +127,7 @@ function addLotUse(ctx: Ctx, acc: Acc, row: LotRow, qtyBase: number, stage: Outl
 	ctx.touched.add(row.itemId);
 }
 
-function addIngredient(
+async function addIngredient(
 	ctx: Ctx,
 	acc: Acc,
 	stage: OutlineStage,
@@ -134,22 +135,22 @@ function addIngredient(
 	container: { number: number; name: string } | null
 ) {
 	const { t } = ctx;
-	const row = t.select().from(recipeLines).where(eq(recipeLines.id, line.key)).get()!;
+	const row = (await t.select().from(recipeLines).where(eq(recipeLines.id, line.key)).get())!;
 	// A variant line takes only what its parent's earlier variant lines haven't.
 	let qtyBase = line.qtyBase;
 	if (line.variant && qtyBase !== null) {
 		if (line.variant.countParent) ctx.countParents.add(line.itemId);
 		qtyBase = ctx.draw.take(line.itemId, qtyBase);
 	}
-	const unitCost = avgCostAt(t, line.itemId, ctx.occurredAt);
+	const unitCost = await avgCostAt(t, line.itemId, ctx.occurredAt);
 	const cost = qtyBase === null ? 0 : qtyBase * unitCost;
-	if (qtyBase === null || !costKnown(t, line.itemId, unitCost)) acc.incomplete = true;
+	if (qtyBase === null || !await costKnown(t, line.itemId, unitCost)) acc.incomplete = true;
 	const parentName = line.variant
-		? (t.select({ name: items.name }).from(items).where(eq(items.id, line.itemId)).get()?.name ??
+		? ((await t.select({ name: items.name }).from(items).where(eq(items.id, line.itemId)).get())?.name ??
 			line.itemName)
 		: line.itemName;
 	const id = crypto.randomUUID();
-	t.insert(makeSessionLines)
+	await t.insert(makeSessionLines)
 		.values({
 			id,
 			sessionId: acc.sessionId,
@@ -172,7 +173,7 @@ function addIngredient(
 		.run();
 	// An unconvertible line isn't deducted (warn, don't block); it only marks the cost incomplete.
 	if (qtyBase !== null && qtyBase > EPSILON)
-		recordDerivedMovement(t, {
+		await recordDerivedMovement(t, {
 			itemId: line.itemId,
 			type: 'make',
 			qtyBase: -qtyBase,
@@ -185,8 +186,8 @@ function addIngredient(
 	ctx.touched.add(line.itemId);
 }
 
-function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: number, items: number) {
-	const rows = ctx.t
+async function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: number, items: number) {
+	const rows = await ctx.t
 		.select()
 		.from(recipeLines)
 		.where(and(eq(recipeLines.stageId, stage.stageId), eq(recipeLines.kind, 'extra')))
@@ -197,7 +198,7 @@ function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: number, ite
 		const times = per === 'item' ? items : batches;
 		const cost = (row.costCents ?? 0) * times;
 		if (row.costCents === null) acc.incomplete = true;
-		ctx.t
+		await ctx.t
 			.insert(makeSessionLines)
 			.values({
 				id: crypto.randomUUID(),
@@ -221,7 +222,7 @@ function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: number, ite
  * Uses up to `needed` from a child session's lots, straight after it stored them. Making less
  * than needed is a warning, not a refusal.
  */
-function useFromChild(
+async function useFromChild(
 	ctx: Ctx,
 	acc: Acc,
 	lotIds: string[],
@@ -232,17 +233,17 @@ function useFromChild(
 	let left = needed;
 	for (const id of lotIds) {
 		if (left <= EPSILON) break;
-		const row = ctx.t.select().from(lots).where(eq(lots.id, id)).get()!;
+		const row = (await ctx.t.select().from(lots).where(eq(lots.id, id)).get())!;
 		const take = Math.min(left, row.remainingBase);
 		if (take <= EPSILON) continue;
-		addLotUse(ctx, acc, row, round9(take), stage);
+		await addLotUse(ctx, acc, row, round9(take), stage);
 		left -= take;
 	}
 	if (left > EPSILON) ctx.warnings.push(`Made less ${itemName} than needed`);
 }
 
 /** A linked ingredient: lots picked from stock, or a child session made now. */
-function addLink(
+async function addLink(
 	ctx: Ctx,
 	acc: Acc,
 	stage: OutlineStage,
@@ -256,12 +257,12 @@ function addLink(
 		if (!Array.isArray(choice.lots) || choice.lots.length === 0)
 			throw new ValidationError({ [field]: `Pick the ${link.itemName} you're using` });
 		for (const l of choice.lots) {
-			const row = ctx.t.select().from(lots).where(eq(lots.id, l?.lotId)).get();
+			const row = await ctx.t.select().from(lots).where(eq(lots.id, l?.lotId)).get();
 			if (!row || row.itemId !== link.itemId)
 				throw new ValidationError({ [field]: `Pick lots of ${link.itemName}` });
 			if (!(isNum(l.qtyBase) && l.qtyBase > 0))
 				throw new ValidationError({ [field]: 'Enter how much you are using' });
-			addLotUse(ctx, acc, row, useAllShown(ctx.t, row, l.qtyBase), stage);
+			await addLotUse(ctx, acc, row, await useAllShown(ctx.t, row, l.qtyBase), stage);
 		}
 		return;
 	}
@@ -272,8 +273,8 @@ function addLink(
 			: Math.max(1, Math.ceil(round9(link.batches) - EPSILON));
 	if (!(isNum(batches) && batches > 0))
 		throw new ValidationError({ [field]: 'Enter how many batches' });
-	const needed = linkNeed(ctx.t, link, parentBatches);
-	const child = runRecipe(ctx, {
+	const needed = await linkNeed(ctx.t, link, parentBatches);
+	const child = await runRecipe(ctx, {
 		recipeId: link.recipeId,
 		batches,
 		start: null,
@@ -283,7 +284,7 @@ function addLink(
 		separateKits: false,
 		parentId: acc.sessionId
 	});
-	useFromChild(ctx, acc, child.lotIds, needed, stage, link.itemName);
+	await useFromChild(ctx, acc, child.lotIds, needed, stage, link.itemName);
 }
 
 /** Lot sizes to store: one per whole batch plus the remainder for separate kit sets. */
@@ -301,9 +302,9 @@ function pieces(count: number, perBatch: number | null, separate: boolean): numb
  * A stop inside a first-stage chain records only that linked recipe's session. Chains and
  * linked ingredients made now become child sessions, used straight away.
  */
-function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } {
+async function runRecipe(ctx: Ctx, run: Run): Promise<{ sessionId: string; lotIds: string[] }> {
 	const { t } = ctx;
-	const outline = recipeOutline(t, run.recipeId, run.batches);
+	const outline = await recipeOutline(t, run.recipeId, run.batches);
 	if (!outline) throw new ValidationError({ recipe: 'Recipe not found' });
 	const stages = outline.blocks;
 	const stopIdx = stages.findIndex((s) => s.stageId === run.stopStageId);
@@ -311,7 +312,7 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 		const link = stages[0]?.links.find((l) => inChain(l, run.stopStageId));
 		if (!link) throw new ValidationError({ stop: 'Choose where to stop' });
 		const start = run.start && inChain(link, run.start.stageId) ? run.start : null;
-		return runRecipe(ctx, { ...run, recipeId: link.recipeId, batches: link.batches, start });
+		return await runRecipe(ctx, { ...run, recipeId: link.recipeId, batches: link.batches, start });
 	}
 	const start = run.start;
 	const startIdx = start ? stages.findIndex((s) => s.stageId === start.stageId) : -1;
@@ -322,7 +323,7 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 
 	const stop = stages[stopIdx];
 	const sessionId = crypto.randomUUID();
-	t.insert(makeSessions)
+	await t.insert(makeSessions)
 		.values({
 			id: sessionId,
 			recipeId: run.recipeId,
@@ -343,24 +344,27 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 	const acc: Acc = { sessionId, cost: 0, incomplete: false, position: 0 };
 
 	if (start && startIdx >= 0)
-		for (const l of start.lots) addLotUse(ctx, acc, l.row, l.qtyBase, stages[startIdx]);
+		for (const l of start.lots) await addLotUse(ctx, acc, l.row, l.qtyBase, stages[startIdx]);
 
 	for (let i = 0; i <= stopIdx; i++) {
 		const s = stages[i];
 		if (i <= startIdx) continue;
-		s.links.forEach((link, k) => {
-			if (i > 0) return addLink(ctx, acc, s, link, ctx.links[link.lineKey], run.batches);
+		for (const [k, link] of s.links.entries()) {
+			if (i > 0) {
+				await addLink(ctx, acc, s, link, ctx.links[link.lineKey], run.batches);
+				continue;
+			}
 			// A first-stage chain: done before a later start, continued from the start lots, or
 			// made now. From scratch it's always made now.
-			if (start && k < startChain) return;
+			if (start && k < startChain) continue;
 			if (start && k === startChain) {
 				const producing = link.stages.at(-1)!;
 				if (producing.stageId === start.stageId) {
-					for (const l of start.lots) addLotUse(ctx, acc, l.row, l.qtyBase, s);
-					return;
+					for (const l of start.lots) await addLotUse(ctx, acc, l.row, l.qtyBase, s);
+					continue;
 				}
-				const needed = linkNeed(t, link, run.batches);
-				const child = runRecipe(ctx, {
+				const needed = await linkNeed(t, link, run.batches);
+				const child = await runRecipe(ctx, {
 					recipeId: link.recipeId,
 					batches: link.batches,
 					start,
@@ -370,18 +374,19 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 					separateKits: false,
 					parentId: sessionId
 				});
-				return useFromChild(ctx, acc, child.lotIds, needed, s, link.itemName);
+				await useFromChild(ctx, acc, child.lotIds, needed, s, link.itemName);
+				continue;
 			}
 			// From scratch, a first-stage chain is made at exactly the batches needed.
 			const choice = start ? ctx.links[link.lineKey] : undefined;
-			addLink(ctx, acc, s, link, choice ?? { kind: 'make', batches: link.batches }, run.batches);
-		});
-		for (const c of s.containers) for (const l of c.lines) addIngredient(ctx, acc, s, l, c);
-		for (const l of s.lines) addIngredient(ctx, acc, s, l, null);
-		addExtras(ctx, acc, s, run.batches, outline.yieldCount);
+			await addLink(ctx, acc, s, link, choice ?? { kind: 'make', batches: link.batches }, run.batches);
+		}
+		for (const c of s.containers) for (const l of c.lines) await addIngredient(ctx, acc, s, l, c);
+		for (const l of s.lines) await addIngredient(ctx, acc, s, l, null);
+		await addExtras(ctx, acc, s, run.batches, outline.yieldCount);
 	}
 
-	const setup = storeSetup(t, stop.stageId, { sync: true });
+	const setup = await storeSetup(t, stop.stageId, { sync: true });
 	if (!setup) throw new ValidationError({ stop: 'Choose a stage that stores something' });
 	if (setup.stale) ctx.warnings.push(staleWarning(setup.itemName));
 	const expected = setup.basePerBatch === null ? null : round9(run.batches * setup.basePerBatch);
@@ -396,18 +401,18 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
 	if (run.count !== null && expected !== null && expected > 0)
 		if (Math.abs(count - expected) > 0.25 * expected)
 			ctx.warnings.push(
-				`Expected about ${shownText(expected, shownUnit(t, setup.itemId, setup.unitLabel))}`
+				`Expected about ${shownText(expected, await shownUnit(t, setup.itemId, setup.unitLabel))}`
 			);
 
-	t.update(makeSessions)
+	await t.update(makeSessions)
 		.set({ costCents: acc.cost, costIncomplete: acc.incomplete })
 		.where(eq(makeSessions.id, sessionId))
 		.run();
 	if (count <= EPSILON) return { sessionId, lotIds: [] };
 	const unitCost = acc.cost / count;
-	const location = run.location ?? defaultLocation(t, setup.itemId, setup.kit);
-	const lotIds = pieces(count, setup.basePerBatch, setup.kit && run.separateKits).map((madeBase) =>
-		createLot(t, {
+	const location = run.location ?? await defaultLocation(t, setup.itemId, setup.kit);
+	const lotIds = await mapSeq(pieces(count, setup.basePerBatch, setup.kit && run.separateKits), async (madeBase) =>
+		await createLot(t, {
 			itemId: setup.itemId,
 			sessionId,
 			madeBase,
@@ -429,18 +434,18 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
  * lots it started from or picked, makes child sessions for linked recipes made now, and stores
  * the output lot(s) at the actual cost of what went in. Warnings never stop the save.
  */
-export function saveSession(db: CoreDb, input: SaveInput): SaveResult {
+export async function saveSession(db: CoreDb, input: SaveInput): Promise<SaveResult> {
 	if (!(isNum(input.count) && input.count >= 0))
 		throw new ValidationError({ count: 'Enter how many you made' });
 	if (!LOCATIONS.includes(input.location))
 		throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	const orderId = input.orderId || null;
-	return withTransaction(db, async (t) => {
-		if (orderId && !t.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+	return await withTransaction(db, async (t) => {
+		if (orderId && !await t.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
 			throw new ValidationError({ order: 'Order not found' });
-		const { batches, start } = resolveStart(t, input);
-		const order = chainOrder(recipeOutline(t, input.recipeId, batches)!.blocks);
+		const { batches, start } = await resolveStart(t, input);
+		const order = chainOrder((await recipeOutline(t, input.recipeId, batches))!.blocks);
 		const startIdx = start ? order.findIndex((n) => n.stage.stageId === start.stageId) : -1;
 		const stopIdx = order.findIndex((n) => n.stage.stageId === input.stopStageId);
 		const stop = order[stopIdx];
@@ -454,18 +459,15 @@ export function saveSession(db: CoreDb, input: SaveInput): SaveResult {
 		// A session dated the same day as a lot it uses is kept just after that lot, so what it
 		// stores and uses reads after what it came from; an earlier day is refused.
 		const links = input.links ?? {};
-		const usedLots = [
-			...(start?.lots.map((l) => l.row) ?? []),
-			...Object.values(links).flatMap((c) =>
-				c?.kind === 'use' && Array.isArray(c.lots)
-					? c.lots.flatMap((l) => t.select().from(lots).where(eq(lots.id, l?.lotId)).all())
-					: []
-			)
-		];
-		const occurredAt = usedLots.reduce(
-			(at, row) => notBeforeDay(t, row.occurredAt, at, DATE_MESSAGE),
-			input.occurredAt
-		);
+		const usedLots = [...(start?.lots.map((l) => l.row) ?? [])];
+		for (const c of Object.values(links)) {
+			if (c?.kind !== 'use' || !Array.isArray(c.lots)) continue;
+			for (const l of c.lots)
+				usedLots.push(...(await t.select().from(lots).where(eq(lots.id, l?.lotId)).all()));
+		}
+		let occurredAt = input.occurredAt;
+		for (const row of usedLots)
+			occurredAt = await notBeforeDay(t, row.occurredAt, occurredAt, DATE_MESSAGE);
 
 		const countParents = new Set<string>();
 		const ctx: Ctx = {
@@ -479,7 +481,7 @@ export function saveSession(db: CoreDb, input: SaveInput): SaveResult {
 			draw: new ParentDraw((id) => countParents.has(id)),
 			countParents
 		};
-		const r = runRecipe(ctx, {
+		const r = await runRecipe(ctx, {
 			recipeId: input.recipeId,
 			batches,
 			start,
@@ -489,8 +491,8 @@ export function saveSession(db: CoreDb, input: SaveInput): SaveResult {
 			separateKits: input.separateKits === true,
 			parentId: null
 		});
-		for (const itemId of ctx.touched) recomputeItem(t, itemId);
-		if (orderId) refreshOrderStatus(t, orderId, input.occurredAt);
-		return { ...r, warnings: [...ctx.warnings, ...belowZeroWarnings(t, ctx.touched)] };
+		for (const itemId of ctx.touched) await recomputeItem(t, itemId);
+		if (orderId) await refreshOrderStatus(t, orderId, input.occurredAt);
+		return { ...r, warnings: [...ctx.warnings, ...await belowZeroWarnings(t, ctx.touched)] };
 	});
 }

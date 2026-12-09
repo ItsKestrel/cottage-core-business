@@ -32,7 +32,7 @@ export async function savePhoto(
 
 export async function readPhoto(files: Files, file: string): Promise<Uint8Array | null> {
 	if (!FILE_NAME.test(file)) return null;
-	return files.read('photos', file);
+	return await files.read('photos', file);
 }
 
 /** A photo is an attachment, not a record, so removing it deletes the file. */

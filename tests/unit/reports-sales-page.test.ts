@@ -32,20 +32,20 @@ const call = async (fn: unknown, path: string, query: string) =>
 const run = async (query: string) => (await call(load, '/reports/sales', query)) as Data;
 
 let card: string;
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });
 
-const sell = (day: string, priceCents: number, qty = 1) => {
-	const p = createProduct(db, {
+const sell = async (day: string, priceCents: number, qty = 1) => {
+	const p = (await createProduct(db, {
 		name: `P${priceCents}`,
 		priceCents,
 		taxable: true,
 		forSale: true
-	}).id;
-	recordSale(db, {
+	})).id;
+	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON(day),
 		eventId: null,
@@ -56,8 +56,8 @@ const sell = (day: string, priceCents: number, qty = 1) => {
 	});
 };
 
-const pickedUpOrder = (day: string, cents: number) => {
-	const o = createOrder(
+const pickedUpOrder = async (day: string, cents: number) => {
+	const o = await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -81,7 +81,7 @@ const pickedUpOrder = (day: string, cents: number) => {
 		null,
 		NOON(day)
 	);
-	recordPayment(db, {
+	await recordPayment(db, {
 		orderId: o.id,
 		kind: 'payment',
 		amountCents: o.totalCents,
@@ -90,14 +90,14 @@ const pickedUpOrder = (day: string, cents: number) => {
 		userId: null,
 		now: NOON(day)
 	});
-	pickUpOrder(db, o.id, null, NOON(day));
+	await pickUpOrder(db, o.id, null, NOON(day));
 };
 
 const Q = '?p=month&d=2026-11-01';
 
 it('the Sales tile agrees with the Overview', async () => {
-	sell('2026-11-10', 1000);
-	pickedUpOrder('2026-11-12', 2500);
+	await sell('2026-11-10', 1000);
+	await pickedUpOrder('2026-11-12', 2500);
 	const over = (await call(loadOverview, '/reports', Q)) as { salesText: string };
 	const data = await run(Q);
 	expect(data.tiles.map((t) => t.label)).toEqual([
@@ -134,7 +134,7 @@ it('csvHref is the all-sales export for the period', async () => {
 });
 
 it('the Day view has no bars; a month has a bar per day that links to the day', async () => {
-	sell('2026-11-10', 1000);
+	await sell('2026-11-10', 1000);
 	expect((await run('?p=day&d=2026-11-10')).bars).toEqual([]);
 	const bars = (await run(Q)).bars;
 	expect(bars).toHaveLength(30);
@@ -145,15 +145,15 @@ it('the Day view has no bars; a month has a bar per day that links to the day', 
 });
 
 it('a custom range has no change line', async () => {
-	sell('2026-11-10', 1000);
+	await sell('2026-11-10', 1000);
 	const data = await run('?p=range&from=2026-11-01&to=2026-11-30');
 	expect(data.tiles[0].sub).toBeNull();
 	expect(data.tiles[1].sub).toBeNull();
 });
 
 it('the change lines compare with the previous period', async () => {
-	sell('2026-10-10', 1000);
-	sell('2026-11-10', 2000);
+	await sell('2026-10-10', 1000);
+	await sell('2026-11-10', 2000);
 	const data = await run(Q);
 	expect(data.tiles[0].sub).toBe('▲ 100% vs Oct');
 	expect(data.tiles[1].sub).toBe('no change vs Oct');
@@ -161,7 +161,7 @@ it('the change lines compare with the previous period', async () => {
 });
 
 it('top products list the best sellers by sales', async () => {
-	sell('2026-11-10', 1000);
-	sell('2026-11-11', 300);
+	await sell('2026-11-10', 1000);
+	await sell('2026-11-11', 300);
 	expect((await run(Q)).topProducts.map((p) => p.label)).toEqual(['P1000', 'P300']);
 });

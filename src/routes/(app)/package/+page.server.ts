@@ -6,10 +6,10 @@ import type { Actions, PageServerLoad } from './$types';
 
 // What's ready to package, which products it packs into, and the pack form for the one picked.
 // No money, ever: every field is built in packageView.
-export const load: PageServerLoad = ({ url, cookies }) => {
+export const load: PageServerLoad = async ({ url, cookies }) => {
 	const q = url.searchParams;
 	return {
-		...packageView(getDb(), {
+		...await packageView(getDb(), {
 			item: q.get('item'),
 			product: q.get('product'),
 			order: q.get('order'),

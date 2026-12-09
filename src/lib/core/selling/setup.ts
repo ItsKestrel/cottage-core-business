@@ -42,71 +42,71 @@ const toPay = (r: PayRow): PaymentType => ({
 	archived: r.archivedAt !== null
 });
 
-function payRows(db: CoreDb): PayRow[] {
-	return db
+async function payRows(db: CoreDb): Promise<PayRow[]> {
+	return await db
 		.select()
 		.from(paymentTypes)
 		.orderBy(asc(paymentTypes.position), asc(paymentTypes.label))
 		.all();
 }
 
-function getPay(db: CoreDb, id: string): PayRow {
-	const row = db.select().from(paymentTypes).where(eq(paymentTypes.id, id)).get();
+async function getPay(db: CoreDb, id: string): Promise<PayRow> {
+	const row = await db.select().from(paymentTypes).where(eq(paymentTypes.id, id)).get();
 	if (!row) throw new ValidationError({ paymentType: 'Payment type not found' });
 	return row;
 }
 
-export function listPaymentTypes(
+export async function listPaymentTypes(
 	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
-): PaymentType[] {
-	return payRows(db)
+): Promise<PaymentType[]> {
+	return (await payRows(db))
 		.filter((r) => opts.includeArchived || r.archivedAt === null)
 		.map(toPay);
 }
 
-export function savePaymentType(
+export async function savePaymentType(
 	db: CoreDb,
 	input: { id?: string; label: string; isCash: boolean }
-): PaymentType {
+): Promise<PaymentType> {
 	const label = cleanLabel(input.label);
-	const rows = payRows(db);
+	const rows = await payRows(db);
 	const clash = rows.find(
 		(r) => r.archivedAt === null && r.id !== input.id && key(r.label) === key(label)
 	);
 	if (clash) throw new ValidationError({ label: 'A payment type already has this name' });
 	if (input.id) {
-		getPay(db, input.id);
-		db.update(paymentTypes)
+		await getPay(db, input.id);
+		await db.update(paymentTypes)
 			.set({ label, isCash: !!input.isCash })
 			.where(eq(paymentTypes.id, input.id))
 			.run();
-		return toPay(getPay(db, input.id));
+		return toPay(await getPay(db, input.id));
 	}
 	const id = crypto.randomUUID();
 	const position = Math.max(-1, ...rows.map((r) => r.position)) + 1;
-	db.insert(paymentTypes).values({ id, label, position, isCash: !!input.isCash }).run();
-	return toPay(getPay(db, id));
+	await db.insert(paymentTypes).values({ id, label, position, isCash: !!input.isCash }).run();
+	return toPay(await getPay(db, id));
 }
 
-export function archivePaymentType(db: CoreDb, id: string): void {
-	getPay(db, id);
-	db.update(paymentTypes).set({ archivedAt: Date.now() }).where(eq(paymentTypes.id, id)).run();
+export async function archivePaymentType(db: CoreDb, id: string): Promise<void> {
+	await getPay(db, id);
+	await db.update(paymentTypes).set({ archivedAt: Date.now() }).where(eq(paymentTypes.id, id)).run();
 }
 
-export function restorePaymentType(db: CoreDb, id: string): void {
-	const row = getPay(db, id);
-	const clash = payRows(db).find(
+export async function restorePaymentType(db: CoreDb, id: string): Promise<void> {
+	const row = await getPay(db, id);
+	const clash = (await payRows(db)).find(
 		(r) => r.archivedAt === null && r.id !== id && key(r.label) === key(row.label)
 	);
 	if (clash) throw new ValidationError({ label: 'A payment type already has this name' });
-	db.update(paymentTypes).set({ archivedAt: null }).where(eq(paymentTypes.id, id)).run();
+	await db.update(paymentTypes).set({ archivedAt: null }).where(eq(paymentTypes.id, id)).run();
 }
 
-export function movePaymentType(db: CoreDb, id: string, dir: -1 | 1): void {
-	withTransaction(db, async (t) => {
-		movePosition(payRows(t), id, dir, (rowId, position) =>
-			t.update(paymentTypes).set({ position }).where(eq(paymentTypes.id, rowId)).run()
+export async function movePaymentType(db: CoreDb, id: string, dir: -1 | 1): Promise<void> {
+	await withTransaction(db, async (t) => {
+		await movePosition(await payRows(t), id, dir, async (rowId, position) =>
+			await t.update(paymentTypes).set({ position }).where(eq(paymentTypes.id, rowId)).run()
 		);
 	});
 }
@@ -123,33 +123,33 @@ const toDisc = (r: DiscRow): SavedDiscount => ({
 	archived: r.archivedAt !== null
 });
 
-function discRows(db: CoreDb): DiscRow[] {
-	return db
+async function discRows(db: CoreDb): Promise<DiscRow[]> {
+	return await db
 		.select()
 		.from(savedDiscounts)
 		.orderBy(asc(savedDiscounts.position), asc(savedDiscounts.label))
 		.all();
 }
 
-function getDisc(db: CoreDb, id: string): DiscRow {
-	const row = db.select().from(savedDiscounts).where(eq(savedDiscounts.id, id)).get();
+async function getDisc(db: CoreDb, id: string): Promise<DiscRow> {
+	const row = await db.select().from(savedDiscounts).where(eq(savedDiscounts.id, id)).get();
 	if (!row) throw new ValidationError({ discount: 'Saved discount not found' });
 	return row;
 }
 
-export function listSavedDiscounts(
+export async function listSavedDiscounts(
 	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
-): SavedDiscount[] {
-	return discRows(db)
+): Promise<SavedDiscount[]> {
+	return (await discRows(db))
 		.filter((r) => opts.includeArchived || r.archivedAt === null)
 		.map(toDisc);
 }
 
-export function saveSavedDiscount(
+export async function saveSavedDiscount(
 	db: CoreDb,
 	input: { id?: string; label: string; kind: 'percent' | 'amount'; value: number }
-): SavedDiscount {
+): Promise<SavedDiscount> {
 	const label = cleanLabel(input.label);
 	const { kind, value } = input;
 	if (kind !== 'percent' && kind !== 'amount')
@@ -160,43 +160,43 @@ export function saveSavedDiscount(
 	} else if (!Number.isInteger(value) || value < 1) {
 		throw new ValidationError({ value: 'Amount must be more than 0' });
 	}
-	const rows = discRows(db);
+	const rows = await discRows(db);
 	const clash = rows.find(
 		(r) => r.archivedAt === null && r.id !== input.id && key(r.label) === key(label)
 	);
 	if (clash) throw new ValidationError({ label: 'A saved discount already has this name' });
 	if (input.id) {
-		getDisc(db, input.id);
-		db.update(savedDiscounts)
+		await getDisc(db, input.id);
+		await db.update(savedDiscounts)
 			.set({ label, kind, value })
 			.where(eq(savedDiscounts.id, input.id))
 			.run();
-		return toDisc(getDisc(db, input.id));
+		return toDisc(await getDisc(db, input.id));
 	}
 	const id = crypto.randomUUID();
 	const position = Math.max(-1, ...rows.map((r) => r.position)) + 1;
-	db.insert(savedDiscounts).values({ id, label, kind, value, position }).run();
-	return toDisc(getDisc(db, id));
+	await db.insert(savedDiscounts).values({ id, label, kind, value, position }).run();
+	return toDisc(await getDisc(db, id));
 }
 
-export function archiveSavedDiscount(db: CoreDb, id: string): void {
-	getDisc(db, id);
-	db.update(savedDiscounts).set({ archivedAt: Date.now() }).where(eq(savedDiscounts.id, id)).run();
+export async function archiveSavedDiscount(db: CoreDb, id: string): Promise<void> {
+	await getDisc(db, id);
+	await db.update(savedDiscounts).set({ archivedAt: Date.now() }).where(eq(savedDiscounts.id, id)).run();
 }
 
-export function restoreSavedDiscount(db: CoreDb, id: string): void {
-	const row = getDisc(db, id);
-	const clash = discRows(db).find(
+export async function restoreSavedDiscount(db: CoreDb, id: string): Promise<void> {
+	const row = await getDisc(db, id);
+	const clash = (await discRows(db)).find(
 		(r) => r.archivedAt === null && r.id !== id && key(r.label) === key(row.label)
 	);
 	if (clash) throw new ValidationError({ label: 'A saved discount already has this name' });
-	db.update(savedDiscounts).set({ archivedAt: null }).where(eq(savedDiscounts.id, id)).run();
+	await db.update(savedDiscounts).set({ archivedAt: null }).where(eq(savedDiscounts.id, id)).run();
 }
 
-export function moveSavedDiscount(db: CoreDb, id: string, dir: -1 | 1): void {
-	withTransaction(db, async (t) => {
-		movePosition(discRows(t), id, dir, (rowId, position) =>
-			t.update(savedDiscounts).set({ position }).where(eq(savedDiscounts.id, rowId)).run()
+export async function moveSavedDiscount(db: CoreDb, id: string, dir: -1 | 1): Promise<void> {
+	await withTransaction(db, async (t) => {
+		await movePosition(await discRows(t), id, dir, async (rowId, position) =>
+			await t.update(savedDiscounts).set({ position }).where(eq(savedDiscounts.id, rowId)).run()
 		);
 	});
 }

@@ -44,6 +44,7 @@ import {
 	type UnitId
 } from '../../units';
 import { producingStage, rollUp, wouldLoop } from './links';
+import { mapSeq } from '../async';
 
 export type StageDetail = {
 	id: string;
@@ -122,9 +123,9 @@ export const DEFAULT_AMOUNT_UNIT: Record<'mass' | 'volume', UnitId> = { mass: 'g
 const clean = (s: unknown) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
 
 /** Re-keys a service's field errors onto one form field, keeping the message. */
-function rekey<T>(field: string, fn: () => T): T {
+async function rekey<T>(field: string, fn: () => T | Promise<T>): Promise<T> {
 	try {
-		return fn();
+		return await fn();
 	} catch (e) {
 		if (!(e instanceof ValidationError)) throw e;
 		throw new ValidationError({ [field]: Object.values(e.fields)[0] ?? e.message });
@@ -219,20 +220,20 @@ function lineIsEmpty(line: RecipeLineDraft): boolean {
 	return !hasItem && !clean(line.amount);
 }
 
-function planStages(
+async function planStages(
 	db: CoreDb,
 	draft: RecipeDraft,
 	recipeName: string | null,
 	id: string | undefined,
 	errors: Record<string, string>
-): PlannedStage[] {
+): Promise<PlannedStage[]> {
 	const saved = new Set(
 		id
-			? db
+			? (await db
 					.select({ id: recipeStages.id })
 					.from(recipeStages)
 					.where(eq(recipeStages.recipeId, id))
-					.all()
+					.all())
 					.map((s) => s.id)
 			: []
 	);
@@ -289,16 +290,16 @@ function planStages(
  * made item no other recipe stores, else the stage's current item renamed, else a new item.
  * Returns stage key -> item id, or null for "create it".
  */
-function planOutputs(
+async function planOutputs(
 	db: CoreDb,
 	stages: PlannedStage[],
 	id: string | undefined,
 	errors: Record<string, string>
-): Map<string, string | null> {
+): Promise<Map<string, string | null>> {
 	const out = new Map<string, string | null>();
 	const current = new Map(
 		(id
-			? db
+			? await db
 					.select({ id: recipeStages.id, itemId: recipeStages.outputItemId })
 					.from(recipeStages)
 					.where(eq(recipeStages.recipeId, id))
@@ -307,24 +308,24 @@ function planOutputs(
 		).map((s) => [s.id, s.itemId])
 	);
 	const claimed = new Map<string, number>(); // name key -> stage index
-	stages.forEach((s, i) => {
-		if (!s.outputName) return;
+	for (const [i, s] of stages.entries()) {
+		if (!s.outputName) continue;
 		const field = `stages.${i}.outputName`;
 		const k = nameKey(s.outputName);
 		if (claimed.has(k)) {
 			errors[field] = NAME_TAKEN;
-			return;
+			continue;
 		}
 		claimed.set(k, i);
-		const named = db.select().from(items).where(eq(items.nameKey, k)).get();
+		const named = await db.select().from(items).where(eq(items.nameKey, k)).get();
 		if (named) {
-			const owner = producingStage(db, named.id);
+			const owner = await producingStage(db, named.id);
 			if (named.kind !== 'made' || (owner && owner.recipeId !== id)) errors[field] = NAME_TAKEN;
 			else out.set(s.key, named.id);
-			return;
+			continue;
 		}
 		out.set(s.key, null);
-	});
+	}
 	// A stage's current item is renamed when no stage claims it by its own name.
 	const claimedIds = new Set([...out.values()].filter((v): v is string => !!v));
 	for (const s of stages) {
@@ -338,16 +339,16 @@ function planOutputs(
 	return out;
 }
 
-export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string {
+export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): Promise<string> {
 	const errors: Record<string, string> = {};
 
-	if (id && !db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, id)).get())
+	if (id && !await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, id)).get())
 		throw new ValidationError({ name: 'Recipe not found' });
 
 	const name = clean(draft.name);
 	if (name.length < 1 || name.length > 80) errors.name = 'Enter a name';
 	else {
-		const dupe = db
+		const dupe = await db
 			.select({ id: recipes.id, archivedAt: recipes.archivedAt })
 			.from(recipes)
 			.where(eq(recipes.nameKey, nameKey(name)))
@@ -366,7 +367,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 
 	// A missing categoryId (an old draft) is unchanged on edit and none on new.
 	const current = id
-		? (db.select({ c: recipes.categoryId }).from(recipes).where(eq(recipes.id, id)).get()?.c ??
+		? ((await db.select({ c: recipes.categoryId }).from(recipes).where(eq(recipes.id, id)).get())?.c ??
 			null)
 		: null;
 	const wanted = typeof draft.categoryId === 'string' ? draft.categoryId : (current ?? '');
@@ -377,7 +378,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 	if (newCategory) {
 		if (newCategory.length > 40) errors.category = RECIPE_CATEGORY_NAME_ERROR;
 		else {
-			const found = findRecipeCategoryByName(db, newCategory);
+			const found = await findRecipeCategoryByName(db, newCategory);
 			if (!found) categoryToCreate = newCategory;
 			else {
 				categoryId = found.id;
@@ -386,14 +387,14 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			}
 		}
 	} else if (wanted !== '') {
-		const row = db.select().from(recipeCategories).where(eq(recipeCategories.id, wanted)).get();
+		const row = await db.select().from(recipeCategories).where(eq(recipeCategories.id, wanted)).get();
 		if (row && (row.archivedAt === null || wanted === current)) categoryId = row.id;
 		else errors.category = 'Choose a category';
 	}
 
 	// Output names come from the recipe name, so they're checked only once it is valid.
-	const stages = planStages(db, draft, errors.name ? null : name, id, errors);
-	const outputs = planOutputs(db, stages, id, errors);
+	const stages = await planStages(db, draft, errors.name ? null : name, id, errors);
+	const outputs = await planOutputs(db, stages, id, errors);
 	const ownItems = new Set([...outputs.values()].filter((v): v is string => !!v));
 	const stageKeys = new Set(stages.map((s) => s.key));
 
@@ -407,13 +408,13 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 		containerStage.set(c.key, c.stage);
 	});
 
-	const isLoop = (itemId: string) =>
-		ownItems.has(itemId) || wouldLoop(db, id ?? '', itemId, ownItems);
+	const isLoop = async (itemId: string) =>
+		ownItems.has(itemId) || await wouldLoop(db, id ?? '', itemId, ownItems);
 
 	const planned: PlannedLine[] = [];
 	const newNames = new Set<string>();
-	draft.lines.forEach((line, i) => {
-		if (lineIsEmpty(line)) return;
+	for (const [i, line] of draft.lines.entries()) {
+		if (lineIsEmpty(line)) continue;
 		const key = (field: string) => `lines.${i}.${field}`;
 		let stage = line.stage;
 		if (line.kind === 'ingredient' && line.container != null && containerStage.has(line.container))
@@ -440,7 +441,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 					costCents,
 					per: line.per === 'item' ? 'item' : 'batch'
 				});
-			return;
+			continue;
 		}
 
 		const unitOk = Object.hasOwn(UNITS, line.unit);
@@ -461,7 +462,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			if (!n) errors[key('item')] = 'Enter a name for the new item';
 			else if (n.length > 80) errors[key('item')] = 'Name must be 1 to 80 characters';
 			else {
-				const existing = db.select().from(items).where(eq(items.nameKey, k)).get();
+				const existing = await db.select().from(items).where(eq(items.nameKey, k)).get();
 				if (existing) {
 					if (existing.archivedAt !== null) errors[key('item')] = ARCHIVED_NAME;
 					else if (!allowed.includes(existing.kind)) errors[key('item')] = 'Choose an item';
@@ -493,12 +494,12 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			}
 		} else if (line.itemId?.startsWith(VARIANT_ID)) {
 			// A variant (Egg yolk) is stored on its parent, with its own amount and unit.
-			const v = db
+			const v = await db
 				.select()
 				.from(itemVariants)
 				.where(eq(itemVariants.id, line.itemId.slice(VARIANT_ID.length)))
 				.get();
-			const parent = v ? db.select().from(items).where(eq(items.id, v.itemId)).get() : undefined;
+			const parent = v ? await db.select().from(items).where(eq(items.id, v.itemId)).get() : undefined;
 			if (!v || parent?.kind !== 'ingredient') errors[key('item')] = 'Choose an item';
 			else {
 				itemId = parent.id;
@@ -508,12 +509,12 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			}
 		} else {
 			const item = line.itemId
-				? db.select().from(items).where(eq(items.id, line.itemId)).get()
+				? await db.select().from(items).where(eq(items.id, line.itemId)).get()
 				: undefined;
 			if (!item || !allowed.includes(item.kind)) errors[key('item')] = 'Choose an item';
 			else itemId = item.id;
 		}
-		if (itemId && isLoop(itemId)) errors[key('item')] = LOOP;
+		if (itemId && await isLoop(itemId)) errors[key('item')] = LOOP;
 
 		let containerKey: string | null = null;
 		if (line.container !== null && line.container !== undefined) {
@@ -528,7 +529,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			errors[key('unit')] ||
 			errors[key('container')]
 		)
-			return;
+			continue;
 		planned.push({
 			kind: 'ingredient',
 			stage,
@@ -540,7 +541,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			containerKey,
 			at: i
 		});
-	});
+	}
 
 	const steps: { stage: string; text: string }[] = [];
 	(draft.steps ?? []).forEach((s, i) => {
@@ -554,10 +555,10 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 
 	const now = Date.now();
 
-	return withTransaction(db, async (t) => {
+	return await withTransaction(db, async (t) => {
 		// A repeated new name is created once, by the first line that uses it.
 		const created = new Map<string, string>();
-		const resolved = planned.map((p) => {
+		const resolved = await mapSeq(planned, async (p) => {
 			if (p.kind === 'extra' || !p.newItem) return p;
 			const k = nameKey(p.newItem.name);
 			let itemId = created.get(k);
@@ -574,8 +575,8 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 							: dimension === 'volume'
 								? 'ml'
 								: 'each';
-				itemId = rekey(`lines.${p.at}.item`, () =>
-					createItem(t, {
+				itemId = (await rekey(`lines.${p.at}.item`, async () =>
+					await createItem(t, {
 						name: itemName,
 						kind: 'ingredient',
 						dimension,
@@ -584,16 +585,16 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 						gramsPerEach,
 						category: null
 					})
-				).id;
+				)).id;
 				created.set(k, itemId);
 			}
 			return { ...p, itemId };
 		});
 
 		const recipeId = id ?? crypto.randomUUID();
-		if (categoryToRestore) restoreRecipeCategory(t, categoryToRestore);
+		if (categoryToRestore) await restoreRecipeCategory(t, categoryToRestore);
 		if (categoryToCreate)
-			categoryId = rekey('category', () => addRecipeCategory(t, categoryToCreate!)).id;
+			categoryId = (await rekey('category', async () => await addRecipeCategory(t, categoryToCreate!))).id;
 		const values = {
 			categoryId,
 			name,
@@ -603,31 +604,31 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 			updatedAt: now
 		};
 		if (id) {
-			t.update(recipes).set(values).where(eq(recipes.id, id)).run();
-			t.delete(recipeLines).where(eq(recipeLines.recipeId, id)).run();
-			t.delete(recipeContainers).where(eq(recipeContainers.recipeId, id)).run();
-			t.delete(recipeSteps).where(eq(recipeSteps.recipeId, id)).run();
+			await t.update(recipes).set(values).where(eq(recipes.id, id)).run();
+			await t.delete(recipeLines).where(eq(recipeLines.recipeId, id)).run();
+			await t.delete(recipeContainers).where(eq(recipeContainers.recipeId, id)).run();
+			await t.delete(recipeSteps).where(eq(recipeSteps.recipeId, id)).run();
 			// Outputs are re-linked below; clearing first lets two stages swap items.
-			t.update(recipeStages).set({ outputItemId: null }).where(eq(recipeStages.recipeId, id)).run();
+			await t.update(recipeStages).set({ outputItemId: null }).where(eq(recipeStages.recipeId, id)).run();
 			const keep = stages.flatMap((s) => (s.existingId ? [s.existingId] : []));
-			const gone = t
+			const gone = (await t
 				.select({ id: recipeStages.id })
 				.from(recipeStages)
 				.where(eq(recipeStages.recipeId, id))
-				.all()
+				.all())
 				.filter((s) => !keep.includes(s.id))
 				.map((s) => s.id);
-			if (gone.length) t.delete(recipeStages).where(inArray(recipeStages.id, gone)).run();
+			if (gone.length) await t.delete(recipeStages).where(inArray(recipeStages.id, gone)).run();
 		} else {
-			t.insert(recipes)
+			await t.insert(recipes)
 				.values({ id: recipeId, ...values, createdAt: now })
 				.run();
 		}
 
 		const stageIds = new Map<string, string>();
-		stages.forEach((s, i) => {
+		for (const [i, s] of stages.entries()) {
 			const outputItemId = s.stores
-				? saveOutput(t, s, outputs.get(s.key) ?? null, yieldCount, i)
+				? await saveOutput(t, s, outputs.get(s.key) ?? null, yieldCount, i)
 				: null;
 			const row = {
 				position: i,
@@ -640,22 +641,22 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 				outputItemId
 			};
 			if (s.existingId) {
-				t.update(recipeStages).set(row).where(eq(recipeStages.id, s.existingId)).run();
+				await t.update(recipeStages).set(row).where(eq(recipeStages.id, s.existingId)).run();
 				stageIds.set(s.key, s.existingId);
 			} else {
 				const sid = crypto.randomUUID();
-				t.insert(recipeStages)
+				await t.insert(recipeStages)
 					.values({ id: sid, recipeId, ...row })
 					.run();
 				stageIds.set(s.key, sid);
 			}
-		});
+		}
 
 		const containerIds = new Map<string, string>();
-		draft.containers.forEach((c, i) => {
+		for (const [i, c] of draft.containers.entries()) {
 			const cid = crypto.randomUUID();
 			containerIds.set(c.key, cid);
-			t.insert(recipeContainers)
+			await t.insert(recipeContainers)
 				.values({
 					id: cid,
 					recipeId,
@@ -664,8 +665,8 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 					name: containerNames[i]
 				})
 				.run();
-		});
-		resolved.forEach((p, position) => {
+		}
+		for (const [position, p] of resolved.entries()) {
 			const base = {
 				id: crypto.randomUUID(),
 				recipeId,
@@ -674,11 +675,11 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 				kind: p.kind
 			};
 			if (p.kind === 'extra')
-				t.insert(recipeLines)
+				await t.insert(recipeLines)
 					.values({ ...base, description: p.description, costCents: p.costCents, per: p.per })
 					.run();
 			else
-				t.insert(recipeLines)
+				await t.insert(recipeLines)
 					.values({
 						...base,
 						itemId: p.itemId,
@@ -689,9 +690,9 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 						per: null
 					})
 					.run();
-		});
-		steps.forEach((s, position) =>
-			t
+		}
+		for (const [position, s] of steps.entries())
+			await t
 				.insert(recipeSteps)
 				.values({
 					id: crypto.randomUUID(),
@@ -700,8 +701,7 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 					position,
 					text: s.text
 				})
-				.run()
-		);
+				.run();
 		return recipeId;
 	});
 }
@@ -709,13 +709,13 @@ export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string 
 const openLotsWhere = (itemId: string) =>
 	and(eq(lots.itemId, itemId), eq(lots.status, 'open'), isNull(lots.voidedAt));
 
-function openLotCount(db: CoreDb, itemId: string): number {
+async function openLotCount(db: CoreDb, itemId: string): Promise<number> {
 	return (
-		db
+		(await db
 			.select({ n: sql<number>`count(*)` })
 			.from(lots)
 			.where(openLotsWhere(itemId))
-			.get()?.n ?? 0
+			.get())?.n ?? 0
 	);
 }
 
@@ -723,18 +723,18 @@ function openLotCount(db: CoreDb, itemId: string): number {
  * Creates or updates a storing stage's made item. An item with open lots keeps its dimension
  * and base per batch, so those lots still read right; the recipe warns about them instead.
  */
-function saveOutput(
+async function saveOutput(
 	db: CoreDb,
 	s: PlannedStage,
 	itemId: string | null,
 	yieldCount: number,
 	i: number
-): string {
+): Promise<string> {
 	const u = outputUnits(s.unit, yieldCount, s.amountBase, s.amountUnit);
 	const name = s.outputName!;
 	if (!itemId)
-		return rekey(`stages.${i}.outputName`, () =>
-			createItem(db, {
+		return (await rekey(`stages.${i}.outputName`, async () =>
+			await createItem(db, {
 				name,
 				kind: 'made',
 				dimension: u.dimension,
@@ -742,10 +742,10 @@ function saveOutput(
 				basePerBatch: u.basePerBatch,
 				countLabel: s.countLabel
 			})
-		).id;
-	const item = db.select().from(items).where(eq(items.id, itemId)).get()!;
-	const keepSetup = item.dimension !== u.dimension && openLotCount(db, itemId) > 0;
-	db.update(items)
+		)).id;
+	const item = (await db.select().from(items).where(eq(items.id, itemId)).get())!;
+	const keepSetup = item.dimension !== u.dimension && await openLotCount(db, itemId) > 0;
+	await db.update(items)
 		.set({
 			name,
 			nameKey: nameKey(name),
@@ -793,23 +793,23 @@ export function stageBasePerBatch(s: typeof recipeStages.$inferSelect, yieldCoun
 	return s.amountPerBatch;
 }
 
-function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): RecipeDetail {
+async function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): Promise<RecipeDetail> {
 	const cat = r.categoryId
-		? db.select().from(recipeCategories).where(eq(recipeCategories.id, r.categoryId)).get()
+		? await db.select().from(recipeCategories).where(eq(recipeCategories.id, r.categoryId)).get()
 		: undefined;
 	const category = cat ? { id: cat.id, name: cat.name, archived: cat.archivedAt !== null } : null;
-	const stageRows = db
+	const stageRows = await db
 		.select()
 		.from(recipeStages)
 		.where(eq(recipeStages.recipeId, r.id))
 		.orderBy(asc(recipeStages.position))
 		.all();
 	const warnings: RecipeWarning[] = [];
-	const stages = stageRows.map((s, i): StageDetail => {
+	const stages = await mapSeq(stageRows, async (s, i): Promise<StageDetail> => {
 		const out = s.outputItemId
-			? db.select().from(items).where(eq(items.id, s.outputItemId)).get()
+			? await db.select().from(items).where(eq(items.id, s.outputItemId)).get()
 			: undefined;
-		const openLots = out ? openLotCount(db, out.id) : 0;
+		const openLots = out ? await openLotCount(db, out.id) : 0;
 		if (s.stores && (s.unitKind === 'mass' || s.unitKind === 'volume') && s.amountPerBatch === null)
 			warnings.push({
 				kind: 'stage',
@@ -842,7 +842,7 @@ function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): RecipeDetail {
 	});
 
 	// Items this recipe's sessions stored that no stage stores any more, still in open lots.
-	const orphaned = db
+	const orphaned = await db
 		.select({ itemId: lots.itemId, name: items.name, n: sql<number>`count(*)` })
 		.from(lots)
 		.innerJoin(makeSessions, eq(makeSessions.id, lots.sessionId))
@@ -861,27 +861,27 @@ function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): RecipeDetail {
 	for (const o of orphaned)
 		warnings.push({ kind: 'lots', itemId: o.itemId, message: lotsText(o.n, o.name) });
 
-	const containers = db
+	const containers = (await db
 		.select()
 		.from(recipeContainers)
 		.where(eq(recipeContainers.recipeId, r.id))
 		.orderBy(asc(recipeContainers.number))
-		.all()
+		.all())
 		.map((c) => ({ id: c.id, number: c.number, name: c.name, stageId: c.stageId }));
-	const rows = db
+	const rows = await db
 		.select()
 		.from(recipeLines)
 		.where(eq(recipeLines.recipeId, r.id))
 		.orderBy(asc(recipeLines.position))
 		.all();
-	const steps = db
+	const steps = await db
 		.select({ stageId: recipeSteps.stageId, text: recipeSteps.text })
 		.from(recipeSteps)
 		.where(eq(recipeSteps.recipeId, r.id))
 		.orderBy(asc(recipeSteps.position))
 		.all();
 
-	const rolled = rollUp(db, rows, r.yieldCount);
+	const rolled = await rollUp(db, rows, r.yieldCount);
 	const lines: RecipeDetailLine[] = [];
 	const warnLines: WarningLine[] = [];
 	for (const l of rolled.lines) {
@@ -902,13 +902,13 @@ function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): RecipeDetail {
 		const unit = row.unit as UnitId;
 		const units = v ? variantUnits(v) : l.units;
 		const name = v ? v.name : item.name;
-		const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
+		const producer = item.kind === 'made' ? await producingStage(db, item.id) : null;
 		const producerName = producer
-			? db
+			? (await db
 					.select({ name: recipes.name })
 					.from(recipes)
 					.where(eq(recipes.id, producer.recipeId))
-					.get()?.name
+					.get())?.name
 			: undefined;
 		lines.push({
 			kind: 'ingredient',
@@ -974,32 +974,31 @@ function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): RecipeDetail {
 	};
 }
 
-export function getRecipe(db: CoreDb, id: string): RecipeDetail | null {
-	const r = db.select().from(recipes).where(eq(recipes.id, id)).get();
-	return r ? detailOf(db, r) : null;
+export async function getRecipe(db: CoreDb, id: string): Promise<RecipeDetail | null> {
+	const r = await db.select().from(recipes).where(eq(recipes.id, id)).get();
+	return r ? await detailOf(db, r) : null;
 }
 
-export function listRecipes(db: CoreDb, opts: { includeArchived?: boolean } = {}): RecipeDetail[] {
-	const rows = db
+export async function listRecipes(db: CoreDb, opts: { includeArchived?: boolean } = {}): Promise<RecipeDetail[]> {
+	const rows = await db
 		.select()
 		.from(recipes)
 		.where(opts.includeArchived ? undefined : isNull(recipes.archivedAt))
 		.all();
-	return rows
-		.map((r) => detailOf(db, r))
+	return (await mapSeq(rows, async (r) => await detailOf(db, r)))
 		.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
 }
 
-export function setRecipePhoto(db: CoreDb, id: string, photo: string | null): void {
-	db.update(recipes).set({ photo }).where(eq(recipes.id, id)).run();
+export async function setRecipePhoto(db: CoreDb, id: string, photo: string | null): Promise<void> {
+	await db.update(recipes).set({ photo }).where(eq(recipes.id, id)).run();
 }
 
-export function archiveRecipe(db: CoreDb, id: string): void {
-	db.update(recipes).set({ archivedAt: Date.now() }).where(eq(recipes.id, id)).run();
+export async function archiveRecipe(db: CoreDb, id: string): Promise<void> {
+	await db.update(recipes).set({ archivedAt: Date.now() }).where(eq(recipes.id, id)).run();
 }
 
-export function restoreRecipe(db: CoreDb, id: string): void {
-	db.update(recipes).set({ archivedAt: null }).where(eq(recipes.id, id)).run();
+export async function restoreRecipe(db: CoreDb, id: string): Promise<void> {
+	await db.update(recipes).set({ archivedAt: null }).where(eq(recipes.id, id)).run();
 }
 
 /** Typed-number text without float noise. */

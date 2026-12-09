@@ -9,12 +9,12 @@ import { safeBack } from '../../../../lib/back-link';
 import { todayYmd } from '../../../../lib/dates';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const today = todayYmd(getSettings(db)?.timezone ?? 'UTC');
+	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC');
 	return {
 		today,
-		pastEvents: pastEventChoices(db, today),
+		pastEvents: await pastEventChoices(db, today),
 		cancelHref: safeBack(url.searchParams.get('back')) ?? '/calendar'
 	};
 };
@@ -24,7 +24,7 @@ export const actions: Actions = {
 		const data = await request.formData();
 		let id: string;
 		try {
-			id = createEvent(getDb(), eventInputFrom(data)).id;
+			id = (await createEvent(getDb(), eventInputFrom(data))).id;
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { fields: e.fields, values: formValues(data) });

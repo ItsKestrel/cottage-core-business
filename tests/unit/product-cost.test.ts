@@ -87,22 +87,22 @@ describe('packCost', () => {
 });
 
 describe('productCost over the server', () => {
-	it('matches packCost built from lineChoices and the lines', () => {
+	it('matches packCost built from lineChoices and the lines', async () => {
 		const db = openDb(':memory:');
-		const pid = createProduct(db, {
+		const pid = (await createProduct(db, {
 			name: 'Box',
 			priceCents: 1800,
 			taxable: true,
 			forSale: true
-		}).id;
-		const mk = (name: string, kind: 'made' | 'packaging', cents: number) => {
-			const id = createItem(db, { name, kind, dimension: 'count', displayUnit: 'each' }).id;
+		})).id;
+		const mk = async (name: string, kind: 'made' | 'packaging', cents: number) => {
+			const id = (await createItem(db, { name, kind, dimension: 'count', displayUnit: 'each' })).id;
 			db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
 			return id;
 		};
-		const cookie = mk('Cookie', 'made', 10);
-		const box = mk('Box item', 'packaging', 50);
-		const none = mk('Bag', 'packaging', 0);
+		const cookie = await mk('Cookie', 'made', 10);
+		const box = await mk('Box item', 'packaging', 50);
+		const none = await mk('Bag', 'packaging', 0);
 		const d = (kind: 'content' | 'packaging', itemId: string, amount: string) => ({
 			key: 'k' + itemId,
 			kind,
@@ -110,14 +110,14 @@ describe('productCost over the server', () => {
 			amount,
 			unit: 'each'
 		});
-		saveProductLines(db, pid, [
+		await saveProductLines(db, pid, [
 			d('content', cookie, '12'),
 			d('packaging', box, '1'),
 			d('packaging', none, '1')
 		]);
-		const { contentChoices, packagingChoices } = lineChoices(db);
+		const { contentChoices, packagingChoices } = await lineChoices(db);
 		const choices = [...contentChoices, ...packagingChoices];
-		const lines = productLines(db, pid);
+		const lines = await productLines(db, pid);
 		const built: CostLine[] = lines.map((l) => {
 			const c = choices.find((x) => x.id === l.itemId)!;
 			return {
@@ -136,18 +136,18 @@ describe('productCost over the server', () => {
 			incomplete: expected.incomplete
 		});
 		expect(expected).toMatchObject({ cents: 170, incomplete: true });
-		const perLine = productCostLines(db, pid);
+		const perLine = await productCostLines(db, pid);
 		expect(perLine.map((l) => l.cents).sort()).toEqual([50, 120, null].sort());
 	});
 
-	it('productCostLines is empty with no contents', () => {
+	it('productCostLines is empty with no contents', async () => {
 		const db = openDb(':memory:');
-		const pid = createProduct(db, {
+		const pid = (await createProduct(db, {
 			name: 'Empty',
 			priceCents: 100,
 			taxable: true,
 			forSale: true
-		}).id;
+		})).id;
 		expect(productCostLines(db, pid)).toEqual([]);
 	});
 });

@@ -7,6 +7,7 @@ import { UNITS, UnitConversionError, formatQty, toBase, type UnitId } from '../.
 import { lineVariant, linesUpTo, producingStage, unitsOf } from './links';
 import { DEFAULT_AMOUNT_UNIT, needsYieldText, stageBasePerBatch } from './recipes';
 import { variantNeed, variantUnits } from '../../variants';
+import { mapSeq } from '../async';
 
 // What a recipe looks like to make, scaled to a number of batches. No money, ever: these
 // shapes are what Make pages are built from.
@@ -91,7 +92,7 @@ function conversionWarning(item: ItemRow, qty: number, unit: UnitId): string | n
 	}
 }
 
-function stagesOf(
+async function stagesOf(
 	db: CoreDb,
 	recipeId: string,
 	batches: number,
@@ -99,10 +100,10 @@ function stagesOf(
 	/** Null: these stages are inside a later stage's link and take no numbers. */
 	counter: { n: number } | null,
 	path: ReadonlySet<string>
-): OutlineStage[] {
-	const recipe = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
+): Promise<OutlineStage[]> {
+	const recipe = await db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
 	if (!recipe) return [];
-	const all = db
+	const all = await db
 		.select()
 		.from(recipeStages)
 		.where(eq(recipeStages.recipeId, recipeId))
@@ -111,32 +112,32 @@ function stagesOf(
 	const lastPosition = all.at(-1)?.position;
 	const firstPosition = all[0]?.position;
 	const stageRows = all.filter((s) => upTo === undefined || s.position <= upTo);
-	const containers = db
+	const containers = await db
 		.select()
 		.from(recipeContainers)
 		.where(eq(recipeContainers.recipeId, recipeId))
 		.orderBy(asc(recipeContainers.number))
 		.all();
-	const steps = db
+	const steps = await db
 		.select()
 		.from(recipeSteps)
 		.where(eq(recipeSteps.recipeId, recipeId))
 		.orderBy(asc(recipeSteps.position))
 		.all();
-	const rows = linesUpTo(db, recipeId, upTo).sort((a, b) => a.position - b.position);
+	const rows = (await linesUpTo(db, recipeId, upTo)).sort((a, b) => a.position - b.position);
 	const inner = new Set(path).add(recipeId);
 
-	return stageRows.map((s): OutlineStage => {
+	return await mapSeq(stageRows, async (s): Promise<OutlineStage> => {
 		const links: OutlineLink[] = [];
 		const loose: OutlineLine[] = [];
 		const byContainer = new Map<string, OutlineLine[]>();
 		for (const row of rows) {
 			if (row.stageId !== s.id || row.kind !== 'ingredient' || !row.itemId) continue;
-			const item = db.select().from(items).where(eq(items.id, row.itemId)).get();
+			const item = await db.select().from(items).where(eq(items.id, row.itemId)).get();
 			if (!item) continue;
 			const unit = row.unit as UnitId;
 			const qty = (row.qty ?? 0) * batches;
-			const v = lineVariant(db, row);
+			const v = await lineVariant(db, row);
 			if (v) {
 				const own = qtyBaseOf(row.qty ?? 0, unit, variantUnits(v));
 				const need = variantNeed(own, v);
@@ -170,7 +171,7 @@ function stagesOf(
 				amountText: formatQty(qty),
 				unitLabel: unitLabel(unit, item)
 			};
-			const producer = item.kind === 'made' ? producingStage(db, item.id) : null;
+			const producer = item.kind === 'made' ? await producingStage(db, item.id) : null;
 			const factor = item.basePerBatch;
 			if (
 				producer &&
@@ -180,18 +181,18 @@ function stagesOf(
 				factor > 0
 			) {
 				const linkBatches = qtyBase / factor;
-				const name = db
+				const name = (await db
 					.select({ name: recipes.name })
 					.from(recipes)
 					.where(eq(recipes.id, producer.recipeId))
-					.get()!.name;
+					.get())!.name;
 				links.push({
 					lineKey: row.id,
 					...shown,
 					recipeId: producer.recipeId,
 					recipeName: name,
 					batches: linkBatches,
-					stages: stagesOf(
+					stages: await stagesOf(
 						db,
 						producer.recipeId,
 						linkBatches,
@@ -221,7 +222,7 @@ function stagesOf(
 		}
 
 		const out = s.outputItemId
-			? db.select().from(items).where(eq(items.id, s.outputItemId)).get()
+			? await db.select().from(items).where(eq(items.id, s.outputItemId)).get()
 			: undefined;
 		let output: OutlineStage['output'] = null;
 		if (s.stores && out) {
@@ -262,20 +263,20 @@ function stagesOf(
  * A recipe's stages to make, scaled to `batches`, with linked recipes expanded in place. With
  * `upTo`, only the stages up to and including that stage position.
  */
-export function recipeOutline(
+export async function recipeOutline(
 	db: CoreDb,
 	recipeId: string,
 	batches: number,
 	upTo?: number
-): Outline | null {
-	const recipe = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
+): Promise<Outline | null> {
+	const recipe = await db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
 	if (!recipe) return null;
 	return {
 		recipeId,
 		recipeName: recipe.name,
 		batches,
 		yieldCount: recipe.yieldCount * batches,
-		blocks: stagesOf(db, recipeId, batches, upTo, { n: 0 }, new Set())
+		blocks: await stagesOf(db, recipeId, batches, upTo, { n: 0 }, new Set())
 	};
 }
 

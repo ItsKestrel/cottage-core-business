@@ -9,22 +9,22 @@ import { formatMoney } from '../../../lib/money';
 import { stockByProduct } from '../../../lib/core/products/stock';
 import { productCost } from '../../../lib/core/products/contents';
 import type { PageServerLoad } from './$types';
+import { mapSeq } from '../../../lib/core/async';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const threshold = s?.marginWarningPercent ?? 30;
 	const archived = url.searchParams.get('archived') === '1';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
-	const stock = stockByProduct(db);
-	const held = heldByProduct(db);
-	const products = listProducts(db, { includeArchived: archived })
-		.filter((p) => p.archived === archived)
-		.map((p) => {
+	const stock = await stockByProduct(db);
+	const held = await heldByProduct(db);
+	const products = await mapSeq((await listProducts(db, { includeArchived: archived }))
+		.filter((p) => p.archived === archived), async (p) => {
 			// Cost per pack comes from the contents and packaging; with no contents, from the
 			// average over what has been stocked.
-			const pc = productCost(db, p.id);
+			const pc = await productCost(db, p.id);
 			const avg = pc ? pc.centsPerPack : (stock.get(p.id)?.avgCostCents ?? 0);
 			const known = avg > 0;
 			const percent = known ? marginOf(p.priceCents, avg).marginPercent : null;

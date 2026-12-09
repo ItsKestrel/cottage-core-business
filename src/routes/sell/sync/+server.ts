@@ -26,7 +26,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const ops = body && typeof body === 'object' ? (body as { ops?: unknown }).ops : undefined;
 	if (!Array.isArray(ops) || ops.length > MAX_OPS)
 		return new Response('Bad ops', { status: 400, headers: noStore });
-	const results = applyOps(getDb(), ops, { userId: locals.user.id, now: Date.now() });
+	const results = await applyOps(getDb(), ops, { userId: locals.user.id, now: Date.now() });
 	return new Response(JSON.stringify({ results }), {
 		status: 200,
 		headers: { ...noStore, 'Content-Type': 'application/json' }

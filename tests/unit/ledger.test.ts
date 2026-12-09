@@ -127,20 +127,20 @@ describe('replayLedger', () => {
 let db: AppDb;
 let flourId: string;
 let sugarId: string;
-const mk = (name: string) =>
-	createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'g' }).id;
+const mk = async (name: string) =>
+	(await createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'g' })).id;
 const T = 1_700_000_000_000;
 const day = 86_400_000;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	flourId = mk('Flour');
-	sugarId = mk('Sugar');
+	flourId = await mk('Flour');
+	sugarId = await mk('Sugar');
 });
 
 describe('ledger writes', () => {
-	it('recordOpening updates the cache', () => {
-		const m = recordOpening(db, {
+	it('recordOpening updates the cache', async () => {
+		const m = await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 1000,
 			unitCostCents: 0.2,
@@ -148,7 +148,7 @@ describe('ledger writes', () => {
 			userId: null
 		});
 		expect(m.type).toBe('opening');
-		const item = getItem(db, flourId)!;
+		const item = (await getItem(db, flourId))!;
 		expect(item.onHandBase).toBe(1000);
 		expect(item.avgCostCentsPerBase).toBe(0.2);
 	});
@@ -169,15 +169,15 @@ describe('ledger writes', () => {
 		).toThrow(ValidationError);
 	});
 
-	it('voiding recomputes and requires a reason', () => {
-		const first = recordOpening(db, {
+	it('voiding recomputes and requires a reason', async () => {
+		const first = await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 1000,
 			unitCostCents: 0.2,
 			occurredAt: T,
 			userId: null
 		});
-		recordOpening(db, {
+		await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 400,
 			unitCostCents: 0.5,
@@ -188,45 +188,45 @@ describe('ledger writes', () => {
 		expect(() => voidMovement(db, first.id, '', T)).toThrow(ValidationError);
 		let caught: unknown;
 		try {
-			voidMovement(db, first.id, '', T);
+			await voidMovement(db, first.id, '', T);
 		} catch (e) {
 			caught = e;
 		}
 		expect((caught as ValidationError).fields.reason).toBeTruthy();
-		voidMovement(db, first.id, 'typo', T + 1);
-		const item = getItem(db, flourId)!;
+		await voidMovement(db, first.id, 'typo', T + 1);
+		const item = (await getItem(db, flourId))!;
 		expect(item.onHandBase).toBe(400);
 		expect(item.avgCostCentsPerBase).toBe(0.5);
-		voidMovement(db, first.id, 'again', T + 2);
+		await voidMovement(db, first.id, 'again', T + 2);
 		expect(
-			listMovements(db, flourId, { includeVoided: true }).find((m) => m.id === first.id)
+			(await listMovements(db, flourId, { includeVoided: true })).find((m) => m.id === first.id)
 		).toMatchObject({ voided: true, voidReason: 'typo' });
 	});
 
-	it('listMovements hides voided rows and sorts newest first', () => {
-		const a = recordOpening(db, {
+	it('listMovements hides voided rows and sorts newest first', async () => {
+		const a = await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 1,
 			unitCostCents: 1,
 			occurredAt: T,
 			userId: null
 		});
-		const b = recordOpening(db, {
+		const b = await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 1,
 			unitCostCents: 1,
 			occurredAt: T + day,
 			userId: null
 		});
-		expect(listMovements(db, flourId).map((m) => m.id)).toEqual([b.id, a.id]);
-		voidMovement(db, b.id, 'oops', T);
-		expect(listMovements(db, flourId).map((m) => m.id)).toEqual([a.id]);
+		expect((await listMovements(db, flourId)).map((m) => m.id)).toEqual([b.id, a.id]);
+		await voidMovement(db, b.id, 'oops', T);
+		expect((await listMovements(db, flourId)).map((m) => m.id)).toEqual([a.id]);
 		expect(listMovements(db, flourId, { includeVoided: true })).toHaveLength(2);
 	});
 
 	describe('counts', () => {
-		const seed = (qty: number) =>
-			recordOpening(db, {
+		const seed = async (qty: number) =>
+			await recordOpening(db, {
 				itemId: flourId,
 				qtyBase: qty,
 				unitCostCents: 0.2,
@@ -234,9 +234,9 @@ describe('ledger writes', () => {
 				userId: null
 			});
 
-		it('inserts nothing when actual equals expected', () => {
-			seed(600);
-			const r = recordCount(db, {
+		it('inserts nothing when actual equals expected', async () => {
+			await seed(600);
+			const r = await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 600, reason: 'count' }]
@@ -245,15 +245,15 @@ describe('ledger writes', () => {
 			expect(listMovements(db, flourId)).toHaveLength(1);
 		});
 
-		it('adjusts down to zero', () => {
-			seed(600);
-			const r = recordCount(db, {
+		it('adjusts down to zero', async () => {
+			await seed(600);
+			const r = await recordCount(db, {
 				occurredAt: T + day,
 				userId: 'u1',
 				counts: [{ itemId: flourId, actualBase: 0, reason: 'spilled' }]
 			});
 			expect(r.adjusted).toBe(1);
-			const m = listMovements(db, flourId)[0];
+			const m = (await listMovements(db, flourId))[0];
 			expect(m).toMatchObject({
 				type: 'adjustment',
 				qtyBase: -600,
@@ -261,102 +261,102 @@ describe('ledger writes', () => {
 				note: 'spilled',
 				createdBy: 'u1'
 			});
-			expect(getItem(db, flourId)!.onHandBase).toBe(0);
+			expect((await getItem(db, flourId))!.onHandBase).toBe(0);
 		});
 
-		it('adjusts up from negative stock', () => {
-			seed(100);
-			recordCount(db, {
+		it('adjusts up from negative stock', async () => {
+			await seed(100);
+			await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: -100, reason: 'x' }]
 			});
-			recordCount(db, {
+			await recordCount(db, {
 				occurredAt: T + 2 * day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 50, reason: 'found' }]
 			});
-			expect(listMovements(db, flourId)[0].qtyBase).toBe(150);
-			expect(getItem(db, flourId)!.onHandBase).toBe(50);
+			expect((await listMovements(db, flourId))[0].qtyBase).toBe(150);
+			expect((await getItem(db, flourId))!.onHandBase).toBe(50);
 		});
 
-		it('uses on-hand as of the count date', () => {
-			seed(1000);
-			recordOpening(db, {
+		it('uses on-hand as of the count date', async () => {
+			await seed(1000);
+			await recordOpening(db, {
 				itemId: flourId,
 				qtyBase: 500,
 				unitCostCents: 0.2,
 				occurredAt: T + 10 * day,
 				userId: null
 			});
-			recordCount(db, {
+			await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 900, reason: 'backdated' }]
 			});
-			expect(listMovements(db, flourId).find((m) => m.type === 'adjustment')!.qtyBase).toBe(-100);
-			expect(getItem(db, flourId)!.onHandBase).toBe(1400);
+			expect((await listMovements(db, flourId)).find((m) => m.type === 'adjustment')!.qtyBase).toBe(-100);
+			expect((await getItem(db, flourId))!.onHandBase).toBe(1400);
 		});
 
-		it('stores the counted amount and the delta at entry time', () => {
-			seed(600);
-			recordCount(db, {
+		it('stores the counted amount and the delta at entry time', async () => {
+			await seed(600);
+			await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 200, reason: 'count' }]
 			});
-			expect(listMovements(db, flourId)[0]).toMatchObject({ qtyBase: -400, countedBase: 200 });
+			expect((await listMovements(db, flourId))[0]).toMatchObject({ qtyBase: -400, countedBase: 200 });
 		});
 
-		it('voiding a typo opening before a count keeps the counted amount', () => {
+		it('voiding a typo opening before a count keeps the counted amount', async () => {
 			const lb = 453.59237;
-			const typo = seed(100 * lb);
-			recordCount(db, {
+			const typo = await seed(100 * lb);
+			await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 8 * lb, reason: 'count' }]
 			});
-			voidMovement(db, typo.id, 'typo', T + 2 * day);
-			expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(8 * lb);
+			await voidMovement(db, typo.id, 'typo', T + 2 * day);
+			expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(8 * lb);
 		});
 
-		it('a backdated opening before a count does not change on hand after it', () => {
-			seed(600);
-			recordCount(db, {
+		it('a backdated opening before a count does not change on hand after it', async () => {
+			await seed(600);
+			await recordCount(db, {
 				occurredAt: T + 5 * day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
 			});
-			recordOpening(db, {
+			await recordOpening(db, {
 				itemId: flourId,
 				qtyBase: 1000,
 				unitCostCents: 0.2,
 				occurredAt: T + 2 * day,
 				userId: null
 			});
-			expect(getItem(db, flourId)!.onHandBase).toBe(250);
+			expect((await getItem(db, flourId))!.onHandBase).toBe(250);
 		});
 
-		it('voiding the count restores the pre-count quantity', () => {
-			seed(600);
-			recordCount(db, {
+		it('voiding the count restores the pre-count quantity', async () => {
+			await seed(600);
+			await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
 			});
-			const count = listMovements(db, flourId)[0];
-			voidMovement(db, count.id, 'wrong', T + 2 * day);
-			expect(getItem(db, flourId)!.onHandBase).toBe(600);
+			const count = (await listMovements(db, flourId))[0];
+			await voidMovement(db, count.id, 'wrong', T + 2 * day);
+			expect((await getItem(db, flourId))!.onHandBase).toBe(600);
 		});
 
-		it('expected on hand for a new count respects an earlier count', () => {
-			seed(600);
-			recordCount(db, {
+		it('expected on hand for a new count respects an earlier count', async () => {
+			await seed(600);
+			await recordCount(db, {
 				occurredAt: T + day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
 			});
-			const r = recordCount(db, {
+			const r = await recordCount(db, {
 				occurredAt: T + 2 * day,
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 250, reason: 'count' }]
@@ -364,8 +364,8 @@ describe('ledger writes', () => {
 			expect(r.adjusted).toBe(0);
 		});
 
-		it('is atomic and requires a reason when adjusting', () => {
-			seed(100);
+		it('is atomic and requires a reason when adjusting', async () => {
+			await seed(100);
 			expect(() =>
 				recordCount(db, {
 					occurredAt: T + day,
@@ -377,19 +377,19 @@ describe('ledger writes', () => {
 				})
 			).toThrow(ValidationError);
 			expect(listMovements(db, flourId)).toHaveLength(1);
-			expect(getItem(db, flourId)!.onHandBase).toBe(100);
+			expect((await getItem(db, flourId))!.onHandBase).toBe(100);
 		});
 	});
 
-	it('cost override replays in date order', () => {
-		updateItem(db, flourId, {
+	it('cost override replays in date order', async () => {
+		await updateItem(db, flourId, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g',
 			costWindow: 1
 		});
-		recordOpening(db, {
+		await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 100,
 			unitCostCents: 20,
@@ -397,22 +397,22 @@ describe('ledger writes', () => {
 			userId: null
 		});
 		// written later but dated earlier: must not be the newest purchase
-		overrideAverageCost(db, { itemId: flourId, unitCostCents: 90, occurredAt: T, userId: null });
-		const item = getItem(db, flourId)!;
+		await overrideAverageCost(db, { itemId: flourId, unitCostCents: 90, occurredAt: T, userId: null });
+		const item = (await getItem(db, flourId))!;
 		expect(item.avgCostCentsPerBase).toBe(20);
 		expect(item.onHandBase).toBe(100);
 		// a later-dated override is the newest purchase
-		overrideAverageCost(db, {
+		await overrideAverageCost(db, {
 			itemId: flourId,
 			unitCostCents: 40,
 			occurredAt: T + 5 * day,
 			userId: null
 		});
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(40);
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(40);
 	});
 
-	it('keeps insertion order for rows written in the same millisecond', () => {
-		updateItem(db, flourId, {
+	it('keeps insertion order for rows written in the same millisecond', async () => {
+		await updateItem(db, flourId, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
@@ -422,7 +422,7 @@ describe('ledger writes', () => {
 		const spy = vi.spyOn(Date, 'now').mockReturnValue(T);
 		try {
 			for (const cost of [10, 77]) {
-				recordOpening(db, {
+				await recordOpening(db, {
 					itemId: flourId,
 					qtyBase: 1,
 					unitCostCents: cost,
@@ -433,16 +433,16 @@ describe('ledger writes', () => {
 		} finally {
 			spy.mockRestore();
 		}
-		const [newest, oldest] = listMovements(db, flourId);
+		const [newest, oldest] = await listMovements(db, flourId);
 		expect(newest.createdAt).toBeGreaterThan(oldest.createdAt);
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(77);
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(77);
 	});
 
-	it('recordCount rejects a non-finite occurredAt', () => {
+	it('recordCount rejects a non-finite occurredAt', async () => {
 		for (const bad of [NaN, Infinity]) {
 			let caught: unknown;
 			try {
-				recordCount(db, {
+				await recordCount(db, {
 					occurredAt: bad,
 					userId: null,
 					counts: [{ itemId: flourId, actualBase: 1, reason: 'x' }]
@@ -455,35 +455,35 @@ describe('ledger writes', () => {
 		}
 	});
 
-	it('recordCount ignores voided rows in the as-of on-hand', () => {
-		recordOpening(db, {
+	it('recordCount ignores voided rows in the as-of on-hand', async () => {
+		await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 600,
 			unitCostCents: 0.2,
 			occurredAt: T,
 			userId: null
 		});
-		const extra = recordOpening(db, {
+		const extra = await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 400,
 			unitCostCents: 0.2,
 			occurredAt: T + 1,
 			userId: null
 		});
-		voidMovement(db, extra.id, 'typo', T + 2);
-		const r = recordCount(db, {
+		await voidMovement(db, extra.id, 'typo', T + 2);
+		const r = await recordCount(db, {
 			occurredAt: T + day,
 			userId: null,
 			counts: [{ itemId: flourId, actualBase: 600, reason: 'count' }]
 		});
 		expect(r.adjusted).toBe(0);
-		recordCount(db, {
+		await recordCount(db, {
 			occurredAt: T + day,
 			userId: null,
 			counts: [{ itemId: flourId, actualBase: 500, reason: 'count' }]
 		});
-		expect(listMovements(db, flourId)[0].qtyBase).toBe(-100);
-		expect(getItem(db, flourId)!.onHandBase).toBe(500);
+		expect((await listMovements(db, flourId))[0].qtyBase).toBe(-100);
+		expect((await getItem(db, flourId))!.onHandBase).toBe(500);
 	});
 });
 
@@ -505,34 +505,34 @@ describe('window', () => {
 		displayUnit: 'g'
 	} as const;
 
-	it('item costWindow overrides the business setting and clearing restores it', () => {
+	it('item costWindow overrides the business setting and clearing restores it', async () => {
 		seedThree(flourId);
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
-		updateItem(db, flourId, { ...base, name: 'Flour', costWindow: 1 });
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0.9);
-		updateItem(db, flourId, { ...base, name: 'Flour', costWindow: null });
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
+		await updateItem(db, flourId, { ...base, name: 'Flour', costWindow: 1 });
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(0.9);
+		await updateItem(db, flourId, { ...base, name: 'Flour', costWindow: null });
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
 	});
 
-	it('business costWindow change plus recomputeAll updates every item', () => {
+	it('business costWindow change plus recomputeAll updates every item', async () => {
 		seedThree(flourId);
 		seedThree(sugarId);
-		updateSettings(db, {
+		await updateSettings(db, {
 			businessName: 'Test',
 			currency: 'USD',
 			timezone: 'UTC',
 			autoLockMinutes: 5,
 			costWindow: 1
 		});
-		recomputeAll(db);
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0.9);
-		expect(getItem(db, sugarId)!.avgCostCentsPerBase).toBe(0.9);
+		await recomputeAll(db);
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(0.9);
+		expect((await getItem(db, sugarId))!.avgCostCentsPerBase).toBe(0.9);
 	});
 });
 
 describe('purchases', () => {
-	const buy = (itemId: string, qtyBase: number, totalCents: number, lineId: string, at = T) =>
-		recordPurchase(db, {
+	const buy = async (itemId: string, qtyBase: number, totalCents: number, lineId: string, at = T) =>
+		await recordPurchase(db, {
 			itemId,
 			qtyBase,
 			totalCents,
@@ -541,43 +541,43 @@ describe('purchases', () => {
 			expenseLineId: lineId
 		});
 
-	it('recordPurchase stores unit cost from the total and feeds the average', () => {
-		const m = buy(flourId, 1000, 250, 'line-1');
+	it('recordPurchase stores unit cost from the total and feeds the average', async () => {
+		const m = await buy(flourId, 1000, 250, 'line-1');
 		expect(m).toMatchObject({ type: 'purchase', qtyBase: 1000, expenseLineId: 'line-1' });
 		expect(m.unitCostCents).toBe(0.25);
-		buy(flourId, 500, 250, 'line-2', T + day);
-		const item = getItem(db, flourId)!;
+		await buy(flourId, 500, 250, 'line-2', T + day);
+		const item = (await getItem(db, flourId))!;
 		expect(item.onHandBase).toBe(1500);
 		expect(item.avgCostCentsPerBase).toBeCloseTo((0.25 + 0.5) / 2);
-		expect(listMovements(db, flourId)[0].expenseLineId).toBe('line-2');
+		expect((await listMovements(db, flourId))[0].expenseLineId).toBe('line-2');
 	});
 
-	it('voidMovement refuses a row that came from an expense', () => {
-		const m = buy(flourId, 1000, 250, 'line-1');
+	it('voidMovement refuses a row that came from an expense', async () => {
+		const m = await buy(flourId, 1000, 250, 'line-1');
 		let caught: unknown;
 		try {
-			voidMovement(db, m.id, 'typo', T);
+			await voidMovement(db, m.id, 'typo', T);
 		} catch (e) {
 			caught = e;
 		}
 		expect((caught as ValidationError).fields.movement).toBe(
 			'This came from an expense - void the expense instead'
 		);
-		expect(getItem(db, flourId)!.onHandBase).toBe(1000);
+		expect((await getItem(db, flourId))!.onHandBase).toBe(1000);
 	});
 
-	it('voidPurchases voids the lines rows and recomputes each item', () => {
-		buy(flourId, 1000, 200, 'line-1');
-		buy(flourId, 400, 200, 'line-2', T + day);
-		buy(sugarId, 300, 300, 'line-3');
+	it('voidPurchases voids the lines rows and recomputes each item', async () => {
+		await buy(flourId, 1000, 200, 'line-1');
+		await buy(flourId, 400, 200, 'line-2', T + day);
+		await buy(sugarId, 300, 300, 'line-3');
 		expect(() => voidPurchases(db, ['line-2', 'line-3'], ' ', T)).toThrow(ValidationError);
-		voidPurchases(db, ['line-2', 'line-3'], 'wrong store', T + 2 * day);
+		await voidPurchases(db, ['line-2', 'line-3'], 'wrong store', T + 2 * day);
 		expect(getItem(db, flourId)).toMatchObject({ onHandBase: 1000, avgCostCentsPerBase: 0.2 });
 		expect(getItem(db, sugarId)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
 		expect(
-			listMovements(db, flourId, { includeVoided: true }).find((m) => m.expenseLineId === 'line-2')
+			(await listMovements(db, flourId, { includeVoided: true })).find((m) => m.expenseLineId === 'line-2')
 		).toMatchObject({ voided: true, voidReason: 'wrong store' });
-		voidPurchases(db, [], 'nothing', T);
+		await voidPurchases(db, [], 'nothing', T);
 	});
 });
 
@@ -612,12 +612,12 @@ describe('cost basis excludes derived rows', () => {
 		expect(COST_BASIS_TYPES).toContain('lot_in');
 	});
 
-	it('avgCostAt sees only rows up to that date', () => {
+	it('avgCostAt sees only rows up to that date', async () => {
 		for (const [d, c] of [
 			[1, 0.2],
 			[5, 0.4]
 		])
-			recordPurchase(db, {
+			await recordPurchase(db, {
 				itemId: flourId,
 				qtyBase: 100,
 				totalCents: 100 * c,
@@ -629,8 +629,8 @@ describe('cost basis excludes derived rows', () => {
 		expect(avgCostAt(db, flourId, T + 6 * day)).toBeCloseTo(0.3);
 	});
 
-	it('recordDerivedMovement links lines and refuses basis types', () => {
-		const m = recordDerivedMovement(db, {
+	it('recordDerivedMovement links lines and refuses basis types', async () => {
+		const m = await recordDerivedMovement(db, {
 			itemId: flourId,
 			type: 'kit_return',
 			qtyBase: 50,
@@ -642,7 +642,7 @@ describe('cost basis excludes derived rows', () => {
 		});
 		expect(m.makeLineId).toBe('ml1');
 		expect(m.lotId).toBe('lot1');
-		expect(getItem(db, flourId)!.onHandBase).toBe(50);
+		expect((await getItem(db, flourId))!.onHandBase).toBe(50);
 		expect(() =>
 			recordDerivedMovement(db, {
 				itemId: flourId,
@@ -685,36 +685,36 @@ describe('cost basis excludes derived rows', () => {
 		expect(row('lot_adjust', -3)).not.toThrow();
 	});
 
-	it('voidMovement refuses rows that came from a make session, a pack or a lot', () => {
-		const derived = (over: {
+	it('voidMovement refuses rows that came from a make session, a pack or a lot', async () => {
+		const derived = async (over: {
 			type: 'make' | 'pack' | 'lot_in';
 			qtyBase: number;
 			makeLineId?: string;
 			packLineId?: string;
 			lotId?: string;
 		}) =>
-			recordDerivedMovement(db, {
+			await recordDerivedMovement(db, {
 				itemId: flourId,
 				unitCostCents: 0.5,
 				occurredAt: T,
 				createdBy: null,
 				...over
 			});
-		const fieldOf = (id: string) => {
+		const fieldOf = async (id: string) => {
 			try {
-				voidMovement(db, id, 'typo', T);
+				await voidMovement(db, id, 'typo', T);
 			} catch (e) {
 				return (e as ValidationError).fields.movement;
 			}
 			return expect.unreachable();
 		};
-		const makeRow = derived({ type: 'make', qtyBase: -10, makeLineId: 'ml1' });
-		const packRow = derived({ type: 'pack', qtyBase: -10, packLineId: 'pl1' });
-		const lotRow = derived({ type: 'lot_in', qtyBase: 5, lotId: 'lot1' });
+		const makeRow = await derived({ type: 'make', qtyBase: -10, makeLineId: 'ml1' });
+		const packRow = await derived({ type: 'pack', qtyBase: -10, packLineId: 'pl1' });
+		const lotRow = await derived({ type: 'lot_in', qtyBase: 5, lotId: 'lot1' });
 		expect(fieldOf(makeRow.id)).toBe('This came from a make session - void the session instead');
 		expect(fieldOf(packRow.id)).toBe('This came from a pack - void the pack instead');
 		expect(fieldOf(lotRow.id)).toBe('This came from a lot - void the session or lot instead');
-		expect(getItem(db, flourId)!.onHandBase).toBe(-15);
+		expect((await getItem(db, flourId))!.onHandBase).toBe(-15);
 		expect(listMovements(db, flourId)).toHaveLength(3);
 	});
 });
@@ -726,8 +726,8 @@ describe('No cost', () => {
 		dimension: 'mass' as const,
 		displayUnit: 'g' as const
 	};
-	const buy = () =>
-		recordOpening(db, {
+	const buy = async () =>
+		await recordOpening(db, {
 			itemId: flourId,
 			qtyBase: 1000,
 			unitCostCents: 250,
@@ -735,19 +735,19 @@ describe('No cost', () => {
 			userId: null
 		});
 
-	it('a No cost item averages 0 after a purchase', () => {
-		updateItem(db, flourId, { ...flourInput, noCost: true });
-		buy();
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(0);
+	it('a No cost item averages 0 after a purchase', async () => {
+		await updateItem(db, flourId, { ...flourInput, noCost: true });
+		await buy();
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(0);
 		expect(avgCostAt(db, flourId, T + 1)).toBe(0);
-		expect(getItem(db, flourId)!.onHandBase).toBe(1000);
+		expect((await getItem(db, flourId))!.onHandBase).toBe(1000);
 	});
 
-	it('turning No cost off restores the average from purchases', () => {
-		updateItem(db, flourId, { ...flourInput, noCost: true });
-		buy();
-		updateItem(db, flourId, { ...flourInput, noCost: false });
-		expect(getItem(db, flourId)!.avgCostCentsPerBase).toBe(250);
+	it('turning No cost off restores the average from purchases', async () => {
+		await updateItem(db, flourId, { ...flourInput, noCost: true });
+		await buy();
+		await updateItem(db, flourId, { ...flourInput, noCost: false });
+		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(250);
 		expect(avgCostAt(db, flourId, T + 1)).toBe(250);
 	});
 });

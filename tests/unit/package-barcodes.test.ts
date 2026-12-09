@@ -17,13 +17,13 @@ import {
 } from '../../src/lib/core/inventory/barcodes';
 
 let db: ReturnType<typeof openDb>;
-let flour: ReturnType<typeof createItem>;
-let pkg: ReturnType<typeof addPackage>;
-let sack: ReturnType<typeof addPackage>;
+let flour: Awaited<ReturnType<typeof createItem>>;
+let pkg: Awaited<ReturnType<typeof addPackage>>;
+let sack: Awaited<ReturnType<typeof addPackage>>;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	flour = createItem(db, {
+	flour = await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		category: 'Dry',
@@ -31,8 +31,8 @@ beforeEach(() => {
 		displayUnit: 'lb',
 		minimum: 0
 	});
-	pkg = addPackage(db, flour.id, { size: 5, unit: 'lb' });
-	sack = addPackage(db, flour.id, { size: 25, unit: 'lb' });
+	pkg = await addPackage(db, flour.id, { size: 5, unit: 'lb' });
+	sack = await addPackage(db, flour.id, { size: 25, unit: 'lb' });
 });
 
 it('attaches a normalized code and finds it', () => {
@@ -44,8 +44,8 @@ it('attaches a normalized code and finds it', () => {
 	});
 	expect(attachBarcode(db, pkg.id, '0036000291452')).toBe('0036000291452'); // no-op, no throw
 });
-it('refuses a code owned by another active package', () => {
-	attachBarcode(db, pkg.id, '4006381333931');
+it('refuses a code owned by another active package', async () => {
+	await attachBarcode(db, pkg.id, '4006381333931');
 	expect(() => attachBarcode(db, sack.id, '4006381333931')).toThrow(
 		expect.objectContaining({ fields: { barcode: 'This barcode is already on Flour, 5 lb' } })
 	);
@@ -53,47 +53,47 @@ it('refuses a code owned by another active package', () => {
 	expect(barcodeOwnerMessage(db, '4006381333931', pkg.id)).toBeNull();
 	expect(barcodeOwnerMessage(db, '96385074')).toBeNull();
 });
-it('frees codes of archived packages and items', () => {
-	attachBarcode(db, pkg.id, '4006381333931');
-	archivePackage(db, pkg.id);
+it('frees codes of archived packages and items', async () => {
+	await attachBarcode(db, pkg.id, '4006381333931');
+	await archivePackage(db, pkg.id);
 	expect(findByBarcode(db, '4006381333931')).toBeNull();
 	expect(barcodeMap(db)).toEqual([]);
-	attachBarcode(db, sack.id, '4006381333931');
-	expect(findByBarcode(db, '4006381333931')?.packageId).toBe(sack.id);
-	archiveItem(db, flour.id);
+	await attachBarcode(db, sack.id, '4006381333931');
+	expect((await findByBarcode(db, '4006381333931'))?.packageId).toBe(sack.id);
+	await archiveItem(db, flour.id);
 	expect(findByBarcode(db, '4006381333931')).toBeNull();
 });
-it('rejects a bad code and an unknown package', () => {
+it('rejects a bad code and an unknown package', async () => {
 	expect(() => attachBarcode(db, pkg.id, '036000291453')).toThrow(
 		expect.objectContaining({ fields: { barcode: "That barcode didn't read right - try again" } })
 	);
 	expect(() => attachBarcode(db, 'nope', '96385074')).toThrow(
 		expect.objectContaining({ fields: { barcode: 'Package not found' } })
 	);
-	archivePackage(db, sack.id);
+	await archivePackage(db, sack.id);
 	expect(() => attachBarcode(db, sack.id, '96385074')).toThrow(
 		expect.objectContaining({ fields: { barcode: 'Package not found' } })
 	);
 });
-it('detaches only from its own package', () => {
-	attachBarcode(db, pkg.id, '96385074');
-	detachBarcode(db, sack.id, '96385074');
+it('detaches only from its own package', async () => {
+	await attachBarcode(db, pkg.id, '96385074');
+	await detachBarcode(db, sack.id, '96385074');
 	expect(findByBarcode(db, '96385074')).not.toBeNull();
-	detachBarcode(db, pkg.id, '96385074');
+	await detachBarcode(db, pkg.id, '96385074');
 	expect(findByBarcode(db, '96385074')).toBeNull();
 });
-it('lists codes per package in attach order', () => {
-	attachBarcode(db, pkg.id, '4006381333931');
-	attachBarcode(db, pkg.id, '96385074');
-	const m = barcodesFor(db, [pkg.id, sack.id]);
+it('lists codes per package in attach order', async () => {
+	await attachBarcode(db, pkg.id, '4006381333931');
+	await attachBarcode(db, pkg.id, '96385074');
+	const m = await barcodesFor(db, [pkg.id, sack.id]);
 	expect(m.get(pkg.id)).toEqual(['4006381333931', '96385074']);
 	expect(m.get(sack.id)).toBeUndefined();
-	expect(barcodesFor(db, []).size).toBe(0);
+	expect((await barcodesFor(db, [])).size).toBe(0);
 	expect(barcodeMap(db)).toHaveLength(2);
 });
 
-it('refuses a barcode on a made item', () => {
-	const m = createItem(db, {
+it('refuses a barcode on a made item', async () => {
+	const m = await createItem(db, {
 		name: 'Cookies',
 		kind: 'made',
 		dimension: 'batch',
@@ -107,8 +107,8 @@ it('refuses a barcode on a made item', () => {
 });
 
 describe('knownBarcode', () => {
-	it('finds an active item package by code', () => {
-		attachBarcode(db, pkg.id, '4006381333931');
+	it('finds an active item package by code', async () => {
+		await attachBarcode(db, pkg.id, '4006381333931');
 		expect(knownBarcode(db, '4006381333931')).toEqual({
 			itemId: flour.id,
 			itemName: 'Flour',
@@ -116,14 +116,14 @@ describe('knownBarcode', () => {
 		});
 		expect(knownBarcode(db, '96385074')).toBeNull();
 	});
-	it('returns null once the package is archived', () => {
-		attachBarcode(db, pkg.id, '4006381333931');
-		archivePackage(db, pkg.id);
+	it('returns null once the package is archived', async () => {
+		await attachBarcode(db, pkg.id, '4006381333931');
+		await archivePackage(db, pkg.id);
 		expect(knownBarcode(db, '4006381333931')).toBeNull();
 	});
-	it('returns null once the item is archived', () => {
-		attachBarcode(db, pkg.id, '4006381333931');
-		archiveItem(db, flour.id);
+	it('returns null once the item is archived', async () => {
+		await attachBarcode(db, pkg.id, '4006381333931');
+		await archiveItem(db, flour.id);
 		expect(knownBarcode(db, '4006381333931')).toBeNull();
 	});
 });

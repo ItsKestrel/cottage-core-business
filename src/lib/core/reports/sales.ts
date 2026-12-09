@@ -32,12 +32,12 @@ export type DayRow = {
 };
 
 /** Refunds on picked-up orders, dated by when they were paid; each is negative sales (tax removed). */
-function refundsIn(db: CoreDb, r: Range): { orderId: string; paidOn: string; cents: number }[] {
-	return refundsAfterPickup(db, paymentsIn(db, r));
+async function refundsIn(db: CoreDb, r: Range): Promise<{ orderId: string; paidOn: string; cents: number }[]> {
+	return await refundsAfterPickup(db, await paymentsIn(db, r));
 }
 
-export function salesSummary(db: CoreDb, r: Range): SalesSummary {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
+export async function salesSummary(db: CoreDb, r: Range): Promise<SalesSummary> {
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const byDay = new Map<string, { salesCents: number; cogsCents: number }>();
 	const day = (ymd: string) => {
 		let d = byDay.get(ymd);
@@ -56,7 +56,7 @@ export function salesSummary(db: CoreDb, r: Range): SalesSummary {
 		costsMissing: { saleIds: [], orderIds: [] },
 		byDay
 	};
-	for (const sale of salesIn(db, r)) {
+	for (const sale of await salesIn(db, r)) {
 		const net = sale.totalCents - sale.taxCents;
 		if (sale.eventId) s.eventsCents += net;
 		else s.otherCents += net;
@@ -67,7 +67,7 @@ export function salesSummary(db: CoreDb, r: Range): SalesSummary {
 		d.salesCents += net;
 		d.cogsCents += sale.costCents;
 	}
-	for (const o of pickedUpOrdersIn(db, r)) {
+	for (const o of await pickedUpOrdersIn(db, r)) {
 		const net = o.totalCents - o.taxCents;
 		s.ordersCents += net;
 		s.discountCents += o.discountCents;
@@ -77,7 +77,7 @@ export function salesSummary(db: CoreDb, r: Range): SalesSummary {
 		d.salesCents += net;
 		d.cogsCents += o.costCents;
 	}
-	for (const f of refundsIn(db, r)) {
+	for (const f of await refundsIn(db, r)) {
 		s.ordersCents += f.cents;
 		day(f.paidOn).salesCents += f.cents;
 	}
@@ -91,11 +91,11 @@ export function salesSummary(db: CoreDb, r: Range): SalesSummary {
  * One row per event with sales that day, per order picked up (or refunded after pickup) that day,
  * and an Other sales row when there are sales with no event. Events first, then orders, then Other.
  */
-export function dayRows(db: CoreDb, ymd: string): DayRow[] {
+export async function dayRows(db: CoreDb, ymd: string): Promise<DayRow[]> {
 	const range = { from: ymd, to: ymd };
 	const eventRows = new Map<string, DayRow>();
 	let other: DayRow | null = null;
-	for (const sale of salesIn(db, range)) {
+	for (const sale of await salesIn(db, range)) {
 		const net = sale.totalCents - sale.taxCents;
 		let row: DayRow;
 		if (sale.eventId) {
@@ -130,11 +130,11 @@ export function dayRows(db: CoreDb, ymd: string): DayRow[] {
 	}
 	if (eventRows.size > 0) {
 		const names = new Map(
-			db
+			(await db
 				.select({ id: events.id, name: events.name })
 				.from(events)
 				.where(inArray(events.id, [...eventRows.keys()]))
-				.all()
+				.all())
 				.map((e) => [e.id, e.name])
 		);
 		for (const [id, row] of eventRows) row.label = names.get(id) ?? 'Event';
@@ -156,20 +156,20 @@ export function dayRows(db: CoreDb, ymd: string): DayRow[] {
 		}
 		return row;
 	};
-	for (const o of pickedUpOrdersIn(db, range)) {
+	for (const o of await pickedUpOrdersIn(db, range)) {
 		const row = orderRow(o);
 		row.salesCents += o.totalCents - o.taxCents;
 		row.cogsCents += o.costCents;
 		if (o.costIncomplete) row.costsMissing = true;
 	}
-	const refunds = refundsIn(db, range);
+	const refunds = await refundsIn(db, range);
 	if (refunds.length > 0) {
 		const byId = new Map(
-			db
+			(await db
 				.select()
 				.from(orders)
 				.where(inArray(orders.id, [...new Set(refunds.map((f) => f.orderId))]))
-				.all()
+				.all())
 				.map((o) => [o.id, o])
 		);
 		for (const f of refunds) orderRow(byId.get(f.orderId)!).salesCents += f.cents;

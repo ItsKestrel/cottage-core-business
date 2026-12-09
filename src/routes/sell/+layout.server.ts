@@ -5,7 +5,7 @@ import { getSettings } from '../../lib/core/settings';
 import { can, isSellingOnly } from '../../lib/areas';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = ({ locals, route, isDataRequest }) => {
+export const load: LayoutServerLoad = async ({ locals, route, isDataRequest }) => {
 	const db = getDb();
 	// Opening Selling mode keeps the device in it until the PIN is given at /sell/exit. The exit
 	// page itself doesn't enter it, so a user who opens it directly isn't trapped.
@@ -26,6 +26,6 @@ export const load: LayoutServerLoad = ({ locals, route, isDataRequest }) => {
 	return {
 		sellingOnly: !locals.user || isSellingOnly(locals.user.areas),
 		canSeeTotal: !!locals.user && can(locals.user.areas, 'money'),
-		businessName: getSettings(db)?.businessName ?? 'My Business'
+		businessName: (await getSettings(db))?.businessName ?? 'My Business'
 	};
 };

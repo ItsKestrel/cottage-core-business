@@ -18,10 +18,10 @@ export type TaxSummary = {
 };
 
 /** Cash-basis sales tax: sale tax on the sale date, order tax as each payment's share on its paid date. */
-export function taxSummary(db: CoreDb, r: Range): TaxSummary {
-	const sales = salesIn(db, r);
-	const payments = paymentsIn(db, r);
-	const shares = orderTaxShareMap(db, [...new Set(payments.map((p) => p.orderId))]);
+export async function taxSummary(db: CoreDb, r: Range): Promise<TaxSummary> {
+	const sales = await salesIn(db, r);
+	const payments = await paymentsIn(db, r);
+	const shares = await orderTaxShareMap(db, [...new Set(payments.map((p) => p.orderId))]);
 
 	const perEvent = new Map<string, { tax: number; net: number }>();
 	const other = { tax: 0, net: 0 };
@@ -41,11 +41,11 @@ export function taxSummary(db: CoreDb, r: Range): TaxSummary {
 
 	const names = new Map(
 		perEvent.size
-			? db
+			? (await db
 					.select({ id: events.id, name: events.name })
 					.from(events)
 					.where(inArray(events.id, [...perEvent.keys()]))
-					.all()
+					.all())
 					.map((e) => [e.id, e.name])
 			: []
 	);
@@ -73,7 +73,7 @@ export function taxSummary(db: CoreDb, r: Range): TaxSummary {
 		});
 
 	return {
-		taxOn: (getSettings(db)?.taxMode ?? 'off') !== 'off',
+		taxOn: ((await getSettings(db))?.taxMode ?? 'off') !== 'off',
 		taxCents: bySource.reduce((sum, s) => sum + s.taxCents, 0),
 		salesBeforeTaxCents: bySource.reduce((sum, s) => sum + s.salesBeforeTaxCents, 0),
 		bySource

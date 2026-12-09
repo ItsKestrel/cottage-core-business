@@ -20,64 +20,64 @@ function fieldsOf(fn: () => unknown): Record<string, string> {
 	return expect.unreachable();
 }
 
-function byName(db: ReturnType<typeof openDb>, name: string) {
-	return listExpenseCategories(db, { includeArchived: true }).find((c) => c.name === name)!;
+async function byName(db: ReturnType<typeof openDb>, name: string) {
+	return (await listExpenseCategories(db, { includeArchived: true })).find((c) => c.name === name)!;
 }
 
-it('refuses a duplicate category name ignoring case and spacing', () => {
+it('refuses a duplicate category name ignoring case and spacing', async () => {
 	const db = openDb(':memory:');
-	expect(fieldsOf(() => addExpenseCategory(db, ' Mileage & Travel ')).name).toBe(
+	expect(fieldsOf(async () => await addExpenseCategory(db, ' Mileage & Travel ')).name).toBe(
 		'A category with this name already exists'
 	);
-	expect(fieldsOf(() => addExpenseCategory(db, '  ')).name).toBe(
+	expect(fieldsOf(async () => await addExpenseCategory(db, '  ')).name).toBe(
 		'Category name must be 1 to 40 characters'
 	);
-	const added = addExpenseCategory(db, ' Gifts ');
+	const added = await addExpenseCategory(db, ' Gifts ');
 	expect(added.name).toBe('Gifts');
-	expect(listExpenseCategories(db).at(-1)!.name).toBe('Gifts');
+	expect((await listExpenseCategories(db)).at(-1)!.name).toBe('Gifts');
 });
 
-it('renames a category', () => {
+it('renames a category', async () => {
 	const db = openDb(':memory:');
-	renameExpenseCategory(db, byName(db, 'Other').id, 'Misc');
-	expect(listExpenseCategories(db).map((c) => c.name)).toContain('Misc');
-	expect(fieldsOf(() => renameExpenseCategory(db, byName(db, 'Misc').id, 'marketing')).name).toBe(
+	await renameExpenseCategory(db, (await byName(db, 'Other')).id, 'Misc');
+	expect((await listExpenseCategories(db)).map((c) => c.name)).toContain('Misc');
+	expect(fieldsOf(async () => await renameExpenseCategory(db, (await byName(db, 'Misc')).id, 'marketing')).name).toBe(
 		'A category with this name already exists'
 	);
 });
 
 it('will not archive a system category', () => {
 	const db = openDb(':memory:');
-	expect(fieldsOf(() => archiveExpenseCategory(db, byName(db, 'Ingredients').id)).category).toBe(
+	expect(fieldsOf(async () => await archiveExpenseCategory(db, (await byName(db, 'Ingredients')).id)).category).toBe(
 		"This category is used for stock purchases and can't be archived"
 	);
 });
 
-it('archives and restores a category', () => {
+it('archives and restores a category', async () => {
 	const db = openDb(':memory:');
-	const m = byName(db, 'Marketing');
-	archiveExpenseCategory(db, m.id);
-	expect(listExpenseCategories(db).map((c) => c.name)).not.toContain('Marketing');
-	expect(byName(db, 'Marketing').archived).toBe(true);
-	restoreExpenseCategory(db, m.id);
-	expect(listExpenseCategories(db).map((c) => c.name)).toContain('Marketing');
+	const m = await byName(db, 'Marketing');
+	await archiveExpenseCategory(db, m.id);
+	expect((await listExpenseCategories(db)).map((c) => c.name)).not.toContain('Marketing');
+	expect((await byName(db, 'Marketing')).archived).toBe(true);
+	await restoreExpenseCategory(db, m.id);
+	expect((await listExpenseCategories(db)).map((c) => c.name)).toContain('Marketing');
 });
 
-it('finds the system category for a kind, even after a rename', () => {
+it('finds the system category for a kind, even after a rename', async () => {
 	const db = openDb(':memory:');
-	expect(categoryForKind(db, 'packaging').name).toBe('Packaging');
-	renameExpenseCategory(db, categoryForKind(db, 'packaging').id, 'Boxes & bags');
-	expect(categoryForKind(db, 'packaging').name).toBe('Boxes & bags');
+	expect((await categoryForKind(db, 'packaging')).name).toBe('Packaging');
+	await renameExpenseCategory(db, (await categoryForKind(db, 'packaging')).id, 'Boxes & bags');
+	expect((await categoryForKind(db, 'packaging')).name).toBe('Boxes & bags');
 });
 
-it('remembers payees by name key', () => {
+it('remembers payees by name key', async () => {
 	const db = openDb(':memory:');
-	const a = findOrCreatePayee(db, 'Costco');
-	const b = findOrCreatePayee(db, ' costco ');
+	const a = await findOrCreatePayee(db, 'Costco');
+	const b = await findOrCreatePayee(db, ' costco ');
 	expect(b.id).toBe(a.id);
 	expect(b.name).toBe('Costco');
-	findOrCreatePayee(db, 'Amazon');
-	expect(listPayees(db).map((p) => p.name)).toEqual(['Amazon', 'Costco']);
-	expect(fieldsOf(() => findOrCreatePayee(db, '')).payee).toBe('Enter who was paid');
-	expect(fieldsOf(() => findOrCreatePayee(db, 'x'.repeat(61))).payee).toBe('Enter who was paid');
+	await findOrCreatePayee(db, 'Amazon');
+	expect((await listPayees(db)).map((p) => p.name)).toEqual(['Amazon', 'Costco']);
+	expect(fieldsOf(async () => await findOrCreatePayee(db, '')).payee).toBe('Enter who was paid');
+	expect(fieldsOf(async () => await findOrCreatePayee(db, 'x'.repeat(61))).payee).toBe('Enter who was paid');
 });

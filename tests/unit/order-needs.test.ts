@@ -24,14 +24,14 @@ let db: AppDb;
 let flour: string;
 let butter: string;
 
-function ingredient(name: string, onHand: number): string {
-	const id = createItem(db, {
+async function ingredient(name: string, onHand: number): Promise<string> {
+	const id = (await createItem(db, {
 		name,
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: id,
 		qtyBase: onHand,
 		unitCostCents: 1,
@@ -41,12 +41,12 @@ function ingredient(name: string, onHand: number): string {
 	return id;
 }
 
-const outputOf = (recipeId: string) =>
-	getRecipe(db, recipeId)!.stages.find((s) => s.outputItem)!.outputItem!.id;
+const outputOf = async (recipeId: string) =>
+	(await getRecipe(db, recipeId))!.stages.find((s) => s.outputItem)!.outputItem!.id;
 
 /** Sugar cookies: 30 cookies a batch, 500 g flour a batch (plus whatever `extra` lines). */
-function sugarCookies(extra: ReturnType<typeof ingDraft>[] = []): string {
-	return saveRecipe(
+async function sugarCookies(extra: ReturnType<typeof ingDraft>[] = []): Promise<string> {
+	return await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Sugar cookies',
@@ -58,14 +58,14 @@ function sugarCookies(extra: ReturnType<typeof ingDraft>[] = []): string {
 }
 
 /** A product that packs `amount` of a made item. */
-function product(name: string, itemId: string, amount = '1', unit = 'each'): string {
-	const id = createProduct(db, { name, priceCents: 300, taxable: false, forSale: true }).id;
-	saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount, unit }]);
+async function product(name: string, itemId: string, amount = '1', unit = 'each'): Promise<string> {
+	const id = (await createProduct(db, { name, priceCents: 300, taxable: false, forSale: true })).id;
+	await saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount, unit }]);
 	return id;
 }
 
-function order(lines: OrderLineInput[]): string {
-	return createOrder(
+async function order(lines: OrderLineInput[]): Promise<string> {
+	return (await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -77,7 +77,7 @@ function order(lines: OrderLineInput[]): string {
 		},
 		null,
 		NOW
-	).id;
+	)).id;
 }
 
 const productLine = (productId: string, qty: number): OrderLineInput => ({
@@ -87,18 +87,18 @@ const productLine = (productId: string, qty: number): OrderLineInput => ({
 	discount: null
 });
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	flour = ingredient('Flour', 600);
-	butter = ingredient('Butter', 1000);
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	flour = await ingredient('Flour', 600);
+	butter = await ingredient('Butter', 1000);
 });
 
 describe('orderNeeds batches', () => {
-	it('rounds up to whole batches and shows the extra', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
-		const needs = orderNeeds(db, o);
+	it('rounds up to whole batches and shows the extra', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes).toHaveLength(1);
 		expect(needs.recipes[0]).toMatchObject({
 			recipeId: r,
@@ -113,37 +113,37 @@ describe('orderNeeds batches', () => {
 		});
 	});
 
-	it('the owner can set a different number of batches, and clear it', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
-		setOrderBatches(db, o, r, 1.5);
-		expect(orderNeeds(db, o).recipes[0]).toMatchObject({
+	it('the owner can set a different number of batches, and clear it', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
+		await setOrderBatches(db, o, r, 1.5);
+		expect((await orderNeeds(db, o)).recipes[0]).toMatchObject({
 			batches: 1.5,
 			overridden: true,
 			extraBase: 1
 		});
-		setOrderBatches(db, o, r, 2.25);
-		expect(orderNeeds(db, o).recipes[0].batches).toBe(2.25);
-		setOrderBatches(db, o, r, null);
-		expect(orderNeeds(db, o).recipes[0]).toMatchObject({ batches: 2, overridden: false });
+		await setOrderBatches(db, o, r, 2.25);
+		expect((await orderNeeds(db, o)).recipes[0].batches).toBe(2.25);
+		await setOrderBatches(db, o, r, null);
+		expect((await orderNeeds(db, o)).recipes[0]).toMatchObject({ batches: 2, overridden: false });
 	});
 
-	it('refuses batches that are 0 or have more than 2 decimals', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
+	it('refuses batches that are 0 or have more than 2 decimals', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
 		expect(() => setOrderBatches(db, o, r, 0)).toThrow(ValidationError);
 		expect(() => setOrderBatches(db, o, r, 1.255)).toThrow(ValidationError);
 		expect(() => setOrderBatches(db, o, r, Number.NaN)).toThrow(ValidationError);
 	});
 
-	it('refuses batches on a picked-up or cancelled order', () => {
-		const r = sugarCookies();
+	it('refuses batches on a picked-up or cancelled order', async () => {
+		const r = await sugarCookies();
 		for (const status of ['picked_up', 'cancelled'] as const) {
-			const o = order([productLine(product(`Cookie ${status}`, outputOf(r)), 44)]);
+			const o = await order([productLine(await product(`Cookie ${status}`, await outputOf(r)), 44)]);
 			db.update(orders).set({ status }).where(eq(orders.id, o)).run();
 			let err: unknown;
 			try {
-				setOrderBatches(db, o, r, 1.5);
+				await setOrderBatches(db, o, r, 1.5);
 			} catch (e) {
 				err = e;
 			}
@@ -152,16 +152,16 @@ describe('orderNeeds batches', () => {
 		}
 	});
 
-	it('says "goes" for exactly 1 extra', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 29)]);
-		expect(orderNeeds(db, o).recipes[0].text).toBe('29 cookies; 1 extra goes to stock');
+	it('says "goes" for exactly 1 extra', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 29)]);
+		expect((await orderNeeds(db, o)).recipes[0].text).toBe('29 cookies; 1 extra goes to stock');
 	});
 
-	it('a custom line with the recipe adds to the same recipe', () => {
-		const r = sugarCookies();
-		const o = order([
-			productLine(product('Cookie', outputOf(r)), 44),
+	it('a custom line with the recipe adds to the same recipe', async () => {
+		const r = await sugarCookies();
+		const o = await order([
+			productLine(await product('Cookie', await outputOf(r)), 44),
 			{
 				kind: 'custom',
 				description: 'Extra cookies',
@@ -172,13 +172,13 @@ describe('orderNeeds batches', () => {
 				discount: null
 			}
 		]);
-		const needs = orderNeeds(db, o);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes).toHaveLength(1);
 		expect(needs.recipes[0]).toMatchObject({ neededBase: 56, batches: 2, extraBase: 4 });
 	});
 
-	it('a custom line without a recipe needs nothing', () => {
-		const o = order([
+	it('a custom line without a recipe needs nothing', async () => {
+		const o = await order([
 			{
 				kind: 'custom',
 				description: 'Name piping',
@@ -197,8 +197,8 @@ describe('orderNeeds batches', () => {
 		});
 	});
 
-	it('a stage with no batch size warns instead of throwing', () => {
-		const icing = saveRecipe(
+	it('a stage with no batch size warns instead of throwing', async () => {
+		const icing = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Royal icing',
@@ -206,8 +206,8 @@ describe('orderNeeds batches', () => {
 				lines: [ingDraft(butter, { amount: '300' })]
 			})
 		);
-		const o = order([productLine(product('Icing tub', outputOf(icing), '100', 'g'), 2)]);
-		const needs = orderNeeds(db, o);
+		const o = await order([productLine(await product('Icing tub', await outputOf(icing), '100', 'g'), 2)]);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes[0]).toMatchObject({
 			recipeName: 'Royal icing',
 			neededBase: 200,
@@ -222,23 +222,23 @@ describe('orderNeeds batches', () => {
 		);
 	});
 
-	it('an archived product on the order still computes', () => {
-		const r = sugarCookies();
-		const p = product('Cookie', outputOf(r));
-		const o = order([productLine(p, 44)]);
-		archiveProduct(db, p);
-		expect(orderNeeds(db, o).recipes[0]).toMatchObject({ neededBase: 44, batches: 2 });
+	it('an archived product on the order still computes', async () => {
+		const r = await sugarCookies();
+		const p = await product('Cookie', await outputOf(r));
+		const o = await order([productLine(p, 44)]);
+		await archiveProduct(db, p);
+		expect((await orderNeeds(db, o)).recipes[0]).toMatchObject({ neededBase: 44, batches: 2 });
 	});
 });
 
 describe('orderNeeds with stock set aside', () => {
-	const firstLine = (o: string) => getOrder(db, o, '2026-11-27')!.lines[0].id;
+	const firstLine = async (o: string) => (await getOrder(db, o, '2026-11-27'))!.lines[0].id;
 
-	it('counts only what is not set aside', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 30)]);
-		setAside(db, o, firstLine(o), 6, NOW);
-		const needs = orderNeeds(db, o);
+	it('counts only what is not set aside', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 30)]);
+		await setAside(db, o, await firstLine(o), 6, NOW);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes).toHaveLength(1);
 		expect(needs.recipes[0]).toMatchObject({ neededBase: 24, setAsideBase: 6, batches: 1 });
 		expect(needs.recipes[0].text).toContain('· 6 cookies set aside');
@@ -246,11 +246,11 @@ describe('orderNeeds with stock set aside', () => {
 		expect(needs.allSetAside).toBe(false);
 	});
 
-	it('drops a recipe whose lines are all set aside, and says allSetAside', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 30)]);
-		setAside(db, o, firstLine(o), 30, NOW);
-		const needs = orderNeeds(db, o);
+	it('drops a recipe whose lines are all set aside, and says allSetAside', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 30)]);
+		await setAside(db, o, await firstLine(o), 30, NOW);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes).toEqual([]);
 		expect(needs.ingredients).toEqual([]);
 		expect(needs.allSetAside).toBe(true);
@@ -258,8 +258,8 @@ describe('orderNeeds with stock set aside', () => {
 });
 
 describe('orderNeeds ingredients', () => {
-	it('counts only the stages up to the one the order needs', () => {
-		const r = saveRecipe(
+	it('counts only the stages up to the one the order needs', async () => {
+		const r = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Cookies',
@@ -274,24 +274,24 @@ describe('orderNeeds ingredients', () => {
 				]
 			})
 		);
-		const dough = getRecipe(db, r)!.stages.find((s) => s.name === 'Dough')!.outputItem!.id;
-		const o = order([productLine(product('Dough tub', dough, '1', 'batch'), 1)]);
-		const needs = orderNeeds(db, o);
+		const dough = (await getRecipe(db, r))!.stages.find((s) => s.name === 'Dough')!.outputItem!.id;
+		const o = await order([productLine(await product('Dough tub', dough, '1', 'batch'), 1)]);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes[0]).toMatchObject({ neededBase: 1, batches: 1 });
 		expect(needs.ingredients.map((i) => [i.itemName, i.neededBase])).toEqual([['Flour', 500]]);
 	});
 
-	it('an untracked ingredient is never short', () => {
-		const r = sugarCookies();
-		updateItem(db, flour, {
+	it('an untracked ingredient is never short', async () => {
+		const r = await sugarCookies();
+		await updateItem(db, flour, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g',
 			untracked: true
 		});
-		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
-		expect(orderNeeds(db, o).ingredients[0]).toMatchObject({
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
+		expect((await orderNeeds(db, o)).ingredients[0]).toMatchObject({
 			itemName: 'Flour',
 			neededBase: 1000,
 			shortBase: 0,
@@ -301,10 +301,10 @@ describe('orderNeeds ingredients', () => {
 		});
 	});
 
-	it('sums the ingredients at the batches, with what is short', () => {
-		const r = sugarCookies();
-		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
-		const needs = orderNeeds(db, o);
+	it('sums the ingredients at the batches, with what is short', async () => {
+		const r = await sugarCookies();
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
+		const needs = await orderNeeds(db, o);
 		expect(needs.ingredients).toEqual([
 			{
 				itemId: flour,
@@ -320,16 +320,16 @@ describe('orderNeeds ingredients', () => {
 			}
 		]);
 		// At the owner's 1 batch nothing is short.
-		setOrderBatches(db, o, r, 1);
-		expect(orderNeeds(db, o).ingredients[0]).toMatchObject({
+		await setOrderBatches(db, o, r, 1);
+		expect((await orderNeeds(db, o)).ingredients[0]).toMatchObject({
 			neededBase: 500,
 			shortBase: 0,
 			shortText: null
 		});
 	});
 
-	it("includes a linked recipe's ingredients at the linked batches, not the linked item", () => {
-		const dough = saveRecipe(
+	it("includes a linked recipe's ingredients at the linked batches, not the linked item", async () => {
+		const dough = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Dough',
@@ -337,9 +337,9 @@ describe('orderNeeds ingredients', () => {
 				lines: [ingDraft(butter, { amount: '250' })]
 			})
 		);
-		const r = sugarCookies([ingDraft(outputOf(dough), { amount: '1', unit: 'batch' })]);
-		const o = order([productLine(product('Cookie', outputOf(r)), 44)]);
-		const needs = orderNeeds(db, o);
+		const r = await sugarCookies([ingDraft(await outputOf(dough), { amount: '1', unit: 'batch' })]);
+		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
+		const needs = await orderNeeds(db, o);
 		expect(needs.recipes.map((x) => x.recipeName)).toEqual(['Sugar cookies']);
 		const byName = Object.fromEntries(needs.ingredients.map((i) => [i.itemName, i.neededBase]));
 		expect(byName).toEqual({ Butter: 500, Flour: 1000 });

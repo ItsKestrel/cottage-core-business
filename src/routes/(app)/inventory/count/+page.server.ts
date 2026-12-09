@@ -12,12 +12,13 @@ import { madeItemCost } from '../../../../lib/core/recipes/links';
 import type { AppDb } from '../../../../lib/server/db';
 import { formatQty, fromBase, toBase } from '../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
+import { withTransaction } from '../../../../lib/core/db/transaction';
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 const MADE_BY_LOT = 'Made items are counted by lot';
 
 /** Made items with an open lot: one number can't be split across lots. */
-const withOpenLots = (db: AppDb) => new Set(openLots(db).map((l) => l.itemId));
+const withOpenLots = async (db: AppDb) => new Set((await openLots(db)).map((l) => l.itemId));
 const KIND_LABELS: Record<ItemKind, string> = {
 	ingredient: 'Ingredients',
 	packaging: 'Packaging',
@@ -26,20 +27,20 @@ const KIND_LABELS: Record<ItemKind, string> = {
 };
 const DEFAULT_REASON = 'Stock count';
 
-function settingsOrDefault() {
-	return getSettings(getDb()) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
+async function settingsOrDefault() {
+	return await getSettings(getDb()) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
 }
 
 /** Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today. */
-const occurredAtFrom = (dateStr: string) => parseOccurredAt(dateStr, settingsOrDefault().timezone);
+const occurredAtFrom = async (dateStr: string) => parseOccurredAt(dateStr, (await settingsOrDefault()).timezone);
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const currency = settingsOrDefault().currency;
+	const currency = (await settingsOrDefault()).currency;
 	const k = url.searchParams.get('kind');
 	const kind = KINDS.find((x) => x === k);
-	const byLot = withOpenLots(db);
-	const rows = listItems(db, { kind, untracked: 'hide' }).map((item) => {
+	const byLot = await withOpenLots(db);
+	const rows = (await listItems(db, { kind, untracked: 'hide' })).map((item) => {
 		const v = itemView(item, currency);
 		return {
 			id: item.id,
@@ -56,8 +57,8 @@ export const load: PageServerLoad = ({ url }) => {
 		items: rows.filter((r) => r.kind === g)
 	})).filter((g) => g.items.length > 0);
 	// Codes for every active item, not just this tab, so a scan can say which tab holds it.
-	const names = new Map(listItems(db).map((i) => [i.id, i.name]));
-	const barcodes = barcodeMap(db).flatMap((b) => {
+	const names = new Map((await listItems(db)).map((i) => [i.id, i.name]));
+	const barcodes = (await barcodeMap(db)).flatMap((b) => {
 		const itemName = names.get(b.itemId);
 		return itemName === undefined ? [] : [{ code: b.code, itemId: b.itemId, itemName }];
 	});
@@ -82,8 +83,8 @@ export const actions: Actions = {
 		/** Made items with no lots: what's counted becomes their starting lot. */
 		const starting: { itemId: string; amountBase: number; costCents: number | null }[] = [];
 		const reason = str(data, 'reason') || DEFAULT_REASON;
-		const byLot = withOpenLots(db);
-		for (const item of listItems(db, { untracked: 'hide' })) {
+		const byLot = await withOpenLots(db);
+		for (const item of await listItems(db, { untracked: 'hide' })) {
 			const raw = str(data, `count:${item.id}`);
 			if (raw === '') continue;
 			if (item.kind === 'made' && byLot.has(item.id)) {
@@ -102,7 +103,7 @@ export const actions: Actions = {
 					continue;
 				}
 				const amountBase = toBase(n, item.displayUnit, item);
-				const cost = madeItemCost(db, item.id);
+				const cost = await madeItemCost(db, item.id);
 				starting.push({
 					itemId: item.id,
 					amountBase,
@@ -120,7 +121,7 @@ export const actions: Actions = {
 		}
 		let occurredAt = Date.now();
 		try {
-			occurredAt = occurredAtFrom(str(data, 'date'));
+			occurredAt = await occurredAtFrom(str(data, 'date'));
 		} catch (e) {
 			if (!(e instanceof ValidationError)) throw e;
 			Object.assign(fields, e.fields);
@@ -129,11 +130,10 @@ export const actions: Actions = {
 		try {
 			const userId = locals.user?.id ?? null;
 			// One transaction: an error anywhere saves no lot and no count.
-			const adjusted = db.transaction((tx) => {
-				const t = tx as unknown as AppDb;
+			const adjusted = await withTransaction(db, async (t) => {
 				for (const s of starting)
-					addStartingLot(t, { ...s, location: 'fridge', occurredAt, userId });
-				return starting.length + recordCount(t, { occurredAt, userId, counts }).adjusted;
+					await addStartingLot(t, { ...s, location: 'fridge', occurredAt, userId });
+				return starting.length + (await recordCount(t, { occurredAt, userId, counts })).adjusted;
 			});
 			return { adjusted };
 		} catch (e) {

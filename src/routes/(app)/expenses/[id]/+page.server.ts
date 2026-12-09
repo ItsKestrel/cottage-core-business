@@ -25,13 +25,13 @@ function count(url: URL, key: string): number {
 }
 
 /** What the expense was for, as a link: the event, or the order. */
-function tagOf(
+async function tagOf(
 	db: AppDb,
 	eventId: string | null,
 	orderId: string | null
-): { label: string; href: string | null } | null {
+): Promise<{ label: string; href: string | null } | null> {
 	if (eventId) {
-		const ev = getEvent(db, eventId);
+		const ev = await getEvent(db, eventId);
 		if (!ev) return null;
 		return {
 			label: `${ev.name} · ${dayText(ev.date)}`,
@@ -56,15 +56,15 @@ function spentText(ymd: string, thisYear: string): string {
 	return ymd.slice(0, 4) === thisYear ? day : `${day}, ${ymd.slice(0, 4)}`;
 }
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = async ({ params, url }) => {
 	const db = getDb();
-	const e = getExpense(db, params.id);
+	const e = await getExpense(db, params.id);
 	if (!e) error(404, 'Expense not found');
-	const settings = getSettings(db);
+	const settings = await getSettings(db);
 	const currency = settings?.currency ?? 'USD';
 	const thisYear = todayYmd(settings?.timezone ?? 'UTC').slice(0, 4);
 	const money = (c: number) => formatMoney(c, currency, LOCALE);
-	const byName = creatorName(creatorNames(db).names, e.createdBy);
+	const byName = creatorName((await creatorNames(db)).names, e.createdBy);
 	return {
 		id: e.id,
 		saved: url.searchParams.get('saved') === '1',
@@ -92,7 +92,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 		adjustmentText: e.adjustmentCents === 0 ? null : money(e.adjustmentCents),
 		voided: e.voided,
 		voidReason: e.voidReason,
-		tag: tagOf(db, e.eventId, e.orderId),
+		tag: await tagOf(db, e.eventId, e.orderId),
 		receipt:
 			e.receiptFile === null
 				? null
@@ -119,11 +119,11 @@ export const load: PageServerLoad = ({ params, url }) => {
 export const actions: Actions = {
 	void: async ({ request, params }) => {
 		const data = await request.formData();
-		if (!getExpense(getDb(), params.id)) error(404, 'Expense not found');
+		if (!await getExpense(getDb(), params.id)) error(404, 'Expense not found');
 		const reason = str(data, 'reason');
 		let recosted: string | null;
 		try {
-			recosted = cascadeMessage(voidExpense(getDb(), params.id, reason, Date.now()).cascade);
+			recosted = cascadeMessage((await voidExpense(getDb(), params.id, reason, Date.now())).cascade);
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void', fields: e.fields, values: { reason } });

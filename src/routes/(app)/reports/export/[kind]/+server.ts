@@ -6,11 +6,11 @@ import { parsePeriod } from '../../../../../lib/report-period';
 import { CSV_KINDS, csvFor, type CsvKind } from '../../../../../lib/core/reports/csv';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = ({ url, params }) => {
+export const GET: RequestHandler = async ({ url, params }) => {
 	if (!(CSV_KINDS as readonly string[]).includes(params.kind)) error(404, 'Not found');
 	const db = getDb();
-	const today = todayYmd(getSettings(db)?.timezone ?? 'UTC');
-	const { filename, body } = csvFor(
+	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC');
+	const { filename, body } = await csvFor(
 		db,
 		params.kind as CsvKind,
 		parsePeriod(url.searchParams, today)

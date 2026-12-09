@@ -22,16 +22,16 @@ const stock = (id: string) =>
 const offs = () =>
 	raw().prepare('select * from write_offs order by kind').all() as Record<string, unknown>[];
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
-	const mk = (name: string, priceCents: number) =>
-		createProduct(db, { name, priceCents, taxable: false, forSale: true }).id;
-	a = mk('Cookie', 300);
-	b = mk('Brownie', 400);
-	c = mk('Scone', 500);
+	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+	const mk = async (name: string, priceCents: number) =>
+		(await createProduct(db, { name, priceCents, taxable: false, forSale: true })).id;
+	a = await mk('Cookie', 300);
+	b = await mk('Brownie', 400);
+	c = await mk('Scone', 500);
 	for (const id of [a, b, c])
-		addStockByHand(db, {
+		await addStockByHand(db, {
 			productId: id,
 			qty: 10,
 			unitCostCents: 100,
@@ -39,11 +39,11 @@ beforeEach(() => {
 			occurredAt: NOW - 60_000,
 			userId: null
 		});
-	ev = createEvent(db, { name: 'Market', date: '2026-11-27' } as never).id;
+	ev = (await createEvent(db, { name: 'Market', date: '2026-11-27' } as never)).id;
 });
 
 describe('recordLeftovers', () => {
-	it('the same leftovers id saved twice freezes once', () => {
+	it('the same leftovers id saved twice freezes once', async () => {
 		const input = {
 			id: 'save-1',
 			eventId: null,
@@ -51,8 +51,8 @@ describe('recordLeftovers', () => {
 			userId: null,
 			entries: [{ productId: a, qty: 2, outcome: 'frozen' as const }]
 		};
-		const first = recordLeftovers(db, input);
-		const again = recordLeftovers(db, input);
+		const first = await recordLeftovers(db, input);
+		const again = await recordLeftovers(db, input);
 		expect(again).toEqual(first);
 		expect(first).toEqual({ frozen: 2, givenAway: 0, tossed: 0 });
 		expect(stock(a)).toEqual({ f: 8, z: 2 });
@@ -66,8 +66,8 @@ describe('recordLeftovers', () => {
 		}
 	});
 
-	it('freezes, gives away and tosses in one save', () => {
-		const r = recordLeftovers(db, {
+	it('freezes, gives away and tosses in one save', async () => {
+		const r = await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: ev,
 			occurredAt: NOW,
@@ -84,11 +84,11 @@ describe('recordLeftovers', () => {
 		expect(stock(c)).toEqual({ f: 6, z: 0 });
 	});
 
-	it('freezing more than the fresh stock flags Needs a count', () => {
+	it('freezing more than the fresh stock flags Needs a count', async () => {
 		const flag = () =>
 			(raw().prepare('select needs_count_at n from products where id = ?').get(a) as { n: unknown })
 				.n;
-		recordLeftovers(db, {
+		await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW,
@@ -96,7 +96,7 @@ describe('recordLeftovers', () => {
 			entries: [{ productId: a, qty: 10, outcome: 'frozen' }]
 		});
 		expect(flag()).toBeNull();
-		recordLeftovers(db, {
+		await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW + 1,
@@ -107,8 +107,8 @@ describe('recordLeftovers', () => {
 		expect(flag()).toBe(NOW + 1);
 	});
 
-	it('stock writes nothing', () => {
-		const r = recordLeftovers(db, {
+	it('stock writes nothing', async () => {
+		const r = await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW,
@@ -149,8 +149,8 @@ describe('recordLeftovers', () => {
 		).toThrow('Quantity must be a whole number of 1 or more');
 	});
 
-	it('a write-off keeps cost and regular price at the time', () => {
-		recordLeftovers(db, {
+	it('a write-off keeps cost and regular price at the time', async () => {
+		await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: ev,
 			occurredAt: NOW,
@@ -180,8 +180,8 @@ describe('recordLeftovers', () => {
 		});
 	});
 
-	it('voiding a write-off puts the stock back', () => {
-		recordLeftovers(db, {
+	it('voiding a write-off puts the stock back', async () => {
+		await recordLeftovers(db, {
 			id: crypto.randomUUID(),
 			eventId: null,
 			occurredAt: NOW,
@@ -190,14 +190,14 @@ describe('recordLeftovers', () => {
 		});
 		const id = offs()[0].id as string;
 		expect(stock(c).f).toBe(6);
-		voidWriteOff(db, id, 'Mistake', NOW + 1);
+		await voidWriteOff(db, id, 'Mistake', NOW + 1);
 		expect(stock(c).f).toBe(10);
 		expect(() => voidWriteOff(db, id, 'again', NOW + 2)).toThrow('This is already voided');
 		expect(() => voidWriteOff(db, id, ' ', NOW + 2)).toThrow();
 	});
 
-	it('voids a giveaway write-off from the sell screen', () => {
-		const [id] = recordGiveaway(db, {
+	it('voids a giveaway write-off from the sell screen', async () => {
+		const [id] = await recordGiveaway(db, {
 			id: 'g1',
 			occurredAt: NOW,
 			eventId: null,
@@ -205,7 +205,7 @@ describe('recordLeftovers', () => {
 			userId: null
 		});
 		expect(stock(a).f).toBe(8);
-		voidWriteOff(db, id, 'Oops', NOW + 1);
+		await voidWriteOff(db, id, 'Oops', NOW + 1);
 		expect(stock(a).f).toBe(10);
 	});
 });

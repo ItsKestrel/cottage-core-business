@@ -10,10 +10,10 @@ import type { Actions, PageServerLoad } from './$types';
 
 const STEPS = ['customer', 'items', 'when', 'review'] as const;
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = async ({ params, url }) => {
 	const db = getDb();
-	const steps = stepsData(db, new Date(), params.id);
-	const o = getOrder(db, params.id, steps.today);
+	const steps = await stepsData(db, new Date(), params.id);
+	const o = await getOrder(db, params.id, steps.today);
 	if (!o) error(404, 'Order not found');
 	if (o.status === 'cancelled') redirect(303, `/orders/${o.id}`);
 	const customer = db.select().from(customers).where(eq(customers.id, o.customerId)).get() ?? null;
@@ -41,7 +41,7 @@ export const actions: Actions = {
 	default: async ({ request, params }) => {
 		const values = readOrderForm(await request.formData());
 		try {
-			updateOrder(getDb(), params.id, toOrderInput(values), Date.now());
+			await updateOrder(getDb(), params.id, toOrderInput(values), Date.now());
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;

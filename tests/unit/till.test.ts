@@ -23,19 +23,19 @@ let card: string;
 let fair: string;
 let market: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
-	const pays = listPaymentTypes(db);
+	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+	const pays = await listPaymentTypes(db);
 	cash = pays.find((p) => p.isCash)!.id;
 	card = pays.find((p) => p.label === 'Card')!.id;
-	fair = createEvent(db, { name: 'Fair', date: DAY }).id;
-	market = createEvent(db, { name: 'Market', date: DAY }).id;
+	fair = (await createEvent(db, { name: 'Fair', date: DAY })).id;
+	market = (await createEvent(db, { name: 'Market', date: DAY })).id;
 });
 
 /** A sale of one untaxed "other" line, so its total is exactly `cents`. */
-function sell(cents: number, over: { eventId?: string | null; pay?: string; at?: number } = {}) {
-	return recordSale(db, {
+async function sell(cents: number, over: { eventId?: string | null; pay?: string; at?: number } = {}) {
+	return await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: over.at ?? NOW,
 		eventId: over.eventId === undefined ? fair : over.eventId,
@@ -48,12 +48,12 @@ function sell(cents: number, over: { eventId?: string | null; pay?: string; at?:
 	});
 }
 
-const set = (
+const set = async (
 	field: 'start' | 'counted',
 	cents: number | null,
 	over: { eventId?: string | null; day?: string; at?: number; userId?: string | null } = {}
 ) =>
-	setTill(db, {
+	await setTill(db, {
 		eventId: over.eventId === undefined ? fair : over.eventId,
 		day: over.day ?? DAY,
 		field,
@@ -63,11 +63,11 @@ const set = (
 	});
 
 describe('till', () => {
-	it('the expected figure is start plus live cash sales', () => {
-		sell(1250);
-		sell(2000);
-		sell(999, { pay: card });
-		set('start', 10000);
+	it('the expected figure is start plus live cash sales', async () => {
+		await sell(1250);
+		await sell(2000);
+		await sell(999, { pay: card });
+		await set('start', 10000);
 		expect(tillFigures(db, fair, DAY)).toMatchObject({
 			startCents: 10000,
 			cashSalesCents: 3250,
@@ -75,33 +75,33 @@ describe('till', () => {
 			countedCents: null,
 			overShortCents: null
 		});
-		set('counted', 13000);
+		await set('counted', 13000);
 		expect(tillFigures(db, fair, DAY)).toMatchObject({ countedCents: 13000, overShortCents: -250 });
 	});
 
-	it('a voided sale or one moved to another event leaves the expected figure', () => {
-		const a = sell(1000);
-		const b = sell(500);
-		sell(250);
-		set('start', 0);
-		voidSale(db, a.id, 'Mistake', NOW + 1);
-		setSaleEvent(db, b.id, market);
+	it('a voided sale or one moved to another event leaves the expected figure', async () => {
+		const a = await sell(1000);
+		const b = await sell(500);
+		await sell(250);
+		await set('start', 0);
+		await voidSale(db, a.id, 'Mistake', NOW + 1);
+		await setSaleEvent(db, b.id, market);
 		expect(tillFigures(db, fair, DAY)).toMatchObject({ cashSalesCents: 250, expectedCents: 250 });
-		expect(tillFigures(db, market, DAY).cashSalesCents).toBe(500);
+		expect((await tillFigures(db, market, DAY)).cashSalesCents).toBe(500);
 	});
 
-	it('a day till counts only no-event sales of that business day', () => {
-		updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'America/Chicago' });
-		sell(700, { eventId: null, at: Date.UTC(2026, 11, 7, 5, 30) }); // Dec 6 in Chicago
-		sell(400, { eventId: null, at: Date.UTC(2026, 11, 7, 18) });
-		sell(900, { at: Date.UTC(2026, 11, 7, 18) });
-		expect(tillFigures(db, null, DAY).cashSalesCents).toBe(400);
-		expect(tillFigures(db, null, '2026-12-06').cashSalesCents).toBe(700);
+	it('a day till counts only no-event sales of that business day', async () => {
+		await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'America/Chicago' });
+		await sell(700, { eventId: null, at: Date.UTC(2026, 11, 7, 5, 30) }); // Dec 6 in Chicago
+		await sell(400, { eventId: null, at: Date.UTC(2026, 11, 7, 18) });
+		await sell(900, { at: Date.UTC(2026, 11, 7, 18) });
+		expect((await tillFigures(db, null, DAY)).cashSalesCents).toBe(400);
+		expect((await tillFigures(db, null, '2026-12-06')).cashSalesCents).toBe(700);
 	});
 
-	it('with no start, expected and over/short are unknown', () => {
-		sell(1500);
-		set('counted', 1500);
+	it('with no start, expected and over/short are unknown', async () => {
+		await sell(1500);
+		await set('counted', 1500);
 		expect(tillFigures(db, fair, DAY)).toMatchObject({
 			startCents: null,
 			cashSalesCents: 1500,
@@ -111,18 +111,18 @@ describe('till', () => {
 		});
 	});
 
-	it('an older value does not overwrite a newer one', () => {
-		set('start', 500, { at: 2000 });
-		set('start', 900, { at: 1000 });
-		expect(tillFigures(db, fair, DAY).startCents).toBe(500);
-		set('start', 700, { at: 3000 });
-		expect(tillFigures(db, fair, DAY).startCents).toBe(700);
+	it('an older value does not overwrite a newer one', async () => {
+		await set('start', 500, { at: 2000 });
+		await set('start', 900, { at: 1000 });
+		expect((await tillFigures(db, fair, DAY)).startCents).toBe(500);
+		await set('start', 700, { at: 3000 });
+		expect((await tillFigures(db, fair, DAY)).startCents).toBe(700);
 		expect(db.select().from(tills).all()).toHaveLength(1);
 	});
 
-	it('records who changed it last, only when the value changes', () => {
-		set('start', 500, { at: 1000, userId: 'u1' });
-		set('start', 500, { at: 2000, userId: 'u2' });
+	it('records who changed it last, only when the value changes', async () => {
+		await set('start', 500, { at: 1000, userId: 'u1' });
+		await set('start', 500, { at: 2000, userId: 'u2' });
 		expect(tillFigures(db, fair, DAY)).toMatchObject({ updatedBy: 'u1', updatedAt: 1000 });
 	});
 
@@ -136,9 +136,9 @@ describe('till', () => {
 		expect(db.select().from(tills).all()).toHaveLength(0);
 	});
 
-	it('tillStates says which tills are started', () => {
-		set('start', 100);
-		set('counted', 100, { eventId: market });
+	it('tillStates says which tills are started', async () => {
+		await set('start', 100);
+		await set('counted', 100, { eventId: market });
 		expect(tillStates(db, [fair, market], DAY)).toEqual([
 			{ key: `event:${fair}`, started: true },
 			{ key: `event:${market}`, started: false },
@@ -148,12 +148,12 @@ describe('till', () => {
 	});
 
 	const money = (c: number) => formatMoney(c, 'USD', 'en-US');
-	const lines = () => tillView(db, fair, DAY, money).lines.map((l) => `${l.label} ${l.text}`);
+	const lines = async () => (await tillView(db, fair, DAY, money)).lines.map((l) => `${l.label} ${l.text}`);
 
-	it('tillView shows the till in order', () => {
-		sell(34250);
-		set('start', 10000);
-		set('counted', 43800);
+	it('tillView shows the till in order', async () => {
+		await sell(34250);
+		await set('start', 10000);
+		await set('counted', 43800);
 		expect(lines()).toEqual([
 			'Started with $100.00',
 			'+ Cash sales $342.50',
@@ -166,16 +166,16 @@ describe('till', () => {
 			startInput: '100.00',
 			countedInput: '438.00'
 		});
-		set('counted', 44450, { at: NOW + 1 });
-		expect(lines().at(-1)).toBe('Over +$2.00');
-		set('counted', 44250, { at: NOW + 2 });
-		expect(lines().at(-1)).toBe('Even $0.00');
+		await set('counted', 44450, { at: NOW + 1 });
+		expect((await lines()).at(-1)).toBe('Over +$2.00');
+		await set('counted', 44250, { at: NOW + 2 });
+		expect((await lines()).at(-1)).toBe('Even $0.00');
 	});
 
-	it('tillView says when the starting cash is unknown', () => {
-		sell(500);
-		set('counted', 500);
-		const v = tillView(db, fair, DAY, money);
+	it('tillView says when the starting cash is unknown', async () => {
+		await sell(500);
+		await set('counted', 500);
+		const v = await tillView(db, fair, DAY, money);
 		expect(v.lines.map((l) => `${l.label} ${l.text}`)).toEqual([
 			'Started with —',
 			'+ Cash sales $5.00',
@@ -197,9 +197,9 @@ describe('till', () => {
 				timezone: 'UTC'
 			})
 		).id;
-		set('start', 10000);
-		set('counted', 9000);
-		correctTill(db, {
+		await set('start', 10000);
+		await set('counted', 9000);
+		await correctTill(db, {
 			eventId: fair,
 			day: DAY,
 			startCents: 10000,
@@ -212,13 +212,13 @@ describe('till', () => {
 			countedCents: null,
 			updatedBy: sam
 		});
-		expect(tillView(db, fair, DAY, money).changedText).toBe('Changed by Sam · Dec 7, 6:01 PM');
+		expect((await tillView(db, fair, DAY, money)).changedText).toBe('Changed by Sam · Dec 7, 6:01 PM');
 	});
 
-	it('a correction leaves the amount nobody changed', () => {
+	it('a correction leaves the amount nobody changed', async () => {
 		// A count from a phone lands after the page was drawn; the owner corrects only the start.
-		set('counted', 9000, { at: NOW });
-		correctTill(db, {
+		await set('counted', 9000, { at: NOW });
+		await correctTill(db, {
 			eventId: fair,
 			day: DAY,
 			startCents: 12000,
@@ -227,7 +227,7 @@ describe('till', () => {
 		});
 		expect(tillFigures(db, fair, DAY)).toMatchObject({ startCents: 12000, countedCents: 9000 });
 		// A count entered on a phone before the correction, synced after it, still counts.
-		set('counted', 9500, { at: NOW + 30_000 });
-		expect(tillFigures(db, fair, DAY).countedCents).toBe(9500);
+		await set('counted', 9500, { at: NOW + 30_000 });
+		expect((await tillFigures(db, fair, DAY)).countedCents).toBe(9500);
 	});
 });

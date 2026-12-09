@@ -12,12 +12,12 @@ import { landingPath } from '../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The restored backup's date (an ISO time) in the business time zone, or null. */
-function restoredText(value: string | null): string | null {
+async function restoredText(value: string | null): Promise<string | null> {
 	if (!value || !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value)) return null;
 	const at = Date.parse(value);
 	if (Number.isNaN(at)) return null;
 	return new Intl.DateTimeFormat('en-US', {
-		timeZone: getSettings(getDb())?.timezone ?? 'UTC',
+		timeZone: (await getSettings(getDb()))?.timezone ?? 'UTC',
 		month: 'short',
 		day: 'numeric',
 		year: 'numeric',
@@ -26,10 +26,10 @@ function restoredText(value: string | null): string | null {
 	}).format(at);
 }
 
-export const load: PageServerLoad = ({ url }) => ({
+export const load: PageServerLoad = async ({ url }) => ({
 	insecureHttp: cookieSecure(url, ALLOW_INSECURE_HTTP) && url.protocol === 'http:',
 	reason: url.searchParams.get('reason'),
-	restored: restoredText(url.searchParams.get('restored'))
+	restored: await restoredText(url.searchParams.get('restored'))
 });
 
 const str = (data: FormData, key: string) => {

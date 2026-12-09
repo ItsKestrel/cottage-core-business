@@ -5,14 +5,14 @@ import { getSettings } from '../../../../lib/core/settings';
 import type { RequestHandler } from './$types';
 
 /** Past customers for the New order name field. Owner only, as part of (app). */
-export const GET: RequestHandler = ({ url }) => {
+export const GET: RequestHandler = async ({ url }) => {
 	const db = getDb();
-	const timeZone = getSettings(db)?.timezone ?? 'UTC';
+	const timeZone = (await getSettings(db))?.timezone ?? 'UTC';
 	const day = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' });
 	const q = (url.searchParams.get('q') ?? '').slice(0, 60);
 	return json(
 		{
-			customers: searchCustomers(db, q).map((c) => ({
+			customers: (await searchCustomers(db, q)).map((c) => ({
 				name: c.name,
 				phone: c.phone ?? '',
 				email: c.email ?? '',

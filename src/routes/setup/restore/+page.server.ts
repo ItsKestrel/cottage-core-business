@@ -13,8 +13,8 @@ import type { Actions, PageServerLoad } from './$types';
 
 // Reachable without a session, so every step checks again at the moment of use that
 // no owner exists (the hook checked once, but an owner may have been made since).
-function requireFreshInstall(user: App.Locals['user']): void {
-	if (hasOwner(getDb())) redirect(303, user ? '/' : '/login');
+async function requireFreshInstall(user: App.Locals['user']): Promise<void> {
+	if (await hasOwner(getDb())) redirect(303, user ? '/' : '/login');
 }
 
 // Backups from any install: this server is new, so none are its own yet. There is no business
@@ -22,8 +22,8 @@ function requireFreshInstall(user: App.Locals['user']): void {
 // manifest with the zone named.
 const ANY = { allInstalls: true, date: { tz: 'UTC', nameZone: true, fromName: true } };
 
-export const load: PageServerLoad = ({ locals }) => {
-	requireFreshInstall(locals.user);
+export const load: PageServerLoad = async ({ locals }) => {
+	await requireFreshInstall(locals.user);
 	return {
 		rows: listBackups(ANY).map((b) => ({
 			name: b.name,
@@ -39,13 +39,13 @@ export const load: PageServerLoad = ({ locals }) => {
 export const actions: Actions = {
 	confirm: async ({ request, locals }) => {
 		const data = await request.formData();
-		requireFreshInstall(locals.user);
+		await requireFreshInstall(locals.user);
 		return confirmAction(data, ANY);
 	},
 
 	restore: async ({ request, cookies, locals }) => {
 		const data = await request.formData();
-		requireFreshInstall(locals.user);
+		await requireFreshInstall(locals.user);
 		// Called straight after the owner check, with nothing awaited before the swap: a
 		// fresh-install restore checks and swaps synchronously, so setup can't make an owner
 		// in between.

@@ -36,6 +36,7 @@ import { categoryForKind } from './categories';
 import { findOrCreatePayee, type Payee } from './payees';
 import { copyReceipt, sniffReceipt, writeReceipt } from './receipts';
 import type { Files } from '../files';
+import { mapSeq } from '../async';
 
 export type StockLineInput = {
 	kind: 'stock';
@@ -170,9 +171,9 @@ type PlannedLine = {
 	};
 };
 
-function checkCategory(db: CoreDb, id: string | null): string | null {
+async function checkCategory(db: CoreDb, id: string | null): Promise<string | null> {
 	if (!id) return 'Choose a category';
-	const row = db
+	const row = await db
 		.select({ archivedAt: expenseCategories.archivedAt })
 		.from(expenseCategories)
 		.where(eq(expenseCategories.id, id))
@@ -181,19 +182,19 @@ function checkCategory(db: CoreDb, id: string | null): string | null {
 	return row.archivedAt !== null ? 'This category is archived' : null;
 }
 
-function planStockLine(
+async function planStockLine(
 	db: CoreDb,
 	line: StockLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>,
 	newNames: Set<string>,
 	seenCodes: Set<string>
-): PlannedLine | null {
+): Promise<PlannedLine | null> {
 	let kind: BoughtKind | null = null;
 	let units: Parameters<typeof toBase>[2] | null = null;
 	let newItem: NonNullable<PlannedLine['stock']>['newItem'] = null;
 	if (line.itemId) {
-		const item = getItem(db, line.itemId);
+		const item = await getItem(db, line.itemId);
 		if (!item) errors[key('item')] = 'Choose an item';
 		else if (item.archived) errors[key('item')] = 'This item is archived';
 		else {
@@ -208,7 +209,7 @@ function planStockLine(
 		const k = nameKey(name);
 		const dupe =
 			name.length > 0 &&
-			db.select({ archivedAt: items.archivedAt }).from(items).where(eq(items.nameKey, k)).get();
+			await db.select({ archivedAt: items.archivedAt }).from(items).where(eq(items.nameKey, k)).get();
 		if (name.length < 1 || name.length > 80)
 			errors[key('item')] = 'Name must be 1 to 80 characters';
 		else if (dupe) errors[key('item')] = dupe.archivedAt !== null ? ARCHIVED_NAME : ITEM_EXISTS;
@@ -229,7 +230,7 @@ function planStockLine(
 	let resize: { size: number; unit: UnitId } | null = null;
 	if (line.packageId) {
 		const pkg = line.itemId
-			? db
+			? await db
 					.select({ sizeBase: packages.sizeBase, needsSize: packages.needsSize })
 					.from(packages)
 					.where(and(eq(packages.id, line.packageId), eq(packages.itemId, line.itemId)))
@@ -285,7 +286,7 @@ function planStockLine(
 			// A "new" size the item already has (say 80 oz for a 5 lb bag) is that package.
 			const same =
 				line.itemId && sizeBase > 0
-					? db
+					? (await db
 							.select({ id: packages.id, sizeBase: packages.sizeBase })
 							.from(packages)
 							.where(
@@ -295,7 +296,7 @@ function planStockLine(
 									eq(packages.needsSize, false)
 								)
 							)
-							.all()
+							.all())
 							.find((p) => Math.abs(p.sizeBase - sizeBase) <= SAME_SIZE)
 					: undefined;
 			if (same) {
@@ -320,7 +321,7 @@ function planStockLine(
 			break;
 		}
 		// A line with no resolved package (a new one) can't own any already-owned code.
-		const owner = barcodeOwnerMessage(db, code, packageId ?? undefined);
+		const owner = await barcodeOwnerMessage(db, code, packageId ?? undefined);
 		if (owner) {
 			errors[key('barcode')] = owner;
 			break;
@@ -336,7 +337,7 @@ function planStockLine(
 	if (!kind || sizeBase <= 0 || errors[key('count')] || errors[key('price')]) return null;
 	return {
 		kind: 'stock',
-		categoryId: categoryForKind(db, kind).id,
+		categoryId: (await categoryForKind(db, kind)).id,
 		description: null,
 		lineCents: Math.round(line.count * line.priceEachCents),
 		stock: {
@@ -357,15 +358,15 @@ function planStockLine(
 const RESALE_CATEGORY = 'cat-other';
 const COUNT_ERROR = 'Count must be a whole number of 1 or more';
 
-function planResaleLine(
+async function planResaleLine(
 	db: CoreDb,
 	line: ResaleLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>,
 	correcting: Set<string>
-): PlannedLine | null {
+): Promise<PlannedLine | null> {
 	const product = line.productId
-		? db
+		? await db
 				.select({ archivedAt: products.archivedAt })
 				.from(products)
 				.where(eq(products.id, line.productId))
@@ -387,17 +388,17 @@ function planResaleLine(
 	};
 }
 
-function planOtherLine(
+async function planOtherLine(
 	db: CoreDb,
 	line: OtherLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>
-): PlannedLine | null {
+): Promise<PlannedLine | null> {
 	const description = clean(line.description);
 	if (!description) errors[key('description')] = 'Enter a description';
 	else if (description.length > 120)
 		errors[key('description')] = 'Description must be 120 characters or less';
-	const categoryError = checkCategory(db, line.categoryId);
+	const categoryError = await checkCategory(db, line.categoryId);
 	if (categoryError) errors[key('category')] = categoryError;
 	if (!(isInt(line.amountCents) && line.amountCents >= 0))
 		errors[key('amount')] = 'Amount must be 0 or more';
@@ -407,9 +408,9 @@ function planOtherLine(
 }
 
 /** Re-keys a service's field errors onto one form field, keeping the message. */
-function rekey<T>(field: string, fn: () => T): T {
+async function rekey<T>(field: string, fn: () => T | Promise<T>): Promise<T> {
 	try {
-		return fn();
+		return await fn();
 	} catch (e) {
 		if (!(e instanceof ValidationError)) throw e;
 		throw new ValidationError({ [field]: Object.values(e.fields)[0] ?? e.message });
@@ -417,7 +418,7 @@ function rekey<T>(field: string, fn: () => T): T {
 }
 
 /** Validates everything, then writes the expense, its lines, stock and receipt in one transaction. */
-export function recordExpense(
+export async function recordExpense(
 	db: CoreDb,
 	files: Files,
 	input: ExpenseInput,
@@ -427,7 +428,7 @@ export function recordExpense(
 		/** Takes a date after today, such as a booth fee paid ahead of the event. */
 		allowFuture?: boolean;
 	}
-): { id: string; cascade: CascadeResult } {
+): Promise<{ id: string; cascade: CascadeResult }> {
 	const now = opts.now ?? Date.now();
 	const errors: Record<string, string> = {};
 
@@ -439,11 +440,11 @@ export function recordExpense(
 	const todayText = `${today.year}-${pad(today.month)}-${pad(today.day)}`;
 	const correctingFuture =
 		!!input.replaces?.id &&
-		(db
+		((await db
 			.select({ spentOn: expenses.spentOn })
 			.from(expenses)
 			.where(eq(expenses.id, input.replaces.id))
-			.get()?.spentOn ?? '') > todayText;
+			.get())?.spentOn ?? '') > todayText;
 	try {
 		occurredAt = parseOccurredAt(spentOnInput, opts.timeZone, now, {
 			allowFuture: opts.allowFuture || correctingFuture
@@ -467,9 +468,9 @@ export function recordExpense(
 
 	const eventId = input.eventId || null;
 	const orderId = input.orderId || null;
-	if (eventId && !db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
+	if (eventId && !await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
 		errors.eventId = 'Event not found';
-	if (orderId && !db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+	if (orderId && !await db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
 		errors.orderId = 'Order not found';
 	if (eventId && orderId) errors.eventId = 'Choose an event or an order, not both';
 
@@ -479,7 +480,7 @@ export function recordExpense(
 	const lines = input.lines ?? [];
 	const planned: (PlannedLine | null)[] = [];
 	if (lines.length === 0) {
-		const categoryError = checkCategory(db, input.categoryId);
+		const categoryError = await checkCategory(db, input.categoryId);
 		if (categoryError) errors.category = categoryError;
 		if (adjustmentCents !== 0 && !errors.adjustment)
 			errors.adjustment = 'Add items to spread tax or discounts';
@@ -496,26 +497,26 @@ export function recordExpense(
 		// The resale products the expense being corrected bought.
 		const correcting = new Set(
 			input.replaces?.id
-				? db
+				? (await db
 						.select({ p: expenseLines.productId })
 						.from(expenseLines)
 						.where(eq(expenseLines.expenseId, input.replaces.id))
-						.all()
+						.all())
 						.flatMap((r) => (r.p ? [r.p] : []))
 				: []
 		);
-		lines.forEach((line, i) => {
+		for (const [i, line] of lines.entries()) {
 			const key = (field: string) => `lines.${i}.${field}`;
 			if (line?.kind === 'stock')
-				planned.push(planStockLine(db, line, key, errors, newNames, seenCodes));
-			else if (line?.kind === 'other') planned.push(planOtherLine(db, line, key, errors));
+				planned.push(await planStockLine(db, line, key, errors, newNames, seenCodes));
+			else if (line?.kind === 'other') planned.push(await planOtherLine(db, line, key, errors));
 			else if (line?.kind === 'resale')
-				planned.push(planResaleLine(db, line, key, errors, correcting));
+				planned.push(await planResaleLine(db, line, key, errors, correcting));
 			else {
 				errors.lines = 'Each line must be an item or other';
 				planned.push(null);
 			}
-		});
+		}
 	}
 
 	const receipt = input.receipt && input.receipt.length > 0 ? input.receipt : null;
@@ -532,7 +533,7 @@ export function recordExpense(
 	const replaceReason = input.replaces?.reason?.trim() ?? '';
 	if (input.replaces) {
 		if (!replaceReason) errors.replaceReason = 'Give a reason for the correction';
-		const row = db
+		const row = await db
 			.select({
 				voidedAt: expenses.voidedAt,
 				receiptFile: expenses.receiptFile,
@@ -565,7 +566,7 @@ export function recordExpense(
 	const totals = summary;
 	const amountPaidCents = input.amountCents ?? totals.businessCents;
 
-	return withTransaction(db, async (t) => {
+	return await withTransaction(db, async (t) => {
 		// Items whose later make sessions and packs need re-costing, and the earliest date involved.
 		const costed = new Set<string>();
 		let costedFrom = occurredAt;
@@ -574,55 +575,55 @@ export function recordExpense(
 		const resaved = new Set<string>();
 		// Void the original first, so its purchase rows are gone before the new ones go in.
 		if (input.replaces) {
-			const voided = voidIn(t, input.replaces.id, replaceReason, now);
+			const voided = await voidIn(t, input.replaces.id, replaceReason, now);
 			if (!voided) throw new ValidationError({ replaces: 'This expense was already voided' });
 			for (const itemId of voided.itemIds) costed.add(itemId);
 			for (const itemId of voided.itemIds) resaved.add(itemId);
 			for (const productId of voided.productIds) resold.push({ productId, at: voided.occurredAt });
 			if (voided.itemIds.length) costedFrom = Math.min(costedFrom, voided.occurredAt);
 		}
-		const payee = findOrCreatePayee(t, payeeName);
+		const payee = await findOrCreatePayee(t, payeeName);
 
-		const resolved = ready.map((line, i) => {
+		const resolved = await mapSeq(ready, async (line, i) => {
 			const s = line.stock;
 			if (!s) return { line, itemId: null, packageId: null };
 			let itemId = s.itemId;
 			if (s.newItem) {
 				const { name, kind, unit } = s.newItem;
 				const dimension = UNITS[unit].dimension;
-				itemId = rekey(
+				itemId = await rekey(
 					`lines.${i}.item`,
-					() =>
-						createItem(t, {
+					async () =>
+						(await createItem(t, {
 							name,
 							kind,
 							dimension,
 							displayUnit: dimension === 'count' ? 'each' : unit,
 							category: null
-						}).id
+						})).id
 				);
 			}
 			let packageId = s.packageId;
 			if (s.newPackage) {
 				const pkg = s.newPackage;
-				packageId = rekey(`lines.${i}.package`, () => addPackage(t, itemId!, pkg).id);
+				packageId = await rekey(`lines.${i}.package`, async () => (await addPackage(t, itemId!, pkg)).id);
 			} else if (s.resize) {
 				const size = s.resize;
-				rekey(`lines.${i}.package`, () => setPackageSize(t, packageId!, size));
+				await rekey(`lines.${i}.package`, async () => await setPackageSize(t, packageId!, size));
 			}
 			for (const code of s.barcodes)
-				rekey(`lines.${i}.barcode`, () => attachBarcode(t, packageId!, code));
+				await rekey(`lines.${i}.barcode`, async () => await attachBarcode(t, packageId!, code));
 			return { line, itemId, packageId };
 		});
 
 		const id = crypto.randomUUID();
-		const latest = t
+		const latest = (await t
 			.select({ v: max(expenses.createdAt) })
 			.from(expenses)
-			.get()?.v;
+			.get())?.v;
 		// Strictly after the newest expense, so same-millisecond entries keep their order.
 		const createdAt = Math.max(now, (latest ?? -Infinity) + 1);
-		t.insert(expenses)
+		await t.insert(expenses)
 			.values({
 				id,
 				spentOn,
@@ -640,13 +641,13 @@ export function recordExpense(
 			})
 			.run();
 
-		resolved.forEach(({ line, itemId, packageId }, i) => {
+		for (const [i, { line, itemId, packageId }] of resolved.entries()) {
 			const lineId = crypto.randomUUID();
 			const allocatedCents = totals.lineTotals[i];
 			const qtyBase = line.stock ? line.stock.count * line.stock.sizeBase : null;
 			const countValue = line.stock?.count ?? line.resale?.count ?? null;
 			const priceEach = line.stock?.priceEachCents ?? line.resale?.priceEachCents ?? null;
-			t.insert(expenseLines)
+			await t.insert(expenseLines)
 				.values({
 					id: lineId,
 					expenseId: id,
@@ -666,7 +667,7 @@ export function recordExpense(
 				.run();
 			if (line.resale) {
 				resold.push({ productId: line.resale.productId, at: occurredAt });
-				recordPurchaseStock(t, {
+				await recordPurchaseStock(t, {
 					productId: line.resale.productId,
 					expenseLineId: lineId,
 					count: line.resale.count,
@@ -677,14 +678,14 @@ export function recordExpense(
 			}
 			if (line.stock && itemId && qtyBase !== null) {
 				// Shown on the date field; a later date can't help a line already there before the switch.
-				const switched = switchedBefore(t, itemId, occurredAt);
+				const switched = await switchedBefore(t, itemId, occurredAt);
 				if (switched)
 					throw new ValidationError({
 						spentOn: resaved.has(itemId)
 							? `${switched}, so lines for it dated before then can't change.`
 							: `${switched}. Use a later date.`
 					});
-				recordPurchase(
+				await recordPurchase(
 					t,
 					{
 						itemId,
@@ -698,22 +699,22 @@ export function recordExpense(
 				);
 				costed.add(itemId);
 			}
-		});
+		}
 		// Once for the whole save, so a correction counts only what really changed.
-		const cascade = cascadeCosts(t, [...costed], costedFrom, resold);
+		const cascade = await cascadeCosts(t, [...costed], costedFrom, resold);
 		// A correction to fewer than were since sold leaves stock short.
-		for (const productId of new Set(resold.map((r) => r.productId))) flagIfShort(t, productId, now);
+		for (const productId of new Set(resold.map((r) => r.productId))) await flagIfShort(t, productId, now);
 
 		// Last, so a failed write rolls back everything above.
 		let stored: { file: string; mime: string } | null = null;
-		if (receipt) stored = writeReceipt(files, id, receipt);
+		if (receipt) stored = await writeReceipt(files, id, receipt);
 		else if (original?.receiptFile && original.receiptMime) {
 			// A correction keeps the original's photo unless a new one was chosen.
-			const file = copyReceipt(files, original.receiptFile, id);
+			const file = await copyReceipt(files, original.receiptFile, id);
 			if (file) stored = { file, mime: original.receiptMime };
 		}
 		if (stored) {
-			t.update(expenses)
+			await t.update(expenses)
 				.set({ receiptFile: stored.file, receiptMime: stored.mime })
 				.where(eq(expenses.id, id))
 				.run();
@@ -726,29 +727,29 @@ export function recordExpense(
  * Voids the expense and its purchase rows inside the caller's transaction, without re-costing;
  * returns the items and resale products it bought and its date, or null if it was already voided.
  */
-function voidIn(
+async function voidIn(
 	t: CoreDb,
 	id: string,
 	reason: string,
 	now: number
-): { itemIds: string[]; productIds: string[]; occurredAt: number } | null {
-	const row = t
+): Promise<{ itemIds: string[]; productIds: string[]; occurredAt: number } | null> {
+	const row = await t
 		.select({ voidedAt: expenses.voidedAt, occurredAt: expenses.occurredAt })
 		.from(expenses)
 		.where(eq(expenses.id, id))
 		.get();
 	if (!row) throw new ValidationError({ expense: 'Expense not found' });
 	if (row.voidedAt !== null) return null;
-	t.update(expenses)
+	await t.update(expenses)
 		.set({ voidedAt: now, voidReason: reason.trim() })
 		.where(eq(expenses.id, id))
 		.run();
-	const lines = t
+	const lines = await t
 		.select({ id: expenseLines.id, itemId: expenseLines.itemId, productId: expenseLines.productId })
 		.from(expenseLines)
 		.where(eq(expenseLines.expenseId, id))
 		.all();
-	voidPurchases(
+	await voidPurchases(
 		t,
 		lines.map((l) => l.id),
 		reason,
@@ -756,7 +757,7 @@ function voidIn(
 		{ cascade: false }
 	);
 	// Resale lines bought product stock: take it back out and recompute those products.
-	voidProductMovementsFor(
+	await voidProductMovementsFor(
 		t,
 		'expenseLine',
 		lines.map((l) => l.id),
@@ -768,30 +769,30 @@ function voidIn(
 	return { itemIds, productIds, occurredAt: row.occurredAt };
 }
 
-export function voidExpense(
+export async function voidExpense(
 	db: CoreDb,
 	id: string,
 	reason: string,
 	now: number
-): { cascade: CascadeResult } {
+): Promise<{ cascade: CascadeResult }> {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	return withTransaction(db, async (t) => {
-		const voided = voidIn(t, id, reason, now);
+	return await withTransaction(db, async (t) => {
+		const voided = await voidIn(t, id, reason, now);
 		if (!voided) return { cascade: { sessions: 0, packs: 0, sales: 0, orders: 0 } };
-		const cascade = cascadeCosts(
+		const cascade = await cascadeCosts(
 			t,
 			voided.itemIds,
 			voided.occurredAt,
 			voided.productIds.map((productId) => ({ productId, at: voided.occurredAt }))
 		);
 		// Taking bought stock back out can leave it short of what was since sold.
-		for (const productId of voided.productIds) flagIfShort(t, productId, now);
+		for (const productId of voided.productIds) await flagIfShort(t, productId, now);
 		return { cascade };
 	});
 }
 
-export function getExpense(db: CoreDb, id: string): ExpenseDetail | null {
-	const row = db
+export async function getExpense(db: CoreDb, id: string): Promise<ExpenseDetail | null> {
+	const row = await db
 		.select({ e: expenses, payee: { id: payees.id, name: payees.name } })
 		.from(expenses)
 		.innerJoin(payees, eq(payees.id, expenses.payeeId))
@@ -799,7 +800,7 @@ export function getExpense(db: CoreDb, id: string): ExpenseDetail | null {
 		.get();
 	if (!row) return null;
 	const { e } = row;
-	const lines = db
+	const lines = await db
 		.select({
 			id: expenseLines.id,
 			kind: expenseLines.kind,
@@ -845,12 +846,12 @@ export function getExpense(db: CoreDb, id: string): ExpenseDetail | null {
 	};
 }
 
-export function listExpenses(
+export async function listExpenses(
 	db: CoreDb,
 	opts: { from: string; to: string; q?: string; categoryId?: string; includeVoided?: boolean }
-): ExpenseRow[] {
+): Promise<ExpenseRow[]> {
 	const inRange = and(gte(expenses.spentOn, opts.from), lte(expenses.spentOn, opts.to));
-	const rows = db
+	const rows = await db
 		.select({ e: expenses, payeeName: payees.name })
 		.from(expenses)
 		.innerJoin(payees, eq(payees.id, expenses.payeeId))
@@ -858,7 +859,7 @@ export function listExpenses(
 		.orderBy(desc(expenses.spentOn), desc(expenses.createdAt))
 		.all();
 	if (rows.length === 0) return [];
-	const lines = db
+	const lines = await db
 		.select({
 			expenseId: expenseLines.expenseId,
 			categoryId: expenseLines.categoryId,
@@ -919,19 +920,19 @@ export function listExpenses(
 }
 
 /** Business totals for non-voided expenses dated from..to (inclusive). */
-export function expenseTotals(
+export async function expenseTotals(
 	db: CoreDb,
 	opts: { from: string; to: string }
-): {
+): Promise<{
 	businessCents: number;
 	byCategory: { categoryId: string; name: string; cents: number }[];
-} {
+}> {
 	const live = and(
 		gte(expenses.spentOn, opts.from),
 		lte(expenses.spentOn, opts.to),
 		isNull(expenses.voidedAt)
 	);
-	const lines = db
+	const lines = await db
 		.select({
 			categoryId: expenseLines.categoryId,
 			name: expenseCategories.name,
@@ -965,10 +966,10 @@ export function expenseTotals(
 }
 
 /** Newest non-voided price each per package and payee, plus per package at any payee (payeeId null). */
-export function lastPrices(
+export async function lastPrices(
 	db: CoreDb
-): { packageId: string; payeeId: string | null; priceEachCents: number }[] {
-	const rows = db
+): Promise<{ packageId: string; payeeId: string | null; priceEachCents: number }[]> {
+	const rows = await db
 		.select({
 			packageId: expenseLines.packageId,
 			payeeId: expenses.payeeId,
@@ -994,13 +995,13 @@ export function lastPrices(
 }
 
 /** The expense behind each purchase row, for linking from the item page. */
-export function purchaseSources(
+export async function purchaseSources(
 	db: CoreDb,
 	movementIds: string[]
-): Map<string, { expenseId: string; payeeName: string }> {
+): Promise<Map<string, { expenseId: string; payeeName: string }>> {
 	const out = new Map<string, { expenseId: string; payeeName: string }>();
 	if (movementIds.length === 0) return out;
-	const rows = db
+	const rows = await db
 		.select({ movementId: stockMovements.id, expenseId: expenses.id, payeeName: payees.name })
 		.from(stockMovements)
 		.innerJoin(expenseLines, eq(expenseLines.id, stockMovements.expenseLineId))

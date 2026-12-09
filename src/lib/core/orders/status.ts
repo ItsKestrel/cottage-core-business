@@ -13,8 +13,8 @@ const RANK = { new: 0, confirmed: 1, prepping: 2, ready: 3 } as const;
 type MovingStatus = keyof typeof RANK;
 
 /** This order's own top-level sessions (sessions made inside another are part of it). */
-function sessionsFor(db: CoreDb, orderId: string, opts: { voided: boolean }) {
-	return db
+async function sessionsFor(db: CoreDb, orderId: string, opts: { voided: boolean }) {
+	return await db
 		.select()
 		.from(makeSessions)
 		.where(
@@ -29,19 +29,19 @@ function sessionsFor(db: CoreDb, orderId: string, opts: { voided: boolean }) {
 }
 
 /** Each stop stage's position in its recipe, and whether it is the recipe's last stage. */
-function stopStages(db: CoreDb, sessions: { stopStageId: string | null; recipeId: string }[]) {
+async function stopStages(db: CoreDb, sessions: { stopStageId: string | null; recipeId: string }[]) {
 	const ids = [...new Set(sessions.flatMap((s) => (s.stopStageId ? [s.stopStageId] : [])))];
 	const recipeIds = [...new Set(sessions.map((s) => s.recipeId))];
 	const out = new Map<string, { position: number; last: boolean }>();
 	if (!ids.length) return out;
 	const lastOf = new Map<string, number>();
-	for (const s of db
+	for (const s of await db
 		.select({ recipeId: recipeStages.recipeId, position: recipeStages.position })
 		.from(recipeStages)
 		.where(inArray(recipeStages.recipeId, recipeIds))
 		.all())
 		lastOf.set(s.recipeId, Math.max(lastOf.get(s.recipeId) ?? -Infinity, s.position));
-	for (const s of db.select().from(recipeStages).where(inArray(recipeStages.id, ids)).all())
+	for (const s of await db.select().from(recipeStages).where(inArray(recipeStages.id, ids)).all())
 		out.set(s.id, { position: s.position, last: s.position === lastOf.get(s.recipeId) });
 	return out;
 }
@@ -50,13 +50,14 @@ function stopStages(db: CoreDb, sessions: { stopStageId: string | null; recipeId
  * Batches made for the order, per recipe: its non-voided sessions that reached the stage the
  * order needs of that recipe (or a later one).
  */
-export function orderProgress(
+export async function orderProgress(
 	db: CoreDb,
 	orderId: string,
-	needs: RecipeNeed[] = orderNeeds(db, orderId).recipes
-): Map<string, number> {
-	const sessions = sessionsFor(db, orderId, { voided: false });
-	const stops = stopStages(db, sessions);
+	needs?: RecipeNeed[]
+): Promise<Map<string, number>> {
+	needs ??= (await orderNeeds(db, orderId)).recipes;
+	const sessions = await sessionsFor(db, orderId, { voided: false });
+	const stops = await stopStages(db, sessions);
 	const made = new Map<string, number>();
 	for (const need of needs) {
 		const batches = sessions
@@ -82,26 +83,26 @@ function covered(needs: RecipeNeed[], made: Map<string, number>): boolean {
  * - a status set by hand only moves forward.
  * `now` is when it happened; nothing is timestamped yet, so it is unused for now.
  */
-export function refreshOrderStatus(db: CoreDb, orderId: string, now: number): void {
-	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
+export async function refreshOrderStatus(db: CoreDb, orderId: string, now: number): Promise<void> {
+	const o = await db.select().from(orders).where(eq(orders.id, orderId)).get();
 	if (!o || o.status === 'picked_up' || o.status === 'cancelled') return;
 	const cur = o.status as MovingStatus;
-	const hasSessions = sessionsFor(db, orderId, { voided: false }).length > 0;
-	const anySetAside = !!db
+	const hasSessions = (await sessionsFor(db, orderId, { voided: false })).length > 0;
+	const anySetAside = !!await db
 		.select({ id: orderLines.id })
 		.from(orderLines)
 		.where(and(eq(orderLines.orderId, orderId), gt(orderLines.setAsideQty, 0)))
 		.get();
 	let target: MovingStatus | null = null;
 	if (hasSessions || anySetAside) {
-		const needs = orderNeeds(db, orderId);
+		const needs = await orderNeeds(db, orderId);
 		const ready =
-			needs.allSetAside || covered(needs.recipes, orderProgress(db, orderId, needs.recipes));
+			needs.allSetAside || covered(needs.recipes, await orderProgress(db, orderId, needs.recipes));
 		target = ready ? 'ready' : 'prepping';
 	} else if (o.statusAuto && RANK[cur] > RANK.confirmed) target = 'confirmed';
 	if (!target || target === cur) return;
 	if (RANK[target] < RANK[cur] && !o.statusAuto) return;
-	db.update(orders).set({ status: target, statusAuto: true }).where(eq(orders.id, orderId)).run();
+	await db.update(orders).set({ status: target, statusAuto: true }).where(eq(orders.id, orderId)).run();
 }
 
 export type MadeForOrder = {
@@ -116,9 +117,9 @@ export type MadeForOrder = {
 };
 
 /** The sessions made for the order, oldest first, voided ones too. No money. */
-export function madeForOrder(db: CoreDb, orderId: string): MadeForOrder[] {
-	const sessions = sessionsFor(db, orderId, { voided: true });
-	const stops = stopStages(db, sessions);
+export async function madeForOrder(db: CoreDb, orderId: string): Promise<MadeForOrder[]> {
+	const sessions = await sessionsFor(db, orderId, { voided: true });
+	const stops = await stopStages(db, sessions);
 	return sessions.map((s) => ({
 		id: s.id,
 		recipeName: s.recipeName,

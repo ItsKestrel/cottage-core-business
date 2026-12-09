@@ -42,17 +42,17 @@ let dir: string;
 let card: string;
 let cookie: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
 	dir = mkdtempSync(join(tmpdir(), 'reports-page-'));
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
-	cookie = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true }).id;
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
+	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const sellCookies = (qty: number) =>
-	recordSale(db, {
+const sellCookies = async (qty: number) =>
+	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: Date.now(),
 		eventId: null,
@@ -76,7 +76,7 @@ it('an empty period renders zeros', async () => {
 });
 
 it('fills tiles from one sale', async () => {
-	addStockByHand(db, {
+	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
 		unitCostCents: 150,
@@ -84,7 +84,7 @@ it('fills tiles from one sale', async () => {
 		occurredAt: 1,
 		userId: null
 	});
-	sellCookies(4);
+	await sellCookies(4);
 	const data = await run();
 	expect(data).toMatchObject({
 		grossProfitText: '$6.00',
@@ -105,15 +105,15 @@ it('fills tiles from one sale', async () => {
 });
 
 it('a day period has rows, not bars', async () => {
-	sellCookies(1);
+	await sellCookies(1);
 	const data = await run(`?p=day&d=${todayYmd('UTC')}`);
 	expect(data.bars).toEqual([]);
 	expect(data.dayRows).toHaveLength(1);
 });
 
 it('category links carry the period', async () => {
-	const ingredients = listExpenseCategories(db).find((c) => c.name === 'Ingredients')!.id;
-	recordExpense(
+	const ingredients = (await listExpenseCategories(db)).find((c) => c.name === 'Ingredients')!.id;
+	await recordExpense(
 		db,
 		{
 			spentOn: todayYmd('UTC'),
@@ -130,7 +130,7 @@ it('category links carry the period', async () => {
 });
 
 it('costsMissing is true when a sale has no cost', async () => {
-	sellCookies(1);
+	await sellCookies(1);
 	expect((await run()).costsMissing).toBe(true);
 });
 

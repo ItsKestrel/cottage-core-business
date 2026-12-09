@@ -33,7 +33,7 @@ let ownerId: string;
 let dataDir: string;
 let flour: { id: string; pkg: string };
 
-const cat = (name: string) => listExpenseCategories(db).find((c) => c.name === name)!.id;
+const cat = async (name: string) => (await listExpenseCategories(db)).find((c) => c.name === name)!.id;
 
 function today(): string {
 	const d = businessDate(new Date(), 'UTC');
@@ -82,13 +82,13 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	const item = createItem(db, {
+	const item = await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'lb'
 	});
-	flour = { id: item.id, pkg: addPackage(db, item.id, { size: 25, unit: 'lb' }).id };
+	flour = { id: item.id, pkg: (await addPackage(db, item.id, { size: 25, unit: 'lb' })).id };
 });
 
 afterEach(() => {
@@ -101,10 +101,10 @@ describe('add expense action', () => {
 		const location = await saved({
 			spentOn: '',
 			amount: '12.50',
-			categoryId: cat('Equipment'),
+			categoryId: await cat('Equipment'),
 			payee: 'Target'
 		});
-		const e = getExpense(db, idFrom(location))!;
+		const e = (await getExpense(db, idFrom(location)))!;
 		expect(e.amountCents).toBe(1250);
 		expect(e.payee.name).toBe('Target');
 		expect(e.lines).toHaveLength(1);
@@ -120,7 +120,7 @@ describe('add expense action', () => {
 				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '1', price: '12.49' }
 			])
 		});
-		const e = getExpense(db, idFrom(location))!;
+		const e = (await getExpense(db, idFrom(location)))!;
 		expect(e.lines).toHaveLength(1);
 		expect(e.lines[0]).toMatchObject({ lineCents: 1249, allocatedCents: 1329, count: 1 });
 		expect(e.adjustmentCents).toBe(80);
@@ -153,10 +153,10 @@ describe('add expense action', () => {
 					count: '2',
 					price: '1.75'
 				},
-				{ kind: 'other', description: 'Paper towels', categoryId: cat('Supplies'), amount: '.5' }
+				{ kind: 'other', description: 'Paper towels', categoryId: await cat('Supplies'), amount: '.5' }
 			])
 		});
-		const e = getExpense(db, idFrom(location))!;
+		const e = (await getExpense(db, idFrom(location)))!;
 		expect(e.lines.map((l) => [l.itemName, l.packageLabel, l.lineCents])).toEqual([
 			['Sugar', '4 lb', 350],
 			[null, null, 50]
@@ -164,7 +164,7 @@ describe('add expense action', () => {
 	});
 
 	it('rejects an amount typed with a comma', async () => {
-		const r = await post({ amount: '4,99', categoryId: cat('Equipment'), payee: 'Target' });
+		const r = await post({ amount: '4,99', categoryId: await cat('Equipment'), payee: 'Target' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.amount).toMatch(/like 4.99/);
 		expect(r.data.values.amount).toBe('4,99');
@@ -176,7 +176,7 @@ describe('add expense action', () => {
 			payee: 'Costco',
 			adjustment: '-1.5x',
 			linesJson: JSON.stringify([
-				{ kind: 'other', description: 'Tape', categoryId: cat('Supplies'), amount: '2' },
+				{ kind: 'other', description: 'Tape', categoryId: await cat('Supplies'), amount: '2' },
 				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '1', price: '4.999' }
 			])
 		});
@@ -197,7 +197,7 @@ describe('add expense action', () => {
 
 	it('rejects a text file as the receipt and keeps the typed values', async () => {
 		const r = await post(
-			{ amount: '12.50', categoryId: cat('Equipment'), payee: 'Target', note: 'Mixer' },
+			{ amount: '12.50', categoryId: await cat('Equipment'), payee: 'Target', note: 'Mixer' },
 			new File(['not a photo at all'], 'receipt.jpg', { type: 'image/jpeg' })
 		);
 		expect(r.status).toBe(400);
@@ -209,7 +209,7 @@ describe('add expense action', () => {
 		const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.jpg', {
 			type: 'image/jpeg'
 		});
-		const r = await post({ amount: '12.50', categoryId: cat('Equipment'), payee: 'Target' }, big);
+		const r = await post({ amount: '12.50', categoryId: await cat('Equipment'), payee: 'Target' }, big);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.receipt).toBe('Photo must be 10 MB or less');
 		expect(getExpenseCount()).toBe(0);
@@ -217,17 +217,17 @@ describe('add expense action', () => {
 
 	it('stores a receipt photo and treats an empty file as none', async () => {
 		const withPhoto = await saved(
-			{ amount: '3', categoryId: cat('Equipment'), payee: 'Target' },
+			{ amount: '3', categoryId: await cat('Equipment'), payee: 'Target' },
 			new File([JPEG], 'r.jpg', { type: 'image/jpeg' })
 		);
-		expect(getExpense(db, idFrom(withPhoto))!.receiptMime).toBe('image/jpeg');
+		expect((await getExpense(db, idFrom(withPhoto)))!.receiptMime).toBe('image/jpeg');
 		expect(readdirSync(join(dataDir, 'receipts'))).toHaveLength(1);
 
 		const empty = await saved(
-			{ amount: '3', categoryId: cat('Equipment'), payee: 'Target' },
+			{ amount: '3', categoryId: await cat('Equipment'), payee: 'Target' },
 			new File([], '', { type: 'application/octet-stream' })
 		);
-		expect(getExpense(db, idFrom(empty))!.receiptFile).toBeNull();
+		expect((await getExpense(db, idFrom(empty)))!.receiptFile).toBeNull();
 	});
 
 	it('requires a category for a simple expense', async () => {
@@ -239,8 +239,8 @@ describe('add expense action', () => {
 });
 
 describe('correcting an expense', () => {
-	function original(receipt = false) {
-		return recordExpense(
+	async function original(receipt = false) {
+		return (await recordExpense(
 			db,
 			{
 				spentOn: '2026-01-05',
@@ -254,7 +254,7 @@ describe('correcting an expense', () => {
 				userId: null
 			},
 			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
-		).id;
+		)).id;
 	}
 
 	const correction = (id: string, replaceReason: string) => ({
@@ -269,7 +269,7 @@ describe('correcting an expense', () => {
 	});
 
 	it('shows what is being corrected only with replace=1 on a live expense', async () => {
-		const id = original();
+		const id = await original();
 		expect((await page(`?from=${id}&replace=1`)).replacing).toEqual({
 			id,
 			date: 'Jan 5, 2026',
@@ -277,12 +277,12 @@ describe('correcting an expense', () => {
 			future: false
 		});
 		expect((await page(`?from=${id}`)).replacing).toBeNull();
-		voidExpense(db, id, 'Typo', Date.now());
+		await voidExpense(db, id, 'Typo', Date.now());
 		expect((await page(`?from=${id}&replace=1`)).replacing).toBeNull();
 	});
 
 	it('saves the correction, voids the original and carries its receipt over', async () => {
-		const id = original(true);
+		const id = await original(true);
 		const location = await saved(correction(id, 'Wrong price'));
 		const newId = idFrom(location);
 		expect(getExpense(db, id)).toMatchObject({ voided: true, voidReason: 'Wrong price' });
@@ -295,18 +295,18 @@ describe('correcting an expense', () => {
 	});
 
 	it('needs a reason and changes nothing without one', async () => {
-		const id = original();
+		const id = await original();
 		const r = await post(correction(id, ' '));
 		expect(r.status).toBe(400);
 		expect(r.data.fields.replaceReason).toBe('Give a reason for the correction');
 		expect(r.data.values).toMatchObject({ replaces: id, replaceReason: '' });
-		expect(getExpense(db, id)!.voided).toBe(false);
+		expect((await getExpense(db, id))!.voided).toBe(false);
 		expect(getExpenseCount()).toBe(1);
 	});
 
 	it('refuses to replace an expense that was already voided', async () => {
-		const id = original();
-		voidExpense(db, id, 'Typo', Date.now());
+		const id = await original();
+		await voidExpense(db, id, 'Typo', Date.now());
 		const r = await post(correction(id, 'Wrong price'));
 		expect(r.status).toBe(400);
 		expect(r.data.fields.replaces).toBe('This expense was already voided');
@@ -349,7 +349,7 @@ describe('add expense load', () => {
 	});
 
 	it('remembers payees, payment methods and prices', async () => {
-		recordExpense(
+		await recordExpense(
 			db,
 			{
 				spentOn: '',
@@ -384,7 +384,7 @@ describe('add expense load', () => {
 	});
 
 	it('prefills from an earlier, voided expense keeping its date', async () => {
-		const { id } = recordExpense(
+		const { id } = await recordExpense(
 			db,
 			{
 				spentOn: '2026-01-05',
@@ -402,13 +402,13 @@ describe('add expense load', () => {
 						count: 2,
 						priceEachCents: 499
 					},
-					{ kind: 'other', description: 'Foil', categoryId: cat('Supplies'), amountCents: 305 }
+					{ kind: 'other', description: 'Foil', categoryId: await cat('Supplies'), amountCents: 305 }
 				],
 				userId: null
 			},
 			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
 		);
-		voidExpense(db, id, 'Typo', Date.now());
+		await voidExpense(db, id, 'Typo', Date.now());
 		const data = await page('?from=' + id);
 		expect(data.prefill).toEqual({
 			for: '',
@@ -421,18 +421,18 @@ describe('add expense load', () => {
 			adjustment: '-0.10',
 			lines: [
 				{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: '2', price: '4.99' },
-				{ kind: 'other', description: 'Foil', categoryId: cat('Supplies'), amount: '3.05' }
+				{ kind: 'other', description: 'Foil', categoryId: await cat('Supplies'), amount: '3.05' }
 			]
 		});
 	});
 
 	it('prefills a simple expense with its category and no lines', async () => {
-		const { id } = recordExpense(
+		const { id } = await recordExpense(
 			db,
 			{
 				spentOn: '',
 				amountCents: 1250,
-				categoryId: cat('Equipment'),
+				categoryId: await cat('Equipment'),
 				payee: 'Target',
 				lines: [],
 				userId: null
@@ -442,7 +442,7 @@ describe('add expense load', () => {
 		const data = await page('?from=' + id);
 		expect(data.prefill).toMatchObject({
 			amount: '12.50',
-			categoryId: cat('Equipment'),
+			categoryId: await cat('Equipment'),
 			adjustment: '',
 			paymentMethod: '',
 			lines: []
@@ -474,37 +474,37 @@ describe('add expense load', () => {
 				}
 			])
 		});
-		expect(barcodesFor(db, [flour.pkg]).get(flour.pkg)).toHaveLength(10);
+		expect((await barcodesFor(db, [flour.pkg])).get(flour.pkg)).toHaveLength(10);
 		expect(findByBarcode(db, codes[10])).toBeNull();
 	});
 
 	it('saves a resale line', async () => {
-		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mug = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
 		const location = await saved({
 			amount: '20.00',
 			payee: 'Wholesaler',
 			linesJson: JSON.stringify([{ kind: 'resale', productId: mug.id, count: '10', price: '2.00' }])
 		});
-		const e = getExpense(db, idFrom(location))!;
+		const e = (await getExpense(db, idFrom(location)))!;
 		expect(e.lines[0]).toMatchObject({ kind: 'resale', count: 10, lineCents: 2000 });
-		expect(stockByProduct(db).get(mug.id)).toMatchObject({ fresh: 10, avgCostCents: 200 });
+		expect((await stockByProduct(db)).get(mug.id)).toMatchObject({ fresh: 10, avgCostCents: 200 });
 	});
 
 	it('offers only products with no content lines to resale', async () => {
-		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mug = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
 		const data = await page();
 		expect(data.products).toEqual([{ id: mug.id, name: 'Mug' }]);
 	});
 
 	it('a correction still offers the archived product its line bought', async () => {
-		const mug = createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
-		const old = createProduct(db, { name: 'Vase', priceCents: 900, taxable: true, forSale: true });
+		const mug = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const old = await createProduct(db, { name: 'Vase', priceCents: 900, taxable: true, forSale: true });
 		const location = await saved({
 			amount: '20.00',
 			payee: 'Wholesaler',
 			linesJson: JSON.stringify([{ kind: 'resale', productId: old.id, count: '10', price: '2.00' }])
 		});
-		archiveProduct(db, old.id);
+		await archiveProduct(db, old.id);
 		expect((await page()).products).toEqual([{ id: mug.id, name: 'Mug' }]);
 		const data = await page(`?from=${idFrom(location)}&replace=1`);
 		expect(data.products).toEqual([
@@ -517,8 +517,8 @@ describe('add expense load', () => {
 describe('what an expense is for', () => {
 	const daysFrom = (n: number) =>
 		new Date(Date.parse(`${today()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-	const order = (name: string, status?: 'confirmed') =>
-		createOrder(
+	const order = async (name: string, status?: 'confirmed') =>
+		await createOrder(
 			db,
 			{
 				customer: { name },
@@ -534,12 +534,12 @@ describe('what an expense is for', () => {
 		);
 
 	it('offers events from the last 30 days on and open orders', async () => {
-		createEvent(db, { name: 'Old fair', date: daysFrom(-31) });
-		const recent = createEvent(db, { name: 'Recent fair', date: daysFrom(-30) });
-		const soon = createEvent(db, { name: 'Soon fair', date: daysFrom(5) });
-		const open = order('Jane Doe', 'confirmed');
-		const gone = order('Gone');
-		cancelOrder(db, gone.id, null, null, Date.now());
+		await createEvent(db, { name: 'Old fair', date: daysFrom(-31) });
+		const recent = await createEvent(db, { name: 'Recent fair', date: daysFrom(-30) });
+		const soon = await createEvent(db, { name: 'Soon fair', date: daysFrom(5) });
+		const open = await order('Jane Doe', 'confirmed');
+		const gone = await order('Gone');
+		await cancelOrder(db, gone.id, null, null, Date.now());
 		const data = await page();
 		expect(data.forOptions.events.map((o: { value: string }) => o.value)).toEqual([
 			`event:${recent.id}`,
@@ -551,11 +551,11 @@ describe('what an expense is for', () => {
 	});
 
 	it('saves the order it was for, and a copy keeps it', async () => {
-		const o = order('Jane Doe');
+		const o = await order('Jane Doe');
 		const id = idFrom(
 			await saved({
 				amount: '8.00',
-				categoryId: cat('Packaging'),
+				categoryId: await cat('Packaging'),
 				payee: 'Store',
 				for: `order:${o.id}`
 			})
@@ -567,7 +567,7 @@ describe('what an expense is for', () => {
 	it('refuses an event that does not exist', async () => {
 		const r = await post({
 			amount: '8.00',
-			categoryId: cat('Packaging'),
+			categoryId: await cat('Packaging'),
 			payee: 'Store',
 			for: 'event:nope'
 		});

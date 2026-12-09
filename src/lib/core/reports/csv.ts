@@ -30,6 +30,8 @@ import {
 	ymdOf
 } from './rows';
 import { taxSummary } from './tax';
+import { flatMapSeq } from '../async';
+import { mapSeq } from '../async';
 
 export const CSV_KINDS = [
 	'sales',
@@ -57,12 +59,12 @@ function timeOf(at: number, timeZone: string): string {
 	}).format(new Date(at));
 }
 
-function eventNames(db: CoreDb): Map<string, string> {
+async function eventNames(db: CoreDb): Promise<Map<string, string>> {
 	return new Map(
-		db
+		(await db
 			.select({ id: events.id, name: events.name })
 			.from(events)
-			.all()
+			.all())
 			.map((e) => [e.id, e.name])
 	);
 }
@@ -73,12 +75,12 @@ function chunks<T>(list: T[], size = 500): T[][] {
 	return out;
 }
 
-function salesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
-	const sales = salesIn(db, r, { includeVoided: true });
-	const names = eventNames(db);
+async function salesRows(db: CoreDb, r: Range, tz: string): Promise<Cell[][]> {
+	const sales = await salesIn(db, r, { includeVoided: true });
+	const names = await eventNames(db);
 	const byId = new Map(sales.map((s) => [s.id, s]));
-	const lines = chunks([...byId.keys()]).flatMap((ids) =>
-		db
+	const lines = await flatMapSeq(chunks([...byId.keys()]), async (ids) =>
+		await db
 			.select()
 			.from(saleLines)
 			.where(inArray(saleLines.saleId, ids))
@@ -108,8 +110,8 @@ function salesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 }
 
 /** Booth sales, picked-up orders and refunds after pickup in one list, before tax, sorted by date then time. */
-function allSalesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
-	const rows: Cell[][] = salesRows(db, r, tz).map(([date, time, id, event, payment, ...rest]) => [
+async function allSalesRows(db: CoreDb, r: Range, tz: string): Promise<Cell[][]> {
+	const rows: Cell[][] = (await salesRows(db, r, tz)).map(([date, time, id, event, payment, ...rest]) => [
 		date,
 		time,
 		'booth',
@@ -118,10 +120,10 @@ function allSalesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 		payment,
 		...rest
 	]);
-	const picked = pickedUpOrdersIn(db, r);
+	const picked = await pickedUpOrdersIn(db, r);
 	const linesOf = new Map<string, (typeof orderLines.$inferSelect)[]>();
 	for (const ids of chunks(picked.map((o) => o.id)))
-		for (const l of db
+		for (const l of await db
 			.select()
 			.from(orderLines)
 			.where(inArray(orderLines.orderId, ids))
@@ -147,14 +149,14 @@ function allSalesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 				csvMoney(l.costCents),
 				''
 			]);
-	const refunds = refundsAfterPickup(db, paymentsIn(db, r));
+	const refunds = await refundsAfterPickup(db, await paymentsIn(db, r));
 	const refundOrders = new Map(
 		refunds.length
-			? db
+			? (await db
 					.select()
 					.from(orders)
 					.where(inArray(orders.id, [...new Set(refunds.map((f) => f.orderId))]))
-					.all()
+					.all())
 					.map((o) => [o.id, o])
 			: []
 	);
@@ -183,17 +185,17 @@ function allSalesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 	);
 }
 
-function orderPaymentRows(db: CoreDb, r: Range): Cell[][] {
-	const payments = paymentsIn(db, r, { includeVoided: true });
+async function orderPaymentRows(db: CoreDb, r: Range): Promise<Cell[][]> {
+	const payments = await paymentsIn(db, r, { includeVoided: true });
 	const ids = [...new Set(payments.map((p) => p.orderId))];
-	const shares = orderTaxShareMap(db, ids);
+	const shares = await orderTaxShareMap(db, ids);
 	const byOrder = new Map(
 		ids.length
-			? db
+			? (await db
 					.select()
 					.from(orders)
 					.where(inArray(orders.id, ids))
-					.all()
+					.all())
 					.map((o) => [o.id, o])
 			: []
 	);
@@ -214,21 +216,21 @@ function orderPaymentRows(db: CoreDb, r: Range): Cell[][] {
 	});
 }
 
-function orderRows(db: CoreDb, r: Range, tz: string): Cell[][] {
-	return pickedUpOrdersIn(db, r).map((o) => [
+async function orderRows(db: CoreDb, r: Range, tz: string): Promise<Cell[][]> {
+	return await mapSeq((await pickedUpOrdersIn(db, r)), async (o) => [
 		ymdOf(o.pickedUpAt!, tz),
 		o.number,
 		o.customerName,
 		csvMoney(o.totalCents),
 		csvMoney(o.taxCents),
 		csvMoney(o.costCents),
-		csvMoney(orderProfit(db, o.id)?.profitCents ?? 0)
+		csvMoney((await orderProfit(db, o.id))?.profitCents ?? 0)
 	]);
 }
 
-function expenseRows(db: CoreDb, r: Range): Cell[][] {
-	const names = eventNames(db);
-	return db
+async function expenseRows(db: CoreDb, r: Range): Promise<Cell[][]> {
+	const names = await eventNames(db);
+	return (await db
 		.select({
 			spentOn: expenses.spentOn,
 			payee: payees.name,
@@ -251,7 +253,7 @@ function expenseRows(db: CoreDb, r: Range): Cell[][] {
 		.leftJoin(orders, eq(orders.id, expenses.orderId))
 		.where(and(gte(expenses.spentOn, r.from), lt(expenses.spentOn, addDays(r.to, 1))))
 		.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
-		.all()
+		.all())
 		.map((l) => [
 			l.spentOn,
 			l.payee,
@@ -269,9 +271,9 @@ function expenseRows(db: CoreDb, r: Range): Cell[][] {
 		]);
 }
 
-function purchaseRows(db: CoreDb, r: Range): Cell[][] {
+async function purchaseRows(db: CoreDb, r: Range): Promise<Cell[][]> {
 	return (
-		db
+		(await db
 			.select({
 				spentOn: expenses.spentOn,
 				payee: payees.name,
@@ -292,7 +294,7 @@ function purchaseRows(db: CoreDb, r: Range): Cell[][] {
 				)
 			)
 			.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
-			.all()
+			.all())
 			// No voided column here: a voided purchase shows in the expenses CSV, marked voided.
 			.filter((l) => l.voidedAt === null)
 			.map((l) => {
@@ -312,18 +314,18 @@ function purchaseRows(db: CoreDb, r: Range): Cell[][] {
 }
 
 /** One row per day per source, from the same tax rules the report uses. */
-function taxRows(db: CoreDb, r: Range): Cell[][] {
+async function taxRows(db: CoreDb, r: Range): Promise<Cell[][]> {
 	const rows: Cell[][] = [];
 	for (let day = r.from; day <= r.to; day = addDays(day, 1))
-		for (const b of taxSummary(db, { from: day, to: day }).bySource)
+		for (const b of (await taxSummary(db, { from: day, to: day })).bySource)
 			rows.push([day, b.label, csvMoney(b.taxCents), csvMoney(b.salesBeforeTaxCents)]);
 	return rows;
 }
 
-function wasteRows(db: CoreDb, r: Range, tz: string): Cell[][] {
+async function wasteRows(db: CoreDb, r: Range, tz: string): Promise<Cell[][]> {
 	const { from: lo, to: hi } = rangeWindow(r);
-	const names = eventNames(db);
-	return db
+	const names = await eventNames(db);
+	return (await db
 		.select({
 			w: writeOffs,
 			productName: products.name,
@@ -335,7 +337,7 @@ function wasteRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 		.leftJoin(lots, eq(lots.id, writeOffs.lotId))
 		.where(and(gte(writeOffs.occurredAt, lo), lt(writeOffs.occurredAt, hi)))
 		.orderBy(asc(writeOffs.occurredAt), asc(writeOffs.createdAt))
-		.all()
+		.all())
 		.filter(({ w }) => {
 			const d = ymdOf(w.occurredAt, tz);
 			return d >= r.from && d <= r.to;
@@ -376,9 +378,9 @@ const HEADERS: Record<CsvKind, string[]> = {
 };
 
 /** A kind's CSV for the range: voided rows are included and marked, totals elsewhere leave them out. */
-export function csvFor(db: CoreDb, kind: CsvKind, r: Range): { filename: string; body: string } {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const rows: Record<CsvKind, () => Cell[][]> = {
+export async function csvFor(db: CoreDb, kind: CsvKind, r: Range): Promise<{ filename: string; body: string }> {
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
+	const rows: Record<CsvKind, () => Promise<Cell[][]>> = {
 		sales: () => salesRows(db, r, tz),
 		'all-sales': () => allSalesRows(db, r, tz),
 		'order-payments': () => orderPaymentRows(db, r),
@@ -390,6 +392,6 @@ export function csvFor(db: CoreDb, kind: CsvKind, r: Range): { filename: string;
 	};
 	return {
 		filename: `${kind}-${r.from}-to-${r.to}.csv`,
-		body: csvText(HEADERS[kind], rows[kind]())
+		body: csvText(HEADERS[kind], await rows[kind]())
 	};
 }

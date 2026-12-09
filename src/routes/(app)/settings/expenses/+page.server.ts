@@ -4,8 +4,8 @@ import { pickEdit } from '../../../../lib/core/settings-form';
 import { cardActions } from '../../../../lib/server/settings-form';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => ({
-	settings: getSettings(getDb()),
+export const load: PageServerLoad = async ({ url }) => ({
+	settings: await getSettings(getDb()),
 	edit: pickEdit(url, ['barcodes'])
 });
 

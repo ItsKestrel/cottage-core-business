@@ -15,10 +15,10 @@ import { T0, variantKit, variantLine } from './variant-fixtures';
 
 const AT = T0 + 3_600_000;
 
-function make(db: AppDb, recipeId: string, over: Partial<SaveInput> = {}) {
-	return saveSession(db, {
+async function make(db: AppDb, recipeId: string, over: Partial<SaveInput> = {}) {
+	return await saveSession(db, {
 		recipeId,
-		stopStageId: getRecipe(db, recipeId)!.stages.at(-1)!.id,
+		stopStageId: (await getRecipe(db, recipeId))!.stages.at(-1)!.id,
 		from: { kind: 'scratch', batches: 1 },
 		count: 12,
 		location: 'fridge',
@@ -29,20 +29,20 @@ function make(db: AppDb, recipeId: string, over: Partial<SaveInput> = {}) {
 	} as SaveInput);
 }
 
-const onHand = (db: AppDb, id: string) => getItem(db, id)!.onHandBase;
+const onHand = async (db: AppDb, id: string) => (await getItem(db, id))!.onHandBase;
 const session = (db: AppDb, id: string) =>
 	db.select().from(makeSessions).where(eq(makeSessions.id, id)).get()!;
 const sessionLines = (db: AppDb, id: string) =>
 	db.select().from(makeSessionLines).where(eq(makeSessionLines.sessionId, id)).all();
 
 describe('the outline', () => {
-	it('shows a variant line in its own unit, needing its parent', () => {
-		const k = variantKit();
-		const id = saveRecipe(
+	it('shows a variant line in its own unit, needing its parent', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(
 			k.db,
 			recipeDraft({ lines: [variantLine(k.yolk, '3', 'each'), variantLine(k.zest, '2', 'tbsp')] })
 		);
-		const lines = recipeOutline(k.db, id, 2)!.blocks[0].lines;
+		const lines = (await recipeOutline(k.db, id, 2))!.blocks[0].lines;
 		expect(lines[0]).toMatchObject({
 			itemId: k.egg,
 			itemName: 'Egg yolk',
@@ -58,13 +58,13 @@ describe('the outline', () => {
 });
 
 describe('a make', () => {
-	it('yolks and whites take the eggs once', () => {
-		const k = variantKit();
-		const id = saveRecipe(
+	it('yolks and whites take the eggs once', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(
 			k.db,
 			recipeDraft({ lines: [variantLine(k.yolk, '3', 'each'), variantLine(k.white, '6', 'each')] })
 		);
-		const r = make(k.db, id);
+		const r = await make(k.db, id);
 		expect(onHand(k.db, k.egg)).toBe(6);
 		expect(session(k.db, r.sessionId).costCents).toBeCloseTo(180, 9);
 		const lines = sessionLines(k.db, r.sessionId).filter((l) => l.kind === 'ingredient');
@@ -75,21 +75,21 @@ describe('a make', () => {
 		expect(lines[0].variantId).toBe(k.yolk);
 	});
 
-	it('a line that takes none of its parent moves no stock', () => {
-		const k = variantKit();
-		const id = saveRecipe(
+	it('a line that takes none of its parent moves no stock', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(
 			k.db,
 			recipeDraft({ lines: [variantLine(k.white, '6', 'each'), variantLine(k.yolk, '3', 'each')] })
 		);
-		const r = make(k.db, id);
+		const r = await make(k.db, id);
 		expect(onHand(k.db, k.egg)).toBe(6);
 		const yolks = sessionLines(k.db, r.sessionId).find((l) => l.variantName === 'Egg yolk')!;
 		expect(yolks).toMatchObject({ qty: 3, qtyBase: 0, costCents: 0 });
 	});
 
-	it('direct use in another stage is added on top', () => {
-		const k = variantKit();
-		const id = saveRecipe(
+	it('direct use in another stage is added on top', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(
 			k.db,
 			recipeDraft({
 				stages: [
@@ -103,42 +103,42 @@ describe('a make', () => {
 				]
 			})
 		);
-		make(k.db, id);
+		await make(k.db, id);
 		expect(onHand(k.db, k.lemon)).toBe(6 - 2);
 	});
 
-	it('count parents round up after scaling', () => {
-		const k = variantKit();
+	it('count parents round up after scaling', async () => {
+		const k = await variantKit();
 		// ⅔ lemon of zest a batch.
-		const id = saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.zest, '2', 'tsp')] }));
-		make(k.db, id, { from: { kind: 'scratch', batches: 2 } });
+		const id = await saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.zest, '2', 'tsp')] }));
+		await make(k.db, id, { from: { kind: 'scratch', batches: 2 } });
 		expect(onHand(k.db, k.lemon)).toBe(6 - 2);
 	});
 
-	it('a mass parent is not rounded', () => {
-		const k = variantKit();
-		const butter = createItem(k.db, {
+	it('a mass parent is not rounded', async () => {
+		const k = await variantKit();
+		const butter = (await createItem(k.db, {
 			name: 'Butter',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		recordOpening(k.db, {
+		})).id;
+		await recordOpening(k.db, {
 			itemId: butter,
 			qtyBase: 1000,
 			unitCostCents: 1,
 			occurredAt: T0,
 			userId: null
 		});
-		const ghee = createVariant(k.db, butter, { name: 'Ghee', unit: 'g', gives: 0.8 }).id;
-		const id = saveRecipe(k.db, recipeDraft({ lines: [variantLine(ghee, '100', 'g')] }));
-		make(k.db, id, { from: { kind: 'scratch', batches: 2 } });
+		const ghee = (await createVariant(k.db, butter, { name: 'Ghee', unit: 'g', gives: 0.8 })).id;
+		const id = await saveRecipe(k.db, recipeDraft({ lines: [variantLine(ghee, '100', 'g')] }));
+		await make(k.db, id, { from: { kind: 'scratch', batches: 2 } });
 		expect(onHand(k.db, butter)).toBeCloseTo(1000 - 250, 9);
 	});
 
-	it('a linked recipe made in the same save shares the parent', () => {
-		const k = variantKit();
-		const curd = saveRecipe(
+	it('a linked recipe made in the same save shares the parent', async () => {
+		const k = await variantKit();
+		const curd = await saveRecipe(
 			k.db,
 			recipeDraft({
 				name: 'Curd',
@@ -146,8 +146,8 @@ describe('a make', () => {
 				lines: [variantLine(k.yolk, '3', 'each')]
 			})
 		);
-		const curdItem = getRecipe(k.db, curd)!.stages[0].outputItem!.id;
-		const tart = saveRecipe(
+		const curdItem = (await getRecipe(k.db, curd))!.stages[0].outputItem!.id;
+		const tart = await saveRecipe(
 			k.db,
 			recipeDraft({
 				name: 'Tart',
@@ -161,61 +161,61 @@ describe('a make', () => {
 				]
 			})
 		);
-		const plan = planSession(k.db, { recipeId: tart, from: { kind: 'scratch', batches: 1 } });
+		const plan = await planSession(k.db, { recipeId: tart, from: { kind: 'scratch', batches: 1 } });
 		const key = plan.linkChoices.find((c) => c.itemName === 'Curd')!.lineKey;
-		make(k.db, tart, { links: { [key]: { kind: 'make' } } });
+		await make(k.db, tart, { links: { [key]: { kind: 'make' } } });
 		expect(onHand(k.db, k.egg)).toBe(6);
 	});
 
-	it('a variant needing its yield is not deducted', () => {
-		const k = variantKit();
-		const id = saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.yolk, '3', 'each')] }));
-		changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
-		const before = onHand(k.db, k.egg);
-		const r = make(k.db, id);
+	it('a variant needing its yield is not deducted', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.yolk, '3', 'each')] }));
+		await changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
+		const before = await onHand(k.db, k.egg);
+		const r = await make(k.db, id);
 		expect(onHand(k.db, k.egg)).toBe(before);
 		const line = sessionLines(k.db, r.sessionId).find((l) => l.variantName === 'Egg yolk')!;
 		expect(line.qtyBase).toBeNull();
 		expect(session(k.db, r.sessionId).costIncomplete).toBe(true);
 	});
 
-	it('re-costing keeps the shared amount', () => {
-		const k = variantKit();
-		const id = saveRecipe(
+	it('re-costing keeps the shared amount', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(
 			k.db,
 			recipeDraft({ lines: [variantLine(k.yolk, '3', 'each'), variantLine(k.white, '6', 'each')] })
 		);
-		const r = make(k.db, id);
+		const r = await make(k.db, id);
 		// Dearer eggs bought before the make change what it cost.
-		recordOpening(k.db, {
+		await recordOpening(k.db, {
 			itemId: k.egg,
 			qtyBase: 12,
 			unitCostCents: 90,
 			occurredAt: AT - 60_000,
 			userId: null
 		});
-		const each = avgCostAt(k.db, k.egg, AT);
+		const each = await avgCostAt(k.db, k.egg, AT);
 		expect(each).toBeGreaterThan(30);
 		expect(session(k.db, r.sessionId).costCents).toBeCloseTo(6 * each, 6);
 	});
 });
 
 describe('make warnings', () => {
-	it('Short on Egg counts the shared amount, at the make’s batches', () => {
-		const k = variantKit({ eggs: 4 });
-		const id = saveRecipe(
+	it('Short on Egg counts the shared amount, at the make’s batches', async () => {
+		const k = await variantKit({ eggs: 4 });
+		const id = await saveRecipe(
 			k.db,
 			recipeDraft({ lines: [variantLine(k.yolk, '3', 'each'), variantLine(k.white, '2', 'each')] })
 		);
-		const plan = planSession(k.db, { recipeId: id, from: { kind: 'scratch', batches: 2 } });
+		const plan = await planSession(k.db, { recipeId: id, from: { kind: 'scratch', batches: 2 } });
 		expect(sessionWarnings(k.db, plan)).toEqual(['Short on Egg: need 6 each, have 4 each']);
 	});
 
-	it('a variant needing its yield warns', () => {
-		const k = variantKit();
-		const id = saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.yolk, '3', 'each')] }));
-		changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
-		const plan = planSession(k.db, { recipeId: id, from: { kind: 'scratch', batches: 1 } });
+	it('a variant needing its yield warns', async () => {
+		const k = await variantKit();
+		const id = await saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.yolk, '3', 'each')] }));
+		await changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
+		const plan = await planSession(k.db, { recipeId: id, from: { kind: 'scratch', batches: 1 } });
 		expect(sessionWarnings(k.db, plan)).toEqual(['Egg yolk: enter how much one Egg gives again']);
 	});
 });

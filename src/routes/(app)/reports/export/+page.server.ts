@@ -15,8 +15,8 @@ const KINDS = [
 	['waste', 'Giveaways & waste']
 ] as const;
 
-export const load: PageServerLoad = ({ url }) => {
-	const today = todayYmd(getSettings(getDb())?.timezone ?? 'UTC');
+export const load: PageServerLoad = async ({ url }) => {
+	const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
 	const period = parsePeriod(url.searchParams, today);
 	const q = periodQuery(period);
 	const hrefFor = (p: Period) => `/reports/export?${periodQuery(p)}`;

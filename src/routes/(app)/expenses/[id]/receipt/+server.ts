@@ -1,13 +1,14 @@
 import { error } from '@sveltejs/kit';
 import { getDb } from '../../../../../lib/server/db';
 import { getExpense } from '../../../../../lib/core/expenses/expenses';
-import { readReceipt, receiptsDir } from '../../../../../lib/core/expenses/receipts';
+import { readReceipt } from '../../../../../lib/core/expenses/receipts';
 import type { RequestHandler } from './$types';
+import { serverFiles } from '../../../../../lib/server/files';
 
-export const GET: RequestHandler = ({ params }) => {
-	const e = getExpense(getDb(), params.id);
+export const GET: RequestHandler = async ({ params }) => {
+	const e = await getExpense(getDb(), params.id);
 	if (!e?.receiptFile || !e.receiptMime) error(404, 'No receipt');
-	const bytes = readReceipt(receiptsDir(), e.receiptFile);
+	const bytes = await readReceipt(serverFiles(), e.receiptFile);
 	if (!bytes) error(404, 'No receipt');
 	return new Response(bytes as BodyInit, {
 		headers: {

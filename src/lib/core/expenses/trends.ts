@@ -9,14 +9,14 @@ import { expenseTotals } from './expenses';
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The 12 months ending with endMonth (YYYY-MM), oldest first, with each month's business spend. */
-export function monthlyTotals(db: CoreDb, endMonth: string): { month: string; cents: number }[] {
+export async function monthlyTotals(db: CoreDb, endMonth: string): Promise<{ month: string; cents: number }[]> {
 	const [y, m] = endMonth.split('-').map(Number);
 	const months: string[] = [];
 	for (let i = 11; i >= 0; i--) {
 		const t = y * 12 + (m - 1) - i;
 		months.push(`${String(Math.floor(t / 12)).padStart(4, '0')}-${pad((t % 12) + 1)}`);
 	}
-	const rows = db
+	const rows = await db
 		.select({ spentOn: expenses.spentOn, cents: expenseLines.allocatedCents })
 		.from(expenseLines)
 		.innerJoin(expenses, eq(expenses.id, expenseLines.expenseId))
@@ -46,15 +46,15 @@ export type CategoryChange = {
 };
 
 /** Each category with spend in the current range, set against the previous range. */
-export function categoryChanges(
+export async function categoryChanges(
 	db: CoreDb,
 	current: Range,
 	previous: Range | null
-): CategoryChange[] {
+): Promise<CategoryChange[]> {
 	const prev = new Map(
-		previous ? expenseTotals(db, previous).byCategory.map((c) => [c.categoryId, c.cents]) : []
+		previous ? (await expenseTotals(db, previous)).byCategory.map((c) => [c.categoryId, c.cents]) : []
 	);
-	return expenseTotals(db, current).byCategory.map((c) => {
+	return (await expenseTotals(db, current)).byCategory.map((c) => {
 		const previousCents = prev.get(c.categoryId) ?? 0;
 		if (previousCents === 0) {
 			return { ...c, previousCents, trend: 'new' as const, pct: null };
@@ -75,8 +75,8 @@ export type PriceRise = {
 };
 
 /** Items whose latest purchase in the range cost more per display unit than the one before it. */
-export function priceWatch(db: CoreDb, range: Range): PriceRise[] {
-	const rows = db
+export async function priceWatch(db: CoreDb, range: Range): Promise<PriceRise[]> {
+	const rows = await db
 		.select({
 			item: items,
 			payeeName: payees.name,

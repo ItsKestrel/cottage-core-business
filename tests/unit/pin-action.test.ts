@@ -17,7 +17,7 @@ import { actions } from '../../src/routes/account/pin/+page.server';
 async function run(fields: Record<string, string>) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-	const user = getUser(db, listUsers(db)[0].id);
+	const user = await getUser(db, (await listUsers(db))[0].id);
 	try {
 		return (await (actions.default as unknown as (e: unknown) => Promise<unknown>)({
 			request: new Request('http://localhost/account/pin', { method: 'POST', body: fd }),

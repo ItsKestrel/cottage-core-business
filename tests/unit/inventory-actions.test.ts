@@ -75,9 +75,9 @@ describe('add item', () => {
 	it('creates the item with opening stock and redirects', async () => {
 		const { redirect } = await create();
 		expect(redirect!.status).toBe(303);
-		const item = listItems(db)[0];
+		const item = (await listItems(db))[0];
 		expect(redirect!.location).toBe(`/inventory/${item.id}`);
-		const got = getItem(db, item.id)!;
+		const got = (await getItem(db, item.id))!;
 		expect(got.onHandBase).toBeCloseTo(4535.9237);
 		expect(got.avgCostCentsPerBase).toBeCloseTo(80 / 453.59237);
 		expect(got.isLow).toBe(false);
@@ -90,7 +90,7 @@ describe('add item', () => {
 	});
 	it('converts "1 cup weighs" into a density', async () => {
 		await create({ displayUnit: 'cup', gramsPerCup: '200', onHand: '', cost: '', minimum: '' });
-		expect(listItems(db)[0].gramsPerMl).toBeCloseTo(200 / 236.5882365);
+		expect((await listItems(db))[0].gramsPerMl).toBeCloseTo(200 / 236.5882365);
 	});
 	it('leaves no item behind when the opening is invalid', async () => {
 		const { result } = await create({ onHand: '0' });
@@ -106,17 +106,17 @@ describe('add item', () => {
 	});
 	it('keeps sub-cent per-unit cost precision', async () => {
 		await create({ displayUnit: 'g', onHand: '1000', cost: '0.004', minimum: '' });
-		expect(listItems(db)[0].avgCostCentsPerBase).toBeCloseTo(0.4);
+		expect((await listItems(db))[0].avgCostCentsPerBase).toBeCloseTo(0.4);
 	});
 	it('accepts a cost of 0', async () => {
 		const { redirect } = await create({ cost: '0' });
 		expect(redirect!.status).toBe(303);
-		expect(listItems(db)[0].avgCostCentsPerBase).toBe(0);
+		expect((await listItems(db))[0].avgCostCentsPerBase).toBe(0);
 	});
 	it('creates with only the required fields', async () => {
 		const { redirect } = await create({ onHand: '', cost: '', minimum: '' });
 		expect(redirect!.status).toBe(303);
-		expect(listItems(db)[0].onHandBase).toBe(0);
+		expect((await listItems(db))[0].onHandBase).toBe(0);
 	});
 	it('returns name errors with the submitted values', async () => {
 		const { result } = await create({ name: '' });
@@ -168,7 +168,7 @@ describe('add item with a barcode', () => {
 			packageUnit: 'lb'
 		});
 		expect(redirect!.status).toBe(303);
-		const item = listItems(db)[0];
+		const item = (await listItems(db))[0];
 		expect(knownBarcode(db, CODE)).toEqual({
 			itemId: item.id,
 			itemName: 'Flour',
@@ -238,7 +238,7 @@ describe('add item with a barcode', () => {
 		const known = (await run('?barcode=' + CODE)).scan;
 		expect(known.code).toBe(CODE);
 		expect(known.known.itemName).toBe('Flour');
-		updateSettings(db, { barcodeLookup: true });
+		await updateSettings(db, { barcodeLookup: true });
 		const fresh = (await run('?barcode=036000291452')).scan;
 		expect(fresh).toEqual({ code: '0036000291452', known: null, name: 'Looked Up Flour' });
 	});
@@ -248,9 +248,9 @@ describe('inventory list', () => {
 	it('an item below zero is flagged', async () => {
 		await create();
 		await create({ name: 'Salt' });
-		const sugar = listItems(db).find((i) => i.name === 'Sugar')!;
-		const take = (qtyBase: number) =>
-			recordDerivedMovement(db, {
+		const sugar = (await listItems(db)).find((i) => i.name === 'Sugar')!;
+		const take = async (qtyBase: number) =>
+			await recordDerivedMovement(db, {
 				itemId: sugar.id,
 				type: 'make',
 				qtyBase,
@@ -258,11 +258,11 @@ describe('inventory list', () => {
 				occurredAt: Date.now(),
 				createdBy: null
 			});
-		take(-4535.9237);
+		await take(-4535.9237);
 		const flag = async () =>
 			Object.fromEntries((await list('')).items.map((i: any) => [i.name, i.isNegative]));
 		expect(await flag()).toEqual({ Salt: false, Sugar: false });
-		take(-100);
+		await take(-100);
 		expect(await flag()).toEqual({ Salt: false, Sugar: true });
 	});
 	it('filters by search and kind and formats rows', async () => {
@@ -285,8 +285,8 @@ describe('archived items', () => {
 	it('lists only archived items with archived=1', async () => {
 		await create();
 		await create({ name: 'Salt', onHand: '', cost: '', minimum: '' });
-		const salt = listItems(db).find((i) => i.name === 'Salt')!;
-		archiveItem(db, salt.id);
+		const salt = (await listItems(db)).find((i) => i.name === 'Salt')!;
+		await archiveItem(db, salt.id);
 		const data = await list('?archived=1');
 		expect(data.archived).toBe(true);
 		expect(data.items.map((i: any) => i.name)).toEqual(['Salt']);
@@ -297,8 +297,8 @@ describe('archived items', () => {
 	});
 	it('add item points to the archived item with the same name', async () => {
 		await create();
-		const sugar = listItems(db)[0];
-		archiveItem(db, sugar.id);
+		const sugar = (await listItems(db))[0];
+		await archiveItem(db, sugar.id);
 		const { result } = await create({ name: ' sugar ' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.name).toBe(

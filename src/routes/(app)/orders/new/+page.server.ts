@@ -6,7 +6,7 @@ import { createOrder } from '../../../../lib/core/orders/orders';
 import { stepsData } from '../../../../lib/core/orders/steps-data';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => stepsData(getDb(), new Date());
+export const load: PageServerLoad = async () => await stepsData(getDb(), new Date());
 
 export const actions: Actions = {
 	default: async ({ request, locals }) => {
@@ -14,12 +14,12 @@ export const actions: Actions = {
 		const values = readOrderForm(data);
 		let id: string;
 		try {
-			id = createOrder(
+			id = (await createOrder(
 				getDb(),
 				{ ...toOrderInput(values), status: values.status },
 				locals.user?.id ?? null,
 				Date.now()
-			).id;
+			)).id;
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;

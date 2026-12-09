@@ -13,6 +13,7 @@ import type { AppDb } from './db';
 import { sessions, users } from '../core/db/schema';
 import { ValidationError } from '../core/errors';
 import { checkSettings, updateSettings } from '../core/settings';
+import { withTransaction } from '../core/db/transaction';
 
 function checkUserFields(
 	errors: Record<string, string>,
@@ -74,16 +75,15 @@ export async function createOwner(
 		createdAt: Date.now()
 	};
 	// better-sqlite3 transactions are synchronous: all hashing happens above.
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
-		if (t.select({ id: users.id }).from(users).get())
+	return await withTransaction(db, async (t) => {
+		if (await t.select({ id: users.id }).from(users).get())
 			throw new ValidationError({ setup: 'Setup is already complete' });
-		updateSettings(t, {
+		await updateSettings(t, {
 			businessName: input.businessName,
 			currency: input.currency,
 			timezone: input.timezone
 		});
-		return toUser(t.insert(users).values(row).returning().get());
+		return toUser(await t.insert(users).values(row).returning().get());
 	});
 }
 
@@ -137,13 +137,13 @@ export async function authenticate(
 	return toUser(row);
 }
 
-function requireUser(db: AppDb, userId: string) {
-	if (!getUser(db, userId)) throw new ValidationError({ user: 'User not found' });
+async function requireUser(db: AppDb, userId: string) {
+	if (!await getUser(db, userId)) throw new ValidationError({ user: 'User not found' });
 }
 
 export async function setPin(db: AppDb, userId: string, pin: string): Promise<void> {
 	if (!isValidPin(pin)) throw new ValidationError({ pin: PIN_ERROR });
-	requireUser(db, userId);
+	await requireUser(db, userId);
 	const pinHash = await hashSecret(pin);
 	db.update(users).set({ pinHash }).where(eq(users.id, userId)).run();
 }
@@ -157,7 +157,7 @@ export async function setPassword(
 ): Promise<void> {
 	if (!isValidPassword(password))
 		throw new ValidationError({ password: 'Password must be at least 8 characters' });
-	requireUser(db, userId);
+	await requireUser(db, userId);
 	const passwordHash = await hashSecret(password);
 	db.transaction((tx) => {
 		const t = tx as unknown as AppDb;

@@ -8,9 +8,9 @@ it('starts with no settings and no owner', () => {
 	expect(getSettings(d)).toBeNull();
 	expect(hasOwner(d)).toBe(false);
 });
-it('updateSettings creates row with autoLock default 5', () => {
+it('updateSettings creates row with autoLock default 5', async () => {
 	const d = db();
-	const s = updateSettings(d, {
+	const s = await updateSettings(d, {
 		businessName: 'Sam Bakes',
 		currency: 'USD',
 		timezone: 'America/Chicago'
@@ -34,11 +34,11 @@ it.each([
 	[{ autoLockMinutes: 0 }, 'autoLockMinutes'],
 	[{ autoLockMinutes: 61 }, 'autoLockMinutes'],
 	[{ businessName: '   ' }, 'businessName']
-])('rejects %o', (patch, field) => {
+])('rejects %o', async (patch, field) => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	try {
-		updateSettings(d, patch as any);
+		await updateSettings(d, patch as any);
 		expect.unreachable();
 	} catch (e) {
 		expect(e).toBeInstanceOf(ValidationError);
@@ -46,9 +46,9 @@ it.each([
 	}
 });
 
-it('updateSettings ignores unknown keys', () => {
+it('updateSettings ignores unknown keys', async () => {
 	const d = db();
-	const s = updateSettings(d, {
+	const s = await updateSettings(d, {
 		businessName: 'X',
 		currency: 'USD',
 		timezone: 'UTC',
@@ -69,33 +69,33 @@ it('updateSettings ignores unknown keys', () => {
 	expect(getSettings(d)).toEqual(s);
 });
 
-it('barcodeLookup defaults to false and round-trips', () => {
+it('barcodeLookup defaults to false and round-trips', async () => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
-	expect(getSettings(d)!.barcodeLookup).toBe(false);
-	updateSettings(d, { barcodeLookup: true });
-	expect(getSettings(d)!.barcodeLookup).toBe(true);
-	updateSettings(d, { barcodeLookup: false });
-	expect(getSettings(d)!.barcodeLookup).toBe(false);
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	expect((await getSettings(d))!.barcodeLookup).toBe(false);
+	await updateSettings(d, { barcodeLookup: true });
+	expect((await getSettings(d))!.barcodeLookup).toBe(true);
+	await updateSettings(d, { barcodeLookup: false });
+	expect((await getSettings(d))!.barcodeLookup).toBe(false);
 });
 
-it('baking lock and margin warning default to 60 and 30', () => {
+it('baking lock and margin warning default to 60 and 30', async () => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	expect(getSettings(d)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
 });
 
-it.each([0, 240])('accepts bakingLockMinutes %i', (n) => {
+it.each([0, 240])('accepts bakingLockMinutes %i', async (n) => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
-	expect(updateSettings(d, { bakingLockMinutes: n }).bakingLockMinutes).toBe(n);
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	expect((await updateSettings(d, { bakingLockMinutes: n })).bakingLockMinutes).toBe(n);
 });
 
-it.each([-1, 241, 1.5])('refuses bakingLockMinutes %s', (n) => {
+it.each([-1, 241, 1.5])('refuses bakingLockMinutes %s', async (n) => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	try {
-		updateSettings(d, { bakingLockMinutes: n });
+		await updateSettings(d, { bakingLockMinutes: n });
 		expect.unreachable();
 	} catch (e) {
 		expect((e as ValidationError).fields.bakingLockMinutes).toBe(
@@ -104,17 +104,17 @@ it.each([-1, 241, 1.5])('refuses bakingLockMinutes %s', (n) => {
 	}
 });
 
-it.each([0, 100])('accepts marginWarningPercent %i', (n) => {
+it.each([0, 100])('accepts marginWarningPercent %i', async (n) => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
-	expect(updateSettings(d, { marginWarningPercent: n }).marginWarningPercent).toBe(n);
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	expect((await updateSettings(d, { marginWarningPercent: n })).marginWarningPercent).toBe(n);
 });
 
-it.each([-1, 101, 2.5])('refuses marginWarningPercent %s', (n) => {
+it.each([-1, 101, 2.5])('refuses marginWarningPercent %s', async (n) => {
 	const d = db();
-	updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	try {
-		updateSettings(d, { marginWarningPercent: n });
+		await updateSettings(d, { marginWarningPercent: n });
 		expect.unreachable();
 	} catch (e) {
 		expect((e as ValidationError).fields.marginWarningPercent).toBe(

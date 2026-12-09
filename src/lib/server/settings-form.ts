@@ -5,6 +5,7 @@ import { recomputeAll } from '../core/inventory/ledger';
 import { getSettings, updateSettings, type Settings } from '../core/settings';
 import type { CardId } from '../core/settings-form';
 import { percentToBps } from '../tax-rate';
+import { withTransaction } from '../core/db/transaction';
 
 const TAX_MODES = ['off', 'added', 'included'] as const;
 
@@ -56,20 +57,19 @@ function parseCard(card: CardId, data: FormData): Partial<Settings> {
 	}
 }
 
-export function saveSettingsCard(
+export async function saveSettingsCard(
 	db: AppDb,
 	card: CardId,
 	data: FormData
-): CardFail | { card: CardId; saved: true } {
+): Promise<CardFail | { card: CardId; saved: true }> {
 	let values: Partial<Settings> = {};
 	try {
 		values = parseCard(card, data);
 		// One transaction, so a failed recompute leaves the old setting in place.
-		db.transaction((tx) => {
-			const t = tx as unknown as AppDb;
-			const before = getSettings(t)?.costWindow;
-			const after = updateSettings(t, values).costWindow;
-			if (before !== after) recomputeAll(t);
+		await withTransaction(db, async (t) => {
+			const before = (await getSettings(t))?.costWindow;
+			const after = (await updateSettings(t, values)).costWindow;
+			if (before !== after) await recomputeAll(t);
 		});
 	} catch (e) {
 		if (e instanceof ValidationError) return fail(400, { card, fields: e.fields, values });
@@ -83,7 +83,7 @@ export function cardActions(...cards: CardId[]): Actions {
 		cards.map((card) => [
 			card,
 			async ({ request }: { request: Request }) =>
-				saveSettingsCard(getDb(), card, await request.formData())
+				await saveSettingsCard(getDb(), card, await request.formData())
 		])
 	);
 }

@@ -16,9 +16,9 @@ vi.mock('../../src/lib/core/inventory/ledger', async (orig) => {
 	const real = await orig<typeof import('../../src/lib/core/inventory/ledger')>();
 	return {
 		...real,
-		recomputeAll: (d: AppDb) => {
+		recomputeAll: async (d: AppDb) => {
 			if (recompute.fail) throw new Error('recompute failed');
-			real.recomputeAll(d);
+			await real.recomputeAll(d);
 		}
 	};
 });
@@ -82,7 +82,7 @@ describe('settings', () => {
 	it('persists autoLockMinutes', async () => {
 		const { result } = await saveLocks({ autoLockMinutes: '10' });
 		expect(result).toMatchObject({ card: 'locks', saved: true });
-		expect(getSettings(db)!.autoLockMinutes).toBe(10);
+		expect((await getSettings(db))!.autoLockMinutes).toBe(10);
 	});
 	it('persists the margin warning and baking lock', async () => {
 		const cost = await saveCost({ marginWarningPercent: '25' });
@@ -109,7 +109,7 @@ describe('settings', () => {
 		const { result } = await saveLocks({ autoLockMinutes: '0' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.autoLockMinutes).toBeTruthy();
-		expect(getSettings(db)!.autoLockMinutes).toBe(5);
+		expect((await getSettings(db))!.autoLockMinutes).toBe(5);
 	});
 	it('rejects a non-numeric value', async () => {
 		const { result } = await saveLocks({ autoLockMinutes: 'abc' });
@@ -154,9 +154,9 @@ describe('sales tax setting', () => {
 describe('barcode lookup setting', () => {
 	it('stores a ticked box as true and an unchecked one as false', async () => {
 		await saveBarcodes({ barcodeLookup: 'on' });
-		expect(getSettings(db)!.barcodeLookup).toBe(true);
+		expect((await getSettings(db))!.barcodeLookup).toBe(true);
 		await saveBarcodes();
-		expect(getSettings(db)!.barcodeLookup).toBe(false);
+		expect((await getSettings(db))!.barcodeLookup).toBe(false);
 	});
 });
 
@@ -191,14 +191,14 @@ describe('users', () => {
 	});
 	it('keeps the ticked areas, in order', async () => {
 		await create({ areas: ['money', 'bogus', 'kitchen'] });
-		expect(listUsers(db).find((u) => u.username === 'sam')!.areas).toEqual(['kitchen', 'money']);
+		expect((await listUsers(db)).find((u) => u.username === 'sam')!.areas).toEqual(['kitchen', 'money']);
 	});
 	it('needs at least one area, and keeps what was typed', async () => {
 		const { result } = await create({ areas: ['bogus'] });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.areas).toBe('Tick at least one area.');
 		expect(result.data.values).toEqual({ username: 'sam', displayName: 'Sam', areas: '' });
-		expect(listUsers(db).some((u) => u.username === 'sam')).toBe(false);
+		expect((await listUsers(db)).some((u) => u.username === 'sam')).toBe(false);
 	});
 	it('a failed post sends the ticked areas back', async () => {
 		const { result } = await create({ password: 'short', areas: ['orders', 'selling'] });
@@ -300,7 +300,7 @@ describe('devices', () => {
 			bakingLockMinutes: 60,
 			area: 'app' as const
 		};
-		const current = validateSessionToken(db, a.token, opts)!;
+		const current = (await validateSessionToken(db, a.token, opts))!;
 		const cookies = { delete: vi.fn() };
 		const { result } = await outcome(
 			(deviceActions.signOut as unknown as Fn)({
@@ -345,13 +345,13 @@ describe('settings cost window recompute', () => {
 		} finally {
 			recompute.fail = false;
 		}
-		expect(getSettings(db)!.costWindow).toBe(3);
+		expect((await getSettings(db))!.costWindow).toBe(3);
 	});
 
 	it('recomputes item caches when the business costWindow changes', async () => {
 		const { createItem, getItem } = await import('../../src/lib/core/inventory/items');
 		const { recordOpening } = await import('../../src/lib/core/inventory/ledger');
-		const item = createItem(db, {
+		const item = await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
@@ -366,9 +366,9 @@ describe('settings cost window recompute', () => {
 				userId: null
 			})
 		);
-		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBeCloseTo(0.55);
+		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBeCloseTo(0.55);
 		const r = await saveCost({ costWindow: '1' });
 		expect(r.result.saved).toBe(true);
-		expect(getItem(db, item.id)!.avgCostCentsPerBase).toBe(0.9);
+		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBe(0.9);
 	});
 });

@@ -84,8 +84,8 @@ afterEach(() => {
 const install = () => readState().installId.slice(0, 8);
 const count = (table: string) =>
 	(rawClient(getDb()).prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
-const addItem = (name: string) =>
-	createItem(getDb(), { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
+const addItem = async (name: string) =>
+	await createItem(getDb(), { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
 const backupsOfKind = (kind: string) =>
 	readdirSync(backupsDir()).filter((n) => parseBackupName(n)?.kind === kind);
 
@@ -128,7 +128,7 @@ describe('restoreBackup', () => {
 	it('round-trips rows, receipts and photos', async () => {
 		const items = count('items');
 		const made = await createBackup('manual');
-		addItem('Flour');
+		await addItem('Flour');
 		rmSync(join(dir, 'receipts', 'r1.jpg'));
 		writeFileSync(join(dir, 'photos', 'p2.webp'), 'new photo');
 
@@ -158,7 +158,7 @@ describe('restoreBackup', () => {
 
 	it('takes a before-restore backup first', async () => {
 		const made = await createBackup('manual');
-		addItem('Flour');
+		await addItem('Flour');
 		await restoreBackup(made.path, { freshInstall: false });
 		const [saved] = backupsOfKind('before-restore');
 		expect(saved).toBeTruthy();
@@ -178,7 +178,7 @@ describe('restoreBackup', () => {
 
 	it('refuses a zip with ../ entry', async () => {
 		const made = await createBackup('manual');
-		addItem('Flour');
+		await addItem('Flour');
 		const items = count('items');
 		const path = rezip(made, (e) => {
 			e['../evil.txt'] = strToU8('evil');
@@ -235,7 +235,7 @@ describe('restoreBackup', () => {
 
 	it('rolls back when unpack fails', async () => {
 		const made = await createBackup('manual');
-		addItem('Flour');
+		await addItem('Flour');
 		writeFileSync(join(dir, 'receipts', 'r2.jpg'), 'second receipt');
 		const items = count('items');
 		restoreSeam.afterEntry = (path) => {
@@ -250,7 +250,7 @@ describe('restoreBackup', () => {
 		expect(readFileSync(join(dir, 'receipts', 'r1.jpg'), 'utf8')).toBe('receipt-bytes');
 		expect(readFileSync(join(dir, 'photos', 'p1.webp'), 'utf8')).toBe('photo-bytes');
 		expect(existsSync(join(backupsDir(), '.previous'))).toBe(false);
-		addItem('Sugar');
+		await addItem('Sugar');
 		expect(count('items')).toBe(items + 1);
 	});
 
@@ -340,7 +340,7 @@ describe('restoreBackup', () => {
 
 	it('rolls back when the restored database fails to migrate on reopen', async () => {
 		const made = await createBackup('manual');
-		addItem('Flour');
+		await addItem('Flour');
 		writeFileSync(join(dir, 'receipts', 'r2.jpg'), 'second receipt');
 		writeFileSync(join(dir, 'photos', 'p2.webp'), 'second photo');
 		const items = count('items');
@@ -364,7 +364,7 @@ describe('restoreBackup', () => {
 		expect(readFileSync(join(dir, 'receipts', 'r2.jpg'), 'utf8')).toBe('second receipt');
 		expect(readFileSync(join(dir, 'receipts', 'r1.jpg'), 'utf8')).toBe('receipt-bytes');
 		expect(readFileSync(join(dir, 'photos', 'p2.webp'), 'utf8')).toBe('second photo');
-		addItem('Sugar');
+		await addItem('Sugar');
 		expect(count('items')).toBe(items + 1);
 	});
 

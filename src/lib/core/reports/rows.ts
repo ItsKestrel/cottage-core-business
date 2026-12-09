@@ -15,7 +15,7 @@ export function ymdOf(at: number, timeZone: string): string {
 	return todayYmd(timeZone, new Date(at));
 }
 
-const tzOf = (db: CoreDb) => getSettings(db)?.timezone ?? 'UTC';
+const tzOf = async (db: CoreDb) => (await getSettings(db))?.timezone ?? 'UTC';
 
 /** A range's UTC window, widened so every business date inside it is covered; filter exactly after. */
 export function rangeWindow(r: Range): { from: number; to: number } {
@@ -25,10 +25,10 @@ export function rangeWindow(r: Range): { from: number; to: number } {
 }
 
 /** Live sales whose business date falls in the range; `includeVoided` adds the voided ones (for CSV). */
-export function salesIn(db: CoreDb, r: Range, opts: { includeVoided?: boolean } = {}): SaleRow[] {
-	const tz = tzOf(db);
+export async function salesIn(db: CoreDb, r: Range, opts: { includeVoided?: boolean } = {}): Promise<SaleRow[]> {
+	const tz = await tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
-	return db
+	return (await db
 		.select()
 		.from(sales)
 		.where(
@@ -39,7 +39,7 @@ export function salesIn(db: CoreDb, r: Range, opts: { includeVoided?: boolean } 
 			)
 		)
 		.orderBy(asc(sales.occurredAt))
-		.all()
+		.all())
 		.filter((s) => {
 			const d = ymdOf(s.occurredAt, tz);
 			return d >= r.from && d <= r.to;
@@ -47,17 +47,17 @@ export function salesIn(db: CoreDb, r: Range, opts: { includeVoided?: boolean } 
 }
 
 /** Picked-up orders whose pickup business date falls in the range. */
-export function pickedUpOrdersIn(db: CoreDb, r: Range): OrderRow[] {
-	const tz = tzOf(db);
+export async function pickedUpOrdersIn(db: CoreDb, r: Range): Promise<OrderRow[]> {
+	const tz = await tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
-	return db
+	return (await db
 		.select()
 		.from(orders)
 		.where(
 			and(eq(orders.status, 'picked_up'), gte(orders.pickedUpAt, lo), lt(orders.pickedUpAt, hi))
 		)
 		.orderBy(asc(orders.pickedUpAt))
-		.all()
+		.all())
 		.filter((o) => {
 			const d = ymdOf(o.pickedUpAt!, tz);
 			return d >= r.from && d <= r.to;
@@ -65,12 +65,12 @@ export function pickedUpOrdersIn(db: CoreDb, r: Range): OrderRow[] {
 }
 
 /** Live order payments (including refunds) paid on a date in the range; `includeVoided` adds the voided ones. */
-export function paymentsIn(
+export async function paymentsIn(
 	db: CoreDb,
 	r: Range,
 	opts: { includeVoided?: boolean } = {}
-): OrderPaymentRow[] {
-	return db
+): Promise<OrderPaymentRow[]> {
+	return await db
 		.select()
 		.from(orderPayments)
 		.where(
@@ -85,11 +85,11 @@ export function paymentsIn(
 }
 
 /** Each live payment's share of its order's sales tax: payment id to cents. */
-export function orderTaxShareMap(db: CoreDb, orderIds: string[]): Map<string, number> {
+export async function orderTaxShareMap(db: CoreDb, orderIds: string[]): Promise<Map<string, number>> {
 	const shares = new Map<string, number>();
 	if (orderIds.length === 0) return shares;
-	const orderRows = db.select().from(orders).where(inArray(orders.id, orderIds)).all();
-	const payments = db
+	const orderRows = await db.select().from(orders).where(inArray(orders.id, orderIds)).all();
+	const payments = await db
 		.select()
 		.from(orderPayments)
 		.where(and(inArray(orderPayments.orderId, orderIds), isNull(orderPayments.voidedAt)))
@@ -106,23 +106,23 @@ export function orderTaxShareMap(db: CoreDb, orderIds: string[]): Map<string, nu
  * The refunds that count as negative sales: live refunds on picked-up orders paid on or after the
  * pickup business date, each less its share of tax. A refund before pickup only lowers Income.
  */
-export function refundsAfterPickup(
+export async function refundsAfterPickup(
 	db: CoreDb,
 	payments: OrderPaymentRow[]
-): { orderId: string; paidOn: string; cents: number }[] {
+): Promise<{ orderId: string; paidOn: string; cents: number }[]> {
 	const refunds = payments.filter((p) => p.kind === 'refund' && p.voidedAt === null);
 	if (refunds.length === 0) return [];
-	const tz = tzOf(db);
+	const tz = await tzOf(db);
 	const ids = [...new Set(refunds.map((p) => p.orderId))];
 	const orderById = new Map(
-		db
+		(await db
 			.select()
 			.from(orders)
 			.where(inArray(orders.id, ids))
-			.all()
+			.all())
 			.map((o) => [o.id, o])
 	);
-	const shares = orderTaxShareMap(db, ids);
+	const shares = await orderTaxShareMap(db, ids);
 	const out: { orderId: string; paidOn: string; cents: number }[] = [];
 	for (const p of refunds) {
 		const o = orderById.get(p.orderId);

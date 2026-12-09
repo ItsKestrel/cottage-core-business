@@ -8,13 +8,14 @@ import { todayYmd } from '../../dates';
 import { getOrder, orderTitle } from '../orders/orders';
 import { safeBack } from '../../back-link';
 import { backLabel } from '../back-label';
+import { mapSeq } from '../async';
 
 // Everything the Package screen needs on the server, shared by /package and the old
 // /package/[productId] route. No money anywhere: every field is built here, never spread.
 
 /** A product's content items (not packaging), in line order, each once. */
-export function contentItemIds(db: CoreDb, productId: string): string[] {
-	const rows = db
+export async function contentItemIds(db: CoreDb, productId: string): Promise<string[]> {
+	const rows = await db
 		.select({ itemId: productLines.itemId })
 		.from(productLines)
 		.where(and(eq(productLines.productId, productId), eq(productLines.kind, 'content')))
@@ -24,27 +25,27 @@ export function contentItemIds(db: CoreDb, productId: string): string[] {
 }
 
 /** One pack's contents, each in the unit it's typed in. */
-export function packContents(db: CoreDb, productId: string) {
-	return packPreview(db, productId, 1).takes.map((t) => ({
+export async function packContents(db: CoreDb, productId: string) {
+	return await mapSeq((await packPreview(db, productId, 1)).takes, async (t) => ({
 		itemId: t.itemId,
 		itemName: t.itemName,
 		/** Null when the product's amount can't be worked out: it's typed in when packing. */
 		perPackBase: t.known ? t.qtyBase : null,
 		beforeBase: t.beforeBase,
 		unitLabel: t.unitLabel,
-		shown: shownUnit(db, t.itemId, t.unitLabel)
+		shown: await shownUnit(db, t.itemId, t.unitLabel)
 	}));
 }
 
 /** The order line this pack is for, when `orderId`/`lineId` name a line of this product on an order. */
-export function packLineFor(
+export async function packLineFor(
 	db: CoreDb,
 	productId: string,
 	orderId: string | null,
 	lineId: string | null
 ) {
 	if (!orderId || !lineId) return null;
-	const o = getOrder(db, orderId, todayYmd(timeZoneOf(db)));
+	const o = await getOrder(db, orderId, todayYmd(await timeZoneOf(db)));
 	const l = o?.lines.find((x) => x.id === lineId && x.productId === productId);
 	return o && l ? { order: o, line: l } : null;
 }
@@ -72,7 +73,7 @@ export type PackageView = {
 		/** The order line's default, else the `packs` param when a positive integer, else null. */
 		packsDefault: number | null;
 		today: string;
-		takes: ReturnType<typeof packContents>;
+		takes: Awaited<ReturnType<typeof packContents>>;
 		packaging: { itemName: string; qty: number; unitLabel: string }[];
 		forOrder: { orderId: string; lineId: string; title: string; packsDefault: number } | null;
 	} | null;
@@ -81,7 +82,7 @@ export type PackageView = {
 const NONE_ON_HAND = 'none on hand';
 
 /** The Package screen's data for the good and product named in the url (each may be null). */
-export function packageView(
+export async function packageView(
 	db: CoreDb,
 	opts: {
 		item: string | null;
@@ -91,22 +92,22 @@ export function packageView(
 		packs: number | null;
 		back: string | null;
 	}
-): PackageView {
-	const timeZone = timeZoneOf(db);
+): Promise<PackageView> {
+	const timeZone = await timeZoneOf(db);
 	const backPath = safeBack(opts.back);
-	const back = backPath ? { href: backPath, label: backLabel(db, backPath) } : null;
-	const opt = packOptions(db);
+	const back = backPath ? { href: backPath, label: await backLabel(db, backPath) } : null;
+	const opt = await packOptions(db);
 	// Non-archived products with contents are exactly opt.products; what each one packs:
 	const contentOf = new Map(
-		opt.products.map((p) => [p.productId, contentItemIds(db, p.productId)])
+		await mapSeq(opt.products, async (p) => [p.productId, await contentItemIds(db, p.productId)])
 	);
 
 	// A named product that's known, not archived and packs something.
 	const named = opts.product ? opt.products.find((p) => p.productId === opts.product) : undefined;
 	const namedItems = named ? (contentOf.get(named.productId) ?? []) : [];
 
-	const goods: PackageView['goods'] = opt.ready.map((r) => {
-		const row: ReadyRow = readyRow(db, r, timeZone);
+	const goods: PackageView['goods'] = await mapSeq(opt.ready, async (r) => {
+		const row: ReadyRow = await readyRow(db, r, timeZone);
 		return {
 			itemId: row.itemId,
 			name: row.itemName,
@@ -118,7 +119,7 @@ export function packageView(
 	});
 	for (const itemId of namedItems) {
 		if (goods.some((g) => g.itemId === itemId)) continue;
-		const item = db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get();
+		const item = await db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get();
 		if (!item) continue;
 		goods.push({
 			itemId,
@@ -154,8 +155,8 @@ export function packageView(
 	const productRow = named && namedItems.includes(pickedGood.itemId) ? named : (using[0] ?? null);
 	if (!productRow) return { goods, picked, product: null, back, form: null };
 
-	const preview = packPreview(db, productRow.productId, 1);
-	const target = packLineFor(db, productRow.productId, opts.order, opts.line);
+	const preview = await packPreview(db, productRow.productId, 1);
+	const target = await packLineFor(db, productRow.productId, opts.order, opts.line);
 	return {
 		goods,
 		picked,
@@ -169,7 +170,7 @@ export function packageView(
 					? opts.packs
 					: null,
 			today: todayYmd(timeZone),
-			takes: packContents(db, productRow.productId),
+			takes: await packContents(db, productRow.productId),
 			packaging: preview.packaging.map((p) => ({
 				itemName: p.itemName,
 				qty: p.qty,

@@ -91,14 +91,14 @@ export function toProductInput(v: ProductFormValues): ProductInput {
  * Creates (no id) or updates a product with its lines in one transaction. Field errors from the
  * product and from the lines come back together. Absent lines leave an existing product's alone.
  */
-export function saveProductForm(db: CoreDb, v: ProductFormValues, id: string | null): string {
-	const lineErrors = v.lines ? checkProductLines(db, id ?? '', v.lines).errors : {};
+export async function saveProductForm(db: CoreDb, v: ProductFormValues, id: string | null): Promise<string> {
+	const lineErrors = v.lines ? (await checkProductLines(db, id ?? '', v.lines)).errors : {};
 	try {
 		const input = toProductInput(v);
-		return withTransaction(db, async (t) => {
-			const productId = id ?? createProduct(t, input).id;
-			if (id) updateProduct(t, id, input);
-			if (v.lines) saveProductLines(t, productId, v.lines);
+		return await withTransaction(db, async (t) => {
+			const productId = id ?? (await createProduct(t, input)).id;
+			if (id) await updateProduct(t, id, input);
+			if (v.lines) await saveProductLines(t, productId, v.lines);
 			return productId;
 		});
 	} catch (e) {
@@ -120,7 +120,7 @@ export async function savePhotoFromForm(
 	const file = data.get('photo');
 	if (!(file instanceof File) || file.size === 0) return true;
 	try {
-		setProductPhoto(db, id, await savePhoto(files, 'product', id, await readPhotoUpload(data)));
+		await setProductPhoto(db, id, await savePhoto(files, 'product', id, await readPhotoUpload(data)));
 		return true;
 	} catch (e) {
 		if (e instanceof ValidationError) return false;

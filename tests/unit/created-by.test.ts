@@ -45,8 +45,8 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	recipeId = saveRecipe(db, recipeDraft());
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	recipeId = await saveRecipe(db, recipeDraft());
 });
 
 const addUser = () =>
@@ -79,8 +79,8 @@ describe('who made it', () => {
 
 	it('an expense has byName on the page and the list rows', async () => {
 		const u = await addUser();
-		const cat = listExpenseCategories(db)[0].id;
-		const e = recordExpense(
+		const cat = (await listExpenseCategories(db))[0].id;
+		const e = await recordExpense(
 			db,
 			{
 				spentOn: '2026-12-01',
@@ -107,7 +107,7 @@ describe('who made it', () => {
 
 	it('an order has byName and takenText', async () => {
 		const u = await addUser();
-		const o = createOrder(
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -144,14 +144,14 @@ describe('who made it', () => {
 
 	it('a lot row has byName', async () => {
 		const u = await addUser();
-		const dough = createItem(db, {
+		const dough = (await createItem(db, {
 			name: 'Dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
+		})).id;
 		const sessionId = insertSession(db, recipeId);
-		createLot(db, {
+		await createLot(db, {
 			itemId: dough,
 			sessionId,
 			madeBase: 1,
@@ -172,13 +172,13 @@ describe('who made it', () => {
 	});
 
 	describe('one user, or no creator', () => {
-		const expense = (userId: string | null) =>
-			recordExpense(
+		const expense = async (userId: string | null) =>
+			await recordExpense(
 				db,
 				{
 					spentOn: '2026-12-01',
 					amountCents: 500,
-					categoryId: listExpenseCategories(db)[0].id,
+					categoryId: (await listExpenseCategories(db))[0].id,
 					payee: 'Shop',
 					lines: [],
 					receipt: null,
@@ -186,8 +186,8 @@ describe('who made it', () => {
 				},
 				{ timeZone: 'UTC', receiptsDir: '.' }
 			);
-		const order = (userId: string | null) =>
-			createOrder(
+		const order = async (userId: string | null) =>
+			await createOrder(
 				db,
 				{
 					customer: { name: 'Jane Doe' },
@@ -217,20 +217,20 @@ describe('who made it', () => {
 		const orders = () => (orderList as unknown as Fn)({ url: new URL('http://localhost/orders') });
 
 		it('the Expenses list hides names with one user', async () => {
-			expense(ana);
+			await expense(ana);
 			const list = await expenses();
 			expect(list.showBy).toBe(false);
 		});
 
 		it('the Orders list hides names with one user', async () => {
-			order(ana);
+			await order(ana);
 			const list = await orders();
 			expect(list.showBy).toBe(false);
 		});
 
 		it('an expense with no creator has no name', async () => {
 			await addUser();
-			const e = expense(null);
+			const e = await expense(null);
 			const page = await (expensePage as unknown as Fn)({
 				params: { id: e.id },
 				url: new URL('http://localhost/expenses/' + e.id)
@@ -241,7 +241,7 @@ describe('who made it', () => {
 
 		it('an order with no creator has no name', async () => {
 			await addUser();
-			const o = order(null);
+			const o = await order(null);
 			const page = await (orderPage as unknown as Fn)({
 				params: { id: o.id },
 				url: new URL('http://localhost/orders/' + o.id),
@@ -252,13 +252,13 @@ describe('who made it', () => {
 		});
 
 		it('a lot with no creator has no name', async () => {
-			const dough = createItem(db, {
+			const dough = (await createItem(db, {
 				name: 'Dough',
 				kind: 'made',
 				dimension: 'batch',
 				displayUnit: 'batch'
-			}).id;
-			createLot(db, {
+			})).id;
+			await createLot(db, {
 				itemId: dough,
 				sessionId: insertSession(db, recipeId),
 				madeBase: 1,

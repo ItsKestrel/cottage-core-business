@@ -46,22 +46,22 @@ const run = async (query: string) =>
 let card: string;
 let cash: string;
 let cookie: string;
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	const types = listPaymentTypes(db);
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	const types = await listPaymentTypes(db);
 	card = types.find((t) => t.label === 'Card')!.id;
 	cash = types.find((t) => t.label === 'Cash')!.id;
-	cookie = createProduct(db, {
+	cookie = (await createProduct(db, {
 		name: 'Cookie',
 		priceCents: 1000,
 		taxable: true,
 		forSale: true
-	}).id;
+	})).id;
 });
 
-const sell = (day: string, opts: { eventId?: string | null; pay?: string; hour?: number } = {}) =>
-	recordSale(db, {
+const sell = async (day: string, opts: { eventId?: string | null; pay?: string; hour?: number } = {}) =>
+	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON(day) + ((opts.hour ?? 12) - 12) * 3_600_000,
 		eventId: opts.eventId ?? null,
@@ -88,13 +88,13 @@ it('a one-day booth report shows the no-event till and takes a correction', asyn
 		locals: {}
 	});
 	expect(res).toEqual({ tillSaved: true });
-	expect(tillFigures(db, null, day).startCents).toBe(5000);
+	expect((await tillFigures(db, null, day)).startCents).toBe(5000);
 });
 
 it('the tiles equal the channel summary figures', async () => {
-	sell('2026-11-10');
-	sell('2026-11-11', { pay: cash });
-	const b = channelSummary(db, { from: '2026-11-01', to: '2026-11-30' }).booth;
+	await sell('2026-11-10');
+	await sell('2026-11-11', { pay: cash });
+	const b = (await channelSummary(db, { from: '2026-11-01', to: '2026-11-30' })).booth;
 	const data = await run(Q);
 	expect(data.tiles.map((t) => t.label)).toEqual([
 		'Booth sales',
@@ -108,8 +108,8 @@ it('the tiles equal the channel summary figures', async () => {
 });
 
 it('a payment filter narrows the list but not the tiles, and the period links keep it', async () => {
-	sell('2026-11-10');
-	sell('2026-11-11', { pay: cash });
+	await sell('2026-11-10');
+	await sell('2026-11-11', { pay: cash });
 	const all = await run(Q);
 	const data = await run(`${Q}&pay=Cash`);
 	expect(data.days).toHaveLength(1);
@@ -123,7 +123,7 @@ it('a payment filter narrows the list but not the tiles, and the period links ke
 });
 
 it('sale links carry the filters too', async () => {
-	const s = sell('2026-11-11', { pay: cash });
+	const s = await sell('2026-11-11', { pay: cash });
 	const day = (await run(`${Q}&pay=Cash&event=none`)).days[0];
 	expect(day.sales.find((x) => x.id === s.id)!.href).toBe(
 		`/reports/sales/booth/${s.id}?p=month&d=2026-11-01&pay=Cash&event=none`
@@ -131,13 +131,13 @@ it('sale links carry the filters too', async () => {
 });
 
 it('by-event rows group by name with ×N and put No event last', async () => {
-	const a = createEvent(db, { name: 'Farmers Market', date: '2026-11-03' });
-	const b = createEvent(db, { name: 'Farmers Market', date: '2026-11-10' });
-	const h = createEvent(db, { name: 'Holiday Fair', date: '2026-11-12' });
-	sell('2026-11-01');
-	sell('2026-11-03', { eventId: a.id });
-	sell('2026-11-10', { eventId: b.id });
-	sell('2026-11-12', { eventId: h.id });
+	const a = await createEvent(db, { name: 'Farmers Market', date: '2026-11-03' });
+	const b = await createEvent(db, { name: 'Farmers Market', date: '2026-11-10' });
+	const h = await createEvent(db, { name: 'Holiday Fair', date: '2026-11-12' });
+	await sell('2026-11-01');
+	await sell('2026-11-03', { eventId: a.id });
+	await sell('2026-11-10', { eventId: b.id });
+	await sell('2026-11-12', { eventId: h.id });
 	const rows = (await run(Q)).events;
 	expect(rows.map((r) => r.label)).toEqual(['Farmers Market ×2', 'Holiday Fair', 'No event']);
 	expect(rows[0].href).toBe('/reports/events?p=month&d=2026-11-01');
@@ -145,9 +145,9 @@ it('by-event rows group by name with ×N and put No event last', async () => {
 });
 
 it('rows link to the sale with the period, and voided ones are marked', async () => {
-	const s = sell('2026-11-10');
-	const v = sell('2026-11-10');
-	voidSale(db, v.id, 'oops', NOON('2026-11-10'));
+	const s = await sell('2026-11-10');
+	const v = await sell('2026-11-10');
+	await voidSale(db, v.id, 'oops', NOON('2026-11-10'));
 	const day = (await run(Q)).days[0];
 	expect(day.heading).toBe('Tue Nov 10 · No event');
 	expect(day.summary).toBe('1 sale · $10.00');
@@ -158,9 +158,9 @@ it('rows link to the sale with the period, and voided ones are marked', async ()
 });
 
 it('hour bars read "10 AM: $X · N sales"', async () => {
-	sell('2026-11-10', { hour: 10 });
-	sell('2026-11-10', { hour: 10 });
-	sell('2026-11-10', { hour: 13 });
+	await sell('2026-11-10', { hour: 10 });
+	await sell('2026-11-10', { hour: 10 });
+	await sell('2026-11-10', { hour: 13 });
 	const hours = (await run(Q)).hours;
 	expect(hours.map((h) => h.label)).toEqual(['10a', '11a', '12p', '1p']);
 	expect(hours[0].readout).toBe('10 AM: $20.00 · 2 sales');
@@ -170,13 +170,13 @@ it('hour bars read "10 AM: $X · N sales"', async () => {
 it('empty states', async () => {
 	expect((await run(Q)).emptyText).toBe('No booth sales in this period');
 	expect((await run(`${Q}&q=zzz`)).emptyText).toBe('No sales match');
-	sell('2026-11-10');
+	await sell('2026-11-10');
 	expect((await run(Q)).emptyText).toBeNull();
 });
 
 it('says when the list is cut at 500', async () => {
 	expect((await run(Q)).truncatedText).toBeNull();
-	for (let i = 0; i < 501; i++) sell('2026-11-10');
+	for (let i = 0; i < 501; i++) await sell('2026-11-10');
 	const data = await run(Q);
 	expect(data.truncatedText).toBe('Showing the newest 500. Narrow the period to see more.');
 });

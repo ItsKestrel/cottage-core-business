@@ -8,8 +8,8 @@ import { getSettings } from './settings';
 export type ShellData = { businessName: string; displayName: string; openOrders: number; nav: Nav };
 
 /** Orders still to do: new, confirmed, prepping or ready. */
-export function openOrderCount(db: CoreDb): number {
-	const row = db
+export async function openOrderCount(db: CoreDb): Promise<number> {
+	const row = await db
 		.select({ n: sql<number>`count(*)` })
 		.from(orders)
 		.where(inArray(orders.status, ['new', 'confirmed', 'prepping', 'ready']))
@@ -17,12 +17,12 @@ export function openOrderCount(db: CoreDb): number {
 	return row?.n ?? 0;
 }
 
-export function shellData(db: CoreDb, displayName: string, areas: readonly Area[]): ShellData {
-	const s = getSettings(db);
+export async function shellData(db: CoreDb, displayName: string, areas: readonly Area[]): Promise<ShellData> {
+	const s = await getSettings(db);
 	return {
 		businessName: s?.businessName ?? 'My Business',
 		displayName,
-		openOrders: openOrderCount(db),
+		openOrders: await openOrderCount(db),
 		nav: navFor(areas)
 	};
 }

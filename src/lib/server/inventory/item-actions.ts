@@ -9,8 +9,8 @@ import { UNITS, UnitConversionError, densityFromCupGrams, toBase, type UnitId } 
 
 export { num, str };
 
-export function settingsOrDefault() {
-	return getSettings(getDb()) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
+export async function settingsOrDefault() {
+	return await getSettings(getDb()) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
 }
 
 export type Ctx = {
@@ -24,18 +24,22 @@ export type Ctx = {
 /** Wraps an action: validation and unit errors become fail(400, { action, fields, values }). */
 export function handler(
 	action: string,
-	fn: (ctx: Ctx, data: FormData, item: Item) => void | Record<string, unknown>
+	fn: (
+		ctx: Ctx,
+		data: FormData,
+		item: Item
+	) => void | Record<string, unknown> | Promise<void | Record<string, unknown>>
 ) {
 	return async (ctx: Ctx) => {
 		const data = await ctx.request.formData();
 		const db = getDb();
-		const item = getItem(db, ctx.params.id);
+		const item = await getItem(db, ctx.params.id);
 		if (!item) error(404, 'Item not found');
 		const values = Object.fromEntries(
 			[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
 		);
 		try {
-			return fn(ctx, data, item) ?? { action, ok: true };
+			return (await fn(ctx, data, item)) ?? { action, ok: true };
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { action, fields: e.fields, values });
 			if (e instanceof UnitConversionError)
@@ -49,8 +53,8 @@ export const parseUnit = (s: string): UnitId =>
 	Object.hasOwn(UNITS, s) ? (s as UnitId) : ('' as UnitId);
 
 /** Calendar date (yyyy-mm-dd) in the business time zone as local noon, or now when blank/today. */
-export const occurredAtFrom = (dateStr: string) =>
-	parseOccurredAt(dateStr, settingsOrDefault().timezone);
+export const occurredAtFrom = async (dateStr: string) =>
+	parseOccurredAt(dateStr, (await settingsOrDefault()).timezone);
 
 /** Cents per base unit from a price typed per `unit`; not rounded. */
 export function centsPerBase(costText: string, unit: UnitId, item: Item, field = 'cost'): number {

@@ -15,65 +15,65 @@ import { refreshOrderStatus } from './status';
 /** The statuses of an open order: only these hold stock or need making. */
 export const OPEN = ['new', 'confirmed', 'prepping', 'ready'] as const;
 
-function lineOn(db: CoreDb, orderId: string, lineId: string) {
-	return db
+async function lineOn(db: CoreDb, orderId: string, lineId: string) {
+	return await db
 		.select()
 		.from(orderLines)
 		.where(and(eq(orderLines.id, lineId), eq(orderLines.orderId, orderId)))
 		.get();
 }
 
-function statusOf(db: CoreDb, orderId: string) {
-	return db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get()
+async function statusOf(db: CoreDb, orderId: string) {
+	return (await db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get())
 		?.status;
 }
 
 /** Holds `qty` of a line (0 clears it). */
-export function setAside(
+export async function setAside(
 	db: CoreDb,
 	orderId: string,
 	lineId: string,
 	qty: number,
 	now: number
-): void {
-	const line = lineOn(db, orderId, lineId);
+): Promise<void> {
+	const line = await lineOn(db, orderId, lineId);
 	if (!line) throw new ValidationError({ line: 'Line not found' });
-	const status = statusOf(db, orderId);
+	const status = await statusOf(db, orderId);
 	if (!status || !isOpen(status)) throw new ValidationError({ setAside: 'This order is closed' });
 	if (!Number.isInteger(qty) || qty < 0 || qty > line.qty)
 		throw new ValidationError({ setAside: `Set aside 0 to ${line.qty}` });
-	db.update(orderLines).set({ setAsideQty: qty }).where(eq(orderLines.id, lineId)).run();
-	refreshOrderStatus(db, orderId, now);
+	await db.update(orderLines).set({ setAsideQty: qty }).where(eq(orderLines.id, lineId)).run();
+	await refreshOrderStatus(db, orderId, now);
 }
 
 /** Adds up to `add` to a line's hold, stopping at the line's qty; returns how many were added. */
-export function addSetAside(
+export async function addSetAside(
 	db: CoreDb,
 	orderId: string,
 	lineId: string,
 	add: number,
 	now: number
-): { added: number } {
-	const line = lineOn(db, orderId, lineId);
-	const status = statusOf(db, orderId);
+): Promise<{ added: number }> {
+	const line = await lineOn(db, orderId, lineId);
+	const status = await statusOf(db, orderId);
 	if (!line || !status || !isOpen(status) || !Number.isInteger(add) || add < 1) return { added: 0 };
 	const added = Math.min(add, line.qty - line.setAsideQty);
 	if (added <= 0) return { added: 0 };
-	db.update(orderLines)
+	await db.update(orderLines)
 		.set({ setAsideQty: line.setAsideQty + added })
 		.where(eq(orderLines.id, lineId))
 		.run();
-	refreshOrderStatus(db, orderId, now);
+	await refreshOrderStatus(db, orderId, now);
 	return { added };
 }
 
-function held(
+async function held(
 	db: CoreDb,
 	kind: 'product' | 'custom',
 	key: 'productId' | 'recipeId',
 	opts: { exceptOrderId?: string }
-): Map<string, number> {
-	const rows = db
+): Promise<Map<string, number>> {
+	const rows = await db
 		.select({ k: orderLines[key], held: orderLines.setAsideQty })
 		.from(orderLines)
 		.innerJoin(orders, eq(orders.id, orderLines.orderId))
@@ -93,13 +93,13 @@ function held(
 }
 
 /** What open orders hold, by product id. */
-export function heldByProduct(db: CoreDb, opts: { exceptOrderId?: string } = {}) {
-	return held(db, 'product', 'productId', opts);
+export async function heldByProduct(db: CoreDb, opts: { exceptOrderId?: string } = {}) {
+	return await held(db, 'product', 'productId', opts);
 }
 
 /** What open orders hold on custom lines that have a recipe, by recipe id, in finished items. */
-export function heldFinishedByRecipe(db: CoreDb, opts: { exceptOrderId?: string } = {}) {
-	return held(db, 'custom', 'recipeId', opts);
+export async function heldFinishedByRecipe(db: CoreDb, opts: { exceptOrderId?: string } = {}) {
+	return await held(db, 'custom', 'recipeId', opts);
 }
 
 export type LineStock = {
@@ -120,15 +120,15 @@ export type LineStock = {
  * what the order's other lines of the same product (or recipe) hold, so two lines can't both
  * count the same stock; the text names other orders' holds only.
  */
-export function lineStock(db: CoreDb, orderId: string): Map<string, LineStock> {
-	const lines = db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
+export async function lineStock(db: CoreDb, orderId: string): Promise<Map<string, LineStock>> {
+	const lines = await db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
 	const others = { exceptOrderId: orderId };
 	const out = new Map<string, LineStock>();
 	if (!lines.length) return out;
-	const heldProduct = heldByProduct(db, others);
-	const heldRecipe = heldFinishedByRecipe(db, others);
-	const stock = stockByProduct(db);
-	const upTo = new Map(packOptions(db).products.map((p) => [p.productId, p.upTo]));
+	const heldProduct = await heldByProduct(db, others);
+	const heldRecipe = await heldFinishedByRecipe(db, others);
+	const stock = await stockByProduct(db);
+	const upTo = new Map((await packOptions(db)).products.map((p) => [p.productId, p.upTo]));
 	// What this order's other lines hold of the same product or recipe.
 	const ownHeld = (line: (typeof lines)[number], key: 'productId' | 'recipeId') =>
 		lines
@@ -148,7 +148,7 @@ export function lineStock(db: CoreDb, orderId: string): Map<string, LineStock> {
 			});
 			continue;
 		}
-		const finished = l.kind === 'custom' && l.recipeId ? finishedOf(db, l.recipeId) : null;
+		const finished = l.kind === 'custom' && l.recipeId ? await finishedOf(db, l.recipeId) : null;
 		if (!finished) {
 			out.set(l.id, { free: null, stockText: null, packUpTo: 0 });
 			continue;
@@ -164,16 +164,16 @@ export function lineStock(db: CoreDb, orderId: string): Map<string, LineStock> {
 }
 
 /** The finished items on hand of a recipe whose last stage stores a count; null otherwise. */
-function finishedOf(db: CoreDb, recipeId: string): { count: number; label: string } | null {
-	const last = db
+async function finishedOf(db: CoreDb, recipeId: string): Promise<{ count: number; label: string } | null> {
+	const last = (await db
 		.select()
 		.from(recipeStages)
 		.where(eq(recipeStages.recipeId, recipeId))
 		.orderBy(asc(recipeStages.position))
-		.all()
+		.all())
 		.at(-1);
 	if (!last?.outputItemId || last.unitKind !== 'count') return null;
-	const item = getItem(db, last.outputItemId);
+	const item = await getItem(db, last.outputItemId);
 	if (!item) return null;
 	return { count: item.onHandBase, label: last.countLabel ?? UNITS.each.label };
 }

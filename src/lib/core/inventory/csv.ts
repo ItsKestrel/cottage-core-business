@@ -142,10 +142,10 @@ const DIMENSION_WORD: Record<Dimension, string> = {
 	batch: 'batch'
 };
 
-export function previewImport(
+export async function previewImport(
 	db: CoreDb,
 	text: string
-): { lines: ImportLine[]; headerError: string | null } {
+): Promise<{ lines: ImportLine[]; headerError: string | null }> {
 	const records = parseRecords(text);
 	if (records.length === 0) return { lines: [], headerError: 'The file is empty' };
 	if (records[0].unclosedQuoteLine)
@@ -160,9 +160,9 @@ export function previewImport(
 
 	const cell = (f: string[], key: string) => (key in col ? (f[col[key]] ?? '').trim() : '');
 	const existing = new Map<string, Item>();
-	for (const it of listItems(db)) existing.set(nameKey(it.name), it);
+	for (const it of await listItems(db)) existing.set(nameKey(it.name), it);
 	const archived = new Map(
-		listItems(db, { archivedOnly: true }).map((i) => [nameKey(i.name), i.id] as const)
+		(await listItems(db, { archivedOnly: true })).map((i) => [nameKey(i.name), i.id] as const)
 	);
 
 	const lines: ImportLine[] = records.slice(1).map(({ fields, line, unclosedQuoteLine }) => {
@@ -276,14 +276,14 @@ export function previewImport(
 	return { lines, headerError: null };
 }
 
-export function applyImport(
+export async function applyImport(
 	db: CoreDb,
 	text: string,
 	userId: string | null,
 	now: number
-): { created: number; updated: number; skipped: number } {
-	return withTransaction(db, async (t) => {
-		const { lines, headerError } = previewImport(t, text);
+): Promise<{ created: number; updated: number; skipped: number }> {
+	return await withTransaction(db, async (t) => {
+		const { lines, headerError } = await previewImport(t, text);
 		let created = 0;
 		let updated = 0;
 		let skipped = 0;
@@ -296,7 +296,7 @@ export function applyImport(
 			const l = line as ImportLine & { packageSize: number; unit: UnitId; costCents: number };
 			let item: Item;
 			if (l.status === 'new') {
-				item = createItem(t, {
+				item = await createItem(t, {
 					name: l.name,
 					kind: l.kind,
 					category: l.category,
@@ -306,9 +306,9 @@ export function applyImport(
 				});
 				created++;
 			} else {
-				item = getItem(t, l.existingItemId!)!;
+				item = (await getItem(t, l.existingItemId!))!;
 				if (l.minimum !== null || l.category !== null) {
-					updateItem(t, item.id, {
+					await updateItem(t, item.id, {
 						name: item.name,
 						kind: item.kind,
 						dimension: item.dimension,
@@ -331,15 +331,15 @@ export function applyImport(
 			}
 			const sizeBase = toBase(l.packageSize, l.unit, item);
 			if (
-				!listPackages(t, item.id).some(
+				!(await listPackages(t, item.id)).some(
 					(p) => !p.needsSize && Math.abs(p.sizeBase - sizeBase) < 1e-6
 				)
 			)
-				addPackage(t, item.id, { size: l.packageSize, unit: l.unit });
+				await addPackage(t, item.id, { size: l.packageSize, unit: l.unit });
 			const unitCostCents = l.costCents / sizeBase;
 			const note = 'CSV import';
 			if (l.status === 'new' && l.onHand !== null && l.onHand > 0)
-				recordOpening(t, {
+				await recordOpening(t, {
 					itemId: item.id,
 					qtyBase: toBase(l.onHand, l.unit, item),
 					unitCostCents,
@@ -348,10 +348,10 @@ export function applyImport(
 					note
 				});
 			else {
-				overrideAverageCost(t, { itemId: item.id, unitCostCents, occurredAt: now, userId, note });
+				await overrideAverageCost(t, { itemId: item.id, unitCostCents, occurredAt: now, userId, note });
 				// An existing item's on hand is set to the given value, not added to.
 				if (l.status === 'update' && l.onHand !== null)
-					recordCount(t, {
+					await recordCount(t, {
 						occurredAt: now,
 						userId,
 						counts: [{ itemId: item.id, actualBase: toBase(l.onHand, l.unit, item), reason: note }]

@@ -12,20 +12,20 @@ const FIXED: Record<string, string> = {
 };
 
 /** What a Back link to `path` reads: the recipe or order it points at, or the page's name. */
-export function backLabel(db: CoreDb, path: string): string {
+export async function backLabel(db: CoreDb, path: string): Promise<string> {
 	const clean = path.split(/[?#]/)[0];
 	const fixed = FIXED[clean];
 	if (fixed) return fixed;
 	const m = /^\/(recipes|orders|events)\/([^/]+)$/.exec(clean);
 	if (m) {
 		if (m[1] === 'events') {
-			const e = db.select({ name: events.name }).from(events).where(eq(events.id, m[2])).get();
+			const e = await db.select({ name: events.name }).from(events).where(eq(events.id, m[2])).get();
 			if (e) return e.name;
 		} else if (m[1] === 'recipes') {
-			const r = db.select({ name: recipes.name }).from(recipes).where(eq(recipes.id, m[2])).get();
+			const r = await db.select({ name: recipes.name }).from(recipes).where(eq(recipes.id, m[2])).get();
 			if (r) return r.name;
 		} else {
-			const o = db.select().from(orders).where(eq(orders.id, m[2])).get();
+			const o = await db.select().from(orders).where(eq(orders.id, m[2])).get();
 			if (o) return orderTitle(o);
 		}
 	}

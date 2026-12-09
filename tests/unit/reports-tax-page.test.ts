@@ -17,15 +17,15 @@ const run = async (query: string) =>
 		url: new URL(`http://localhost/reports/tax${query}`)
 	})) as { discountText: string; showOnlyOff: boolean };
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC', taxMode: 'off' });
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC', taxMode: 'off' });
 });
 
 it("shows the period's total discount, even with tax off", async () => {
-	const p = createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
-	const card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
-	recordSale(db, {
+	const p = await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
+	const card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
+	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: new Date('2026-11-24T14:30:00Z').getTime(),
 		eventId: null,

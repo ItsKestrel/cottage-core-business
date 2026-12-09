@@ -26,9 +26,9 @@ const VS: Record<Exclude<Period['kind'], 'range'>, string> = {
 	year: 'vs last year'
 };
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	// Cost columns are fractional cents; round only for display.
@@ -37,13 +37,13 @@ export const load: PageServerLoad = ({ url }) => {
 	const period = parsePeriod(url.searchParams, today);
 	const q = periodQuery(period);
 	const hrefFor = (p: Period) => `/reports?${periodQuery(p)}`;
-	const summary = salesSummary(db, period);
+	const summary = await salesSummary(db, period);
 
 	let changeText: string | null = null;
 	const cmp = comparison(period, today);
 	if (cmp && period.kind !== 'range') {
-		const now = cmp.current.to === period.to ? summary : salesSummary(db, cmp.current);
-		const before = salesSummary(db, cmp.previous);
+		const now = cmp.current.to === period.to ? summary : await salesSummary(db, cmp.current);
+		const before = await salesSummary(db, cmp.previous);
 		const c = change(Math.round(now.grossProfitCents), Math.round(before.grossProfitCents));
 		const arrow = c.dir === 'up' ? '▲ ' : c.dir === 'down' ? '▼ ' : '';
 		changeText =
@@ -95,7 +95,7 @@ export const load: PageServerLoad = ({ url }) => {
 		null
 	);
 	if (best) {
-		const events = best.daily ? dayRows(db, best.key).filter((r) => r.kind === 'event') : [];
+		const events = best.daily ? (await dayRows(db, best.key)).filter((r) => r.kind === 'event') : [];
 		const profit = money(best.profitCents);
 		directLabel = {
 			key: best.key,
@@ -103,7 +103,7 @@ export const load: PageServerLoad = ({ url }) => {
 		};
 	}
 
-	const cash = cashFlow(db, period);
+	const cash = await cashFlow(db, period);
 
 	return {
 		period,
@@ -135,7 +135,7 @@ export const load: PageServerLoad = ({ url }) => {
 		directLabel,
 		dayRows:
 			period.kind === 'day'
-				? dayRows(db, period.from).map((r) => ({
+				? (await dayRows(db, period.from)).map((r) => ({
 						key: r.id ?? r.kind,
 						label: r.label,
 						href: r.href,
@@ -156,7 +156,7 @@ export const load: PageServerLoad = ({ url }) => {
 				amountText: money(c.cents)
 			}))
 		},
-		topSellers: productSales(db, period)
+		topSellers: (await productSales(db, period))
 			.slice(0, TOP_SELLERS)
 			.map((p) => ({
 				productId: p.productId,

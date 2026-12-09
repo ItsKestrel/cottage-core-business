@@ -31,22 +31,22 @@ describe('photos', () => {
 		expect(readPhoto(`recipe-${ID}.jpg`)).toEqual(JPEG);
 	});
 
-	it('removes the older file when a PNG replaces a JPEG', () => {
-		savePhoto('recipe', ID, JPEG);
+	it('removes the older file when a PNG replaces a JPEG', async () => {
+		await savePhoto('recipe', ID, JPEG);
 		expect(savePhoto('recipe', ID, PNG)).toBe(`recipe-${ID}.png`);
 		expect(readdirSync(photosDir())).toEqual([`recipe-${ID}.png`]);
 	});
 
-	it('keeps products and recipes apart', () => {
-		savePhoto('recipe', ID, JPEG);
-		savePhoto('product', ID, JPEG);
+	it('keeps products and recipes apart', async () => {
+		await savePhoto('recipe', ID, JPEG);
+		await savePhoto('product', ID, JPEG);
 		expect(readdirSync(photosDir()).sort()).toEqual([`product-${ID}.jpg`, `recipe-${ID}.jpg`]);
 	});
 
-	it('refuses non-image bytes with the receipt copy and writes nothing', () => {
+	it('refuses non-image bytes with the receipt copy and writes nothing', async () => {
 		const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0, 0, 0, 0, 0, 0, 0]);
 		try {
-			savePhoto('recipe', ID, pdf);
+			await savePhoto('recipe', ID, pdf);
 			expect.unreachable();
 		} catch (e) {
 			expect(e).toBeInstanceOf(ValidationError);
@@ -57,11 +57,11 @@ describe('photos', () => {
 		expect(existsSync(photosDir())).toBe(false);
 	});
 
-	it('removePhoto deletes the file and ignores unsafe names', () => {
-		const file = savePhoto('product', ID, JPEG);
-		removePhoto(file);
+	it('removePhoto deletes the file and ignores unsafe names', async () => {
+		const file = await savePhoto('product', ID, JPEG);
+		await removePhoto(file);
 		expect(readPhoto(file)).toBeNull();
-		removePhoto('../x.jpg');
+		await removePhoto('../x.jpg');
 	});
 
 	it('does not read unsafe names', () => {

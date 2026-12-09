@@ -17,10 +17,10 @@ export type CashFlow = {
 };
 
 /** Cash-basis income (sales and order payments, less tax) against business expenses. */
-export function cashFlow(db: CoreDb, r: Range): CashFlow {
-	const sales = salesIn(db, r);
-	const payments = paymentsIn(db, r);
-	const shares = orderTaxShareMap(db, [...new Set(payments.map((p) => p.orderId))]);
+export async function cashFlow(db: CoreDb, r: Range): Promise<CashFlow> {
+	const sales = await salesIn(db, r);
+	const payments = await paymentsIn(db, r);
+	const shares = await orderTaxShareMap(db, [...new Set(payments.map((p) => p.orderId))]);
 	let salesIncomeCents = 0;
 	let salesTax = 0;
 	for (const s of sales) {
@@ -34,7 +34,7 @@ export function cashFlow(db: CoreDb, r: Range): CashFlow {
 		orderIncomeCents += p.amountCents - share;
 		orderTax += share;
 	}
-	const { businessCents, byCategory } = expenseTotals(db, r);
+	const { businessCents, byCategory } = await expenseTotals(db, r);
 	const incomeCents = salesIncomeCents + orderIncomeCents;
 	return {
 		incomeCents,
@@ -69,14 +69,14 @@ export type CategoryDetail = {
 };
 
 /** Where one category's spending went in the range, or null for an unknown category. */
-export function categoryDetail(db: CoreDb, r: Range, categoryId: string): CategoryDetail | null {
-	const category = db
+export async function categoryDetail(db: CoreDb, r: Range, categoryId: string): Promise<CategoryDetail | null> {
+	const category = await db
 		.select()
 		.from(expenseCategories)
 		.where(eq(expenseCategories.id, categoryId))
 		.get();
 	if (!category) return null;
-	const lines = db
+	const lines = await db
 		.select({
 			expenseId: expenses.id,
 			spentOn: expenses.spentOn,
@@ -103,17 +103,17 @@ export function categoryDetail(db: CoreDb, r: Range, categoryId: string): Catego
 		.all();
 
 	const itemRows = new Map(
-		db
+		(await db
 			.select()
 			.from(items)
-			.all()
+			.all())
 			.map((i) => [i.id, i])
 	);
 	const productNames = new Map(
-		db
+		(await db
 			.select()
 			.from(products)
-			.all()
+			.all())
 			.map((p) => [p.id, p.name])
 	);
 

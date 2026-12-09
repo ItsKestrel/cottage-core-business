@@ -24,23 +24,23 @@ const activeHits = (db: CoreDb, code?: string) =>
 		);
 
 /** Look up a canonical code. Only codes on an active package of an active item match. */
-export function findByBarcode(db: CoreDb, code: string): BarcodeHit | null {
-	return activeHits(db, code).get() ?? null;
+export async function findByBarcode(db: CoreDb, code: string): Promise<BarcodeHit | null> {
+	return await activeHits(db, code).get() ?? null;
 }
 
-export function barcodeMap(db: CoreDb): BarcodeHit[] {
-	return activeHits(db).orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code)).all();
+export async function barcodeMap(db: CoreDb): Promise<BarcodeHit[]> {
+	return await activeHits(db).orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code)).all();
 }
 
 /** "This barcode is already on <item>, <package>" when another active package owns the code. */
-export function barcodeOwnerMessage(
+export async function barcodeOwnerMessage(
 	db: CoreDb,
 	code: string,
 	exceptPackageId?: string
-): string | null {
-	const hit = findByBarcode(db, code);
+): Promise<string | null> {
+	const hit = await findByBarcode(db, code);
 	if (!hit || hit.packageId === exceptPackageId) return null;
-	const row = db
+	const row = await db
 		.select({ name: items.name, label: packages.label })
 		.from(packages)
 		.innerJoin(items, eq(items.id, packages.itemId))
@@ -49,11 +49,11 @@ export function barcodeOwnerMessage(
 	return row ? `This barcode is already on ${row.name}, ${row.label}` : null;
 }
 
-export function attachBarcode(db: CoreDb, packageId: string, raw: string): string {
+export async function attachBarcode(db: CoreDb, packageId: string, raw: string): Promise<string> {
 	const code = normalizeBarcode(raw);
 	if (!code) throw new ValidationError({ barcode: BAD_BARCODE });
-	withTransaction(db, async (t) => {
-		const pkg = t
+	await withTransaction(db, async (t) => {
+		const pkg = await t
 			.select({ id: packages.id, kind: items.kind })
 			.from(packages)
 			.innerJoin(items, eq(items.id, packages.itemId))
@@ -61,28 +61,28 @@ export function attachBarcode(db: CoreDb, packageId: string, raw: string): strin
 			.get();
 		if (!pkg) throw new ValidationError({ barcode: 'Package not found' });
 		if (pkg.kind === 'made') throw new ValidationError({ barcode: 'Made items have no packages' });
-		const owner = barcodeOwnerMessage(t, code, packageId);
+		const owner = await barcodeOwnerMessage(t, code, packageId);
 		if (owner) throw new ValidationError({ barcode: owner });
-		const existing = t.select().from(packageBarcodes).where(eq(packageBarcodes.code, code)).get();
+		const existing = await t.select().from(packageBarcodes).where(eq(packageBarcodes.code, code)).get();
 		if (existing?.packageId === packageId) return;
 		// Any remaining row belongs to an archived package or item: move it.
-		if (existing) t.delete(packageBarcodes).where(eq(packageBarcodes.code, code)).run();
-		t.insert(packageBarcodes).values({ code, packageId, createdAt: Date.now() }).run();
+		if (existing) await t.delete(packageBarcodes).where(eq(packageBarcodes.code, code)).run();
+		await t.insert(packageBarcodes).values({ code, packageId, createdAt: Date.now() }).run();
 	});
 	return code;
 }
 
 /** Barcodes are lookup keys, not records, so this is a hard delete. */
-export function detachBarcode(db: CoreDb, packageId: string, code: string): void {
-	db.delete(packageBarcodes)
+export async function detachBarcode(db: CoreDb, packageId: string, code: string): Promise<void> {
+	await db.delete(packageBarcodes)
 		.where(and(eq(packageBarcodes.code, code), eq(packageBarcodes.packageId, packageId)))
 		.run();
 }
 
-export function barcodesFor(db: CoreDb, packageIds: string[]): Map<string, string[]> {
+export async function barcodesFor(db: CoreDb, packageIds: string[]): Promise<Map<string, string[]>> {
 	const out = new Map<string, string[]>();
 	if (!packageIds.length) return out;
-	const rows = db
+	const rows = await db
 		.select()
 		.from(packageBarcodes)
 		.where(inArray(packageBarcodes.packageId, packageIds))
@@ -99,8 +99,8 @@ export function barcodesFor(db: CoreDb, packageIds: string[]): Map<string, strin
 export type KnownBarcode = { itemId: string; itemName: string; packageLabel: string };
 
 /** The active item and package that own a normalised code, or null. */
-export function knownBarcode(db: CoreDb, code: string): KnownBarcode | null {
-	const row = db
+export async function knownBarcode(db: CoreDb, code: string): Promise<KnownBarcode | null> {
+	const row = await db
 		.select({ itemId: items.id, itemName: items.name, packageLabel: packages.label })
 		.from(packageBarcodes)
 		.innerJoin(packages, eq(packages.id, packageBarcodes.packageId))
@@ -121,9 +121,9 @@ export async function barcodeAnswer(
 ): Promise<{ code: string | null; known: KnownBarcode | null; name: string | null }> {
 	const code = normalizeBarcode(raw);
 	if (!code) return { code: null, known: null, name: null };
-	const known = knownBarcode(db, code);
+	const known = await knownBarcode(db, code);
 	const name =
-		!known && opts.lookup !== false && getSettings(db)?.barcodeLookup
+		!known && opts.lookup !== false && (await getSettings(db))?.barcodeLookup
 			? await lookupBarcodeName(code, { fetch })
 			: null;
 	return { code, known, name };

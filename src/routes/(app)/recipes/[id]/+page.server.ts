@@ -12,15 +12,16 @@ import { getSettings } from '../../../../lib/core/settings';
 import { formatMoney } from '../../../../lib/money';
 import { outlinePreview, recipeOutline } from '../../../../lib/core/recipes/outline';
 import type { Actions, PageServerLoad } from './$types';
+import { serverFiles } from '../../../../lib/server/files';
 
 const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
 const perText = (per: 'batch' | 'item') => (per === 'item' ? 'per item' : 'per batch');
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = async ({ params, url }) => {
 	const db = getDb();
-	const r = getRecipe(db, params.id);
+	const r = await getRecipe(db, params.id);
 	if (!r) error(404, 'Recipe not found');
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 
@@ -38,7 +39,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 	});
 
 	// The card shows the recipe at 1 batch, stage by stage; no money per row.
-	const outline = recipeOutline(db, params.id, 1);
+	const outline = await recipeOutline(db, params.id, 1);
 	return {
 		recipe: {
 			id: r.id,
@@ -66,33 +67,33 @@ export const load: PageServerLoad = ({ params, url }) => {
 export const actions: Actions = {
 	photo: async ({ request, params }) => {
 		const db = getDb();
-		const r = getRecipe(db, params.id);
+		const r = await getRecipe(db, params.id);
 		if (!r) error(404, 'Recipe not found');
 		try {
-			const file = savePhoto('recipe', params.id, await readPhotoUpload(await request.formData()));
-			setRecipePhoto(db, params.id, file);
+			const file = await savePhoto(serverFiles(), 'recipe', params.id, await readPhotoUpload(await request.formData()));
+			await setRecipePhoto(db, params.id, file);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { photoError: e.fields.photo });
 			throw e;
 		}
 		return { photoSaved: true };
 	},
-	removePhoto: ({ params }) => {
+	removePhoto: async ({ params }) => {
 		const db = getDb();
-		const r = getRecipe(db, params.id);
+		const r = await getRecipe(db, params.id);
 		if (!r) error(404, 'Recipe not found');
-		if (r.photo) removePhoto(r.photo);
-		setRecipePhoto(db, params.id, null);
+		if (r.photo) await removePhoto(serverFiles(), r.photo);
+		await setRecipePhoto(db, params.id, null);
 		return { photoRemoved: true };
 	},
-	archive: ({ params }) => {
-		if (!getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
-		archiveRecipe(getDb(), params.id);
+	archive: async ({ params }) => {
+		if (!await getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
+		await archiveRecipe(getDb(), params.id);
 		return { ok: true };
 	},
-	restore: ({ params }) => {
-		if (!getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
-		restoreRecipe(getDb(), params.id);
+	restore: async ({ params }) => {
+		if (!await getRecipe(getDb(), params.id)) error(404, 'Recipe not found');
+		await restoreRecipe(getDb(), params.id);
 		return { ok: true };
 	}
 };

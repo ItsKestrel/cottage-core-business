@@ -15,10 +15,10 @@ const shortDay = (ymd: string) =>
  * Events a new one can start from: live events up to today, newest first, the first of each
  * name (trimmed, any case) kept. Their values have the date left blank.
  */
-export function pastEventChoices(db: CoreDb, today: string): PastEventChoice[] {
+export async function pastEventChoices(db: CoreDb, today: string): Promise<PastEventChoice[]> {
 	const seen = new Set<string>();
 	const out: PastEventChoice[] = [];
-	for (const e of db
+	for (const e of await db
 		.select()
 		.from(events)
 		.where(isNull(events.archivedAt))

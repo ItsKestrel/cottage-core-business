@@ -6,9 +6,9 @@ import type { PageServerLoad } from './$types';
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const currency = getSettings(db)?.currency ?? 'USD';
+	const currency = (await getSettings(db))?.currency ?? 'USD';
 	const q = url.searchParams.get('q')?.trim() ?? '';
 	const k = url.searchParams.get('kind');
 	const archived = url.searchParams.get('archived') === '1';
@@ -16,10 +16,10 @@ export const load: PageServerLoad = ({ url }) => {
 	const kind = archived ? undefined : KINDS.find((x) => x === k);
 	const showUntracked = url.searchParams.get('untracked') === '1';
 	const filter = { kind, search: q, archivedOnly: archived };
-	const items = listItems(db, { ...filter, untracked: showUntracked ? 'include' : 'hide' }).map(
+	const items = (await listItems(db, { ...filter, untracked: showUntracked ? 'include' : 'hide' })).map(
 		(i) => itemView(i, currency)
 	);
-	const untrackedCount = listItems(db, { ...filter, untracked: 'only' }).length;
+	const untrackedCount = (await listItems(db, { ...filter, untracked: 'only' })).length;
 	const m = /^(\d+),(\d+)$/.exec(url.searchParams.get('imported') ?? '');
 	const imported = m ? `Imported: ${m[1]} new, ${m[2]} updated.` : null;
 	return {

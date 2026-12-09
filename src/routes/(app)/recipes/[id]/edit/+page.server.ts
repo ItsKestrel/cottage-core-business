@@ -6,13 +6,13 @@ import { getRecipe, toDraft } from '../../../../../lib/core/recipes/recipes';
 import { parseViewPref, VIEW_COOKIE } from '../../../../../lib/view-pref';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params, cookies }) => {
+export const load: PageServerLoad = async ({ params, cookies }) => {
 	const db = getDb();
-	const recipe = getRecipe(db, params.id);
+	const recipe = await getRecipe(db, params.id);
 	if (!recipe) error(404, 'Recipe not found');
 	const draft = toDraft(recipe);
 	return {
-		...editorData(db, draft, recipe.id),
+		...await editorData(db, draft, recipe.id),
 		draft,
 		id: recipe.id,
 		name: recipe.name,
@@ -21,9 +21,9 @@ export const load: PageServerLoad = ({ params, cookies }) => {
 };
 
 export const actions: Actions = {
-	default: ({ request, params }) => {
+	default: async ({ request, params }) => {
 		const db = getDb();
-		if (!getRecipe(db, params.id)) error(404, 'Recipe not found');
+		if (!await getRecipe(db, params.id)) error(404, 'Recipe not found');
 		return saveFromForm(db, request, params.id);
 	}
 };

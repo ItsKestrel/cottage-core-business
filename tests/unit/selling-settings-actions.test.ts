@@ -33,7 +33,7 @@ describe('saved discount actions', () => {
 	it('adds a saved discount typed as 10%', async () => {
 		const r = await run('addDiscount', { label: 'Regulars', amount: '10%' });
 		expect(r.ok).toBe(true);
-		expect(listSavedDiscounts(db)[0]).toMatchObject({
+		expect((await listSavedDiscounts(db))[0]).toMatchObject({
 			label: 'Regulars',
 			kind: 'percent',
 			value: 1000
@@ -41,11 +41,11 @@ describe('saved discount actions', () => {
 	});
 	it('adds one typed as $2.00', async () => {
 		await run('addDiscount', { label: 'Coupon', amount: '$2.00' });
-		expect(listSavedDiscounts(db)[0]).toMatchObject({ kind: 'amount', value: 200 });
+		expect((await listSavedDiscounts(db))[0]).toMatchObject({ kind: 'amount', value: 200 });
 	});
 	it('adds one typed as a bare 2.5 as $2.50', async () => {
 		await run('addDiscount', { label: 'Bare', amount: '2.5' });
-		expect(listSavedDiscounts(db)[0]).toMatchObject({ kind: 'amount', value: 250 });
+		expect((await listSavedDiscounts(db))[0]).toMatchObject({ kind: 'amount', value: 250 });
 	});
 	it('refuses "ten"', async () => {
 		const r = await run('addDiscount', { label: 'Bad', amount: 'ten' });
@@ -57,13 +57,13 @@ describe('saved discount actions', () => {
 
 describe('payment type actions', () => {
 	it('archives a payment type', async () => {
-		const extra = savePaymentType(db, { label: 'Zelle', isCash: false });
+		const extra = await savePaymentType(db, { label: 'Zelle', isCash: false });
 		const r = await run('archivePayment', { id: extra.id });
 		expect(r.ok).toBe(true);
-		expect(listPaymentTypes(db).map((p) => p.label)).not.toContain('Zelle');
+		expect((await listPaymentTypes(db)).map((p) => p.label)).not.toContain('Zelle');
 	});
 	it('refuses to archive the last live payment type', async () => {
-		const live = listPaymentTypes(db);
+		const live = await listPaymentTypes(db);
 		for (const p of live.slice(1)) await run('archivePayment', { id: p.id });
 		const r = await run('archivePayment', { id: live[0].id });
 		expect(r.status).toBe(400);

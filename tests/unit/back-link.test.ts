@@ -28,9 +28,9 @@ describe('withBack', () => {
 
 describe('backLabel', () => {
 	let db: AppDb;
-	beforeEach(() => {
+	beforeEach(async () => {
 		db = openDb(':memory:');
-		updateSettings(db, {
+		await updateSettings(db, {
 			businessName: 'Bakes',
 			currency: 'USD',
 			timezone: 'UTC',
@@ -52,8 +52,8 @@ describe('backLabel', () => {
 			.run();
 		expect(backLabel(db, '/recipes/r1')).toBe('Sugar cookies');
 	});
-	it('names an order', () => {
-		const o = createOrder(
+	it('names an order', async () => {
+		const o = await createOrder(
 			db,
 			{
 				customer: { name: 'Jane Doe' },
@@ -78,8 +78,8 @@ describe('backLabel', () => {
 		);
 		expect(backLabel(db, `/orders/${o.id}`)).toBe(`#${o.number} Jane Doe`);
 	});
-	it('names an event, ignoring the query string', () => {
-		const e = createEvent(db, { name: 'Saturday Farmers Market', date: '2026-12-05' });
+	it('names an event, ignoring the query string', async () => {
+		const e = await createEvent(db, { name: 'Saturday Farmers Market', date: '2026-12-05' });
 		expect(backLabel(db, `/events/${e.id}?tab=plan`)).toBe('Saturday Farmers Market');
 		expect(backLabel(db, '/events/nope?tab=plan')).toBe('Make');
 	});

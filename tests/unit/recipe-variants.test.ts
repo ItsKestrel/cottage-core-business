@@ -13,29 +13,29 @@ import { ingDraft, recipeDraft } from './recipe-fixtures';
 import { T0, recipeOf, variantKit, variantLine } from './variant-fixtures';
 
 describe('recipe cost', () => {
-	it('a recipe costs the whole lemon', () => {
-		const k = variantKit();
-		const id = recipeOf(k.db, [
+	it('a recipe costs the whole lemon', async () => {
+		const k = await variantKit();
+		const id = await recipeOf(k.db, [
 			variantLine(k.zest, '1', 'tbsp'),
 			variantLine(k.juice, '1', 'tbsp')
 		]);
-		const r = getRecipe(k.db, id)!;
+		const r = (await getRecipe(k.db, id))!;
 		expect(r.cost.batchCents).toBeCloseTo(60, 9);
 		expect(r.cost.lineCents).toEqual([60, 0]);
 		expect(r.cost.missingCost).toBe(false);
 	});
 
-	it('yolks and whites share eggs', () => {
-		const k = variantKit();
+	it('yolks and whites share eggs', async () => {
+		const k = await variantKit();
 		const lines = [variantLine(k.yolk, '3', 'each'), variantLine(k.white, '6', 'each')];
-		expect(getRecipe(k.db, recipeOf(k.db, lines))!.cost.batchCents).toBeCloseTo(180, 9);
+		expect((await getRecipe(k.db, await recipeOf(k.db, lines)))!.cost.batchCents).toBeCloseTo(180, 9);
 		const withEggs = [...lines, ingDraft(k.egg, { amount: '2', unit: 'each' })];
-		expect(getRecipe(k.db, recipeOf(k.db, withEggs, 'Flan'))!.cost.batchCents).toBeCloseTo(240, 9);
+		expect((await getRecipe(k.db, await recipeOf(k.db, withEggs, 'Flan')))!.cost.batchCents).toBeCloseTo(240, 9);
 	});
 
-	it('a per-item variant line scales before sharing', () => {
-		const k = variantKit();
-		const id = recipeOf(k.db, [
+	it('a per-item variant line scales before sharing', async () => {
+		const k = await variantKit();
+		const id = await recipeOf(k.db, [
 			variantLine(k.yolk, '1', 'each'),
 			variantLine(k.white, '3', 'each')
 		]);
@@ -44,14 +44,14 @@ describe('recipe cost', () => {
 		const perItem = rows.map((r) =>
 			r.variantId === k.yolk ? { ...r, qty: 0.25, per: 'item' as const } : r
 		);
-		expect(rollUp(k.db, perItem, 12).cost.batchCents).toBeCloseTo(90, 9);
+		expect((await rollUp(k.db, perItem, 12)).cost.batchCents).toBeCloseTo(90, 9);
 	});
 
-	it('a variant needing its yield again leaves the cost incomplete', () => {
-		const k = variantKit();
-		const id = recipeOf(k.db, [variantLine(k.yolk, '3', 'each')]);
-		changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
-		const r = getRecipe(k.db, id)!;
+	it('a variant needing its yield again leaves the cost incomplete', async () => {
+		const k = await variantKit();
+		const id = await recipeOf(k.db, [variantLine(k.yolk, '3', 'each')]);
+		await changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
+		const r = (await getRecipe(k.db, id))!;
 		expect(r.cost.missingCost).toBe(true);
 		expect(r.warnings).toContainEqual({
 			kind: 'conversion',
@@ -60,23 +60,23 @@ describe('recipe cost', () => {
 		});
 	});
 
-	it('an archived variant keeps costing', () => {
-		const k = variantKit();
-		const id = recipeOf(k.db, [variantLine(k.yolk, '3', 'each')]);
-		archiveVariant(k.db, k.yolk);
-		archiveItem(k.db, k.egg);
-		expect(getRecipe(k.db, id)!.cost.batchCents).toBeCloseTo(90, 9);
+	it('an archived variant keeps costing', async () => {
+		const k = await variantKit();
+		const id = await recipeOf(k.db, [variantLine(k.yolk, '3', 'each')]);
+		await archiveVariant(k.db, k.yolk);
+		await archiveItem(k.db, k.egg);
+		expect((await getRecipe(k.db, id))!.cost.batchCents).toBeCloseTo(90, 9);
 	});
 });
 
 describe('recipe warnings', () => {
-	it('Short on Egg counts the shared amount', () => {
-		const k = variantKit({ eggs: 4 });
-		const id = recipeOf(k.db, [
+	it('Short on Egg counts the shared amount', async () => {
+		const k = await variantKit({ eggs: 4 });
+		const id = await recipeOf(k.db, [
 			variantLine(k.yolk, '3', 'each'),
 			variantLine(k.white, '6', 'each')
 		]);
-		expect(getRecipe(k.db, id)!.warnings).toContainEqual({
+		expect((await getRecipe(k.db, id))!.warnings).toContainEqual({
 			kind: 'short',
 			itemId: k.egg,
 			message: 'Short on Egg: need 6 each, have 4 each'
@@ -110,24 +110,24 @@ describe('recipe warnings', () => {
 });
 
 describe('saving', () => {
-	it('a recipe line can use a variant', () => {
-		const k = variantKit();
-		const id = recipeOf(k.db, [variantLine(k.zest, '2', 'tsp')]);
+	it('a recipe line can use a variant', async () => {
+		const k = await variantKit();
+		const id = await recipeOf(k.db, [variantLine(k.zest, '2', 'tsp')]);
 		const row = k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).get()!;
 		expect(row).toMatchObject({ itemId: k.lemon, variantId: k.zest, qty: 2, unit: 'tsp' });
-		const draft = toDraft(getRecipe(k.db, id)!);
+		const draft = toDraft((await getRecipe(k.db, id))!);
 		expect(draft.lines[0]).toMatchObject({ itemId: `variant:${k.zest}`, amount: '2', unit: 'tsp' });
 		// Saving the draft again keeps it.
-		saveRecipe(k.db, draft, id);
+		await saveRecipe(k.db, draft, id);
 		expect(
 			k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).get()!.variantId
 		).toBe(k.zest);
 	});
 
-	it('a variant line needs a unit of its own measure', () => {
-		const k = variantKit();
+	it('a variant line needs a unit of its own measure', async () => {
+		const k = await variantKit();
 		try {
-			saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.zest, '5', 'g')] }));
+			await saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.zest, '5', 'g')] }));
 			expect.unreachable();
 		} catch (e) {
 			expect(e).toBeInstanceOf(ValidationError);
@@ -137,10 +137,10 @@ describe('saving', () => {
 		}
 	});
 
-	it('an unknown variant is refused', () => {
-		const k = variantKit();
+	it('an unknown variant is refused', async () => {
+		const k = await variantKit();
 		try {
-			saveRecipe(k.db, recipeDraft({ lines: [variantLine('nope', '1', 'each')] }));
+			await saveRecipe(k.db, recipeDraft({ lines: [variantLine('nope', '1', 'each')] }));
 			expect.unreachable();
 		} catch (e) {
 			expect((e as ValidationError).fields['lines.0.item']).toBe('Choose an item');
@@ -149,9 +149,9 @@ describe('saving', () => {
 });
 
 describe('the editor', () => {
-	it('the editor offers variants as from their parent', () => {
-		const k = variantKit();
-		const yolk = editorData(k.db).items.find((i) => i.id === `variant:${k.yolk}`);
+	it('the editor offers variants as from their parent', async () => {
+		const k = await variantKit();
+		const yolk = (await editorData(k.db)).items.find((i) => i.id === `variant:${k.yolk}`);
 		expect(yolk).toMatchObject({
 			name: 'Egg yolk',
 			from: 'Egg',
@@ -176,11 +176,11 @@ describe('the editor', () => {
 		});
 	});
 
-	it('an archived variant is offered only to a recipe using it', () => {
-		const k = variantKit();
-		archiveVariant(k.db, k.white);
-		const ids = (lines: ReturnType<typeof variantLine>[]) =>
-			editorData(k.db, recipeDraft({ lines })).items.map((i) => i.id);
+	it('an archived variant is offered only to a recipe using it', async () => {
+		const k = await variantKit();
+		await archiveVariant(k.db, k.white);
+		const ids = async (lines: ReturnType<typeof variantLine>[]) =>
+			(await editorData(k.db, recipeDraft({ lines }))).items.map((i) => i.id);
 		expect(ids([])).not.toContain(`variant:${k.white}`);
 		expect(ids([variantLine(k.white, '1', 'each')])).toContain(`variant:${k.white}`);
 	});

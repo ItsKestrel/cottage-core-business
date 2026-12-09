@@ -5,6 +5,7 @@ import { todayYmd } from '../../../../lib/dates';
 import { UNITS, fromBase, formatQty } from '../../../../lib/units';
 import { getItem, type ItemKind } from '../../../../lib/core/inventory/items';
 import type { PageServerLoad } from './$types';
+import { mapSeq } from '../../../../lib/core/async';
 
 const GROUPS: { kind: ItemKind; title: string }[] = [
 	{ kind: 'ingredient', title: 'Ingredients' },
@@ -12,12 +13,12 @@ const GROUPS: { kind: ItemKind; title: string }[] = [
 	{ kind: 'supply', title: 'Supplies' }
 ];
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
 	const db = getDb();
 	// An item short for an order or event and below its minimum is listed once, under those.
-	const { lines, forPlans: planned } = shoppingWithPlans(
+	const { lines, forPlans: planned } = await shoppingWithPlans(
 		db,
-		todayYmd(getSettings(db)?.timezone ?? 'UTC')
+		todayYmd((await getSettings(db))?.timezone ?? 'UTC')
 	);
 	const groups = GROUPS.map((g) => ({
 		title: g.title,
@@ -35,9 +36,9 @@ export const load: PageServerLoad = () => {
 				};
 			})
 	})).filter((g) => g.lines.length > 0);
-	const forPlans = planned.map((o) => {
-		const item = getItem(db, o.itemId);
-		const sug = suggestPackage(db, o.itemId, o.buyBase);
+	const forPlans = await mapSeq(planned, async (o) => {
+		const item = await getItem(db, o.itemId);
+		const sug = await suggestPackage(db, o.itemId, o.buyBase);
 		const amount = (base: number) =>
 			item
 				? `${formatQty(fromBase(base, item.displayUnit, item))} ${UNITS[item.displayUnit].label}`

@@ -15,20 +15,20 @@ const week = { from: '2026-11-23', to: '2026-11-29' };
 let db: AppDb;
 let card: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
 		timezone: 'UTC',
 		taxMode: 'added',
 		taxRateBps: 700
 	});
-	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });
 
-const order = (cents: number) =>
-	createOrder(
+const order = async (cents: number) =>
+	await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -53,8 +53,8 @@ const order = (cents: number) =>
 		NOON('2026-11-18')
 	);
 
-const pay = (orderId: string, kind: 'deposit' | 'refund', cents: number, on: string) =>
-	recordPayment(db, {
+const pay = async (orderId: string, kind: 'deposit' | 'refund', cents: number, on: string) =>
+	await recordPayment(db, {
 		orderId,
 		kind,
 		amountCents: cents,
@@ -64,10 +64,10 @@ const pay = (orderId: string, kind: 'deposit' | 'refund', cents: number, on: str
 		now: NOON('2026-11-30')
 	});
 
-function eventSale() {
-	const ev = createEvent(db, { name: 'Market', date: '2026-11-24', boothFeeCents: null });
-	const p = createProduct(db, { name: 'Cookie', priceCents: 500, taxable: true, forSale: true });
-	recordSale(db, {
+async function eventSale() {
+	const ev = await createEvent(db, { name: 'Market', date: '2026-11-24', boothFeeCents: null });
+	const p = await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: true, forSale: true });
+	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON('2026-11-24'),
 		eventId: ev.id,
@@ -80,11 +80,11 @@ function eventSale() {
 }
 
 describe('taxSummary', () => {
-	it('adds event sale tax and an order deposit share', () => {
-		const ev = eventSale();
-		const o = order(10000);
-		pay(o.id, 'deposit', 5000, '2026-11-25');
-		const t = taxSummary(db, week);
+	it('adds event sale tax and an order deposit share', async () => {
+		const ev = await eventSale();
+		const o = await order(10000);
+		await pay(o.id, 'deposit', 5000, '2026-11-25');
+		const t = await taxSummary(db, week);
 		expect(t.taxOn).toBe(true);
 		expect(t.taxCents).toBe(35 + 327);
 		expect(t.salesBeforeTaxCents).toBe(500 + 4673);
@@ -92,25 +92,25 @@ describe('taxSummary', () => {
 			{ label: 'Market', eventId: ev.id, taxCents: 35, salesBeforeTaxCents: 500 },
 			{ label: 'Orders', eventId: null, taxCents: 327, salesBeforeTaxCents: 4673 }
 		]);
-		expect(t.taxCents).toBe(cashFlow(db, week).taxCents);
+		expect(t.taxCents).toBe((await cashFlow(db, week)).taxCents);
 	});
 
-	it('counts the share of a kept deposit on a cancelled order', () => {
-		const o = order(10000);
-		pay(o.id, 'deposit', 5000, '2026-11-25');
-		cancelOrder(db, o.id, null, null, NOON('2026-11-26'));
-		expect(taxSummary(db, week).taxCents).toBe(327);
+	it('counts the share of a kept deposit on a cancelled order', async () => {
+		const o = await order(10000);
+		await pay(o.id, 'deposit', 5000, '2026-11-25');
+		await cancelOrder(db, o.id, null, null, NOON('2026-11-26'));
+		expect((await taxSummary(db, week)).taxCents).toBe(327);
 	});
 
-	it('takes a refund share off', () => {
-		const o = order(10000);
-		pay(o.id, 'deposit', 5000, '2026-11-25');
-		pay(o.id, 'refund', 2000, '2026-11-26');
-		expect(taxSummary(db, week).taxCents).toBe(196); // 327 on the deposit, -131 on the refund
+	it('takes a refund share off', async () => {
+		const o = await order(10000);
+		await pay(o.id, 'deposit', 5000, '2026-11-25');
+		await pay(o.id, 'refund', 2000, '2026-11-26');
+		expect((await taxSummary(db, week)).taxCents).toBe(196); // 327 on the deposit, -131 on the refund
 	});
 
-	it('reports off with nothing collected', () => {
-		updateSettings(db, { taxMode: 'off', taxRateBps: 0 });
+	it('reports off with nothing collected', async () => {
+		await updateSettings(db, { taxMode: 'off', taxRateBps: 0 });
 		expect(taxSummary(db, week)).toEqual({
 			taxOn: false,
 			taxCents: 0,

@@ -78,7 +78,7 @@ async function post(
 		const r = (await action({
 			request: new Request(url, { method: 'POST', body: fd }),
 			url,
-			locals: { session, user: getUser(db, session.userId) },
+			locals: { session, user: await getUser(db, session.userId) },
 			cookies: { delete: (k: string) => cleared.push(k), set: () => {}, get: () => undefined }
 		} as never)) as { status?: number; data?: Record<string, unknown> } | undefined;
 		if (r && typeof r.status === 'number') return { status: r.status, data: r.data };
@@ -138,7 +138,7 @@ describe('safeExitTarget', () => {
 describe('entering Selling mode', () => {
 	it('the /sell layout puts an owner session in Selling mode once', async () => {
 		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		const user = getUser(db, ownerId)!;
+		const user = (await getUser(db, ownerId))!;
 		await sellLayoutLoad({ locals: { session, user }, route: { id: '/sell' } } as never);
 		const first = row(session.id)!.sellingAt;
 		expect(first).not.toBeNull();
@@ -164,7 +164,7 @@ describe('entering Selling mode', () => {
 		expect(row(session.id)!.sellingAt).toBeNull();
 		// Already selling: a data request just loads.
 		await sellLayoutLoad({
-			locals: { session: { ...session, selling: true }, user: getUser(db, ownerId)! },
+			locals: { session: { ...session, selling: true }, user: (await getUser(db, ownerId))! },
 			route: { id: '/sell' },
 			isDataRequest: true
 		} as never);
@@ -187,7 +187,7 @@ describe('entering Selling mode', () => {
 	it('the exit page itself does not enter Selling mode', async () => {
 		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 		await sellLayoutLoad({
-			locals: { session, user: getUser(db, ownerId)! },
+			locals: { session, user: (await getUser(db, ownerId))! },
 			route: { id: '/sell/exit' }
 		} as never);
 		expect(row(session.id)!.sellingAt).toBeNull();
@@ -196,7 +196,7 @@ describe('entering Selling mode', () => {
 	it('a helper session is not marked', async () => {
 		const { session } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 		await sellLayoutLoad({
-			locals: { session, user: getUser(db, helperId)! },
+			locals: { session, user: (await getUser(db, helperId))! },
 			route: { id: '/sell' }
 		} as never);
 		expect(row(session.id)!.sellingAt).toBeNull();
@@ -251,7 +251,7 @@ describe('/sell/exit', () => {
 		const { session } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 		let to: string | undefined;
 		try {
-			await exitLoad({ locals: { session, user: getUser(db, helperId) } } as never);
+			await exitLoad({ locals: { session, user: await getUser(db, helperId) } } as never);
 		} catch (e) {
 			if (isRedirect(e)) to = e.location;
 			else throw e;
@@ -276,9 +276,9 @@ describe('/sell/exit', () => {
 });
 
 describe('reveal', () => {
-	function sell(cents: number) {
-		const card = listPaymentTypes(db).find((p) => p.label === 'Card')!.id;
-		recordSale(db, {
+	async function sell(cents: number) {
+		const card = (await listPaymentTypes(db)).find((p) => p.label === 'Card')!.id;
+		await recordSale(db, {
 			id: crypto.randomUUID(),
 			occurredAt: Date.now(),
 			eventId: null,
@@ -292,8 +292,8 @@ describe('reveal', () => {
 	}
 
 	it("reveal shows today's total to an owner and refuses a helper", async () => {
-		sell(450);
-		sell(1225);
+		await sell(450);
+		await sell(1225);
 		const s = sellingSession(ownerId);
 		expect(await reveal(s, '1234')).toEqual({ data: { todayTotalText: '$16.75' } });
 		// Nothing is stored for the reveal: the session row is unchanged apart from the counter.
@@ -304,7 +304,7 @@ describe('reveal', () => {
 	});
 
 	it('a wrong PIN reveals nothing and counts toward the same limit as exit', async () => {
-		sell(450);
+		await sell(450);
 		const s = sellingSession(ownerId);
 		const wrong = await reveal(s, '0000');
 		expect(wrong).toMatchObject({ status: 400, data: { remaining: 4 } });

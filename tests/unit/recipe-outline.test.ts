@@ -10,17 +10,17 @@ let db: AppDb;
 let flour: string;
 let sugar: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
 	const mass = {
 		kind: 'ingredient' as const,
 		dimension: 'mass' as const,
 		displayUnit: 'g' as const
 	};
-	flour = createItem(db, { name: 'Flour', ...mass }).id;
-	sugar = createItem(db, { name: 'Sugar', ...mass }).id;
+	flour = (await createItem(db, { name: 'Flour', ...mass })).id;
+	sugar = (await createItem(db, { name: 'Sugar', ...mass })).id;
 	for (const itemId of [flour, sugar])
-		recordOpening(db, {
+		await recordOpening(db, {
 			itemId,
 			qtyBase: 5000,
 			unitCostCents: 1,
@@ -29,10 +29,10 @@ beforeEach(() => {
 		});
 });
 
-const outputOf = (id: string) => getRecipe(db, id)!.stages.at(-1)!.outputItem!.id;
+const outputOf = async (id: string) => (await getRecipe(db, id))!.stages.at(-1)!.outputItem!.id;
 
-function sugarCookieDough() {
-	return saveRecipe(
+async function sugarCookieDough() {
+	return await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Sugar cookie dough',
@@ -50,9 +50,9 @@ function sugarCookieDough() {
 	);
 }
 
-function cutouts() {
-	const dough = outputOf(sugarCookieDough());
-	return saveRecipe(
+async function cutouts() {
+	const dough = await outputOf(await sugarCookieDough());
+	return await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Cutouts',
@@ -75,8 +75,8 @@ function cutouts() {
 	);
 }
 
-function decorate() {
-	const icing = saveRecipe(
+async function decorate() {
+	const icing = await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Royal icing',
@@ -84,19 +84,19 @@ function decorate() {
 			lines: [ingDraft(sugar, { amount: '300' })]
 		})
 	);
-	return saveRecipe(
+	return await saveRecipe(
 		db,
 		recipeDraft({
 			name: 'Decorated cookies',
 			stages: [stageDraft({ key: 'dec', name: 'Decorate' })],
-			lines: [ingDraft(outputOf(icing), { amount: '200', unit: 'g', stage: 'dec' })]
+			lines: [ingDraft(await outputOf(icing), { amount: '200', unit: 'g', stage: 'dec' })]
 		})
 	);
 }
 
 describe('recipeOutline', () => {
-	it('numbers linked stages before the stage that uses them', () => {
-		const o = recipeOutline(db, cutouts(), 1)!;
+	it('numbers linked stages before the stage that uses them', async () => {
+		const o = (await recipeOutline(db, await cutouts(), 1))!;
 		expect(o).toMatchObject({ recipeName: 'Cutouts', batches: 1, yieldCount: 24 });
 		expect(o.blocks.map((b) => [b.number, b.name])).toEqual([[3, 'Roll & cut']]);
 		const roll = o.blocks[0];
@@ -129,27 +129,27 @@ describe('recipeOutline', () => {
 		expect(link.stages[1].steps).toEqual(['Cream the butter and sugar']);
 	});
 
-	it('scales a linked recipe by the amount needed', () => {
-		const id = decorate();
-		const link = recipeOutline(db, id, 1)!.blocks[0].links[0];
+	it('scales a linked recipe by the amount needed', async () => {
+		const id = await decorate();
+		const link = (await recipeOutline(db, id, 1))!.blocks[0].links[0];
 		expect(link.batches).toBeCloseTo(1 / 3, 9);
 		expect(link.stages[0].lines[0]).toMatchObject({ itemName: 'Sugar', amountText: '100' });
 		expect(link.stages[0].expectedBase).toBeCloseTo(200, 9);
-		const two = recipeOutline(db, id, 2)!.blocks[0].links[0];
+		const two = (await recipeOutline(db, id, 2))!.blocks[0].links[0];
 		expect(two.batches).toBeCloseTo(2 / 3, 9);
 		expect(two.amountText).toBe('400');
 	});
 
-	it('has no cost fields', () => {
-		const outline = recipeOutline(db, cutouts(), 2)!;
+	it('has no cost fields', async () => {
+		const outline = (await recipeOutline(db, await cutouts(), 2))!;
 		expect(JSON.stringify(outline)).not.toMatch(/cents|cost|price/i);
-		expect(JSON.stringify(recipeOutline(db, decorate(), 1))).not.toMatch(/cents|cost|price/i);
+		expect(JSON.stringify(await recipeOutline(db, await decorate(), 1))).not.toMatch(/cents|cost|price/i);
 	});
 
-	it('does not number a link inside a later stage', () => {
-		const dough = outputOf(sugarCookieDough());
-		const icing = outputOf(
-			saveRecipe(
+	it('does not number a link inside a later stage', async () => {
+		const dough = await outputOf(await sugarCookieDough());
+		const icing = await outputOf(
+			await saveRecipe(
 				db,
 				recipeDraft({
 					name: 'Royal icing',
@@ -158,7 +158,7 @@ describe('recipeOutline', () => {
 				})
 			)
 		);
-		const id = saveRecipe(
+		const id = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Cutouts',
@@ -174,7 +174,7 @@ describe('recipeOutline', () => {
 				]
 			})
 		);
-		const o = recipeOutline(db, id, 1)!;
+		const o = (await recipeOutline(db, id, 1))!;
 		// The dough chain is 1-2; Royal icing sits inside Decorate and takes no numbers.
 		expect(o.blocks.map((b) => [b.number, b.name])).toEqual([
 			[3, 'Roll & cut'],

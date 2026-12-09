@@ -20,11 +20,11 @@ type Fn = (e: unknown) => Promise<any> | any;
 let cookie: string;
 let card: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
-	cookie = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true }).id;
-	addStockByHand(db, {
+	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })).id;
+	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
 		unitCostCents: 120,
@@ -32,11 +32,11 @@ beforeEach(() => {
 		occurredAt: Date.now() - 60_000,
 		userId: null
 	});
-	card = listPaymentTypes(db).find((p) => p.label === 'Card')!.id;
+	card = (await listPaymentTypes(db)).find((p) => p.label === 'Card')!.id;
 });
 
-function sell(qty: number, eventId: string | null = null) {
-	return recordSale(db, {
+async function sell(qty: number, eventId: string | null = null) {
+	return await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: Date.now(),
 		eventId,
@@ -95,7 +95,7 @@ describe('sales pages', () => {
 	});
 
 	it('backHref passes the period through, or goes to the sale day', async () => {
-		const s = sell(1);
+		const s = await sell(1);
 		const day = new Date().toISOString().slice(0, 10);
 		expect((await loadOne(s.id)).backHref).toBe(`/reports/sales/booth?p=day&d=${day}`);
 		const base = `http://localhost/reports/sales/booth/${s.id}`;
@@ -108,7 +108,7 @@ describe('sales pages', () => {
 	});
 
 	it('backHref passes the list filters back', async () => {
-		const s = sell(1);
+		const s = await sell(1);
 		const url = `http://localhost/reports/sales/booth/${s.id}?p=month&d=2026-11-01&q=a&pay=Cash&event=none`;
 		expect((await loadOne(s.id, url)).backHref).toBe(
 			'/reports/sales/booth?p=month&d=2026-11-01&q=a&pay=Cash&event=none'
@@ -118,8 +118,8 @@ describe('sales pages', () => {
 	describe('subtitle', () => {
 		afterEach(() => vi.useRealTimers());
 		const soldAt = Date.UTC(2026, 10, 28, 10, 42);
-		function sellAt(eventId: string | null) {
-			return recordSale(db, {
+		async function sellAt(eventId: string | null) {
+			return await recordSale(db, {
 				id: crypto.randomUUID(),
 				occurredAt: soldAt,
 				eventId,
@@ -131,22 +131,22 @@ describe('sales pages', () => {
 		}
 		it('has the time, event and payment, and no year in the current year', async () => {
 			vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1, 12) });
-			const ev = createEvent(db, { name: 'Farmers Market', date: '2026-11-28' });
-			expect((await loadOne(sellAt(ev.id).id)).subtitle).toBe(
+			const ev = await createEvent(db, { name: 'Farmers Market', date: '2026-11-28' });
+			expect((await loadOne((await sellAt(ev.id)).id)).subtitle).toBe(
 				'Sat Nov 28, 10:42 AM · Farmers Market · Card'
 			);
-			expect((await loadOne(sellAt(null).id)).subtitle).toBe('Sat Nov 28, 10:42 AM · Card');
+			expect((await loadOne((await sellAt(null)).id)).subtitle).toBe('Sat Nov 28, 10:42 AM · Card');
 		});
 		it('adds the year when it is not the current year', async () => {
 			vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 5, 12) });
-			expect((await loadOne(sellAt(null).id)).subtitle).toBe('Sat Nov 28, 2026, 10:42 AM · Card');
+			expect((await loadOne((await sellAt(null)).id)).subtitle).toBe('Sat Nov 28, 2026, 10:42 AM · Card');
 		});
 	});
 
 	it('shows tiles for a taxed sale', async () => {
-		updateSettings(db, { taxMode: 'added', taxRateBps: 1000 });
-		const pie = createProduct(db, { name: 'Pie', priceCents: 1000, taxable: true, forSale: true });
-		addStockByHand(db, {
+		await updateSettings(db, { taxMode: 'added', taxRateBps: 1000 });
+		const pie = await createProduct(db, { name: 'Pie', priceCents: 1000, taxable: true, forSale: true });
+		await addStockByHand(db, {
 			productId: pie.id,
 			qty: 5,
 			unitCostCents: 400,
@@ -154,7 +154,7 @@ describe('sales pages', () => {
 			occurredAt: Date.now() - 60_000,
 			userId: null
 		});
-		const s = recordSale(db, {
+		const s = await recordSale(db, {
 			id: crypto.randomUUID(),
 			occurredAt: Date.now(),
 			eventId: null,
@@ -183,13 +183,13 @@ describe('sales pages', () => {
 	});
 
 	it('shows the Cost incomplete pill and no profit when a cost is missing', async () => {
-		const free = createProduct(db, {
+		const free = await createProduct(db, {
 			name: 'Free',
 			priceCents: 200,
 			taxable: false,
 			forSale: true
 		});
-		const s = recordSale(db, {
+		const s = await recordSale(db, {
 			id: crypto.randomUUID(),
 			occurredAt: Date.now(),
 			eventId: null,
@@ -208,34 +208,34 @@ describe('sales pages', () => {
 	});
 
 	it('marks a voided sale', async () => {
-		const s = sell(1);
+		const s = await sell(1);
 		expect((await loadOne(s.id)).voided).toBe(false);
 		await act('void', s.id, { reason: 'Oops' });
 		expect(await loadOne(s.id)).toMatchObject({ voided: true, voidReason: 'Oops' });
 	});
 
 	it("changes a sale's event", async () => {
-		const s = sell(1);
-		const ev = createEvent(db, { name: 'Farmers market', date: '2026-11-27' });
+		const s = await sell(1);
+		const ev = await createEvent(db, { name: 'Farmers market', date: '2026-11-27' });
 		await act('event', s.id, { eventId: ev.id });
-		expect(getSale(db, s.id)!.eventId).toBe(ev.id);
+		expect((await getSale(db, s.id))!.eventId).toBe(ev.id);
 		expect((await loadOne(s.id)).eventId).toBe(ev.id);
 		await act('event', s.id, { eventId: '' });
-		expect(getSale(db, s.id)!.eventId).toBeNull();
+		expect((await getSale(db, s.id))!.eventId).toBeNull();
 	});
 
 	it('voids a sale with a reason', async () => {
-		const s = sell(3);
+		const s = await sell(3);
 		const refused = await act('void', s.id, { reason: ' ' });
 		expect(refused.status).toBe(400);
-		expect(getSale(db, s.id)!.voidedAt).toBeNull();
+		expect((await getSale(db, s.id))!.voidedAt).toBeNull();
 		await act('void', s.id, { reason: 'Rang up twice' });
 		expect(getSale(db, s.id)).toMatchObject({ voidReason: 'Rang up twice' });
-		expect(getSale(db, s.id)!.voidedAt).not.toBeNull();
+		expect((await getSale(db, s.id))!.voidedAt).not.toBeNull();
 	});
 
 	it('shows costs on the detail page', async () => {
-		const s = sell(2);
+		const s = await sell(2);
 		const d = await loadOne(s.id);
 		expect(d.lines[0]).toMatchObject({
 			priceText: '$3.00',

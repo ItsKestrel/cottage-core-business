@@ -55,12 +55,12 @@ function toProduct(r: Row): Product {
 	};
 }
 
-function prepare(db: CoreDb, input: ProductInput, existingId: string | null) {
+async function prepare(db: CoreDb, input: ProductInput, existingId: string | null) {
 	const errors: Record<string, string> = {};
 	const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
 	if (name.length < 1 || name.length > 80) errors.name = 'Enter a name';
 	else {
-		const dupe = db
+		const dupe = await db
 			.select({ id: products.id, archivedAt: products.archivedAt })
 			.from(products)
 			.where(eq(products.nameKey, nameKey(name)))
@@ -90,39 +90,39 @@ function prepare(db: CoreDb, input: ProductInput, existingId: string | null) {
 	};
 }
 
-export function createProduct(db: CoreDb, input: ProductInput): Product {
-	const values = prepare(db, input, null);
+export async function createProduct(db: CoreDb, input: ProductInput): Promise<Product> {
+	const values = await prepare(db, input, null);
 	const id = crypto.randomUUID();
-	db.insert(products)
+	await db.insert(products)
 		.values({ id, ...values, createdAt: Date.now() })
 		.run();
-	return getProduct(db, id)!;
+	return (await getProduct(db, id))!;
 }
 
-export function updateProduct(db: CoreDb, id: string, input: ProductInput): Product {
-	const current = db.select({ id: products.id }).from(products).where(eq(products.id, id)).get();
+export async function updateProduct(db: CoreDb, id: string, input: ProductInput): Promise<Product> {
+	const current = await db.select({ id: products.id }).from(products).where(eq(products.id, id)).get();
 	if (!current) throw new ValidationError({ product: 'Product not found' });
-	const values = prepare(db, input, id);
+	const values = await prepare(db, input, id);
 	// Keep the current order when the form doesn't send one.
 	if (!Number.isInteger(input.sortOrder)) {
-		const { sortOrder } = db.select().from(products).where(eq(products.id, id)).get()!;
+		const { sortOrder } = (await db.select().from(products).where(eq(products.id, id)).get())!;
 		values.sortOrder = sortOrder;
 	}
-	db.update(products).set(values).where(eq(products.id, id)).run();
-	return getProduct(db, id)!;
+	await db.update(products).set(values).where(eq(products.id, id)).run();
+	return (await getProduct(db, id))!;
 }
 
-export function getProduct(db: CoreDb, id: string): Product | null {
-	const row = db.select().from(products).where(eq(products.id, id)).get();
+export async function getProduct(db: CoreDb, id: string): Promise<Product | null> {
+	const row = await db.select().from(products).where(eq(products.id, id)).get();
 	return row ? toProduct(row) : null;
 }
 
-export function setProductPhoto(db: CoreDb, id: string, photo: string | null): void {
-	db.update(products).set({ photo }).where(eq(products.id, id)).run();
+export async function setProductPhoto(db: CoreDb, id: string, photo: string | null): Promise<void> {
+	await db.update(products).set({ photo }).where(eq(products.id, id)).run();
 }
 
-export function listProducts(db: CoreDb, opts: { includeArchived?: boolean } = {}): Product[] {
-	const rows = db
+export async function listProducts(db: CoreDb, opts: { includeArchived?: boolean } = {}): Promise<Product[]> {
+	const rows = await db
 		.select()
 		.from(products)
 		.where(opts.includeArchived ? undefined : isNull(products.archivedAt))
@@ -135,14 +135,14 @@ export function listProducts(db: CoreDb, opts: { includeArchived?: boolean } = {
 	return rows.map(toProduct);
 }
 
-export function archiveProduct(db: CoreDb, id: string): void {
-	db.update(products).set({ archivedAt: Date.now() }).where(eq(products.id, id)).run();
+export async function archiveProduct(db: CoreDb, id: string): Promise<void> {
+	await db.update(products).set({ archivedAt: Date.now() }).where(eq(products.id, id)).run();
 }
 
-export function restoreProduct(db: CoreDb, id: string): void {
-	db.update(products).set({ archivedAt: null }).where(eq(products.id, id)).run();
+export async function restoreProduct(db: CoreDb, id: string): Promise<void> {
+	await db.update(products).set({ archivedAt: null }).where(eq(products.id, id)).run();
 }
 
-export function setProductForSale(db: CoreDb, id: string, forSale: boolean): void {
-	db.update(products).set({ forSale }).where(eq(products.id, id)).run();
+export async function setProductForSale(db: CoreDb, id: string, forSale: boolean): Promise<void> {
+	await db.update(products).set({ forSale }).where(eq(products.id, id)).run();
 }

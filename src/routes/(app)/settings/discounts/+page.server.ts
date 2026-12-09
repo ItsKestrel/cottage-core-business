@@ -11,8 +11,8 @@ import {
 } from '../../../../lib/core/selling/setup';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
-	const all = listSavedDiscounts(getDb(), { includeArchived: true }).map((d) => ({
+export const load: PageServerLoad = async ({ url }) => {
+	const all = (await listSavedDiscounts(getDb(), { includeArchived: true })).map((d) => ({
 		id: d.id,
 		name: d.label,
 		detail: discountText(
@@ -42,19 +42,19 @@ function discountInput(data: FormData) {
 }
 
 export const actions: Actions = {
-	addDiscount: handler('addDiscount', (data) => {
-		saveSavedDiscount(getDb(), discountInput(data));
+	addDiscount: handler('addDiscount', async (data) => {
+		await saveSavedDiscount(getDb(), discountInput(data));
 	}),
-	editDiscount: handler('editDiscount', (data) => {
-		saveSavedDiscount(getDb(), discountInput(data));
+	editDiscount: handler('editDiscount', async (data) => {
+		await saveSavedDiscount(getDb(), discountInput(data));
 	}),
-	archiveDiscount: handler('archiveDiscount', (data) => {
-		archiveSavedDiscount(getDb(), str(data, 'id'));
+	archiveDiscount: handler('archiveDiscount', async (data) => {
+		await archiveSavedDiscount(getDb(), str(data, 'id'));
 	}),
-	restoreDiscount: handler('restoreDiscount', (data) => {
-		restoreSavedDiscount(getDb(), str(data, 'id'));
+	restoreDiscount: handler('restoreDiscount', async (data) => {
+		await restoreSavedDiscount(getDb(), str(data, 'id'));
 	}),
-	moveDiscount: handler('moveDiscount', (data) => {
-		moveSavedDiscount(getDb(), str(data, 'id'), dir(data));
+	moveDiscount: handler('moveDiscount', async (data) => {
+		await moveSavedDiscount(getDb(), str(data, 'id'), dir(data));
 	})
 };

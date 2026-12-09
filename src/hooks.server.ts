@@ -40,10 +40,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	const now = Date.now();
 	const token = event.cookies.get(SESSION_COOKIE);
-	const s = token ? getSettings(db) : null;
+	const s = token ? await getSettings(db) : null;
 	// Make pages (the baking area) have their own idle clock; every other path checks the main one.
 	let found = token
-		? validateSessionToken(db, token, {
+		? await validateSessionToken(db, token, {
 				now,
 				autoLockMinutes: s?.autoLockMinutes ?? 5,
 				bakingLockMinutes: s?.bakingLockMinutes ?? 60,
@@ -67,7 +67,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const access = decideAccess({
 		path,
 		method: event.request.method,
-		hasOwner: hasOwner(db),
+		hasOwner: await hasOwner(db),
 		user: found ? { areas: found.user.areas, hasPin: found.user.hasPin } : null,
 		locked: found?.session.locked ?? false,
 		selling: found?.session.selling ?? false

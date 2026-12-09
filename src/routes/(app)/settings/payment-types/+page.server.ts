@@ -10,8 +10,8 @@ import {
 } from '../../../../lib/core/selling/setup';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
-	const all = listPaymentTypes(getDb(), { includeArchived: true }).map((p) => ({
+export const load: PageServerLoad = async ({ url }) => {
+	const all = (await listPaymentTypes(getDb(), { includeArchived: true })).map((p) => ({
 		id: p.id,
 		name: p.label,
 		detail: p.isCash ? 'counts change' : '',
@@ -29,26 +29,26 @@ export const load: PageServerLoad = ({ url }) => {
 };
 
 export const actions: Actions = {
-	addPayment: handler('addPayment', (data) => {
-		savePaymentType(getDb(), { label: str(data, 'label'), isCash: data.has('isCash') });
+	addPayment: handler('addPayment', async (data) => {
+		await savePaymentType(getDb(), { label: str(data, 'label'), isCash: data.has('isCash') });
 	}),
-	renamePayment: handler('renamePayment', (data) => {
-		savePaymentType(getDb(), {
+	renamePayment: handler('renamePayment', async (data) => {
+		await savePaymentType(getDb(), {
 			id: str(data, 'id'),
 			label: str(data, 'label'),
 			isCash: data.has('isCash')
 		});
 	}),
-	archivePayment: handler('archivePayment', (data) => {
+	archivePayment: handler('archivePayment', async (data) => {
 		const db = getDb();
-		if (listPaymentTypes(db).length <= 1)
+		if ((await listPaymentTypes(db)).length <= 1)
 			throw new ValidationError({ paymentType: 'Keep at least one payment type' });
-		archivePaymentType(db, str(data, 'id'));
+		await archivePaymentType(db, str(data, 'id'));
 	}),
-	restorePayment: handler('restorePayment', (data) => {
-		restorePaymentType(getDb(), str(data, 'id'));
+	restorePayment: handler('restorePayment', async (data) => {
+		await restorePaymentType(getDb(), str(data, 'id'));
 	}),
-	movePayment: handler('movePayment', (data) => {
-		movePaymentType(getDb(), str(data, 'id'), dir(data));
+	movePayment: handler('movePayment', async (data) => {
+		await movePaymentType(getDb(), str(data, 'id'), dir(data));
 	})
 };

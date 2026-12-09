@@ -27,8 +27,8 @@ function toCategory(row: Row): RecipeCategory {
 	};
 }
 
-function getRow(db: CoreDb, id: string): Row {
-	const row = db.select().from(recipeCategories).where(eq(recipeCategories.id, id)).get();
+async function getRow(db: CoreDb, id: string): Promise<Row> {
+	const row = await db.select().from(recipeCategories).where(eq(recipeCategories.id, id)).get();
 	if (!row) throw new ValidationError({ category: 'Category not found' });
 	return row;
 }
@@ -40,10 +40,10 @@ function cleanName(raw: string): string {
 	return name;
 }
 
-function checkName(db: CoreDb, raw: string, selfId: string | null): { name: string; key: string } {
+async function checkName(db: CoreDb, raw: string, selfId: string | null): Promise<{ name: string; key: string }> {
 	const name = cleanName(raw);
 	const key = nameKey(name);
-	const clash = db
+	const clash = await db
 		.select({ id: recipeCategories.id })
 		.from(recipeCategories)
 		.where(eq(recipeCategories.nameKey, key))
@@ -52,29 +52,29 @@ function checkName(db: CoreDb, raw: string, selfId: string | null): { name: stri
 	return { name, key };
 }
 
-export function listRecipeCategories(
+export async function listRecipeCategories(
 	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
-): RecipeCategory[] {
-	return db
+): Promise<RecipeCategory[]> {
+	return (await db
 		.select()
 		.from(recipeCategories)
 		.where(opts.includeArchived ? undefined : isNull(recipeCategories.archivedAt))
 		.orderBy(asc(recipeCategories.sortOrder), asc(recipeCategories.name))
-		.all()
+		.all())
 		.map(toCategory);
 }
 
-export function addRecipeCategory(db: CoreDb, name: string): RecipeCategory {
-	const { name: clean, key } = checkName(db, name, null);
-	const last = db
+export async function addRecipeCategory(db: CoreDb, name: string): Promise<RecipeCategory> {
+	const { name: clean, key } = await checkName(db, name, null);
+	const last = (await db
 		.select({ sortOrder: recipeCategories.sortOrder })
 		.from(recipeCategories)
 		.orderBy(asc(recipeCategories.sortOrder))
-		.all()
+		.all())
 		.at(-1);
 	const id = crypto.randomUUID();
-	db.insert(recipeCategories)
+	await db.insert(recipeCategories)
 		.values({
 			id,
 			name: clean,
@@ -83,52 +83,52 @@ export function addRecipeCategory(db: CoreDb, name: string): RecipeCategory {
 			createdAt: Date.now()
 		})
 		.run();
-	return toCategory(getRow(db, id));
+	return toCategory(await getRow(db, id));
 }
 
-export function renameRecipeCategory(db: CoreDb, id: string, name: string): RecipeCategory {
-	getRow(db, id);
-	const { name: clean, key } = checkName(db, name, id);
-	db.update(recipeCategories)
+export async function renameRecipeCategory(db: CoreDb, id: string, name: string): Promise<RecipeCategory> {
+	await getRow(db, id);
+	const { name: clean, key } = await checkName(db, name, id);
+	await db.update(recipeCategories)
 		.set({ name: clean, nameKey: key })
 		.where(eq(recipeCategories.id, id))
 		.run();
-	return toCategory(getRow(db, id));
+	return toCategory(await getRow(db, id));
 }
 
 /** Swaps with the neighbouring active category. */
-export function moveRecipeCategory(db: CoreDb, id: string, dir: -1 | 1): void {
-	withTransaction(db, async (t) => {
-		getRow(t, id);
-		const rows = t
+export async function moveRecipeCategory(db: CoreDb, id: string, dir: -1 | 1): Promise<void> {
+	await withTransaction(db, async (t) => {
+		await getRow(t, id);
+		const rows = (await t
 			.select()
 			.from(recipeCategories)
 			.orderBy(asc(recipeCategories.sortOrder), asc(recipeCategories.name))
-			.all()
+			.all())
 			.map((r) => ({ id: r.id, position: r.sortOrder, archivedAt: r.archivedAt }));
-		movePosition(rows, id, dir, (rowId, sortOrder) =>
-			t.update(recipeCategories).set({ sortOrder }).where(eq(recipeCategories.id, rowId)).run()
+		await movePosition(rows, id, dir, async (rowId, sortOrder) =>
+			await t.update(recipeCategories).set({ sortOrder }).where(eq(recipeCategories.id, rowId)).run()
 		);
 	});
 }
 
-export function archiveRecipeCategory(db: CoreDb, id: string): void {
-	getRow(db, id);
-	db.update(recipeCategories)
+export async function archiveRecipeCategory(db: CoreDb, id: string): Promise<void> {
+	await getRow(db, id);
+	await db.update(recipeCategories)
 		.set({ archivedAt: Date.now() })
 		.where(eq(recipeCategories.id, id))
 		.run();
 }
 
 /** Keeps the category's sortOrder, so it returns to its old place. */
-export function restoreRecipeCategory(db: CoreDb, id: string): void {
-	getRow(db, id);
-	db.update(recipeCategories).set({ archivedAt: null }).where(eq(recipeCategories.id, id)).run();
+export async function restoreRecipeCategory(db: CoreDb, id: string): Promise<void> {
+	await getRow(db, id);
+	await db.update(recipeCategories).set({ archivedAt: null }).where(eq(recipeCategories.id, id)).run();
 }
 
 /** Active (non-archived) recipes per category id. */
-export function recipeCountsByCategory(db: CoreDb): Map<string, number> {
-	const rows = db
+export async function recipeCountsByCategory(db: CoreDb): Promise<Map<string, number>> {
+	const rows = await db
 		.select({ id: recipes.categoryId, n: sql<number>`count(*)` })
 		.from(recipes)
 		.where(isNull(recipes.archivedAt))
@@ -140,8 +140,8 @@ export function recipeCountsByCategory(db: CoreDb): Map<string, number> {
 }
 
 /** Matches by nameKey, archived categories included. */
-export function findRecipeCategoryByName(db: CoreDb, name: string): RecipeCategory | null {
-	const row = db
+export async function findRecipeCategoryByName(db: CoreDb, name: string): Promise<RecipeCategory | null> {
+	const row = await db
 		.select()
 		.from(recipeCategories)
 		.where(eq(recipeCategories.nameKey, nameKey(cleanName(name))))

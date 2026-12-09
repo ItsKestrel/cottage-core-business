@@ -73,6 +73,8 @@ import { parseAmount } from '../../../../lib/amount';
 import { ITEM_FLASH } from '../../../../lib/core/inventory/flash';
 import { creatorName, creatorNames } from '../../../../lib/core/users';
 import type { Actions, PageServerLoad } from './$types';
+import { withTransaction } from '../../../../lib/core/db/transaction';
+import { mapSeq } from '../../../../lib/core/async';
 
 const LOCALE = 'en-US';
 const TYPE_LABELS: Record<MovementType, string> = {
@@ -134,11 +136,11 @@ function unitWord(unit: UnitId, countLabel: string | null): string {
 }
 
 /** The variants card: only ingredients have one. */
-function variantRows(db: AppDb, item: Item) {
+async function variantRows(db: AppDb, item: Item) {
 	if (item.kind !== 'ingredient') return null;
 	const perDisplay = toBase(1, item.displayUnit, item);
 	const parentWord = unitWord(item.displayUnit, item.countLabel);
-	return listVariants(db, item.id).map((v: Variant) => {
+	return (await listVariants(db, item.id)).map((v: Variant) => {
 		const gives = formatQty(fromBase(v.yieldBase * perDisplay, v.unit, variantUnits(v)));
 		return {
 			id: v.id,
@@ -163,47 +165,47 @@ function variantInput(data: FormData): VariantInput {
 }
 
 /** The variant id when it is a variant of this item; otherwise fields.variantId = 'Not found'. */
-function ownVariant(itemId: string, variantId: string): string {
-	if (getVariant(getDb(), variantId)?.itemId !== itemId)
+async function ownVariant(itemId: string, variantId: string): Promise<string> {
+	if ((await getVariant(getDb(), variantId))?.itemId !== itemId)
 		throw new ValidationError({ variantId: 'Not found' });
 	return variantId;
 }
 
-export const load: PageServerLoad = ({ params, url, cookies }) => {
+export const load: PageServerLoad = async ({ params, url, cookies }) => {
 	const db = getDb();
-	const item = getItem(db, params.id);
+	const item = await getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
-	const { currency, timezone } = settingsOrDefault();
-	const { names } = creatorNames(db);
+	const { currency, timezone } = await settingsOrDefault();
+	const { names } = await creatorNames(db);
 	const view = itemView(item, currency);
 	const units = unitsFor(item);
-	const state = costState(db, item.id);
+	const state = await costState(db, item.id);
 	const showVoided = url?.searchParams.get('voided') === '1';
 	const unit = item.displayUnit;
 	const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
 	// A row recorded before an unconverted switch reads in the unit it was recorded in.
-	const rowUnits = (at: number) => {
-		const u = unitForRowAt(db, item.id, at);
+	const rowUnits = async (at: number) => {
+		const u = await unitForRowAt(db, item.id, at);
 		return { unit: u.displayUnit, ref: { ...item, dimension: u.dimension } };
 	};
-	const rowQty = (base: number, at: number) => {
-		const { unit: u, ref } = rowUnits(at);
+	const rowQty = async (base: number, at: number) => {
+		const { unit: u, ref } = await rowUnits(at);
 		return `${formatQty(fromBase(base, u, ref))} ${UNITS[u].label}`;
 	};
-	const rowCost = (cents: number, at: number) => {
-		const { unit: u, ref } = rowUnits(at);
+	const rowCost = async (cents: number, at: number) => {
+		const { unit: u, ref } = await rowUnits(at);
 		return perUnitText(cents, u, ref, currency);
 	};
 	const flashRaw = cookies.get(ITEM_FLASH);
 	if (flashRaw !== undefined) cookies.delete(ITEM_FLASH, { path: '/inventory' });
 
-	const movementList = listMovements(db, item.id, { includeVoided: showVoided });
-	const sources = purchaseSources(db, [
+	const movementList = await listMovements(db, item.id, { includeVoided: showVoided });
+	const sources = await purchaseSources(db, [
 		...state.costBasis.map((e) => e.id),
 		...movementList.map((m) => m.id)
 	]);
 
-	const derived = derivedSources(db, movementList);
+	const derived = await derivedSources(db, movementList);
 
 	const n = state.costBasis.length;
 	const isMade = item.kind === 'made';
@@ -217,15 +219,15 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 				? `${view.costText}, no purchases yet`
 				: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
 
-	const packageList = listPackages(db, item.id);
-	const codes = barcodesFor(
+	const packageList = await listPackages(db, item.id);
+	const codes = await barcodesFor(
 		db,
 		packageList.map((p) => p.id)
 	);
 
 	let made = null;
 	if (item.kind === 'made') {
-		const producing = producingStage(db, item.id);
+		const producing = await producingStage(db, item.id);
 		const recipe = producing
 			? db
 					.select({ name: recipes.name })
@@ -244,19 +246,19 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			recipeId: producing?.recipeId ?? null,
 			recipeName: recipe?.name ?? null,
 			stageName: stage?.name ?? null,
-			lots: openLots(db, { itemIds: [item.id] }).map((l) => lotRow(l, timezone, names)),
+			lots: (await openLots(db, { itemIds: [item.id] })).map((l) => lotRow(l, timezone, names)),
 			// For Add what's on hand: the amount's unit, the cost of one (null when unknown) to
 			// prefill the cost, and where it goes.
 			amountLabel:
 				item.dimension === 'count'
 					? (item.countLabel ?? UNITS.each.label)
 					: UNITS[item.displayUnit].label,
-			costPerUnitCents: (() => {
-				const c = madeItemCost(db, item.id);
+			costPerUnitCents: await (async () => {
+				const c = await madeItemCost(db, item.id);
 				return c.incomplete ? null : c.centsPerBase * toBase(1, item.displayUnit, item);
 			})(),
-			defaultLocation: defaultLocation(db, item.id, false),
-			closed: closedLots(db, item.id).map((l) => lotRow(l, timezone, names))
+			defaultLocation: await defaultLocation(db, item.id, false),
+			closed: (await closedLots(db, item.id)).map((l) => lotRow(l, timezone, names))
 		};
 	}
 
@@ -273,13 +275,13 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			text: item.noCost ? 'No cost' : perUnitText(item.avgCostCentsPerBase, u, item, currency)
 		})),
 		costExplanation,
-		costBasis: state.costBasis.map((e) => ({
+		costBasis: await mapSeq(state.costBasis, async (e) => ({
 			id: e.id,
 			date: dateText(e.occurredAt, timezone),
 			type: TYPE_LABELS[e.type],
 			store: sources.get(e.id)?.payeeName ?? null,
 			expenseId: sources.get(e.id)?.expenseId ?? null,
-			text: rowCost(e.unitCostCents ?? 0, e.occurredAt)
+			text: await rowCost(e.unitCostCents ?? 0, e.occurredAt)
 		})),
 		packages: packageList.map((p) => ({
 			id: p.id,
@@ -289,7 +291,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			needsSize: p.needsSize,
 			barcodes: (codes.get(p.id) ?? []).map((code) => ({ code, text: displayBarcode(code) }))
 		})),
-		movements: movementList.map((m) => ({
+		movements: await mapSeq(movementList, async (m) => ({
 			id: m.id,
 			expenseId: sources.get(m.id)?.expenseId ?? null,
 			sessionId: derived.get(m.id)?.sessionId ?? null,
@@ -299,17 +301,17 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			date: dateText(m.occurredAt, timezone),
 			type: TYPE_LABELS[m.type],
 			qtyText:
-				m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${rowQty(m.qtyBase, m.occurredAt)}`,
-			costText: m.unitCostCents === null ? null : rowCost(m.unitCostCents, m.occurredAt),
+				m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${await rowQty(m.qtyBase, m.occurredAt)}`,
+			costText: m.unitCostCents === null ? null : await rowCost(m.unitCostCents, m.occurredAt),
 			note: m.note,
 			voided: m.voided,
 			voidReason: m.voidReason
 		})),
 		showVoided,
-		variants: variantRows(db, item),
+		variants: await variantRows(db, item),
 		archivedVariants:
 			item.kind === 'ingredient'
-				? listVariants(db, item.id, { includeArchived: true })
+				? (await listVariants(db, item.id, { includeArchived: true }))
 						.filter((v) => v.archived)
 						.map((v) => ({ id: v.id, name: v.name }))
 				: [],
@@ -322,87 +324,86 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 const MADE_BY_LOT = 'Made items are counted by lot';
 
 /** The package id when it is an active package of this item; otherwise fields.id = 'Not found'. */
-function ownPackage(itemId: string, packageId: string): string {
-	if (!listPackages(getDb(), itemId).some((p) => p.id === packageId))
+async function ownPackage(itemId: string, packageId: string): Promise<string> {
+	if (!(await listPackages(getDb(), itemId)).some((p) => p.id === packageId))
 		throw new ValidationError({ id: 'Not found' });
 	return packageId;
 }
 
 /** The lot id when the lot belongs to this item; otherwise fields.lot = 'Lot not found'. */
-function ownLot(itemId: string, lotId: string): string {
-	if (getLot(getDb(), lotId)?.itemId !== itemId)
+async function ownLot(itemId: string, lotId: string): Promise<string> {
+	if ((await getLot(getDb(), lotId))?.itemId !== itemId)
 		throw new ValidationError({ lot: 'Lot not found' });
 	return lotId;
 }
 
-function writeOff(
+async function writeOff(
 	{ params, locals }: Ctx,
 	data: FormData,
 	kind: 'tossed' | 'given_away'
-): undefined {
-	const lot = ownLot(params.id, str(data, 'lotId'));
-	writeOffLot(getDb(), lot, {
+): Promise<undefined> {
+	const lot = await ownLot(params.id, str(data, 'lotId'));
+	await writeOffLot(getDb(), lot, {
 		kind,
 		reason: str(data, 'reason'),
-		occurredAt: occurredAtFrom(str(data, 'date')),
+		occurredAt: await occurredAtFrom(str(data, 'date')),
 		userId: locals.user?.id ?? null
 	});
 }
 
 export const actions: Actions = {
-	packageSize: handler('packageSize', ({ params }, data, item) => {
-		const id = ownPackage(params.id, str(data, 'packageId'));
+	packageSize: handler('packageSize', async ({ params }, data, item) => {
+		const id = await ownPackage(params.id, str(data, 'packageId'));
 		const size = num(str(data, 'size'));
-		setPackageSize(getDb(), id, { size: size ?? NaN, unit: item.displayUnit });
+		await setPackageSize(getDb(), id, { size: size ?? NaN, unit: item.displayUnit });
 	}),
 
-	addPackage: handler('addPackage', ({ params }, data) => {
+	addPackage: handler('addPackage', async ({ params }, data) => {
 		const size = num(str(data, 'size'));
 		const barcode = str(data, 'barcode');
 		// One transaction: a barcode that is taken or misread leaves no package behind.
-		getDb().transaction((tx) => {
-			const t = tx as unknown as AppDb;
-			const pkg = addPackage(t, params.id, {
+		await withTransaction(getDb(), async (t) => {
+			const pkg = await addPackage(t, params.id, {
 				size: size ?? NaN,
 				unit: parseUnit(str(data, 'unit')),
 				label: str(data, 'label')
 			});
-			if (barcode) attachBarcode(t, pkg.id, barcode);
+			if (barcode) await attachBarcode(t, pkg.id, barcode);
 		});
 	}),
 
-	addVariant: handler('addVariant', ({ params }, data) => {
-		createVariant(getDb(), params.id, variantInput(data));
+	addVariant: handler('addVariant', async ({ params }, data) => {
+		await createVariant(getDb(), params.id, variantInput(data));
 	}),
 
-	editVariant: handler('editVariant', ({ params }, data) => {
-		updateVariant(getDb(), ownVariant(params.id, str(data, 'variantId')), variantInput(data));
+	editVariant: handler('editVariant', async ({ params }, data) => {
+		await updateVariant(getDb(), await ownVariant(params.id, str(data, 'variantId')), variantInput(data));
 	}),
 
-	archiveVariant: handler('archiveVariant', ({ params }, data) => {
-		archiveVariant(getDb(), ownVariant(params.id, str(data, 'variantId')));
+	archiveVariant: handler('archiveVariant', async ({ params }, data) => {
+		await archiveVariant(getDb(), await ownVariant(params.id, str(data, 'variantId')));
 	}),
 
-	restoreVariant: handler('restoreVariant', ({ params }, data) => {
-		restoreVariant(getDb(), ownVariant(params.id, str(data, 'variantId')));
+	restoreVariant: handler('restoreVariant', async ({ params }, data) => {
+		await restoreVariant(getDb(), await ownVariant(params.id, str(data, 'variantId')));
 	}),
 
-	archivePackage: handler('archivePackage', ({ params }, data) => {
-		const id = ownPackage(params.id, str(data, 'id'));
-		archivePackage(getDb(), id);
+	archivePackage: handler('archivePackage', async ({ params }, data) => {
+		const id = await ownPackage(params.id, str(data, 'id'));
+		await archivePackage(getDb(), id);
 	}),
 
-	addBarcode: handler('addBarcode', ({ params }, data) => {
-		const id = ownPackage(params.id, str(data, 'packageId'));
-		attachBarcode(getDb(), id, str(data, 'barcode'));
+	addBarcode: handler('addBarcode', async ({ params }, data) => {
+		const id = await ownPackage(params.id, str(data, 'packageId'));
+		await attachBarcode(getDb(), id, str(data, 'barcode'));
 	}),
 
-	removeBarcode: handler('removeBarcode', ({ params }, data) => {
-		const id = ownPackage(params.id, str(data, 'packageId'));
-		detachBarcode(getDb(), id, str(data, 'code'));
+	removeBarcode: handler('removeBarcode', async ({ params }, data) => {
+		const id = await ownPackage(params.id, str(data, 'packageId'));
+		await detachBarcode(getDb(), id, str(data, 'code'));
 	}),
 
-	opening: handler('opening', ({ params, locals }, data, item) => {
+	opening: handler('opening', async ({ params, locals }, data, item) => {
 		if (item.kind === 'made') throw new ValidationError({ qty: MADE_BY_LOT });
 		const unit = parseUnit(str(data, 'unit'));
 		if (!unit) throw new ValidationError({ unit: 'Choose a unit' });
@@ -419,14 +420,14 @@ export const actions: Actions = {
 		}
 		let occurredAt = Date.now();
 		try {
-			occurredAt = occurredAtFrom(str(data, 'date'));
+			occurredAt = await occurredAtFrom(str(data, 'date'));
 		} catch (e) {
 			if (!(e instanceof ValidationError)) throw e;
 			Object.assign(errors, e.fields);
 		}
 		const qtyBase = toBase(qty ?? 0, unit, item);
 		if (Object.keys(errors).length) throw new ValidationError(errors);
-		const { cascade } = recordOpening(getDb(), {
+		const { cascade } = await recordOpening(getDb(), {
 			itemId: params.id,
 			qtyBase,
 			unitCostCents: perBase,
@@ -436,10 +437,10 @@ export const actions: Actions = {
 		return { action: 'opening', ok: true, recosted: cascadeMessage(cascade) };
 	}),
 
-	setCost: handler('setCost', ({ params, locals }, data, item) => {
+	setCost: handler('setCost', async ({ params, locals }, data, item) => {
 		if (item.kind === 'made')
 			throw new ValidationError({ cost: 'A made item costs what went into its lots' });
-		const { cascade } = overrideAverageCost(getDb(), {
+		const { cascade } = await overrideAverageCost(getDb(), {
 			itemId: params.id,
 			unitCostCents: centsPerBase(str(data, 'cost'), item.displayUnit, item),
 			occurredAt: Date.now(),
@@ -448,7 +449,7 @@ export const actions: Actions = {
 		return { action: 'setCost', ok: true, recosted: cascadeMessage(cascade) };
 	}),
 
-	onHand: handler('onHand', ({ params, locals }, data, item) => {
+	onHand: handler('onHand', async ({ params, locals }, data, item) => {
 		const errors: Record<string, string> = {};
 		const qty = parseAmount(str(data, 'qty'));
 		if (qty === null || !(qty > 0)) errors.qty = 'Enter how much is on hand';
@@ -461,13 +462,13 @@ export const actions: Actions = {
 		}
 		let occurredAt = Date.now();
 		try {
-			occurredAt = occurredAtFrom(str(data, 'date'));
+			occurredAt = await occurredAtFrom(str(data, 'date'));
 		} catch (e) {
 			if (!(e instanceof ValidationError)) throw e;
 			Object.assign(errors, e.fields);
 		}
 		if (Object.keys(errors).length) throw new ValidationError(errors);
-		addStartingLot(getDb(), {
+		await addStartingLot(getDb(), {
 			itemId: params.id,
 			amountBase: toBase(qty!, item.displayUnit, item),
 			location: str(data, 'location') as LotLocation,
@@ -478,48 +479,48 @@ export const actions: Actions = {
 		return { action: 'onHand', ok: true };
 	}),
 
-	moveLot: handler('moveLot', ({ params, locals }, data) => {
-		const lot = ownLot(params.id, str(data, 'lotId'));
-		moveLot(getDb(), lot, {
+	moveLot: handler('moveLot', async ({ params, locals }, data) => {
+		const lot = await ownLot(params.id, str(data, 'lotId'));
+		await moveLot(getDb(), lot, {
 			to: str(data, 'to') as LotLocation,
-			occurredAt: occurredAtFrom(str(data, 'date')),
+			occurredAt: await occurredAtFrom(str(data, 'date')),
 			userId: locals.user?.id ?? null
 		});
 	}),
 
-	countLot: handler('countLot', ({ params, locals }, data) => {
-		const lot = ownLot(params.id, str(data, 'lotId'));
+	countLot: handler('countLot', async ({ params, locals }, data) => {
+		const lot = await ownLot(params.id, str(data, 'lotId'));
 		const qty = parseAmount(str(data, 'qty'));
 		if (qty === null || qty < 0) throw new ValidationError({ qty: 'Enter how much is left' });
-		countLot(getDb(), lot, {
+		await countLot(getDb(), lot, {
 			remainingBase: qty,
-			occurredAt: occurredAtFrom(str(data, 'date')),
+			occurredAt: await occurredAtFrom(str(data, 'date')),
 			userId: locals.user?.id ?? null
 		});
 	}),
 
-	toss: handler('toss', (ctx, data) => writeOff(ctx, data, 'tossed')),
+	toss: handler('toss', async (ctx, data) => await writeOff(ctx, data, 'tossed')),
 
-	giveAway: handler('giveAway', (ctx, data) => writeOff(ctx, data, 'given_away')),
+	giveAway: handler('giveAway', async (ctx, data) => await writeOff(ctx, data, 'given_away')),
 
-	returnLot: handler('returnLot', ({ params, locals }, data) => {
-		const lot = ownLot(params.id, str(data, 'lotId'));
-		returnKitLot(getDb(), lot, {
-			occurredAt: occurredAtFrom(str(data, 'date')),
+	returnLot: handler('returnLot', async ({ params, locals }, data) => {
+		const lot = await ownLot(params.id, str(data, 'lotId'));
+		await returnKitLot(getDb(), lot, {
+			occurredAt: await occurredAtFrom(str(data, 'date')),
 			userId: locals.user?.id ?? null
 		});
 	}),
 
-	undoClose: handler('undoClose', ({ params }, data) => {
-		const lot = ownLot(params.id, str(data, 'lotId'));
-		undoLotClose(getDb(), lot, str(data, 'reason'), Date.now());
+	undoClose: handler('undoClose', async ({ params }, data) => {
+		const lot = await ownLot(params.id, str(data, 'lotId'));
+		await undoLotClose(getDb(), lot, str(data, 'reason'), Date.now());
 	}),
 
-	void: handler('void', ({ params }, data) => {
+	void: handler('void', async ({ params }, data) => {
 		const id = str(data, 'id');
-		if (!listMovements(getDb(), params.id, { includeVoided: true }).some((m) => m.id === id))
+		if (!(await listMovements(getDb(), params.id, { includeVoided: true })).some((m) => m.id === id))
 			throw new ValidationError({ id: 'Not found' });
-		const cascade = voidMovement(getDb(), id, str(data, 'reason'), Date.now());
+		const cascade = await voidMovement(getDb(), id, str(data, 'reason'), Date.now());
 		return { action: 'void', ok: true, recosted: cascadeMessage(cascade) };
 	})
 };

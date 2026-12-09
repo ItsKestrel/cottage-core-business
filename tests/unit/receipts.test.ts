@@ -51,12 +51,12 @@ describe('sniffReceipt', () => {
 });
 
 describe('writeReceipt / readReceipt', () => {
-	it('round-trips the bytes', () => {
+	it('round-trips the bytes', async () => {
 		const dir = join(mkdtempSync(join(tmpdir(), 'receipts-')), 'receipts');
-		const { file, mime } = writeReceipt(dir, ID, JPEG);
+		const { file, mime } = await writeReceipt(dir, ID, JPEG);
 		expect(file).toBe(`${ID}.jpg`);
 		expect(mime).toBe('image/jpeg');
-		expect(Array.from(readReceipt(dir, file)!)).toEqual(Array.from(JPEG));
+		expect(Array.from((await readReceipt(dir, file))!)).toEqual(Array.from(JPEG));
 	});
 	it('writes nothing for an invalid file', () => {
 		const dir = join(mkdtempSync(join(tmpdir(), 'receipts-')), 'receipts');
@@ -73,19 +73,19 @@ describe('writeReceipt / readReceipt', () => {
 describe('copyReceipt', () => {
 	const TO = '00000000-0000-4000-8000-000000000001';
 
-	it('copies a stored photo under the new expense id, keeping its type', () => {
+	it('copies a stored photo under the new expense id, keeping its type', async () => {
 		const dir = join(mkdtempSync(join(tmpdir(), 'receipts-')), 'receipts');
-		const { file } = writeReceipt(dir, ID, PNG);
+		const { file } = await writeReceipt(dir, ID, PNG);
 		expect(copyReceipt(dir, file, TO)).toBe(`${TO}.png`);
-		expect(Array.from(readReceipt(dir, `${TO}.png`)!)).toEqual(Array.from(PNG));
-		expect(Array.from(readReceipt(dir, file)!)).toEqual(Array.from(PNG));
+		expect(Array.from((await readReceipt(dir, `${TO}.png`))!)).toEqual(Array.from(PNG));
+		expect(Array.from((await readReceipt(dir, file))!)).toEqual(Array.from(PNG));
 	});
 
-	it('refuses unsafe or missing names', () => {
+	it('refuses unsafe or missing names', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'receipts-'));
 		expect(copyReceipt(dir, '../app.db', TO)).toBeNull();
 		expect(copyReceipt(dir, `${ID}.jpg`, TO)).toBeNull();
-		writeReceipt(dir, ID, JPEG);
+		await writeReceipt(dir, ID, JPEG);
 		expect(copyReceipt(dir, `${ID}.jpg`, '../evil')).toBeNull();
 	});
 });

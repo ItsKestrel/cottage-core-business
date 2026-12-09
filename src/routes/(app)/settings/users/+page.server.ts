@@ -11,8 +11,8 @@ const str = (data: FormData, key: string) => {
 	return typeof v === 'string' ? v : '';
 };
 
-export const load: PageServerLoad = ({ url, locals }) => {
-	const all = listUsers(getDb()).map((u) => {
+export const load: PageServerLoad = async ({ url, locals }) => {
+	const all = (await listUsers(getDb())).map((u) => {
 		const areas = areasText(u.areas);
 		return {
 			id: u.id,

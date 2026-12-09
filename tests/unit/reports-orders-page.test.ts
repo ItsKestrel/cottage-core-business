@@ -31,9 +31,9 @@ const run = async (query: string) =>
 		url: new URL(`http://localhost/reports/orders${query}`)
 	})) as Data;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
 		timezone: 'UTC',
@@ -43,8 +43,8 @@ beforeEach(() => {
 });
 
 it('shows Sales before refunds and Refunds as their own negative column', async () => {
-	const card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
-	const o = createOrder(
+	const card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
+	const o = await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -68,8 +68,8 @@ it('shows Sales before refunds and Refunds as their own negative column', async 
 		null,
 		NOON('2026-11-18')
 	);
-	const pay = (kind: 'payment' | 'refund', amountCents: number, paidOn: string) =>
-		recordPayment(db, {
+	const pay = async (kind: 'payment' | 'refund', amountCents: number, paidOn: string) =>
+		await recordPayment(db, {
 			orderId: o.id,
 			kind,
 			amountCents,
@@ -78,10 +78,10 @@ it('shows Sales before refunds and Refunds as their own negative column', async 
 			userId: null,
 			now: NOON('2026-11-28')
 		});
-	pay('payment', 2500, '2026-11-25');
-	pickUpOrder(db, o.id, null, NOON('2026-11-25'));
+	await pay('payment', 2500, '2026-11-25');
+	await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
 	db.update(orders).set({ costCents: 900 }).where(eq(orders.id, o.id)).run();
-	pay('refund', 500, '2026-11-26');
+	await pay('refund', 500, '2026-11-26');
 	const data = await run('?p=week&d=2026-11-25');
 	expect(data.orders).toEqual([
 		expect.objectContaining({

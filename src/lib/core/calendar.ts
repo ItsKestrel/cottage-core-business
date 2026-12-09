@@ -75,13 +75,13 @@ function bySoonest(a: CalendarEntry, b: CalendarEntry): number {
  * with open orders already past due at the top (`overdue`). `past` is the rest, newest first,
  * at most 60; a cancelled order is always past.
  */
-export function calendarEntries(
+export async function calendarEntries(
 	db: CoreDb,
 	today: string
-): { upcoming: CalendarEntry[]; past: CalendarEntry[] } {
+): Promise<{ upcoming: CalendarEntry[]; past: CalendarEntry[] }> {
 	const all = [
-		...db.select().from(events).where(isNull(events.archivedAt)).all().map(fromEvent),
-		...listOrders(db, { status: 'all', today }).map(fromOrder)
+		...(await db.select().from(events).where(isNull(events.archivedAt)).all()).map(fromEvent),
+		...(await listOrders(db, { status: 'all', today })).map(fromOrder)
 	];
 	const upcoming: CalendarEntry[] = [];
 	const overdue: CalendarEntry[] = [];
@@ -102,22 +102,23 @@ export function calendarEntries(
  * (with [] when nothing is on), including the next and previous months' days that fill its
  * first and last weeks. `today` defaults to the business's today, for `overdue`.
  */
-export function monthEntries(
+export async function monthEntries(
 	db: CoreDb,
 	month: string,
-	today = todayYmd(getSettings(db)?.timezone ?? 'UTC')
-): Map<string, CalendarEntry[]> {
+	today?: string
+): Promise<Map<string, CalendarEntry[]>> {
+	today ??= todayYmd((await getSettings(db))?.timezone ?? 'UTC');
 	const days = monthGrid(month);
 	const from = days[0];
 	const to = days[days.length - 1];
 	const out = new Map<string, CalendarEntry[]>(days.map((d) => [d, []]));
-	const live = db
+	const live = (await db
 		.select()
 		.from(events)
 		.where(and(isNull(events.archivedAt), gte(events.date, from), lte(events.date, to)))
-		.all()
+		.all())
 		.map(fromEvent);
-	const due = listOrders(db, { status: 'all', today })
+	const due = (await listOrders(db, { status: 'all', today }))
 		.filter((o) => o.dueDate >= from && o.dueDate <= to)
 		.map(fromOrder);
 	for (const e of [...live, ...due].sort(bySoonest)) out.get(e.date)!.push(e);

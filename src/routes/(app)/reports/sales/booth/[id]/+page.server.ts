@@ -29,11 +29,11 @@ function backHref(url: URL, saleDay: string): string {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = async ({ params, url }) => {
 	const db = getDb();
-	const sale = getSale(db, params.id);
+	const sale = await getSale(db, params.id);
 	if (!sale) error(404, 'Sale not found');
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const timezone = s?.timezone ?? 'UTC';
 	const money = (c: number) => formatMoney(Math.round(c), s?.currency ?? 'USD', LOCALE);
 	const at = new Date(sale.occurredAt);
@@ -120,10 +120,10 @@ export const load: PageServerLoad = ({ params, url }) => {
 export const actions: Actions = {
 	void: async ({ request, params }) => {
 		const data = await request.formData();
-		if (!getSale(getDb(), params.id)) error(404, 'Sale not found');
+		if (!await getSale(getDb(), params.id)) error(404, 'Sale not found');
 		const reason = str(data, 'reason');
 		try {
-			voidSale(getDb(), params.id, reason, Date.now());
+			await voidSale(getDb(), params.id, reason, Date.now());
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void', fields: e.fields, values: { reason } });
@@ -133,10 +133,10 @@ export const actions: Actions = {
 	},
 	event: async ({ request, params }) => {
 		const data = await request.formData();
-		if (!getSale(getDb(), params.id)) error(404, 'Sale not found');
+		if (!await getSale(getDb(), params.id)) error(404, 'Sale not found');
 		const eventId = str(data, 'eventId') || null;
 		try {
-			setSaleEvent(getDb(), params.id, eventId);
+			await setSaleEvent(getDb(), params.id, eventId);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { action: 'event', fields: e.fields });
 			throw e;

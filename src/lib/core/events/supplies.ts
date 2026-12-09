@@ -7,6 +7,7 @@ import { bringBack, takeStock, usedCost, voidTaken } from '../inventory/take';
 import { unitsOf } from '../recipes/links';
 import type { ItemKind } from '../inventory/items';
 import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../units';
+import { mapSeq } from '../async';
 
 // What an event takes along that isn't sold (toppings, napkins, sample cups). While planned they
 // count toward shopping and what to make; taken, they come out of stock; per container a quarter
@@ -68,14 +69,14 @@ function parseCameBack(text: string | null): number[] | null {
 	}
 }
 
-function supplyRow(db: CoreDb, id: string): SupplyRow {
-	const r = db.select().from(eventSupplies).where(eq(eventSupplies.id, id)).get();
+async function supplyRow(db: CoreDb, id: string): Promise<SupplyRow> {
+	const r = await db.select().from(eventSupplies).where(eq(eventSupplies.id, id)).get();
 	if (!r) throw new ValidationError({ supply: 'Supply not found' });
 	return r;
 }
 
-function eventRow(db: CoreDb, id: string) {
-	const e = db.select().from(events).where(eq(events.id, id)).get();
+async function eventRow(db: CoreDb, id: string) {
+	const e = await db.select().from(events).where(eq(events.id, id)).get();
 	if (!e) throw new ValidationError({ event: 'Event not found' });
 	return e;
 }
@@ -84,13 +85,13 @@ function eventRow(db: CoreDb, id: string) {
  * The errors for an item and an amount of it (`item`, `qty`, `unit`) added to `errors`, and the
  * amount in the item's base unit when they are fine. Shared with order extras.
  */
-export function itemAmountErrors(
+export async function itemAmountErrors(
 	db: CoreDb,
 	input: { itemId: string; qty: number; unit: UnitId },
 	errors: Record<string, string>
-): { item: ItemRow; qtyBase: number } | null {
+): Promise<{ item: ItemRow; qtyBase: number } | null> {
 	const item = input.itemId
-		? db.select().from(items).where(eq(items.id, input.itemId)).get()
+		? await db.select().from(items).where(eq(items.id, input.itemId)).get()
 		: undefined;
 	if (!item || item.archivedAt !== null) errors.item = 'Choose an item';
 	if (!(Number.isFinite(input.qty) && input.qty > 0)) errors.qty = 'Must be greater than 0';
@@ -101,11 +102,11 @@ export function itemAmountErrors(
 }
 
 /** Checks the input and works out one container in the item's base unit. */
-function checked(db: CoreDb, input: SupplyInput): { item: ItemRow; qtyEachBase: number } {
+async function checked(db: CoreDb, input: SupplyInput): Promise<{ item: ItemRow; qtyEachBase: number }> {
 	const errors: Record<string, string> = {};
 	if (!Number.isInteger(input.containers) || input.containers < 1 || input.containers > 99)
 		errors.containers = 'Enter 1 to 99';
-	const ok = itemAmountErrors(
+	const ok = await itemAmountErrors(
 		db,
 		{ itemId: input.itemId, qty: input.qtyEach, unit: input.unit },
 		errors
@@ -115,8 +116,8 @@ function checked(db: CoreDb, input: SupplyInput): { item: ItemRow; qtyEachBase: 
 }
 
 /** Takes one line out of stock now. Runs inside the caller's transaction. */
-function takeLine(t: CoreDb, row: SupplyRow, eventName: string, userId: string | null, now: number) {
-	takeStock(t, {
+async function takeLine(t: CoreDb, row: SupplyRow, eventName: string, userId: string | null, now: number) {
+	await takeStock(t, {
 		itemId: row.itemId,
 		qtyBase: wantBase(row),
 		link: link(row.id),
@@ -124,22 +125,21 @@ function takeLine(t: CoreDb, row: SupplyRow, eventName: string, userId: string |
 		userId,
 		note: NOTE(eventName)
 	});
-	t.update(eventSupplies).set({ takenAt: now }).where(eq(eventSupplies.id, row.id)).run();
+	await t.update(eventSupplies).set({ takenAt: now }).where(eq(eventSupplies.id, row.id)).run();
 }
 
-export function listSupplies(db: CoreDb, eventId: string): SupplyView[] {
-	return db
+export async function listSupplies(db: CoreDb, eventId: string): Promise<SupplyView[]> {
+	return await mapSeq((await db
 		.select({ s: eventSupplies, item: items })
 		.from(eventSupplies)
 		.innerJoin(items, eq(items.id, eventSupplies.itemId))
 		.where(eq(eventSupplies.eventId, eventId))
 		.orderBy(asc(eventSupplies.position))
-		.all()
-		.map(({ s, item }) => {
+		.all()), async ({ s, item }) => {
 			const unit = s.unit as UnitId;
 			const units = unitsOf(item);
 			const taken = s.takenAt !== null;
-			const used = taken ? usedCost(db, link(s.id)) : null;
+			const used = taken ? await usedCost(db, link(s.id)) : null;
 			const short = used !== null && used.takenBase < wantBase(s) - EPSILON;
 			const cameBack = parseCameBack(s.cameBack);
 			return {
@@ -166,23 +166,23 @@ export function listSupplies(db: CoreDb, eventId: string): SupplyView[] {
 }
 
 /** Adds a line; from the event's day on it is taken at once. */
-export function addSupply(
+export async function addSupply(
 	db: CoreDb,
 	eventId: string,
 	input: SupplyInput,
 	opts: { today: string; userId: string | null; now: number }
-): void {
-	withTransaction(db, async (t) => {
-		const ev = eventRow(t, eventId);
-		const { qtyEachBase } = checked(t, input);
+): Promise<void> {
+	await withTransaction(db, async (t) => {
+		const ev = await eventRow(t, eventId);
+		const { qtyEachBase } = await checked(t, input);
 		const last =
-			t
+			(await t
 				.select({ m: max(eventSupplies.position) })
 				.from(eventSupplies)
 				.where(eq(eventSupplies.eventId, eventId))
-				.get()?.m ?? 0;
+				.get())?.m ?? 0;
 		const id = crypto.randomUUID();
-		t.insert(eventSupplies)
+		await t.insert(eventSupplies)
 			.values({
 				id,
 				eventId,
@@ -196,18 +196,18 @@ export function addSupply(
 				createdBy: opts.userId
 			})
 			.run();
-		if (ev.date <= opts.today) takeLine(t, supplyRow(t, id), ev.name, opts.userId, opts.now);
+		if (ev.date <= opts.today) await takeLine(t, await supplyRow(t, id), ev.name, opts.userId, opts.now);
 	});
 }
 
 /** Changes a line that hasn't been taken yet. */
-export function updateSupply(db: CoreDb, id: string, input: SupplyInput): void {
-	withTransaction(db, async (t) => {
-		const row = supplyRow(t, id);
+export async function updateSupply(db: CoreDb, id: string, input: SupplyInput): Promise<void> {
+	await withTransaction(db, async (t) => {
+		const row = await supplyRow(t, id);
 		if (row.takenAt !== null)
 			throw new ValidationError({ supply: 'Taken supplies can only be removed' });
-		const { qtyEachBase } = checked(t, input);
-		t.update(eventSupplies)
+		const { qtyEachBase } = await checked(t, input);
+		await t.update(eventSupplies)
 			.set({
 				itemId: input.itemId,
 				containers: input.containers,
@@ -221,37 +221,37 @@ export function updateSupply(db: CoreDb, id: string, input: SupplyInput): void {
 }
 
 /** Removes a line; what it took and brought back is voided, as if never taken. */
-export function removeSupply(db: CoreDb, id: string, now: number): void {
-	withTransaction(db, async (t) => {
-		supplyRow(t, id);
-		voidTaken(t, link(id), 'Removed from the supplies', now);
-		t.delete(eventSupplies).where(eq(eventSupplies.id, id)).run();
+export async function removeSupply(db: CoreDb, id: string, now: number): Promise<void> {
+	await withTransaction(db, async (t) => {
+		await supplyRow(t, id);
+		await voidTaken(t, link(id), 'Removed from the supplies', now);
+		await t.delete(eventSupplies).where(eq(eventSupplies.id, id)).run();
 	});
 }
 
 /** Takes every line of the event not taken yet; returns how many. */
-export function takeSupplies(
+export async function takeSupplies(
 	db: CoreDb,
 	eventId: string,
 	userId: string | null,
 	now: number
-): number {
-	return withTransaction(db, async (t) => {
-		const ev = eventRow(t, eventId);
-		const rows = t
+): Promise<number> {
+	return await withTransaction(db, async (t) => {
+		const ev = await eventRow(t, eventId);
+		const rows = await t
 			.select()
 			.from(eventSupplies)
 			.where(and(eq(eventSupplies.eventId, eventId), isNull(eventSupplies.takenAt)))
 			.orderBy(asc(eventSupplies.position))
 			.all();
-		for (const r of rows) takeLine(t, r, ev.name, userId, now);
+		for (const r of rows) await takeLine(t, r, ev.name, userId, now);
 		return rows.length;
 	});
 }
 
 /** Takes the untaken lines of every live event dated `today` or before; returns how many. */
-export function takeDueSupplies(db: CoreDb, today: string, now: number): number {
-	const due = db
+export async function takeDueSupplies(db: CoreDb, today: string, now: number): Promise<number> {
+	const due = await db
 		.selectDistinct({ id: events.id })
 		.from(eventSupplies)
 		.innerJoin(events, eq(events.id, eventSupplies.eventId))
@@ -262,7 +262,7 @@ export function takeDueSupplies(db: CoreDb, today: string, now: number): number 
 	let taken = 0;
 	for (const e of due) {
 		try {
-			taken += takeSupplies(db, e.id, null, now);
+			taken += await takeSupplies(db, e.id, null, now);
 		} catch (err) {
 			console.error('Could not take supplies for event', e.id, err);
 		}
@@ -271,15 +271,15 @@ export function takeDueSupplies(db: CoreDb, today: string, now: number): number 
 }
 
 /** Records, per container, how many quarters came back; replaces any earlier choice. */
-export function setCameBack(
+export async function setCameBack(
 	db: CoreDb,
 	id: string,
 	quarters: number[],
 	userId: string | null,
 	now: number
-): void {
-	withTransaction(db, async (t) => {
-		const row = supplyRow(t, id);
+): Promise<void> {
+	await withTransaction(db, async (t) => {
+		const row = await supplyRow(t, id);
 		if (row.takenAt === null) throw new ValidationError({ cameBack: 'Mark it taken first' });
 		if (
 			quarters.length !== row.containers ||
@@ -288,10 +288,10 @@ export function setCameBack(
 			throw new ValidationError({ cameBack: 'Choose what came back for each container' });
 		// A short take brings back the same share of what was actually taken.
 		const want = row.containers * row.qtyEachBase;
-		const share = want > 0 ? Math.min(1, usedCost(t, link(id)).takenBase / want) : 0;
+		const share = want > 0 ? Math.min(1, (await usedCost(t, link(id))).takenBase / want) : 0;
 		const back = (quarters.reduce((a, q) => a + q, 0) / 4) * row.qtyEachBase * share;
-		bringBack(t, link(id), back, now, userId);
-		t.update(eventSupplies)
+		await bringBack(t, link(id), back, now, userId);
+		await t.update(eventSupplies)
 			.set({ cameBack: JSON.stringify(quarters) })
 			.where(eq(eventSupplies.id, id))
 			.run();
@@ -299,19 +299,19 @@ export function setCameBack(
 }
 
 /** The cost of what the event's taken supplies used; missing when any cost is unknown. */
-export function eventSuppliesCost(
+export async function eventSuppliesCost(
 	db: CoreDb,
 	eventId: string
-): { costCents: number; missing: boolean; taken: boolean } {
+): Promise<{ costCents: number; missing: boolean; taken: boolean }> {
 	let costCents = 0;
 	let missing = false;
 	let taken = false;
-	for (const s of db
+	for (const s of await db
 		.select()
 		.from(eventSupplies)
 		.where(and(eq(eventSupplies.eventId, eventId), isNotNull(eventSupplies.takenAt)))
 		.all()) {
-		const u = usedCost(db, link(s.id));
+		const u = await usedCost(db, link(s.id));
 		taken = true;
 		costCents += u.costCents;
 		if (!u.costKnown || u.takenBase < wantBase(s) - EPSILON) missing = true;
@@ -320,24 +320,24 @@ export function eventSuppliesCost(
 }
 
 /** The lines still only planned, as amounts of their items. */
-export function plannedSupplies(db: CoreDb, eventId: string): { itemId: string; qtyBase: number }[] {
-	return db
+export async function plannedSupplies(db: CoreDb, eventId: string): Promise<{ itemId: string; qtyBase: number }[]> {
+	return (await db
 		.select()
 		.from(eventSupplies)
 		.where(and(eq(eventSupplies.eventId, eventId), isNull(eventSupplies.takenAt)))
 		.orderBy(asc(eventSupplies.position))
-		.all()
+		.all())
 		.map((r) => ({ itemId: r.itemId, qtyBase: wantBase(r) }));
 }
 
 /** Every live item, by name, with the units it can be entered in. */
-export function supplyChoices(db: CoreDb): SupplyChoice[] {
-	return db
+export async function supplyChoices(db: CoreDb): Promise<SupplyChoice[]> {
+	return (await db
 		.select()
 		.from(items)
 		.where(isNull(items.archivedAt))
 		.orderBy(asc(items.name))
-		.all()
+		.all())
 		.map((i) => ({
 			id: i.id,
 			name: i.name,

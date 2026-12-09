@@ -28,13 +28,13 @@ export function tillKey(eventId: string | null, day: string): string {
 	return eventId ? `event:${eventId}` : `day:${day}`;
 }
 
-const rowOf = (db: CoreDb, key: string) => db.select().from(tills).where(eq(tills.key, key)).get();
+const rowOf = async (db: CoreDb, key: string) => await db.select().from(tills).where(eq(tills.key, key)).get();
 
 /**
  * Sets the starting cash or the counted amount. A value entered before the one already kept
  * (`at` earlier) is ignored, so a device that syncs late can't undo a later correction.
  */
-export function setTill(
+export async function setTill(
 	db: CoreDb,
 	input: {
 		eventId: string | null;
@@ -44,16 +44,16 @@ export function setTill(
 		at: number;
 		userId: string | null;
 	}
-): void {
+): Promise<void> {
 	const { eventId, day, field, cents, at, userId } = input;
 	if (cents !== null && !(Number.isInteger(cents) && cents >= 0 && cents <= MAX_CENTS))
 		throw new ValidationError({ till: AMOUNT_ERROR });
-	if (eventId !== null && !getEvent(db, eventId))
+	if (eventId !== null && !await getEvent(db, eventId))
 		throw new ValidationError({ till: 'Event not found' });
 	if (eventId === null && !YMD.test(day)) throw new ValidationError({ till: 'Pick a day' });
-	withTransaction(db, async (t) => {
+	await withTransaction(db, async (t) => {
 		const key = tillKey(eventId, day);
-		const row = rowOf(t, key);
+		const row = await rowOf(t, key);
 		const setAt = field === 'start' ? row?.startSetAt : row?.countedSetAt;
 		if (setAt != null && setAt > at) return;
 		const current = field === 'start' ? row?.startCents : row?.countedCents;
@@ -62,7 +62,7 @@ export function setTill(
 				? { startCents: cents, startSetAt: at }
 				: { countedCents: cents, countedSetAt: at };
 		if (!row) {
-			t.insert(tills)
+			await t.insert(tills)
 				.values({
 					id: crypto.randomUUID(),
 					key,
@@ -76,7 +76,7 @@ export function setTill(
 			return;
 		}
 		const changed = (current ?? null) !== cents;
-		t.update(tills)
+		await t.update(tills)
 			.set(changed ? { ...values, updatedAt: at, updatedBy: userId } : values)
 			.where(eq(tills.id, row.id))
 			.run();
@@ -84,40 +84,40 @@ export function setTill(
 }
 
 /** Live cash sales: the event's (whatever their date), or the day's with no event. */
-function cashSalesCents(db: CoreDb, eventId: string | null, day: string): number {
-	const cashIds = db
+async function cashSalesCents(db: CoreDb, eventId: string | null, day: string): Promise<number> {
+	const cashIds = (await db
 		.select({ id: paymentTypes.id })
 		.from(paymentTypes)
 		.where(eq(paymentTypes.isCash, true))
-		.all()
+		.all())
 		.map((p) => p.id);
 	if (cashIds.length === 0) return 0;
 	const live = and(isNull(sales.voidedAt), inArray(sales.paymentTypeId, cashIds));
 	if (eventId) {
-		return db
+		return (await db
 			.select({ total: sales.totalCents })
 			.from(sales)
 			.where(and(live, eq(sales.eventId, eventId)))
-			.all()
+			.all())
 			.reduce((n, s) => n + s.total, 0);
 	}
-	const tz = getSettings(db)?.timezone ?? 'UTC';
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const { from, to } = rangeWindow({ from: day, to: day });
-	return db
+	return (await db
 		.select({ total: sales.totalCents, at: sales.occurredAt })
 		.from(sales)
 		.where(and(live, isNull(sales.eventId), gte(sales.occurredAt, from), lt(sales.occurredAt, to)))
-		.all()
+		.all())
 		.filter((s) => ymdOf(s.at, tz) === day)
 		.reduce((n, s) => n + s.total, 0);
 }
 
 /** Started with, cash sales, expected, counted and over/short; unknowns are null, never 0. */
-export function tillFigures(db: CoreDb, eventId: string | null, day: string): TillFigures {
-	const row = rowOf(db, tillKey(eventId, day));
+export async function tillFigures(db: CoreDb, eventId: string | null, day: string): Promise<TillFigures> {
+	const row = await rowOf(db, tillKey(eventId, day));
 	const startCents = row?.startCents ?? null;
 	const countedCents = row?.countedCents ?? null;
-	const cash = cashSalesCents(db, eventId, day);
+	const cash = await cashSalesCents(db, eventId, day);
 	const expectedCents = startCents === null ? null : startCents + cash;
 	return {
 		startCents,
@@ -132,18 +132,18 @@ export function tillFigures(db: CoreDb, eventId: string | null, day: string): Ti
 }
 
 /** For the selling screen: whether each of today's tills has its starting cash. No amounts. */
-export function tillStates(
+export async function tillStates(
 	db: CoreDb,
 	eventIds: string[],
 	day: string
-): { key: string; started: boolean }[] {
+): Promise<{ key: string; started: boolean }[]> {
 	const keys = [...eventIds.map((id) => tillKey(id, day)), tillKey(null, day)];
 	const started = new Set(
-		db
+		(await db
 			.select({ key: tills.key, start: tills.startCents })
 			.from(tills)
 			.where(inArray(tills.key, keys))
-			.all()
+			.all())
 			.filter((r) => r.start !== null)
 			.map((r) => r.key)
 	);
@@ -155,7 +155,7 @@ export function tillStates(
  * null clears one); an amount left out stays as it is, so a count that synced after the page was
  * drawn isn't wiped, and a phone's earlier entry of the other amount can still land.
  */
-export function correctTill(
+export async function correctTill(
 	db: CoreDb,
 	input: {
 		eventId: string | null;
@@ -165,12 +165,12 @@ export function correctTill(
 		userId: string | null;
 		now: number;
 	}
-): void {
+): Promise<void> {
 	const { startCents, countedCents, now, ...rest } = input;
-	withTransaction(db, async (t) => {
+	await withTransaction(db, async (t) => {
 		if (startCents !== undefined)
-			setTill(t, { ...rest, field: 'start', cents: startCents, at: now });
+			await setTill(t, { ...rest, field: 'start', cents: startCents, at: now });
 		if (countedCents !== undefined)
-			setTill(t, { ...rest, field: 'counted', cents: countedCents, at: now });
+			await setTill(t, { ...rest, field: 'counted', cents: countedCents, at: now });
 	});
 }

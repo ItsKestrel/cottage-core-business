@@ -9,8 +9,8 @@ import {
 } from '../../../../lib/core/expenses/categories';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
-	const all = listExpenseCategories(getDb(), { includeArchived: true }).map((c) => ({
+export const load: PageServerLoad = async ({ url }) => {
+	const all = (await listExpenseCategories(getDb(), { includeArchived: true })).map((c) => ({
 		id: c.id,
 		name: c.name,
 		detail: c.systemKind ? 'used for stock purchases' : '',
@@ -28,16 +28,16 @@ export const load: PageServerLoad = ({ url }) => {
 };
 
 export const actions: Actions = {
-	add: handler('add', (data) => {
-		addExpenseCategory(getDb(), str(data, 'name'));
+	add: handler('add', async (data) => {
+		await addExpenseCategory(getDb(), str(data, 'name'));
 	}),
-	rename: handler('rename', (data) => {
-		renameExpenseCategory(getDb(), str(data, 'id'), str(data, 'name'));
+	rename: handler('rename', async (data) => {
+		await renameExpenseCategory(getDb(), str(data, 'id'), str(data, 'name'));
 	}),
-	archive: handler('archive', (data) => {
-		archiveExpenseCategory(getDb(), str(data, 'id'));
+	archive: handler('archive', async (data) => {
+		await archiveExpenseCategory(getDb(), str(data, 'id'));
 	}),
-	restore: handler('restore', (data) => {
-		restoreExpenseCategory(getDb(), str(data, 'id'));
+	restore: handler('restore', async (data) => {
+		await restoreExpenseCategory(getDb(), str(data, 'id'));
 	})
 };

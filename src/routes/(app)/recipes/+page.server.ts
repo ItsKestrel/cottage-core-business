@@ -6,11 +6,11 @@ import { getSettings } from '../../../lib/core/settings';
 import { formatMoney } from '../../../lib/money';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const currency = getSettings(db)?.currency ?? 'USD';
+	const currency = (await getSettings(db))?.currency ?? 'USD';
 	const archived = url.searchParams.get('archived') === '1';
-	const recipes = listRecipes(db, { includeArchived: archived })
+	const recipes = (await listRecipes(db, { includeArchived: archived }))
 		.filter((r) => r.archived === archived)
 		.map((r) => ({
 			id: r.id,
@@ -22,6 +22,6 @@ export const load: PageServerLoad = ({ url }) => {
 			categoryId: r.category?.id ?? null
 		}));
 	// The Archived tab is a flat A to Z list; the Recipes tab groups by active category.
-	const groups = groupRecipes(recipes, archived ? [] : listRecipeCategories(db));
+	const groups = groupRecipes(recipes, archived ? [] : await listRecipeCategories(db));
 	return { groups, count: recipes.length, archived };
 };

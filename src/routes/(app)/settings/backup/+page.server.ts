@@ -19,7 +19,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 const BUSY = 'A backup is already running';
 
-const timeZone = () => getSettings(getDb())?.timezone ?? 'UTC';
+const timeZone = async () => (await getSettings(getDb()))?.timezone ?? 'UTC';
 
 /** "18 MB", "1.2 MB", "40 KB". */
 function sizeText(bytes: number): string {
@@ -29,8 +29,8 @@ function sizeText(bytes: number): string {
 	return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-export const load: PageServerLoad = () => {
-	const tz = timeZone();
+export const load: PageServerLoad = async () => {
+	const tz = await timeZone();
 	const status = backupStatus(getDb(), tz);
 	const copyConfigured = copyDir() !== null;
 	const rows = listBackups({ allInstalls: false }).map((b) => ({
@@ -64,7 +64,7 @@ export const load: PageServerLoad = () => {
 };
 
 // This install's backups, dated in the business time zone.
-const own = () => ({ allInstalls: false, date: { tz: timeZone() } });
+const own = async () => ({ allInstalls: false, date: { tz: await timeZone() } });
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -90,8 +90,8 @@ export const actions: Actions = {
 		redirect(303, `/settings/backup/download/${encodeURIComponent(name)}`);
 	},
 
-	confirm: async ({ request }) => confirmAction(await request.formData(), own()),
+	confirm: async ({ request }) => confirmAction(await request.formData(), await own()),
 
 	restore: async ({ request, cookies }) =>
-		restoreAction(await request.formData(), cookies, { ...own(), freshInstall: false })
+		restoreAction(await request.formData(), cookies, { ...await own(), freshInstall: false })
 };

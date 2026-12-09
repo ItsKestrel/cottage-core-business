@@ -12,13 +12,13 @@ const TODAY = '2026-11-27';
 const NOW = Date.UTC(2026, 10, 27, 12);
 let db: AppDb;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 });
 
-const order = (name: string, dueDate: string, over: Partial<OrderInput> = {}) =>
-	createOrder(
+const order = async (name: string, dueDate: string, over: Partial<OrderInput> = {}) =>
+	await createOrder(
 		db,
 		{
 			customer: { name },
@@ -44,10 +44,10 @@ const order = (name: string, dueDate: string, over: Partial<OrderInput> = {}) =>
 	);
 
 describe('calendarEntries', () => {
-	it('lists an order due today before an event tomorrow, both upcoming', () => {
-		const ev = createEvent(db, { name: 'Holiday Market', date: '2026-11-28', location: 'Square' });
-		const o = order('Jane Doe', TODAY, { dueTime: '14:00' });
-		const { upcoming, past } = calendarEntries(db, TODAY);
+	it('lists an order due today before an event tomorrow, both upcoming', async () => {
+		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-28', location: 'Square' });
+		const o = await order('Jane Doe', TODAY, { dueTime: '14:00' });
+		const { upcoming, past } = await calendarEntries(db, TODAY);
 		expect(past).toEqual([]);
 		expect(upcoming.map((e) => e.title)).toEqual([`#${o.number} Jane Doe`, 'Holiday Market']);
 		expect(upcoming[0]).toMatchObject({
@@ -70,70 +70,70 @@ describe('calendarEntries', () => {
 		});
 	});
 
-	it('puts no time first within a day, then by time', () => {
-		createEvent(db, { name: 'Late fair', date: '2026-12-01', startTime: '16:00' });
-		order('Early', '2026-12-01', { dueTime: '09:00' });
-		order('Whenever', '2026-12-01');
-		expect(calendarEntries(db, TODAY).upcoming.map((e) => e.time)).toEqual([
+	it('puts no time first within a day, then by time', async () => {
+		await createEvent(db, { name: 'Late fair', date: '2026-12-01', startTime: '16:00' });
+		await order('Early', '2026-12-01', { dueTime: '09:00' });
+		await order('Whenever', '2026-12-01');
+		expect((await calendarEntries(db, TODAY)).upcoming.map((e) => e.time)).toEqual([
 			null,
 			'09:00',
 			'16:00'
 		]);
 	});
 
-	it('keeps an overdue open order upcoming, at the top, flagged', () => {
-		createEvent(db, { name: 'Today fair', date: TODAY });
-		const o = order('Sam', '2026-11-26');
-		const { upcoming, past } = calendarEntries(db, TODAY);
+	it('keeps an overdue open order upcoming, at the top, flagged', async () => {
+		await createEvent(db, { name: 'Today fair', date: TODAY });
+		const o = await order('Sam', '2026-11-26');
+		const { upcoming, past } = await calendarEntries(db, TODAY);
 		expect(upcoming[0]).toMatchObject({ id: o.id, overdue: true, status: 'new' });
 		expect(upcoming[1].title).toBe('Today fair');
 		expect(past).toEqual([]);
 	});
 
-	it('puts a picked-up order from yesterday under past', () => {
-		const o = order('Kim', '2026-11-26');
-		pickUpOrder(db, o.id, null, NOW);
-		const { upcoming, past } = calendarEntries(db, TODAY);
+	it('puts a picked-up order from yesterday under past', async () => {
+		const o = await order('Kim', '2026-11-26');
+		await pickUpOrder(db, o.id, null, NOW);
+		const { upcoming, past } = await calendarEntries(db, TODAY);
 		expect(upcoming).toEqual([]);
 		expect(past).toHaveLength(1);
 		expect(past[0]).toMatchObject({ id: o.id, status: 'picked_up', overdue: false });
 	});
 
-	it('lists a cancelled order under past as Cancelled', () => {
-		const o = order('Gone', '2026-12-05');
-		cancelOrder(db, o.id, null, null, NOW);
-		const { upcoming, past } = calendarEntries(db, TODAY);
+	it('lists a cancelled order under past as Cancelled', async () => {
+		const o = await order('Gone', '2026-12-05');
+		await cancelOrder(db, o.id, null, null, NOW);
+		const { upcoming, past } = await calendarEntries(db, TODAY);
 		expect(upcoming).toEqual([]);
 		expect(past[0]).toMatchObject({ id: o.id, status: 'cancelled' });
 	});
 
-	it('leaves archived events out', () => {
-		const ev = createEvent(db, { name: 'Gone fair', date: '2026-12-01' });
-		archiveEvent(db, ev.id);
-		createEvent(db, { name: 'Kept fair', date: '2026-11-20' });
-		archiveEvent(db, createEvent(db, { name: 'Old gone', date: '2026-11-20' }).id);
-		const { upcoming, past } = calendarEntries(db, TODAY);
+	it('leaves archived events out', async () => {
+		const ev = await createEvent(db, { name: 'Gone fair', date: '2026-12-01' });
+		await archiveEvent(db, ev.id);
+		await createEvent(db, { name: 'Kept fair', date: '2026-11-20' });
+		await archiveEvent(db, (await createEvent(db, { name: 'Old gone', date: '2026-11-20' })).id);
+		const { upcoming, past } = await calendarEntries(db, TODAY);
 		expect(upcoming).toEqual([]);
 		expect(past.map((e) => e.title)).toEqual(['Kept fair']);
 	});
 
-	it('lists past newest first, at most 60', () => {
-		createEvent(db, { name: 'Oldest', date: '2026-09-01' });
-		createEvent(db, { name: 'Newest', date: '2026-11-25' });
-		createEvent(db, { name: 'Middle', date: '2026-10-15' });
-		expect(calendarEntries(db, TODAY).past.map((e) => e.title)).toEqual([
+	it('lists past newest first, at most 60', async () => {
+		await createEvent(db, { name: 'Oldest', date: '2026-09-01' });
+		await createEvent(db, { name: 'Newest', date: '2026-11-25' });
+		await createEvent(db, { name: 'Middle', date: '2026-10-15' });
+		expect((await calendarEntries(db, TODAY)).past.map((e) => e.title)).toEqual([
 			'Newest',
 			'Middle',
 			'Oldest'
 		]);
-		for (let i = 0; i < 70; i++) createEvent(db, { name: `E${i}`, date: '2026-08-01' });
-		expect(calendarEntries(db, TODAY).past).toHaveLength(60);
+		for (let i = 0; i < 70; i++) await createEvent(db, { name: `E${i}`, date: '2026-08-01' });
+		expect((await calendarEntries(db, TODAY)).past).toHaveLength(60);
 	});
 
-	it('takes payments off the balance', () => {
-		const o = order('Ana', '2026-12-06');
-		const cash = listPaymentTypes(db)[0].id;
-		recordPayment(db, {
+	it('takes payments off the balance', async () => {
+		const o = await order('Ana', '2026-12-06');
+		const cash = (await listPaymentTypes(db))[0].id;
+		await recordPayment(db, {
 			orderId: o.id,
 			kind: 'deposit',
 			amountCents: 1500,
@@ -141,18 +141,18 @@ describe('calendarEntries', () => {
 			userId: null,
 			now: NOW
 		});
-		expect(calendarEntries(db, TODAY).upcoming[0]).toMatchObject({ balanceCents: 2500 });
+		expect((await calendarEntries(db, TODAY)).upcoming[0]).toMatchObject({ balanceCents: 2500 });
 	});
 });
 
 describe('monthEntries', () => {
-	it('covers the whole grid and groups entries by day', () => {
-		createEvent(db, { name: 'Small Biz', date: '2026-11-29' });
-		createEvent(db, { name: 'Holiday Market', date: '2026-12-06', startTime: '09:00' });
-		const o = order('Ana Ortiz', '2026-12-06', { dueTime: '14:00' });
-		createEvent(db, { name: 'Next year', date: '2027-01-02' });
-		createEvent(db, { name: 'Too late', date: '2027-01-03' });
-		const m = monthEntries(db, '2026-12', TODAY);
+	it('covers the whole grid and groups entries by day', async () => {
+		await createEvent(db, { name: 'Small Biz', date: '2026-11-29' });
+		await createEvent(db, { name: 'Holiday Market', date: '2026-12-06', startTime: '09:00' });
+		const o = await order('Ana Ortiz', '2026-12-06', { dueTime: '14:00' });
+		await createEvent(db, { name: 'Next year', date: '2027-01-02' });
+		await createEvent(db, { name: 'Too late', date: '2027-01-03' });
+		const m = await monthEntries(db, '2026-12', TODAY);
 		// The first row starts on Sunday Nov 29; the last ends on Saturday Jan 2.
 		expect(m.has('2026-11-29')).toBe(true);
 		expect(m.has('2026-11-30')).toBe(true);
@@ -168,9 +168,9 @@ describe('monthEntries', () => {
 		expect(m.has('2027-01-03')).toBe(false);
 	});
 
-	it('marks overdue orders', () => {
-		order('Sam', '2026-11-26');
-		expect(monthEntries(db, '2026-11', TODAY).get('2026-11-26')![0]).toMatchObject({
+	it('marks overdue orders', async () => {
+		await order('Sam', '2026-11-26');
+		expect((await monthEntries(db, '2026-11', TODAY)).get('2026-11-26')![0]).toMatchObject({
 			overdue: true
 		});
 	});

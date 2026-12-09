@@ -19,12 +19,13 @@ import { lineChoices, productLines } from '../../../../../lib/core/products/cont
 import { stockByProduct } from '../../../../../lib/core/products/stock';
 import { moneyInput } from '../../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
+import { serverFiles } from '../../../../../lib/server/files';
 
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = async ({ params }) => {
 	const db = getDb();
-	const p = getProduct(db, params.id);
+	const p = await getProduct(db, params.id);
 	if (!p) error(404, 'Product not found');
-	const avg = stockByProduct(db).get(p.id)?.avgCostCents ?? 0;
+	const avg = (await stockByProduct(db)).get(p.id)?.avgCostCents ?? 0;
 	return {
 		product: {
 			id: p.id,
@@ -37,7 +38,7 @@ export const load: PageServerLoad = ({ params }) => {
 			archived: p.archived,
 			hasPhoto: p.photo !== null
 		},
-		lines: productLines(db, p.id).map((l) => ({
+		lines: (await productLines(db, p.id)).map((l) => ({
 			key: l.id,
 			kind: l.kind,
 			itemId: l.itemId,
@@ -45,8 +46,8 @@ export const load: PageServerLoad = ({ params }) => {
 			unit: l.unit
 		})),
 		colors: PRODUCT_COLORS,
-		...lineChoices(db),
-		currency: getSettings(db)?.currency ?? 'USD',
+		...await lineChoices(db),
+		currency: (await getSettings(db))?.currency ?? 'USD',
 		// What has been stocked; the form uses it whenever it has no content lines.
 		stockAvgCents: avg > 0 ? avg : (null as number | null)
 	};
@@ -55,34 +56,34 @@ export const load: PageServerLoad = ({ params }) => {
 export const actions: Actions = {
 	save: async ({ request, params }) => {
 		const db = getDb();
-		if (!getProduct(db, params.id)) error(404, 'Product not found');
+		if (!await getProduct(db, params.id)) error(404, 'Product not found');
 		const data = await request.formData();
 		const values = readProductForm(data);
 		try {
-			saveProductForm(db, values, params.id);
+			await saveProductForm(db, values, params.id);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;
 		}
-		const photoOk = await savePhotoFromForm(db, params.id, data);
+		const photoOk = await savePhotoFromForm(db, serverFiles(), params.id, data);
 		redirect(303, `/products/${params.id}${photoOk ? '' : '?photoError=1'}`);
 	},
-	removePhoto: ({ params }) => {
+	removePhoto: async ({ params }) => {
 		const db = getDb();
-		const p = getProduct(db, params.id);
+		const p = await getProduct(db, params.id);
 		if (!p) error(404, 'Product not found');
-		if (p.photo) removePhoto(p.photo);
-		setProductPhoto(db, params.id, null);
+		if (p.photo) await removePhoto(serverFiles(), p.photo);
+		await setProductPhoto(db, params.id, null);
 		return { photoRemoved: true };
 	},
 	archive: async ({ params }) => {
-		if (!getProduct(getDb(), params.id)) error(404, 'Product not found');
-		archiveProduct(getDb(), params.id);
+		if (!await getProduct(getDb(), params.id)) error(404, 'Product not found');
+		await archiveProduct(getDb(), params.id);
 		redirect(303, `/products/${params.id}`);
 	},
 	restore: async ({ params }) => {
-		if (!getProduct(getDb(), params.id)) error(404, 'Product not found');
-		restoreProduct(getDb(), params.id);
+		if (!await getProduct(getDb(), params.id)) error(404, 'Product not found');
+		await restoreProduct(getDb(), params.id);
 		redirect(303, `/products/${params.id}`);
 	}
 };

@@ -13,13 +13,13 @@ export type TillView = {
 };
 
 /** The till as the event's page and the booth report show it. Unknown amounts read "—". */
-export function tillView(
+export async function tillView(
 	db: CoreDb,
 	eventId: string | null,
 	day: string,
 	money: (cents: number) => string
-): TillView {
-	const f = tillFigures(db, eventId, day);
+): Promise<TillView> {
+	const f = await tillFigures(db, eventId, day);
 	const maybe = (c: number | null) => (c === null ? '—' : money(c));
 	const lines = [
 		{ label: 'Started with', text: maybe(f.startCents) },
@@ -34,10 +34,10 @@ export function tillView(
 		else lines.push({ label: 'Even', text: money(0) });
 	}
 	let changedText: string | null = null;
-	const who = creatorName(creatorNames(db).names, f.updatedBy);
+	const who = creatorName((await creatorNames(db)).names, f.updatedBy);
 	if (who && f.updatedAt !== null) {
 		const at = new Intl.DateTimeFormat('en-US', {
-			timeZone: getSettings(db)?.timezone ?? 'UTC',
+			timeZone: (await getSettings(db))?.timezone ?? 'UTC',
 			month: 'short',
 			day: 'numeric',
 			hour: 'numeric',

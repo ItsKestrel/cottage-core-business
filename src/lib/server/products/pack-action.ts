@@ -46,7 +46,7 @@ export async function runPack(
 
 	// Each amount is typed in its shown unit (kg for a dough shown in kg); packing takes base.
 	// The scaled amount, or all on hand, typed back as shown (rounded) is exactly that.
-	const contents = packContents(db, product.id);
+	const contents = await packContents(db, product.id);
 	const takes: Record<string, number> = {};
 	for (const t of contents) {
 		const field = `take.${t.itemId}`;
@@ -62,8 +62,8 @@ export async function runPack(
 	let result;
 	try {
 		// A backdated day is stored at noon; blank or today is now.
-		const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), timeZoneOf(db));
-		result = recordPack(db, {
+		const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), await timeZoneOf(db));
+		result = await recordPack(db, {
 			productId: product.id,
 			packs,
 			takes,
@@ -76,14 +76,14 @@ export async function runPack(
 		const [key, message] = Object.entries(e.fields)[0] ?? ['', e.message];
 		return fail(400, { message, field: key.replace(/^takes\./, 'take.') });
 	}
-	const target = packLineFor(
+	const target = await packLineFor(
 		db,
 		product.id,
 		String(fd.get('order') ?? '') || null,
 		String(fd.get('line') ?? '') || null
 	);
 	if (target) {
-		const { added } = addSetAside(db, target.order.id, target.line.id, packs, Date.now());
+		const { added } = await addSetAside(db, target.order.id, target.line.id, packs, Date.now());
 		setFlashCookie(
 			cookies,
 			url,

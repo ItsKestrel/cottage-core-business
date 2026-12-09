@@ -11,9 +11,9 @@ const LOCALE = 'en-US';
 const SORTS = ['profit', 'units', 'sales'] as const;
 type Sort = (typeof SORTS)[number];
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
@@ -39,7 +39,7 @@ export const load: PageServerLoad = ({ url }) => {
 			sales: hrefFor(period, 'sales'),
 			profit: hrefFor(period, 'profit')
 		},
-		products: productSales(db, period, sort).map((p) => ({
+		products: (await productSales(db, period, sort)).map((p) => ({
 			id: p.productId,
 			href: `/products/${p.productId}`,
 			name: p.name,

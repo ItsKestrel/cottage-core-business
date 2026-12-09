@@ -48,11 +48,11 @@ export async function tick(now: number = Date.now()): Promise<TickResult> {
 	}
 	try {
 		const db = getDb();
-		if (!hasOwner(db)) return 'no-owner';
-		const timeZone = getSettings(db)?.timezone ?? 'UTC';
+		if (!await hasOwner(db)) return 'no-owner';
+		const timeZone = (await getSettings(db))?.timezone ?? 'UTC';
 		// From an event's day on, its planned supplies come out of stock.
 		try {
-			takeDueSupplies(db, todayYmd(timeZone, new Date(now)), now);
+			await takeDueSupplies(db, todayYmd(timeZone, new Date(now)), now);
 		} catch {
 			// tried again next minute
 		}

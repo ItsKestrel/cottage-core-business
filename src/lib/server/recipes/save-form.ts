@@ -20,7 +20,7 @@ export async function saveFromForm(db: AppDb, request: Request, id?: string) {
 		});
 	let saved: string;
 	try {
-		saved = saveRecipe(db, draft, id);
+		saved = await saveRecipe(db, draft, id);
 	} catch (e) {
 		if (e instanceof ValidationError) return fail(400, { fields: e.fields, recipeJson });
 		throw e;

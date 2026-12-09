@@ -30,14 +30,14 @@ const byValueThenName = (a: ValueRow, b: ValueRow) =>
 	b.valueCents - a.valueCents || a.name.localeCompare(b.name, 'en');
 
 /** What is on the shelf right now, at cost. Not period based. */
-export function inventoryValue(db: CoreDb): { totalCents: number; groups: ValueGroup[] } {
-	const stock: ValueRow[] = db
+export async function inventoryValue(db: CoreDb): Promise<{ totalCents: number; groups: ValueGroup[] }> {
+	const stock: ValueRow[] = (await db
 		.select()
 		.from(items)
 		// Archived items still on the shelf count, as archived products do.
 		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0), eq(items.untracked, false)))
 		.orderBy(asc(items.name))
-		.all()
+		.all())
 		.map((i) => {
 			const unit = i.displayUnit as UnitId;
 			return {
@@ -51,7 +51,7 @@ export function inventoryValue(db: CoreDb): { totalCents: number; groups: ValueG
 		})
 		.sort(byValueThenName);
 
-	const waiting: ValueRow[] = db
+	const waiting: ValueRow[] = (await db
 		.select()
 		.from(lots)
 		.innerJoin(items, eq(items.id, lots.itemId))
@@ -64,7 +64,7 @@ export function inventoryValue(db: CoreDb): { totalCents: number; groups: ValueG
 			)
 		)
 		.orderBy(asc(lots.itemName), asc(lots.occurredAt))
-		.all()
+		.all())
 		.map(({ lots: l }) => ({
 			id: l.id,
 			name: l.itemName,
@@ -75,7 +75,7 @@ export function inventoryValue(db: CoreDb): { totalCents: number; groups: ValueG
 		}))
 		.sort(byValueThenName);
 
-	const goods = db.select().from(products).orderBy(asc(products.name)).all();
+	const goods = await db.select().from(products).orderBy(asc(products.name)).all();
 	const finished = (qty: (p: (typeof goods)[number]) => number): ValueRow[] =>
 		goods
 			.filter((p) => qty(p) > 0)

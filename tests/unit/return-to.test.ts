@@ -116,7 +116,7 @@ describe('lock and unlock actions', () => {
 	async function unlock(userId: string, pin: string, search: string) {
 		const { session } = createSession(db, userId, { userAgent: '', now: Date.now() });
 		lockSession(db, session.id, Date.now());
-		const user = getUser(db, userId)!;
+		const user = (await getUser(db, userId))!;
 		const fd = new FormData();
 		fd.set('pin', pin);
 		try {

@@ -41,13 +41,13 @@ beforeEach(async () => {
 		currency: 'USD',
 		timezone: 'UTC'
 	});
-	flour = createItem(db, {
+	flour = (await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'g'
-	}).id;
-	recordOpening(db, {
+	})).id;
+	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 2267.96,
 		unitCostCents: 499 / 2267.96,
@@ -88,7 +88,7 @@ describe('new recipe action', () => {
 		const location = await redirected(
 			post(newActions.default, { recipeJson: JSON.stringify(draft()) })
 		);
-		const r = getRecipe(db, idFrom(location))!;
+		const r = (await getRecipe(db, idFrom(location)))!;
 		expect(r.name).toBe('Cookies');
 		expect(r.lines).toHaveLength(1);
 	});
@@ -97,7 +97,7 @@ describe('new recipe action', () => {
 		const d = draft();
 		d.lines = [{ ...(d.lines[0] as any), amount: '2', unit: 'cup' }];
 		const location = await redirected(post(newActions.default, { recipeJson: JSON.stringify(d) }));
-		const r = getRecipe(db, idFrom(location))!;
+		const r = (await getRecipe(db, idFrom(location)))!;
 		expect(r.warnings[0].message).toMatch(/^Flour: Add how much 1 cup weighs/);
 	});
 
@@ -136,7 +136,7 @@ describe('new recipe action', () => {
 
 describe('edit recipe action', () => {
 	it('loads the draft and saves over the recipe', async () => {
-		const id = saveRecipe(db, draft());
+		const id = await saveRecipe(db, draft());
 		const d = await (editLoad as unknown as Fn)({
 			params: { id },
 			cookies: { get: () => 'grouped' }
@@ -151,7 +151,7 @@ describe('edit recipe action', () => {
 			)
 		);
 		expect(location).toBe(`/recipes/${id}?saved=1`);
-		expect(getRecipe(db, id)!.name).toBe('Big cookies');
+		expect((await getRecipe(db, id))!.name).toBe('Big cookies');
 	});
 
 	it('404s for an unknown recipe', async () => {
@@ -173,11 +173,11 @@ describe('recipe page and list', () => {
 	};
 
 	it('archives and restores, and the list hides archived unless archived=1', async () => {
-		const id = saveRecipe(db, draft());
-		saveRecipe(db, draft({ name: 'Brownies' }));
+		const id = await saveRecipe(db, draft());
+		await saveRecipe(db, draft({ name: 'Brownies' }));
 
 		await post(detailActions.archive, {}, { id });
-		expect(getRecipe(db, id)!.archived).toBe(true);
+		expect((await getRecipe(db, id))!.archived).toBe(true);
 		expect((await list()).recipes.map((r: { name: string }) => r.name)).toEqual(['Brownies']);
 		const archived = (await list('?archived=1')).recipes.map((r: { name: string }) => r.name);
 		expect(archived).toContain('Cookies');
@@ -190,7 +190,7 @@ describe('recipe page and list', () => {
 		expect(page.recipe.archived).toBe(true);
 
 		await post(detailActions.restore, {}, { id });
-		expect(getRecipe(db, id)!.archived).toBe(false);
+		expect((await getRecipe(db, id))!.archived).toBe(false);
 		expect((await list()).recipes.map((r: { name: string }) => r.name)).toEqual([
 			'Brownies',
 			'Cookies'
@@ -198,13 +198,13 @@ describe('recipe page and list', () => {
 	});
 
 	it('the recipe page loads its stages with their containers', async () => {
-		const sugar = createItem(db, {
+		const sugar = (await createItem(db, {
 			name: 'Sugar',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		const id = saveRecipe(
+		})).id;
+		const id = await saveRecipe(
 			db,
 			draft({
 				containers: [{ key: 'c1', name: 'Dry mix', stage: 's1' }],
@@ -230,7 +230,7 @@ describe('recipe page and list', () => {
 	});
 
 	it('list rows carry the cost per item and cost incomplete', async () => {
-		saveRecipe(db, draft());
+		await saveRecipe(db, draft());
 		const r = (await list()).recipes[0];
 		// 500 g * 499/2267.96 = 110.01 cents a batch, / 12 = 9.17 cents each.
 		expect(r.perItemText).toBe('$0.09');

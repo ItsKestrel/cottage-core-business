@@ -10,12 +10,13 @@ import {
 } from '../../../../lib/core/products/form';
 import { lineChoices } from '../../../../lib/core/products/contents';
 import type { Actions, PageServerLoad } from './$types';
+import { serverFiles } from '../../../../lib/server/files';
 
-export const load: PageServerLoad = () => ({
+export const load: PageServerLoad = async () => ({
 	colors: PRODUCT_COLORS,
 	stockAvgCents: null as number | null,
-	currency: getSettings(getDb())?.currency ?? 'USD',
-	...lineChoices(getDb())
+	currency: (await getSettings(getDb()))?.currency ?? 'USD',
+	...await lineChoices(getDb())
 });
 
 export const actions: Actions = {
@@ -25,13 +26,13 @@ export const actions: Actions = {
 		const db = getDb();
 		let id: string;
 		try {
-			id = saveProductForm(db, values, null);
+			id = await saveProductForm(db, values, null);
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
 			throw e;
 		}
 		// A refused photo never undoes the product: the product page says what happened.
-		const photoOk = await savePhotoFromForm(db, id, data);
+		const photoOk = await savePhotoFromForm(db, serverFiles(), id, data);
 		redirect(303, `/products/${id}${photoOk ? '' : '?photoError=1'}`);
 	}
 };

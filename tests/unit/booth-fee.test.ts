@@ -10,19 +10,19 @@ import { getExpense, recordExpense, voidExpense } from '../../src/lib/core/expen
 const NOW = Date.UTC(2026, 10, 27, 12);
 let db: AppDb;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 });
 
 const expenseCount = () => db.select({ n: count() }).from(expenses).get()!.n;
 
 describe('recordBoothFee', () => {
-	it('makes one booth expense for the event, paid to it, on its date', () => {
-		const ev = createEvent(db, { name: 'Holiday Market', date: '2026-11-20', boothFeeCents: 4000 });
+	it('makes one booth expense for the event, paid to it, on its date', async () => {
+		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-20', boothFeeCents: 4000 });
 		expect(boothFeeExpense(db, ev.id)).toBeNull();
-		const { expenseId } = recordBoothFee(db, ev.id, null, NOW);
-		const e = getExpense(db, expenseId)!;
+		const { expenseId } = await recordBoothFee(db, ev.id, null, NOW);
+		const e = (await getExpense(db, expenseId))!;
 		expect(e).toMatchObject({
 			spentOn: '2026-11-20',
 			amountCents: 4000,
@@ -37,35 +37,35 @@ describe('recordBoothFee', () => {
 		expect(boothFeeExpense(db, ev.id)).toBe(expenseId);
 	});
 
-	it('returns the same expense on a second call', () => {
-		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
-		const first = recordBoothFee(db, ev.id, null, NOW).expenseId;
-		expect(recordBoothFee(db, ev.id, null, NOW + 1000).expenseId).toBe(first);
+	it('returns the same expense on a second call', async () => {
+		const ev = await createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
+		const first = (await recordBoothFee(db, ev.id, null, NOW)).expenseId;
+		expect((await recordBoothFee(db, ev.id, null, NOW + 1000)).expenseId).toBe(first);
 		expect(expenseCount()).toBe(1);
 	});
 
-	it('makes a new one after the first is voided', () => {
-		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
-		const first = recordBoothFee(db, ev.id, null, NOW).expenseId;
-		voidExpense(db, first, 'Wrong amount', NOW + 1000);
+	it('makes a new one after the first is voided', async () => {
+		const ev = await createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
+		const first = (await recordBoothFee(db, ev.id, null, NOW)).expenseId;
+		await voidExpense(db, first, 'Wrong amount', NOW + 1000);
 		expect(boothFeeExpense(db, ev.id)).toBeNull();
-		const second = recordBoothFee(db, ev.id, null, NOW + 2000).expenseId;
+		const second = (await recordBoothFee(db, ev.id, null, NOW + 2000)).expenseId;
 		expect(second).not.toBe(first);
 		expect(expenseCount()).toBe(2);
 	});
 
-	it('records a booth fee paid ahead of a future event on the event date', () => {
-		const ev = createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
-		const { expenseId } = recordBoothFee(db, ev.id, null, NOW);
-		expect(getExpense(db, expenseId)!.spentOn).toBe('2026-12-20');
+	it('records a booth fee paid ahead of a future event on the event date', async () => {
+		const ev = await createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
+		const { expenseId } = await recordBoothFee(db, ev.id, null, NOW);
+		expect((await getExpense(db, expenseId))!.spentOn).toBe('2026-12-20');
 	});
 
-	it('refuses an event with no booth fee', () => {
-		const none = createEvent(db, { name: 'Free', date: '2026-11-20' });
-		const zero = createEvent(db, { name: 'Zero', date: '2026-11-20', boothFeeCents: 0 });
+	it('refuses an event with no booth fee', async () => {
+		const none = await createEvent(db, { name: 'Free', date: '2026-11-20' });
+		const zero = await createEvent(db, { name: 'Zero', date: '2026-11-20', boothFeeCents: 0 });
 		for (const id of [none.id, zero.id]) {
 			try {
-				recordBoothFee(db, id, null, NOW);
+				await recordBoothFee(db, id, null, NOW);
 				expect.unreachable();
 			} catch (e) {
 				expect(e).toBeInstanceOf(ValidationError);
@@ -77,10 +77,10 @@ describe('recordBoothFee', () => {
 		expect(expenseCount()).toBe(0);
 	});
 
-	it('ignores an expense for the event in another category', () => {
-		const ev = createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
-		const other = listExpenseCategories(db).find((c) => c.id !== 'cat-booth-event-fees')!;
-		recordExpense(
+	it('ignores an expense for the event in another category', async () => {
+		const ev = await createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
+		const other = (await listExpenseCategories(db)).find((c) => c.id !== 'cat-booth-event-fees')!;
+		await recordExpense(
 			db,
 			{
 				spentOn: '2026-11-20',
@@ -94,14 +94,14 @@ describe('recordBoothFee', () => {
 			{ timeZone: 'UTC', now: NOW, receiptsDir: 'unused' }
 		);
 		expect(boothFeeExpense(db, ev.id)).toBeNull();
-		recordBoothFee(db, ev.id, null, NOW);
+		await recordBoothFee(db, ev.id, null, NOW);
 		expect(expenseCount()).toBe(2);
 	});
 
-	it('a booth fee dated ahead can be corrected keeping its event date', () => {
-		const ev = createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
-		const { expenseId } = recordBoothFee(db, ev.id, null, NOW);
-		const fixed = recordExpense(
+	it('a booth fee dated ahead can be corrected keeping its event date', async () => {
+		const ev = await createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
+		const { expenseId } = await recordBoothFee(db, ev.id, null, NOW);
+		const fixed = (await recordExpense(
 			db,
 			{
 				spentOn: '2026-12-20',
@@ -114,15 +114,15 @@ describe('recordBoothFee', () => {
 				replaces: { id: expenseId, reason: 'Fee went up' }
 			},
 			{ timeZone: 'UTC', now: NOW + 1000, receiptsDir: 'unused' }
-		).id;
+		)).id;
 		expect(getExpense(db, fixed)).toMatchObject({ spentOn: '2026-12-20', amountCents: 3500 });
-		expect(getExpense(db, expenseId)!.voided).toBe(true);
+		expect((await getExpense(db, expenseId))!.voided).toBe(true);
 		expect(boothFeeExpense(db, ev.id)).toBe(fixed);
 	});
 
-	it('still refuses a future date on an ordinary new expense', () => {
+	it('still refuses a future date on an ordinary new expense', async () => {
 		try {
-			recordExpense(
+			await recordExpense(
 				db,
 				{
 					spentOn: '2026-12-20',

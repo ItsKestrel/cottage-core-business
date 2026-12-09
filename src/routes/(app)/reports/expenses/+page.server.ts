@@ -10,16 +10,16 @@ import type { PageServerLoad } from './$types';
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
 
 	const catId = url.searchParams.get('cat');
 	const period = parsePeriod(url.searchParams, today);
-	const detail = catId ? categoryDetail(db, period, catId) : null;
+	const detail = catId ? await categoryDetail(db, period, catId) : null;
 	if (!detail) error(404, 'Category not found');
 
 	const q = periodQuery(period);

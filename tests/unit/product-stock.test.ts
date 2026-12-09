@@ -22,9 +22,9 @@ import type Database from 'better-sqlite3';
 let db: AppDb;
 const raw = () => (db as unknown as { $client: Database.Database }).$client;
 let pid: string;
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	pid = createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true }).id;
+	pid = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
 });
 
 const columns = () =>
@@ -61,8 +61,8 @@ function packRow(id: string): string {
 	return id;
 }
 
-const byHand = (over: Record<string, unknown> = {}) =>
-	addStockByHand(db, {
+const byHand = async (over: Record<string, unknown> = {}) =>
+	await addStockByHand(db, {
 		productId: pid,
 		qty: 10,
 		unitCostCents: 50,
@@ -73,7 +73,7 @@ const byHand = (over: Record<string, unknown> = {}) =>
 	});
 
 describe('product stock', () => {
-	it('pack rows add stock and set the average from the last N', () => {
+	it('pack rows add stock and set the average from the last N', async () => {
 		const rows = [20, 30, 40, 50].map((c, i) => entry(i, { freshDelta: 10, unitCostCents: c }));
 		expect(replayProduct(rows, 3)).toEqual({ fresh: 40, frozen: 0, avgCostCents: 40 });
 		const ids = [20, 30, 40, 50].map((_, i) => packRow('b' + i));
@@ -89,7 +89,7 @@ describe('product stock', () => {
 			})
 		);
 		expect(columns()).toEqual({ f: 40, z: 0, a: 40 });
-		voidProductMovementsForPack(db, 'b3', 'oops', 5000);
+		await voidProductMovementsForPack(db, 'b3', 'oops', 5000);
 		expect(columns()).toEqual({ f: 30, z: 0, a: 30 });
 		expect(listProductMovements(db, pid)).toHaveLength(3);
 	});
@@ -112,10 +112,10 @@ describe('product stock', () => {
 		expect(row({ unitCostCents: null })).not.toThrow();
 	});
 
-	it('freeze and thaw move stock and can go negative', () => {
-		freeze(db, { productId: pid, qty: 3, occurredAt: 1, userId: null });
+	it('freeze and thaw move stock and can go negative', async () => {
+		await freeze(db, { productId: pid, qty: 3, occurredAt: 1, userId: null });
 		expect(columns()).toMatchObject({ f: -3, z: 3 });
-		thaw(db, { productId: pid, qty: 5, occurredAt: 2, userId: null });
+		await thaw(db, { productId: pid, qty: 5, occurredAt: 2, userId: null });
 		expect(columns()).toMatchObject({ f: 2, z: -2 });
 		expect(() => freeze(db, { productId: pid, qty: 0, occurredAt: 3, userId: null })).toThrow(
 			ValidationError
@@ -125,10 +125,10 @@ describe('product stock', () => {
 		);
 	});
 
-	it('freeze/thaw do not change the average', () => {
-		byHand();
-		freeze(db, { productId: pid, qty: 4, occurredAt: 2, userId: null });
-		thaw(db, { productId: pid, qty: 1, occurredAt: 3, userId: null });
+	it('freeze/thaw do not change the average', async () => {
+		await byHand();
+		await freeze(db, { productId: pid, qty: 4, occurredAt: 2, userId: null });
+		await thaw(db, { productId: pid, qty: 1, occurredAt: 3, userId: null });
 		expect(columns()).toEqual({ f: 7, z: 3, a: 50 });
 	});
 
@@ -139,24 +139,24 @@ describe('product stock', () => {
 		expect(listProductMovements(db, pid)).toHaveLength(0);
 	});
 
-	it('a frozen opening goes to frozen', () => {
-		byHand({ qty: 6, frozen: true });
+	it('a frozen opening goes to frozen', async () => {
+		await byHand({ qty: 6, frozen: true });
 		expect(columns()).toEqual({ f: 0, z: 6, a: 50 });
 	});
 
-	it('a mistaken hand-added row, freeze or thaw is voided with a reason', () => {
-		byHand({ unitCostCents: 50 });
-		byHand({ qty: 5, unitCostCents: 200, occurredAt: 2 });
+	it('a mistaken hand-added row, freeze or thaw is voided with a reason', async () => {
+		await byHand({ unitCostCents: 50 });
+		await byHand({ qty: 5, unitCostCents: 200, occurredAt: 2 });
 		expect(columns()).toEqual({ f: 15, z: 0, a: 125 });
-		freeze(db, { productId: pid, qty: 4, occurredAt: 3, userId: null });
-		thaw(db, { productId: pid, qty: 1, occurredAt: 4, userId: null });
-		const [thawRow, freezeRow, typo] = listProductMovements(db, pid);
+		await freeze(db, { productId: pid, qty: 4, occurredAt: 3, userId: null });
+		await thaw(db, { productId: pid, qty: 1, occurredAt: 4, userId: null });
+		const [thawRow, freezeRow, typo] = await listProductMovements(db, pid);
 		expect(() => voidProductMovement(db, typo.id, ' ', 10)).toThrow('Enter a reason');
-		voidProductMovement(db, typo.id, 'Typed 5 for 50', 10);
+		await voidProductMovement(db, typo.id, 'Typed 5 for 50', 10);
 		// The average and counts are back to before the typo.
 		expect(columns()).toEqual({ f: 7, z: 3, a: 50 });
-		voidProductMovement(db, freezeRow.id, 'Not frozen', 11);
-		voidProductMovement(db, thawRow.id, 'Not thawed', 12);
+		await voidProductMovement(db, freezeRow.id, 'Not frozen', 11);
+		await voidProductMovement(db, thawRow.id, 'Not thawed', 12);
 		expect(columns()).toEqual({ f: 10, z: 0, a: 50 });
 		expect(listProductMovements(db, pid)).toHaveLength(1);
 		const stored = raw()
@@ -164,15 +164,15 @@ describe('product stock', () => {
 			.get(typo.id);
 		expect(stored).toEqual({ v: 10, r: 'Typed 5 for 50' });
 		// Voiding again is a no-op; another product's id is not found.
-		voidProductMovement(db, typo.id, 'again', 13);
-		const other = createProduct(db, { name: 'Bar', priceCents: 1, taxable: false, forSale: true });
+		await voidProductMovement(db, typo.id, 'again', 13);
+		const other = await createProduct(db, { name: 'Bar', priceCents: 1, taxable: false, forSale: true });
 		expect(() => voidProductMovement(db, thawRow.id, 'x', 14, { productId: other.id })).toThrow(
 			'Entry not found'
 		);
 	});
 
-	it('a pack row is voided through its pack', () => {
-		recordPackStock(db, {
+	it('a pack row is voided through its pack', async () => {
+		await recordPackStock(db, {
 			productId: pid,
 			packId: packRow('b0'),
 			fresh: 10,
@@ -181,10 +181,10 @@ describe('product stock', () => {
 			occurredAt: 1,
 			userId: null
 		});
-		const [row] = listProductMovements(db, pid);
+		const [row] = await listProductMovements(db, pid);
 		let field: string | undefined;
 		try {
-			voidProductMovement(db, row.id, 'oops', 2);
+			await voidProductMovement(db, row.id, 'oops', 2);
 		} catch (e) {
 			field = (e as ValidationError).fields.movement;
 		}
@@ -216,8 +216,8 @@ describe('product stock', () => {
 		expect(r).toEqual({ fresh: 4, frozen: 0, avgCostCents: 150 });
 	});
 
-	it('a count sets fresh and frozen to what was counted and leaves the average alone', () => {
-		addStockByHand(db, {
+	it('a count sets fresh and frozen to what was counted and leaves the average alone', async () => {
+		await addStockByHand(db, {
 			productId: pid,
 			qty: 5,
 			unitCostCents: 40,
@@ -225,12 +225,12 @@ describe('product stock', () => {
 			occurredAt: 1000,
 			userId: null
 		});
-		freeze(db, { productId: pid, qty: 8, occurredAt: 2000, userId: null });
+		await freeze(db, { productId: pid, qty: 8, occurredAt: 2000, userId: null });
 		raw().prepare('update products set needs_count_at = 5').run();
 		expect(columns()).toEqual({ f: -3, z: 8, a: 40 });
-		recordCount(db, { productId: pid, fresh: 2, frozen: 6, occurredAt: 3000, userId: null });
+		await recordCount(db, { productId: pid, fresh: 2, frozen: 6, occurredAt: 3000, userId: null });
 		expect(columns()).toEqual({ f: 2, z: 6, a: 40 });
-		const row = listProductMovements(db, pid)[0];
+		const row = (await listProductMovements(db, pid))[0];
 		expect(row).toMatchObject({
 			type: 'count',
 			freshDelta: 5,
@@ -248,8 +248,8 @@ describe('product stock', () => {
 		).toThrow(ValidationError);
 	});
 
-	it('productAvgAt replays to a date', () => {
-		addStockByHand(db, {
+	it('productAvgAt replays to a date', async () => {
+		await addStockByHand(db, {
 			productId: pid,
 			qty: 5,
 			unitCostCents: 100,
@@ -257,7 +257,7 @@ describe('product stock', () => {
 			occurredAt: 1000,
 			userId: null
 		});
-		addStockByHand(db, {
+		await addStockByHand(db, {
 			productId: pid,
 			qty: 5,
 			unitCostCents: 300,
@@ -273,8 +273,8 @@ describe('product stock', () => {
 });
 
 describe('takeStockAt', () => {
-	it('takes stock normally, but nothing when a live count is dated later', () => {
-		addStockByHand(db, {
+	it('takes stock normally, but nothing when a live count is dated later', async () => {
+		await addStockByHand(db, {
 			productId: pid,
 			qty: 5,
 			unitCostCents: 100,
@@ -283,12 +283,12 @@ describe('takeStockAt', () => {
 			userId: null
 		});
 		expect(takeStockAt(db, pid, 2, 2000)).toMatchObject({ freshDelta: -2, note: null });
-		recordCount(db, { productId: pid, fresh: 3, frozen: 0, occurredAt: 3000, userId: null });
+		await recordCount(db, { productId: pid, fresh: 3, frozen: 0, occurredAt: 3000, userId: null });
 		expect(takeStockAt(db, pid, 2, 2000)).toEqual({
 			freshDelta: 0,
 			frozenDelta: 0,
 			note: 'Counted after this'
 		});
-		expect(takeStockAt(db, pid, 2, 3000).note).toBeNull();
+		expect((await takeStockAt(db, pid, 2, 3000)).note).toBeNull();
 	});
 });

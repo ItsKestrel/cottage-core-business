@@ -4,6 +4,7 @@ import { events, expenses, sales, writeOffs } from '../db/schema';
 import { boothFeeExpense, getEvent, type EventRow } from '../events/events';
 import { eventSuppliesCost } from '../events/supplies';
 import type { Range } from '../../report-period';
+import { mapSeq } from '../async';
 
 export type EventSummary = {
 	eventId: string;
@@ -30,14 +31,14 @@ export type EventSummary = {
 /** A sale's amount for an event: what was charged, without the tax. */
 const saleNetCents = (s: { totalCents: number; taxCents: number }) => s.totalCents - s.taxCents;
 
-function summarize(db: CoreDb, e: EventRow): EventSummary {
+async function summarize(db: CoreDb, e: EventRow): Promise<EventSummary> {
 	let salesCents = 0;
 	let discountCents = 0;
 	let taxCents = 0;
 	let cogsCents = 0;
 	let costsMissing = false;
 	// Everything tagged to the event counts, whatever its own date.
-	for (const s of db
+	for (const s of await db
 		.select()
 		.from(sales)
 		.where(and(eq(sales.eventId, e.id), isNull(sales.voidedAt)))
@@ -51,7 +52,7 @@ function summarize(db: CoreDb, e: EventRow): EventSummary {
 
 	let giveawayCostCents = 0;
 	let tossedCostCents = 0;
-	for (const w of db
+	for (const w of await db
 		.select()
 		.from(writeOffs)
 		.where(and(eq(writeOffs.eventId, e.id), isNull(writeOffs.voidedAt)))
@@ -60,13 +61,13 @@ function summarize(db: CoreDb, e: EventRow): EventSummary {
 		else tossedCostCents += w.costCents;
 	}
 
-	const supplies = eventSuppliesCost(db, e.id);
+	const supplies = await eventSuppliesCost(db, e.id);
 	if (supplies.missing) costsMissing = true;
 
-	const boothId = boothFeeExpense(db, e.id);
+	const boothId = await boothFeeExpense(db, e.id);
 	let boothCents = 0;
 	let otherExpensesCents = 0;
-	for (const x of db
+	for (const x of await db
 		.select()
 		.from(expenses)
 		.where(and(eq(expenses.eventId, e.id), isNull(expenses.voidedAt)))
@@ -106,27 +107,26 @@ function summarize(db: CoreDb, e: EventRow): EventSummary {
 }
 
 /** One event's whole-event figures, or null when it does not exist. */
-export function eventSummary(db: CoreDb, eventId: string): EventSummary | null {
-	const e = getEvent(db, eventId);
-	return e ? summarize(db, e) : null;
+export async function eventSummary(db: CoreDb, eventId: string): Promise<EventSummary | null> {
+	const e = await getEvent(db, eventId);
+	return e ? await summarize(db, e) : null;
 }
 
 /** Live events dated in the range, by date. */
-export function eventsInRange(db: CoreDb, r: Range): EventSummary[] {
-	return db
+export async function eventsInRange(db: CoreDb, r: Range): Promise<EventSummary[]> {
+	return await mapSeq((await db
 		.select()
 		.from(events)
 		.where(and(isNull(events.archivedAt), gte(events.date, r.from), lte(events.date, r.to)))
 		.orderBy(asc(events.date), asc(events.startTime), asc(events.createdAt))
-		.all()
-		.map((e) => summarize(db, e));
+		.all()), async (e) => await summarize(db, e));
 }
 
 /** Each event's sales (as `eventSummary` counts them) in one query; an event with none reads 0. */
-export function eventSalesByIds(db: CoreDb, ids: string[]): Map<string, number> {
+export async function eventSalesByIds(db: CoreDb, ids: string[]): Promise<Map<string, number>> {
 	const out = new Map<string, number>(ids.map((id) => [id, 0]));
 	if (ids.length === 0) return out;
-	for (const s of db
+	for (const s of await db
 		.select()
 		.from(sales)
 		.where(and(inArray(sales.eventId, ids), isNull(sales.voidedAt)))
@@ -136,10 +136,10 @@ export function eventSalesByIds(db: CoreDb, ids: string[]): Map<string, number> 
 }
 
 /** How many non-voided sales are tagged to the event. */
-export function eventSaleCount(db: CoreDb, eventId: string): number {
-	return db
+export async function eventSaleCount(db: CoreDb, eventId: string): Promise<number> {
+	return (await db
 		.select({ n: sql<number>`count(*)` })
 		.from(sales)
 		.where(and(eq(sales.eventId, eventId), isNull(sales.voidedAt)))
-		.get()!.n;
+		.get())!.n;
 }

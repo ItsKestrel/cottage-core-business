@@ -3,10 +3,10 @@ import { getSettings } from '../../lib/core/settings';
 import { shellData } from '../../lib/core/shell';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = ({ locals }) => {
+export const load: LayoutServerLoad = async ({ locals }) => {
 	const db = getDb();
 	return {
-		...shellData(db, locals.user?.displayName ?? '', locals.user?.areas ?? []),
-		autoLockMinutes: getSettings(db)?.autoLockMinutes ?? 5
+		...await shellData(db, locals.user?.displayName ?? '', locals.user?.areas ?? []),
+		autoLockMinutes: (await getSettings(db))?.autoLockMinutes ?? 5
 	};
 };

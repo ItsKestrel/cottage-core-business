@@ -106,7 +106,7 @@ export type SessionArea = 'app' | 'baking';
  *   only `bakingSeenAt`.
  * A `passive` check (background sync) only reads: no idle lock, no activity write, no renewal.
  */
-export function validateSessionToken(
+export async function validateSessionToken(
 	db: AppDb,
 	token: string,
 	opts: {
@@ -116,7 +116,7 @@ export function validateSessionToken(
 		area: SessionArea;
 		passive?: boolean;
 	}
-): { session: SessionInfo; user: User; renewed: boolean } | null {
+): Promise<{ session: SessionInfo; user: User; renewed: boolean } | null> {
 	const { now } = opts;
 	const id = hashToken(token);
 	const row = db.select().from(sessions).where(eq(sessions.id, id)).get();
@@ -125,7 +125,7 @@ export function validateSessionToken(
 		db.delete(sessions).where(eq(sessions.id, id)).run();
 		return null;
 	}
-	const user = getUser(db, row.userId);
+	const user = await getUser(db, row.userId);
 	if (!user || user.disabled) return null;
 
 	// A locked session stays locked, and a passive check only reads: no activity update, no expiry extension.

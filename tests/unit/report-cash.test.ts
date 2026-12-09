@@ -22,25 +22,25 @@ let db: AppDb;
 let dir: string;
 let card: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
 	dir = mkdtempSync(join(tmpdir(), 'cash-'));
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
 		timezone: 'UTC',
 		taxMode: 'added',
 		taxRateBps: 700
 	});
-	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const cat = (name: string) =>
-	listExpenseCategories(db, { includeArchived: true }).find((c) => c.name === name)!.id;
+const cat = async (name: string) =>
+	(await listExpenseCategories(db, { includeArchived: true })).find((c) => c.name === name)!.id;
 
-const order = (cents: number) =>
-	createOrder(
+const order = async (cents: number) =>
+	await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -65,8 +65,8 @@ const order = (cents: number) =>
 		NOON('2026-11-18')
 	);
 
-const pay = (orderId: string, kind: 'deposit' | 'payment' | 'refund', cents: number, on: string) =>
-	recordPayment(db, {
+const pay = async (orderId: string, kind: 'deposit' | 'payment' | 'refund', cents: number, on: string) =>
+	await recordPayment(db, {
 		orderId,
 		kind,
 		amountCents: cents,
@@ -76,9 +76,9 @@ const pay = (orderId: string, kind: 'deposit' | 'payment' | 'refund', cents: num
 		now: NOON('2026-11-30')
 	});
 
-const sellFive = () => {
-	const p = createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
-	recordSale(db, {
+const sellFive = async () => {
+	const p = await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
+	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON('2026-11-24'),
 		eventId: null,
@@ -90,13 +90,13 @@ const sellFive = () => {
 	return p;
 };
 
-const spend = (input: Partial<ExpenseInput>) =>
-	recordExpense(
+const spend = async (input: Partial<ExpenseInput>) =>
+	await recordExpense(
 		db,
 		{
 			spentOn: '2026-11-25',
 			amountCents: 1000,
-			categoryId: cat('Ingredients'),
+			categoryId: await cat('Ingredients'),
 			payee: 'Costco',
 			lines: [],
 			userId: null,
@@ -105,9 +105,9 @@ const spend = (input: Partial<ExpenseInput>) =>
 		{ timeZone: 'UTC', now: NOON('2026-11-26'), receiptsDir: dir }
 	);
 
-const stocked = (name: string) => {
-	const item = createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
-	return { id: item.id, pkg: addPackage(db, item.id, { size: 1, unit: 'lb' }).id };
+const stocked = async (name: string) => {
+	const item = await createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
+	return { id: item.id, pkg: (await addPackage(db, item.id, { size: 1, unit: 'lb' })).id };
 };
 const stockLine = (i: { id: string; pkg: string }, count: number, priceEachCents: number) => ({
 	kind: 'stock' as const,
@@ -118,58 +118,58 @@ const stockLine = (i: { id: string; pkg: string }, count: number, priceEachCents
 });
 
 describe('cashFlow', () => {
-	it('income adds sales and order payments less tax', () => {
-		sellFive();
-		const o = order(10000);
+	it('income adds sales and order payments less tax', async () => {
+		await sellFive();
+		const o = await order(10000);
 		expect(o.taxCents).toBe(700);
-		pay(o.id, 'deposit', 5000, '2026-11-25');
-		const c = cashFlow(db, week);
+		await pay(o.id, 'deposit', 5000, '2026-11-25');
+		const c = await cashFlow(db, week);
 		expect(c.salesIncomeCents).toBe(500);
 		expect(c.orderIncomeCents).toBe(5000 - 327);
 		expect(c.taxCents).toBe(327);
 		expect(c.incomeCents).toBe(500 + 4673);
 	});
 
-	it('a kept deposit on a cancelled order is income', () => {
-		const o = order(10000);
-		pay(o.id, 'deposit', 5000, '2026-11-25');
-		cancelOrder(db, o.id, null, null, NOON('2026-11-26'));
-		expect(cashFlow(db, week).orderIncomeCents).toBe(4673);
+	it('a kept deposit on a cancelled order is income', async () => {
+		const o = await order(10000);
+		await pay(o.id, 'deposit', 5000, '2026-11-25');
+		await cancelOrder(db, o.id, null, null, NOON('2026-11-26'));
+		expect((await cashFlow(db, week)).orderIncomeCents).toBe(4673);
 	});
 
-	it('a refund lowers income by amount less its tax share', () => {
-		const o = order(10000);
-		pay(o.id, 'deposit', 5000, '2026-11-25');
-		pay(o.id, 'refund', 2000, '2026-11-26');
+	it('a refund lowers income by amount less its tax share', async () => {
+		const o = await order(10000);
+		await pay(o.id, 'deposit', 5000, '2026-11-25');
+		await pay(o.id, 'refund', 2000, '2026-11-26');
 		// Refund share is 196 - 327 = -131, so it lowers income by 2000 - 131.
-		expect(cashFlow(db, week).orderIncomeCents).toBe(4673 - 1869);
+		expect((await cashFlow(db, week)).orderIncomeCents).toBe(4673 - 1869);
 	});
 
-	it('expenses use the business share and net is income less expenses', () => {
-		sellFive();
-		spend({
+	it('expenses use the business share and net is income less expenses', async () => {
+		await sellFive();
+		await spend({
 			amountCents: 2000,
 			lines: [
-				{ kind: 'other', description: 'Boxes', categoryId: cat('Ingredients'), amountCents: 600 }
+				{ kind: 'other', description: 'Boxes', categoryId: await cat('Ingredients'), amountCents: 600 }
 			]
 		});
-		const c = cashFlow(db, week);
+		const c = await cashFlow(db, week);
 		expect(c.expensesCents).toBe(600);
 		expect(c.byCategory).toEqual([
-			{ categoryId: cat('Ingredients'), name: 'Ingredients', cents: 600 }
+			{ categoryId: await cat('Ingredients'), name: 'Ingredients', cents: 600 }
 		]);
 		expect(c.netCents).toBe(c.incomeCents - 600);
 	});
 });
 
 describe('categoryDetail', () => {
-	it('groups stock lines by item, with quantity text', () => {
-		const flour = stocked('Flour');
-		const butter = stocked('Butter');
-		spend({ amountCents: 1000, lines: [stockLine(flour, 1, 1000)] });
-		spend({ amountCents: 1200, lines: [stockLine(flour, 1, 1200)] });
-		spend({ amountCents: 800, lines: [stockLine(butter, 1, 800)] });
-		const d = categoryDetail(db, week, cat('Ingredients'))!;
+	it('groups stock lines by item, with quantity text', async () => {
+		const flour = await stocked('Flour');
+		const butter = await stocked('Butter');
+		await spend({ amountCents: 1000, lines: [stockLine(flour, 1, 1000)] });
+		await spend({ amountCents: 1200, lines: [stockLine(flour, 1, 1200)] });
+		await spend({ amountCents: 800, lines: [stockLine(butter, 1, 800)] });
+		const d = (await categoryDetail(db, week, await cat('Ingredients')))!;
 		expect(d.totalCents).toBe(3000);
 		expect(d.items).toEqual([
 			{
@@ -185,24 +185,24 @@ describe('categoryDetail', () => {
 		expect(d.payees).toEqual([]);
 	});
 
-	it('groups resale lines by product as product rows', () => {
-		const p = createProduct(db, { name: 'Jam jar', priceCents: 900, taxable: true, forSale: true });
-		spend({
+	it('groups resale lines by product as product rows', async () => {
+		const p = await createProduct(db, { name: 'Jam jar', priceCents: 900, taxable: true, forSale: true });
+		await spend({
 			categoryId: null,
 			amountCents: 1800,
 			lines: [{ kind: 'resale', productId: p.id, count: 6, priceEachCents: 300 }]
 		});
-		const resaleCat = categoryDetail(db, week, cashFlow(db, week).byCategory[0].categoryId)!;
+		const resaleCat = (await categoryDetail(db, week, (await cashFlow(db, week)).byCategory[0].categoryId))!;
 		expect(resaleCat.items).toMatchObject([
 			{ itemId: p.id, kind: 'product', name: 'Jam jar', cents: 1800, purchases: 1 }
 		]);
 	});
 
-	it('lists other lines by payee', () => {
-		const ev = createEvent(db, { name: 'Holiday Market', date: '2026-11-25', boothFeeCents: 4000 });
-		const { expenseId } = recordBoothFee(db, ev.id, null, NOON('2026-11-24'));
-		const booth = cashFlow(db, week).byCategory[0].categoryId;
-		const d = categoryDetail(db, week, booth)!;
+	it('lists other lines by payee', async () => {
+		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-25', boothFeeCents: 4000 });
+		const { expenseId } = await recordBoothFee(db, ev.id, null, NOON('2026-11-24'));
+		const booth = (await cashFlow(db, week)).byCategory[0].categoryId;
+		const d = (await categoryDetail(db, week, booth))!;
 		expect(d.items).toEqual([]);
 		expect(d.payees).toHaveLength(1);
 		expect(d.payees[0]).toMatchObject({ payee: 'Holiday Market', cents: 4000 });

@@ -22,16 +22,16 @@ export type BoothSale = {
 const LOCALE = 'en-US';
 const NO_EVENT = 'No event';
 
-const tzOf = (db: CoreDb) => getSettings(db)?.timezone ?? 'UTC';
+const tzOf = async (db: CoreDb) => (await getSettings(db))?.timezone ?? 'UTC';
 
-function eventNames(db: CoreDb, ids: string[]): Map<string, string> {
+async function eventNames(db: CoreDb, ids: string[]): Promise<Map<string, string>> {
 	if (ids.length === 0) return new Map();
 	return new Map(
-		db
+		(await db
 			.select({ id: events.id, name: events.name })
 			.from(events)
 			.where(inArray(events.id, ids))
-			.all()
+			.all())
 			.map((e) => [e.id, e.name])
 	);
 }
@@ -44,16 +44,16 @@ const eventIdsOf = (rows: SaleRow[]) => [
  * Booth sales (live, before tax) across the period: by hour of day in the business time zone,
  * by payment label and by event name.
  */
-export function boothTrends(
+export async function boothTrends(
 	db: CoreDb,
 	r: Range
-): {
+): Promise<{
 	byHour: { hour: number; salesCents: number; count: number }[];
 	byPayment: { label: string; salesCents: number; count: number }[];
 	byEvent: { name: string; eventIds: string[]; dates: number; salesCents: number }[];
-} {
-	const tz = tzOf(db);
-	const rows = salesIn(db, r);
+}> {
+	const tz = await tzOf(db);
+	const rows = await salesIn(db, r);
 	const hourOf = new Intl.DateTimeFormat(LOCALE, {
 		timeZone: tz,
 		hour: 'numeric',
@@ -66,7 +66,7 @@ export function boothTrends(
 		string,
 		{ name: string; eventIds: Set<string>; days: Set<string>; salesCents: number }
 	>();
-	const names = eventNames(db, eventIdsOf(rows));
+	const names = await eventNames(db, eventIdsOf(rows));
 
 	for (const s of rows) {
 		const net = s.totalCents - s.taxCents;
@@ -106,10 +106,10 @@ export function boothTrends(
 }
 
 /** Each sale's lines as "2 Choc. chip cookie, 1 Brownie", for the sales in a range's window. */
-function linesBySale(db: CoreDb, r: Range): Map<string, { qty: number; description: string }[]> {
+async function linesBySale(db: CoreDb, r: Range): Promise<Map<string, { qty: number; description: string }[]>> {
 	const { from: lo, to: hi } = rangeWindow(r);
 	const out = new Map<string, { qty: number; description: string }[]>();
-	const rows = db
+	const rows = await db
 		.select({ saleId: saleLines.saleId, qty: saleLines.qty, description: saleLines.description })
 		.from(saleLines)
 		.innerJoin(sales, eq(saleLines.saleId, sales.id))
@@ -129,12 +129,12 @@ function linesBySale(db: CoreDb, r: Range): Map<string, { qty: number; descripti
  * A day's count and amount taken (tax included) leave voided sales out. The filter options are
  * those present in the whole period.
  */
-export function boothList(
+export async function boothList(
 	db: CoreDb,
 	r: Range,
 	f: BoothFilter,
 	limit = 500
-): {
+): Promise<{
 	days: {
 		ymd: string;
 		eventNames: string[];
@@ -145,10 +145,10 @@ export function boothList(
 	truncated: boolean;
 	payments: string[];
 	events: { id: string; name: string }[];
-} {
-	const tz = tzOf(db);
-	const all = salesIn(db, r, { includeVoided: true }).reverse();
-	const names = eventNames(db, eventIdsOf(all));
+}> {
+	const tz = await tzOf(db);
+	const all = (await salesIn(db, r, { includeVoided: true })).reverse();
+	const names = await eventNames(db, eventIdsOf(all));
 	const payments = [...new Set(all.map((s) => s.paymentLabel))].sort((a, b) =>
 		a.localeCompare(b, 'en')
 	);
@@ -156,7 +156,7 @@ export function boothList(
 		.map(([id, name]) => ({ id, name }))
 		.sort((a, b) => a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id));
 
-	const lines = linesBySale(db, r);
+	const lines = await linesBySale(db, r);
 	const q = (f.q ?? '').trim().toLowerCase();
 	const matched = all.filter((s) => {
 		if (f.pay && s.paymentLabel !== f.pay) return false;

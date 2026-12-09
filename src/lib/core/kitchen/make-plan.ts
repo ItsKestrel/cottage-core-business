@@ -10,6 +10,7 @@ import { snapBase } from '../../lot-amount';
 import { UNITS, type Dimension, type UnitId } from '../../units';
 import { lotUnitLabel as labelOf, type LotLocation } from './lots';
 import { shownUnit } from './make-view';
+import { mapSeq } from '../async';
 
 // Shared by planning and saving a Make session: where a session starts, the order its stages
 // run in, and the setup a stored lot takes. No money here.
@@ -59,9 +60,9 @@ export const canStopAt = (stop: ChainNode, start: ChainNode | null) =>
  * How much of a linked item a link line needs, in the item's base unit, at `batches` of the
  * recipe the line is in. From the line itself, so a re-sync of the item can't change it.
  */
-export function linkNeed(db: CoreDb, link: OutlineLink, batches: number): number {
-	const row = db.select().from(recipeLines).where(eq(recipeLines.id, link.lineKey)).get();
-	const item = db.select().from(items).where(eq(items.id, link.itemId)).get();
+export async function linkNeed(db: CoreDb, link: OutlineLink, batches: number): Promise<number> {
+	const row = await db.select().from(recipeLines).where(eq(recipeLines.id, link.lineKey)).get();
+	const item = await db.select().from(items).where(eq(items.id, link.itemId)).get();
 	if (!row || !item) return 0;
 	const perBatch = qtyBaseOf(row.qty ?? 0, row.unit as UnitId, unitsOf(item)) ?? 0;
 	return round9(perBatch * batches);
@@ -80,8 +81,8 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 
 export const round9 = (n: number) => Math.round(n * 1e9) / 1e9;
 
-export function requireRecipe(db: CoreDb, recipeId: string) {
-	const r = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
+export async function requireRecipe(db: CoreDb, recipeId: string) {
+	const r = await db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
 	if (!r) throw new ValidationError({ recipe: 'Recipe not found' });
 	return r;
 }
@@ -91,11 +92,11 @@ export function requireRecipe(db: CoreDb, recipeId: string) {
  * their own factor (the recipe may have changed since); a start inside a linked chain divides by
  * that link's batches per batch of this recipe.
  */
-export function resolveStart(
+export async function resolveStart(
 	db: CoreDb,
 	start: SessionStart
-): { batches: number; start: ResolvedStart | null } {
-	requireRecipe(db, start.recipeId);
+): Promise<{ batches: number; start: ResolvedStart | null }> {
+	await requireRecipe(db, start.recipeId);
 	const from = start.from;
 	if (from?.kind === 'scratch') {
 		if (!(isNum(from.batches) && from.batches > 0))
@@ -103,7 +104,7 @@ export function resolveStart(
 		return { batches: from.batches, start: null };
 	}
 	if (from?.kind !== 'lots') throw new ValidationError({ from: 'Choose where to start' });
-	const outline = recipeOutline(db, start.recipeId, 1)!;
+	const outline = (await recipeOutline(db, start.recipeId, 1))!;
 	const node = chainOrder(outline.blocks).find(
 		(n) => n.stage.stageId === from.stageId && isStartStage(n)
 	);
@@ -111,8 +112,8 @@ export function resolveStart(
 	if (!Array.isArray(from.lots) || from.lots.length === 0)
 		throw new ValidationError({ lots: 'Pick a lot to start from' });
 	const seen = new Set<string>();
-	const picked = from.lots.map((l) => {
-		const row = db.select().from(lots).where(eq(lots.id, l?.lotId)).get();
+	const picked = await mapSeq(from.lots, async (l) => {
+		const row = await db.select().from(lots).where(eq(lots.id, l?.lotId)).get();
 		if (!row || row.itemId !== node.stage.output!.itemId)
 			throw new ValidationError({ lots: 'Pick lots from this stage' });
 		if (row.voidedAt !== null || row.status !== 'open')
@@ -122,7 +123,7 @@ export function resolveStart(
 		if (!(isNum(l.qtyBase) && l.qtyBase > 0))
 			throw new ValidationError({ lots: 'Enter how much you are using' });
 		// All of the lot as it's shown (1675 g reads "1.68" kg) is all of it.
-		const qtyBase = useAllShown(db, row, l.qtyBase);
+		const qtyBase = await useAllShown(db, row, l.qtyBase);
 		if (qtyBase > row.remainingBase + EPSILON)
 			throw new ValidationError({ lots: 'That is more than the lot holds' });
 		return { row, qtyBase: Math.min(qtyBase, row.remainingBase) };
@@ -134,8 +135,8 @@ export function resolveStart(
 }
 
 /** An amount of a lot that reads the same as what the lot holds, as shown, is all of it. */
-export const useAllShown = (db: CoreDb, row: LotRow, qtyBase: number): number =>
-	snapBase(qtyBase, shownUnit(db, row.itemId, row.unitLabel), row.remainingBase);
+export const useAllShown = async (db: CoreDb, row: LotRow, qtyBase: number): Promise<number> =>
+	snapBase(qtyBase, await shownUnit(db, row.itemId, row.unitLabel), row.remainingBase);
 
 export type StoreSetup = {
 	itemId: string;
@@ -153,13 +154,13 @@ export type StoreSetup = {
 const sameNumber = (a: number | null, b: number | null) =>
 	a === b || (a !== null && b !== null && Math.abs(a - b) <= EPSILON);
 
-function openLotCount(db: CoreDb, itemId: string): number {
+async function openLotCount(db: CoreDb, itemId: string): Promise<number> {
 	return (
-		db
+		(await db
 			.select({ n: sql<number>`count(*)` })
 			.from(lots)
 			.where(and(eq(lots.itemId, itemId), eq(lots.status, 'open'), isNull(lots.voidedAt)))
-			.get()?.n ?? 0
+			.get())?.n ?? 0
 	);
 }
 
@@ -168,16 +169,16 @@ function openLotCount(db: CoreDb, itemId: string): number {
  * stage's (the recipe changed while lots were open) and none of those lots are left, `sync`
  * re-syncs the item from the stage first; while some are open, new lots keep the item's setup.
  */
-export function storeSetup(
+export async function storeSetup(
 	db: CoreDb,
 	stageId: string,
 	opts: { sync: boolean } = { sync: false }
-): StoreSetup | null {
-	const stage = db.select().from(recipeStages).where(eq(recipeStages.id, stageId)).get();
+): Promise<StoreSetup | null> {
+	const stage = await db.select().from(recipeStages).where(eq(recipeStages.id, stageId)).get();
 	if (!stage?.stores || !stage.unitKind || !stage.outputItemId) return null;
-	const item = db.select().from(items).where(eq(items.id, stage.outputItemId)).get();
+	const item = await db.select().from(items).where(eq(items.id, stage.outputItemId)).get();
 	if (!item) return null;
-	const recipe = requireRecipe(db, stage.recipeId);
+	const recipe = await requireRecipe(db, stage.recipeId);
 	const dimension: Dimension = stage.unitKind;
 	const basePerBatch =
 		dimension === 'batch'
@@ -200,7 +201,7 @@ export function storeSetup(
 		stale: false
 	};
 	if (!differs) return fromItem;
-	if (openLotCount(db, item.id) > 0) return { ...fromItem, stale: true };
+	if (await openLotCount(db, item.id) > 0) return { ...fromItem, stale: true };
 	if (opts.sync) {
 		const shown = item.displayUnit as UnitId;
 		const displayUnit: UnitId =
@@ -211,7 +212,7 @@ export function storeSetup(
 					: UNITS[shown]?.dimension === dimension
 						? shown
 						: DEFAULT_AMOUNT_UNIT[dimension];
-		db.update(items)
+		await db.update(items)
 			.set({ dimension, displayUnit, basePerBatch, countLabel })
 			.where(eq(items.id, item.id))
 			.run();
@@ -223,8 +224,8 @@ export const staleWarning = (itemName: string) =>
 	`${itemName} is still stored under its old setup - new lots use it too`;
 
 /** Where a new lot goes by default: where the item's latest lot went, else fridge (kits: pantry). */
-export function defaultLocation(db: CoreDb, itemId: string, kit: boolean): LotLocation {
-	const last = db
+export async function defaultLocation(db: CoreDb, itemId: string, kit: boolean): Promise<LotLocation> {
+	const last = await db
 		.select({ location: lots.location })
 		.from(lots)
 		.where(and(eq(lots.itemId, itemId), isNull(lots.voidedAt)))

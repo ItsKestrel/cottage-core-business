@@ -14,16 +14,16 @@ import type { Actions, PageServerLoad } from './$types';
 const OUTCOMES: LeftoverOutcome[] = ['stock', 'frozen', 'given_away', 'tossed'];
 
 /** End of day: the products with fresh stock left. No costs here, like the selling screen. */
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = async () => {
 	const db = getDb();
-	const stock = stockByProduct(db);
+	const stock = await stockByProduct(db);
 	// The page picks the event on the device, from these.
-	const { events, today, timezone } = todayEvents(db, Date.now());
+	const { events, today, timezone } = await todayEvents(db, Date.now());
 	return {
 		events: events.map((e) => ({ id: e.id, name: e.name })),
 		today,
 		timezone,
-		rows: listProducts(db)
+		rows: (await listProducts(db))
 			.map((p) => ({ id: p.id, name: p.name, fresh: stock.get(p.id)?.fresh ?? 0 }))
 			.filter((p) => p.fresh > 0)
 	};
@@ -36,9 +36,9 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const db = getDb();
 		const now = Date.now();
-		const stock = stockByProduct(db);
+		const stock = await stockByProduct(db);
 		const entries: LeftoversInput['entries'] = [];
-		for (const p of listProducts(db)) {
+		for (const p of await listProducts(db)) {
 			const outcome = form.get(`outcome-${p.id}`);
 			if (typeof outcome !== 'string' || outcome === 'stock') continue;
 			if (!OUTCOMES.includes(outcome as LeftoverOutcome))
@@ -57,10 +57,10 @@ export const actions: Actions = {
 		}
 		// The device posts its pick: one of today's events, or blank for none.
 		const eventId = String(form.get('eventId') ?? '');
-		if (eventId !== '' && !todayEvents(db, now).events.some((e) => e.id === eventId))
+		if (eventId !== '' && !(await todayEvents(db, now)).events.some((e) => e.id === eventId))
 			return fail(400, { message: 'That event is not on today' });
 		try {
-			recordLeftovers(db, {
+			await recordLeftovers(db, {
 				id: String(form.get('saveId') ?? ''),
 				eventId: eventId || null,
 				occurredAt: now,

@@ -13,10 +13,10 @@ import type { Actions, PageServerLoad } from './$types';
 
 const recipesText = (n: number) => (n === 0 ? 'No recipes' : n === 1 ? '1 recipe' : `${n} recipes`);
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	const counts = recipeCountsByCategory(db);
-	const all = listRecipeCategories(db, { includeArchived: true }).map((c) => {
+	const counts = await recipeCountsByCategory(db);
+	const all = (await listRecipeCategories(db, { includeArchived: true })).map((c) => {
 		const count = counts.get(c.id) ?? 0;
 		return { id: c.id, name: c.name, detail: recipesText(count), count, archived: c.archived };
 	});
@@ -31,19 +31,19 @@ export const load: PageServerLoad = ({ url }) => {
 };
 
 export const actions: Actions = {
-	add: handler('add', (data) => {
-		addRecipeCategory(getDb(), str(data, 'name'));
+	add: handler('add', async (data) => {
+		await addRecipeCategory(getDb(), str(data, 'name'));
 	}),
-	rename: handler('rename', (data) => {
-		renameRecipeCategory(getDb(), str(data, 'id'), str(data, 'name'));
+	rename: handler('rename', async (data) => {
+		await renameRecipeCategory(getDb(), str(data, 'id'), str(data, 'name'));
 	}),
-	move: handler('move', (data) => {
-		moveRecipeCategory(getDb(), str(data, 'id'), dir(data));
+	move: handler('move', async (data) => {
+		await moveRecipeCategory(getDb(), str(data, 'id'), dir(data));
 	}),
-	archive: handler('archive', (data) => {
-		archiveRecipeCategory(getDb(), str(data, 'id'));
+	archive: handler('archive', async (data) => {
+		await archiveRecipeCategory(getDb(), str(data, 'id'));
 	}),
-	restore: handler('restore', (data) => {
-		restoreRecipeCategory(getDb(), str(data, 'id'));
+	restore: handler('restore', async (data) => {
+		await restoreRecipeCategory(getDb(), str(data, 'id'));
 	})
 };

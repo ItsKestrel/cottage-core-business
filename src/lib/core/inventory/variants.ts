@@ -33,8 +33,8 @@ export const VARIANT_NAME_TAKEN = 'A variant with this name already exists';
  * Why a name is taken by a variant, or null when no variant has it. An archived one says where to
  * restore it, since it shows only on its item's page.
  */
-export function variantNameTaken(db: CoreDb, name: string, exceptId: string | null): string | null {
-	const v = db
+export async function variantNameTaken(db: CoreDb, name: string, exceptId: string | null): Promise<string | null> {
+	const v = await db
 		.select({ id: itemVariants.id, archivedAt: itemVariants.archivedAt, parent: items.name })
 		.from(itemVariants)
 		.innerJoin(items, eq(items.id, itemVariants.itemId))
@@ -63,8 +63,8 @@ function toVariant(r: Row): Variant {
 }
 
 /** Validates input against the parent and returns the row values to store. */
-function prepare(db: CoreDb, parentId: string, input: VariantInput, existingId: string | null) {
-	const parent = db.select().from(items).where(eq(items.id, parentId)).get();
+async function prepare(db: CoreDb, parentId: string, input: VariantInput, existingId: string | null) {
+	const parent = await db.select().from(items).where(eq(items.id, parentId)).get();
 	if (!parent) throw new ValidationError({ item: 'Item not found' });
 	if (parent.kind !== 'ingredient')
 		throw new ValidationError({ item: 'Only ingredients have variants' });
@@ -74,10 +74,10 @@ function prepare(db: CoreDb, parentId: string, input: VariantInput, existingId: 
 	if (name.length < 1 || name.length > 80) errors.name = 'Name must be 1 to 80 characters';
 	else {
 		const key = nameKey(name);
-		if (db.select({ id: items.id }).from(items).where(eq(items.nameKey, key)).get())
+		if (await db.select({ id: items.id }).from(items).where(eq(items.nameKey, key)).get())
 			errors.name = 'An item with this name already exists';
 		else {
-			const taken = variantNameTaken(db, name, existingId);
+			const taken = await variantNameTaken(db, name, existingId);
 			if (taken) errors.name = taken;
 		}
 	}
@@ -102,17 +102,17 @@ function prepare(db: CoreDb, parentId: string, input: VariantInput, existingId: 
 	};
 }
 
-export function getVariant(db: CoreDb, id: string): Variant | null {
-	const row = db.select().from(itemVariants).where(eq(itemVariants.id, id)).get();
+export async function getVariant(db: CoreDb, id: string): Promise<Variant | null> {
+	const row = await db.select().from(itemVariants).where(eq(itemVariants.id, id)).get();
 	return row ? toVariant(row) : null;
 }
 
-export function listVariants(
+export async function listVariants(
 	db: CoreDb,
 	itemId: string,
 	opts: { includeArchived?: boolean } = {}
-): Variant[] {
-	return db
+): Promise<Variant[]> {
+	return (await db
 		.select()
 		.from(itemVariants)
 		.where(
@@ -122,34 +122,34 @@ export function listVariants(
 			)
 		)
 		.orderBy(asc(itemVariants.createdAt), asc(itemVariants.name))
-		.all()
+		.all())
 		.map(toVariant);
 }
 
-export function createVariant(db: CoreDb, itemId: string, input: VariantInput): Variant {
-	const values = prepare(db, itemId, input, null);
+export async function createVariant(db: CoreDb, itemId: string, input: VariantInput): Promise<Variant> {
+	const values = await prepare(db, itemId, input, null);
 	const id = crypto.randomUUID();
-	db.insert(itemVariants)
+	await db.insert(itemVariants)
 		.values({ id, itemId, ...values, createdAt: Date.now() })
 		.run();
-	return getVariant(db, id)!;
+	return (await getVariant(db, id))!;
 }
 
 /** Renames it or changes its unit or yield; entering the yield clears "needs yield". */
-export function updateVariant(db: CoreDb, id: string, input: VariantInput): Variant {
-	const current = getVariant(db, id);
+export async function updateVariant(db: CoreDb, id: string, input: VariantInput): Promise<Variant> {
+	const current = await getVariant(db, id);
 	if (!current) throw new ValidationError({ item: 'Variant not found' });
-	const values = prepare(db, current.itemId, input, id);
-	db.update(itemVariants).set(values).where(eq(itemVariants.id, id)).run();
-	return getVariant(db, id)!;
+	const values = await prepare(db, current.itemId, input, id);
+	await db.update(itemVariants).set(values).where(eq(itemVariants.id, id)).run();
+	return (await getVariant(db, id))!;
 }
 
-export function restoreVariant(db: CoreDb, id: string): void {
-	db.update(itemVariants).set({ archivedAt: null }).where(eq(itemVariants.id, id)).run();
+export async function restoreVariant(db: CoreDb, id: string): Promise<void> {
+	await db.update(itemVariants).set({ archivedAt: null }).where(eq(itemVariants.id, id)).run();
 }
 
-export function archiveVariant(db: CoreDb, id: string): void {
-	db.update(itemVariants)
+export async function archiveVariant(db: CoreDb, id: string): Promise<void> {
+	await db.update(itemVariants)
 		.set({ archivedAt: Date.now() })
 		.where(and(eq(itemVariants.id, id), isNull(itemVariants.archivedAt)))
 		.run();

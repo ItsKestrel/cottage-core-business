@@ -8,6 +8,7 @@ import { stockByProduct } from '../products/stock';
 import { getSettings } from '../settings';
 import type { Range } from '../../report-period';
 import { paymentsIn, pickedUpOrdersIn, refundsAfterPickup, ymdOf } from './rows';
+import { mapSeq } from '../async';
 
 export type OrderProfit = {
 	kind: 'final' | 'estimate';
@@ -22,18 +23,18 @@ export type OrderProfit = {
 };
 
 /** Live expenses tagged to this order. */
-function expensesOf(db: CoreDb, orderId: string): number {
-	return db
+async function expensesOf(db: CoreDb, orderId: string): Promise<number> {
+	return (await db
 		.select({ cents: expenses.businessCents })
 		.from(expenses)
 		.where(and(eq(expenses.orderId, orderId), isNull(expenses.voidedAt)))
-		.all()
+		.all())
 		.reduce((a, e) => a + e.cents, 0);
 }
 
 /** Refunds paid on or after the pickup date, each as negative sales (tax removed). */
-function refundsOf(db: CoreDb, o: typeof orders.$inferSelect): number {
-	const refunds = db
+async function refundsOf(db: CoreDb, o: typeof orders.$inferSelect): Promise<number> {
+	const refunds = await db
 		.select()
 		.from(orderPayments)
 		.where(
@@ -44,7 +45,7 @@ function refundsOf(db: CoreDb, o: typeof orders.$inferSelect): number {
 			)
 		)
 		.all();
-	return refundsAfterPickup(db, refunds).reduce((a, f) => a + f.cents, 0);
+	return (await refundsAfterPickup(db, refunds)).reduce((a, f) => a + f.cents, 0);
 }
 
 /**
@@ -52,14 +53,14 @@ function refundsOf(db: CoreDb, o: typeof orders.$inferSelect): number {
  * packaged (or a 0 average) it uses its cost from its contents, as the product page shows. A
  * custom line uses its recipe's cost, or with no recipe the owner's rough cost. Lines with no cost are named in `missing`.
  */
-function estimatedCost(db: CoreDb, orderId: string): { cents: number; missing: string[] } {
-	const stock = stockByProduct(db);
+async function estimatedCost(db: CoreDb, orderId: string): Promise<{ cents: number; missing: string[] }> {
+	const stock = await stockByProduct(db);
 	let cents = 0;
 	const missing: string[] = [];
 	const miss = (description: string) => {
 		if (!missing.includes(description)) missing.push(description);
 	};
-	const lines = db
+	const lines = await db
 		.select()
 		.from(orderLines)
 		.where(eq(orderLines.orderId, orderId))
@@ -72,28 +73,28 @@ function estimatedCost(db: CoreDb, orderId: string): { cents: number; missing: s
 				cents += l.qty * s.avgCostCents;
 				continue;
 			}
-			const pc = productCost(db, l.productId);
+			const pc = await productCost(db, l.productId);
 			if (pc && pc.centsPerPack > 0) cents += l.qty * pc.centsPerPack;
 			if (!pc || !(pc.centsPerPack > 0) || pc.incomplete) miss(l.description);
 		} else if (l.recipeId) {
-			const cost = getRecipe(db, l.recipeId)?.cost;
+			const cost = (await getRecipe(db, l.recipeId))?.cost;
 			if (!cost || cost.missingCost) miss(l.description);
 			if (cost) cents += l.qty * cost.perItemCents;
 		} else if (l.roughCostCents !== null) cents += l.qty * l.roughCostCents;
 		else miss(l.description);
 	}
-	const extras = extrasEstimate(db, orderId);
+	const extras = await extrasEstimate(db, orderId);
 	cents += extras.cents;
 	for (const name of extras.missing) miss(name);
 	return { cents, missing };
 }
 
-function profitOf(db: CoreDb, o: typeof orders.$inferSelect): OrderProfit | null {
+async function profitOf(db: CoreDb, o: typeof orders.$inferSelect): Promise<OrderProfit | null> {
 	if (o.status === 'cancelled') return null;
 	const salesCents = o.totalCents - o.taxCents;
-	const expensesCents = expensesOf(db, o.id);
+	const expensesCents = await expensesOf(db, o.id);
 	if (o.status === 'picked_up' && o.pickedUpAt !== null) {
-		const refundsCents = refundsOf(db, o);
+		const refundsCents = await refundsOf(db, o);
 		return {
 			kind: 'final',
 			salesCents,
@@ -105,7 +106,7 @@ function profitOf(db: CoreDb, o: typeof orders.$inferSelect): OrderProfit | null
 			missingItems: []
 		};
 	}
-	const est = estimatedCost(db, o.id);
+	const est = await estimatedCost(db, o.id);
 	return {
 		kind: 'estimate',
 		salesCents,
@@ -119,22 +120,22 @@ function profitOf(db: CoreDb, o: typeof orders.$inferSelect): OrderProfit | null
 }
 
 /** The order's profit: final once picked up, an estimate before; null when cancelled. */
-export function orderProfit(db: CoreDb, orderId: string): OrderProfit | null {
-	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
-	return o ? profitOf(db, o) : null;
+export async function orderProfit(db: CoreDb, orderId: string): Promise<OrderProfit | null> {
+	const o = await db.select().from(orders).where(eq(orders.id, orderId)).get();
+	return o ? await profitOf(db, o) : null;
 }
 
 /** Orders picked up in the range with their final profit, and open orders paid toward in it. */
-export function ordersInRange(
+export async function ordersInRange(
 	db: CoreDb,
 	r: Range
-): {
+): Promise<{
 	pickedUp: (OrderProfit & { id: string; number: number; customer: string; pickedUpOn: string })[];
 	awaiting: { id: string; number: number; customer: string; dueDate: string; paidCents: number }[];
-} {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
-	const pickedUp = pickedUpOrdersIn(db, r).map((o) => ({
-		...profitOf(db, o)!,
+}> {
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
+	const pickedUp = await mapSeq((await pickedUpOrdersIn(db, r)), async (o) => ({
+		...(await profitOf(db, o))!,
 		id: o.id,
 		number: o.number,
 		customer: o.customerName,
@@ -143,20 +144,20 @@ export function ordersInRange(
 	// Deposits and payments taken in the period; a refund alone doesn't make an order awaiting pickup.
 	const ids = [
 		...new Set(
-			paymentsIn(db, r)
+			(await paymentsIn(db, r))
 				.filter((p) => p.kind !== 'refund')
 				.map((p) => p.orderId)
 		)
 	];
 	if (ids.length === 0) return { pickedUp, awaiting: [] };
-	const open = db
+	const open = await db
 		.select()
 		.from(orders)
 		.where(and(inArray(orders.id, ids), notInArray(orders.status, ['picked_up', 'cancelled'])))
 		.orderBy(asc(orders.dueDate), asc(orders.number))
 		.all();
 	const paid = new Map<string, number>();
-	for (const p of db
+	for (const p of await db
 		.select()
 		.from(orderPayments)
 		.where(and(inArray(orderPayments.orderId, ids), isNull(orderPayments.voidedAt)))

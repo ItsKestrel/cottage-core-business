@@ -11,12 +11,12 @@ import { eventPlan, type EventPlan } from './plan';
 // and the packaging for every pack it is short. Open orders already take their share in the Plan.
 
 /** Events dated today or later that are not archived, soonest first. */
-export function upcomingEvents(db: CoreDb, today: string): EventRow[] {
-	return db
+export async function upcomingEvents(db: CoreDb, today: string): Promise<EventRow[]> {
+	return (await db
 		.select()
 		.from(events)
 		.where(and(gte(events.date, today), isNull(events.archivedAt)))
-		.all()
+		.all())
 		.sort(
 			(a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '')
 		);
@@ -29,16 +29,16 @@ export type UpcomingPlan = { event: EventRow; plan: EventPlan };
  * packaged and made packs their menus bring, and the made supplies they plan. `madeElsewhere` is
  * passed to every plan; `until` stops after that event.
  */
-export function planUpcoming(
+export async function planUpcoming(
 	db: CoreDb,
 	today: string,
 	opts: { madeElsewhere?: Set<string>; until?: string } = {}
-): UpcomingPlan[] {
+): Promise<UpcomingPlan[]> {
 	const taken = new Map<string, { packaged: number; made: number }>();
 	const suppliesTaken = new Map<string, number>();
 	const out: UpcomingPlan[] = [];
-	for (const event of upcomingEvents(db, today)) {
-		const plan = eventPlan(db, event.id, {
+	for (const event of await upcomingEvents(db, today)) {
+		const plan = await eventPlan(db, event.id, {
 			madeElsewhere: opts.madeElsewhere,
 			taken,
 			suppliesTaken
@@ -58,21 +58,21 @@ export function planUpcoming(
 }
 
 /** Item id to the amount (in its base unit) the event's shortfall uses. */
-export function eventNeeds(db: CoreDb, eventId: string): Map<string, number> {
-	return planNeeds(db, eventPlan(db, eventId));
+export async function eventNeeds(db: CoreDb, eventId: string): Promise<Map<string, number>> {
+	return await planNeeds(db, await eventPlan(db, eventId));
 }
 
 /** Item id to the amount (in its base unit) a worked-out plan's shortfall and planned supplies use. */
-export function planNeeds(db: CoreDb, plan: EventPlan): Map<string, number> {
+export async function planNeeds(db: CoreDb, plan: EventPlan): Promise<Map<string, number>> {
 	const needs = new Map<string, number>();
 	const add = (itemId: string, base: number) => needs.set(itemId, (needs.get(itemId) ?? 0) + base);
 	for (const t of plan.toMake) {
 		if (t.make) {
-			const outline = recipeOutline(db, t.make.recipeId, t.make.batches);
+			const outline = await recipeOutline(db, t.make.recipeId, t.make.batches);
 			if (outline)
 				for (const [itemId, base] of outlineNeeds(outline.blocks).needs) add(itemId, base);
 		}
-		for (const p of productPackaging(db, t.productId))
+		for (const p of await productPackaging(db, t.productId))
 			if (p.perPackBase !== null) add(p.itemId, p.perPackBase * t.short);
 	}
 	// Supplies still only planned: bought ones to buy, made ones to make (the shopping list

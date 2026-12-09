@@ -14,43 +14,47 @@ export const UNDO_WINDOW_MS = 5 * 60_000;
 
 const UNDONE = 'Undone';
 
-function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number }): void {
+async function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number }): Promise<void> {
 	switch (op.kind) {
 		case 'sale':
-			recordSale(db, { ...op, userId: ctx.userId, lines: op.lines });
+			await recordSale(db, { ...op, userId: ctx.userId, lines: op.lines });
 			return;
 		case 'giveaway':
-			recordGiveaway(db, { ...op, userId: ctx.userId });
+			await recordGiveaway(db, { ...op, userId: ctx.userId });
 			return;
 		case 'undo': {
-			const sale = getSale(db, op.saleId);
+			const sale = await getSale(db, op.saleId);
 			if (!sale) throw new ValidationError({ sale: 'Sale not found' });
 			// A retry of an undo that already applied.
 			if (sale.voidedAt !== null && sale.voidReason === UNDONE) return;
 			if (undoElapsed(op.at, sale.occurredAt, sale.createdAt, ctx.now) > UNDO_WINDOW_MS)
 				throw new ValidationError({ sale: 'Too late to undo here - void it from Sales' });
-			voidSale(db, sale.id, UNDONE, ctx.now);
+			await voidSale(db, sale.id, UNDONE, ctx.now);
 			return;
 		}
 		case 'undoGiveaway': {
-			const ids = giveawayIds(db, op.giveawayId);
-			const done = ids.every((id) => {
-				const w = db
+			const ids = await giveawayIds(db, op.giveawayId);
+			let done = true;
+			for (const id of ids) {
+				const w = await db
 					.select({ at: writeOffs.voidedAt, why: writeOffs.voidReason })
 					.from(writeOffs)
 					.where(eq(writeOffs.id, id))
 					.get();
-				return w?.at != null && w.why === UNDONE;
-			});
+				if (!(w?.at != null && w.why === UNDONE)) {
+					done = false;
+					break;
+				}
+			}
 			if (ids.length > 0 && done) return;
-			undoGiveaway(db, ids, ctx.now, UNDO_WINDOW_MS, op.at);
+			await undoGiveaway(db, ids, ctx.now, UNDO_WINDOW_MS, op.at);
 			return;
 		}
 		case 'event':
 			// A retry of an event already made. Two devices' events of the same name stay two.
-			if (getEvent(db, op.id)) return;
+			if (await getEvent(db, op.id)) return;
 			// The device's clock may run ahead: never later than the server's now.
-			createEvent(
+			await createEvent(
 				db,
 				{ name: op.name, date: op.date },
 				{ id: op.id, now: Math.min(op.createdAt, ctx.now) }
@@ -58,8 +62,8 @@ function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number }): vo
 			return;
 		case 'till': {
 			// A retry of a till entry already applied: a later correction must stand.
-			if (db.select().from(clientSubmissions).where(eq(clientSubmissions.id, op.id)).get()) return;
-			setTill(db, {
+			if (await db.select().from(clientSubmissions).where(eq(clientSubmissions.id, op.id)).get()) return;
+			await setTill(db, {
 				eventId: op.eventId,
 				day: op.day,
 				field: op.field,
@@ -68,7 +72,7 @@ function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number }): vo
 				at: Math.min(op.at, ctx.now),
 				userId: ctx.userId
 			});
-			db.insert(clientSubmissions)
+			await db.insert(clientSubmissions)
 				.values({ id: op.id, kind: 'till', result: '{}', createdAt: ctx.now })
 				.run();
 			return;
@@ -85,11 +89,11 @@ const idOf = (raw: unknown): string => {
  * Applies device ops in order, each in its own transaction. A bad op is rejected and the rest go
  * on; an unexpected error stops the batch, and that op and every one after it are retried later.
  */
-export function applyOps(
+export async function applyOps(
 	db: CoreDb,
 	ops: unknown[],
 	ctx: { userId: string; now: number }
-): SyncResult[] {
+): Promise<SyncResult[]> {
 	const results: SyncResult[] = [];
 	let failed = false;
 	for (const raw of ops) {
@@ -104,7 +108,7 @@ export function applyOps(
 			continue;
 		}
 		try {
-			withTransaction(db, async (tx) => apply(tx, op, ctx));
+			await withTransaction(db, async (tx) => await apply(tx, op, ctx));
 			results.push({ id, status: 'ok' });
 		} catch (e) {
 			if (e instanceof ValidationError) {

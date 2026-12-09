@@ -26,28 +26,28 @@ type Fn = (e: unknown) => Promise<any>;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
 
 let dataDir: string;
-const cat = (name: string) => listExpenseCategories(db).find((c) => c.name === name)!.id;
+const cat = async (name: string) => (await listExpenseCategories(db)).find((c) => c.name === name)!.id;
 
-function add(
+async function add(
 	spentOn: string,
 	amountCents: number,
 	category: string,
 	payee: string,
 	receipt?: boolean
 ) {
-	return recordExpense(
+	return (await recordExpense(
 		db,
 		{
 			spentOn,
 			amountCents,
-			categoryId: cat(category),
+			categoryId: await cat(category),
 			payee,
 			lines: [],
 			receipt: receipt ? JPEG : null,
 			userId: null
 		},
 		{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
-	).id;
+	)).id;
 }
 
 const list = (query = '') =>
@@ -116,10 +116,10 @@ describe('expenses list', () => {
 	});
 
 	it('totals and compares with the previous period', async () => {
-		add('2026-11-02', 1000, 'Equipment', 'Target');
-		add('2026-11-09', 550, 'Marketing', 'Printer');
-		add('2026-10-09', 1000, 'Marketing', 'Printer');
-		const gone = add('2026-11-05', 9999, 'Marketing', 'Oops');
+		await add('2026-11-02', 1000, 'Equipment', 'Target');
+		await add('2026-11-09', 550, 'Marketing', 'Printer');
+		await add('2026-10-09', 1000, 'Marketing', 'Printer');
+		const gone = await add('2026-11-05', 9999, 'Marketing', 'Oops');
 		await act('void', gone, { reason: 'dup' });
 		const data = await list('?p=month&d=2026-11-01');
 		expect(data.totalText).toBe('$15.50');
@@ -136,7 +136,7 @@ describe('expenses list', () => {
 		const cats = Object.fromEntries(data.categories.map((c: any) => [c.label, c]));
 		expect(cats.Marketing.note).toEqual({ text: '▼45%', trend: 'down' });
 		expect(cats.Equipment.note).toEqual({ text: 'new', trend: 'new' });
-		expect(cats.Equipment.href).toBe(`/expenses?p=month&d=2026-11-01&cat=${cat('Equipment')}`);
+		expect(cats.Equipment.href).toBe(`/expenses?p=month&d=2026-11-01&cat=${await cat('Equipment')}`);
 		expect(data.reportHref).toBe('/reports?p=month&d=2026-11-01');
 		expect(data.rises).toEqual([]);
 		// Only a custom range has nothing to compare with.
@@ -146,10 +146,10 @@ describe('expenses list', () => {
 	});
 
 	it('compares the period so far with the same stretch of the last one, as the reports do', async () => {
-		add('2026-10-02', 1000, 'Equipment', 'Target');
-		add('2026-10-28', 5000, 'Equipment', 'Target'); // past the elapsed stretch
-		add('2026-11-03', 1100, 'Equipment', 'Target');
-		add('2026-11-25', 9000, 'Equipment', 'Target'); // after "today": in the total only
+		await add('2026-10-02', 1000, 'Equipment', 'Target');
+		await add('2026-10-28', 5000, 'Equipment', 'Target'); // past the elapsed stretch
+		await add('2026-11-03', 1100, 'Equipment', 'Target');
+		await add('2026-11-25', 9000, 'Equipment', 'Target'); // after "today": in the total only
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-10T12:00:00Z') });
 		try {
 			const data = await list('?p=month&d=2026-11-01');
@@ -161,15 +161,15 @@ describe('expenses list', () => {
 	});
 
 	it('shows the previous amount when there was nothing before', async () => {
-		add('2026-11-02', 1000, 'Equipment', 'Target');
+		await add('2026-11-02', 1000, 'Equipment', 'Target');
 		const data = await list('?p=month&d=2026-11-01');
 		expect(data.changeText).toBe('Nothing spent in Oct');
 	});
 
 	it('does not claim a month had nothing when only the matching stretch was empty', async () => {
-		add('2026-11-09', 550, 'Marketing', 'Printer');
-		add('2026-11-20', 1000, 'Marketing', 'Printer');
-		add('2026-12-01', 300, 'Marketing', 'Printer');
+		await add('2026-11-09', 550, 'Marketing', 'Printer');
+		await add('2026-11-20', 1000, 'Marketing', 'Printer');
+		await add('2026-12-01', 300, 'Marketing', 'Printer');
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') });
 		try {
 			const month = await list('?p=month&d=2026-12-01');
@@ -182,9 +182,9 @@ describe('expenses list', () => {
 	});
 
 	it('groups rows by day and filters by search and category', async () => {
-		add('2026-11-28', 1000, 'Equipment', 'Target', true);
-		add('2026-11-28', 550, 'Marketing', 'Printer');
-		add('2026-11-25', 700, 'Marketing', 'Target');
+		await add('2026-11-28', 1000, 'Equipment', 'Target', true);
+		await add('2026-11-28', 550, 'Marketing', 'Printer');
+		await add('2026-11-25', 700, 'Marketing', 'Target');
 		const base = '?p=month&d=2026-11-01';
 		const all = await list(base);
 		expect(all.days.map((d: any) => [d.label, d.rows.length])).toEqual([
@@ -207,7 +207,7 @@ describe('expenses list', () => {
 		]);
 		// The tile and cards stay whole-period.
 		expect(found.totalText).toBe('$22.50');
-		const filtered = await list(`${base}&cat=${cat('Marketing')}`);
+		const filtered = await list(`${base}&cat=${await cat('Marketing')}`);
 		expect(filtered.cat).toBe(cat('Marketing'));
 		expect(filtered.days.flatMap((d: any) => d.rows.map((r: any) => r.payeeName))).toEqual([
 			'Printer',
@@ -218,7 +218,7 @@ describe('expenses list', () => {
 	});
 
 	it('shows the matching amount and "of" the total for a filtered multi-category expense', async () => {
-		recordExpense(
+		await recordExpense(
 			db,
 			{
 				spentOn: '2026-11-10',
@@ -226,8 +226,8 @@ describe('expenses list', () => {
 				categoryId: null,
 				payee: 'Mixed',
 				lines: [
-					{ kind: 'other', description: 'Pan', categoryId: cat('Equipment'), amountCents: 1000 },
-					{ kind: 'other', description: 'Flyer', categoryId: cat('Marketing'), amountCents: 550 }
+					{ kind: 'other', description: 'Pan', categoryId: await cat('Equipment'), amountCents: 1000 },
+					{ kind: 'other', description: 'Flyer', categoryId: await cat('Marketing'), amountCents: 550 }
 				],
 				userId: null
 			},
@@ -240,21 +240,21 @@ describe('expenses list', () => {
 			amountText: '$15.50',
 			ofText: null
 		});
-		const row = (await list(`${base}&cat=${cat('Marketing')}`)).days[0].rows[0];
+		const row = (await list(`${base}&cat=${await cat('Marketing')}`)).days[0].rows[0];
 		expect(row).toMatchObject({ amountText: '$5.50', ofText: 'of $15.50' });
 	});
 
 	it('lists price rises biggest first, with the top 5 on the card and all in the sheet', async () => {
-		const rise = (n: number) => {
-			const item = createItem(db, {
+		const rise = async (n: number) => {
+			const item = (await createItem(db, {
 				name: `Item ${n}`,
 				kind: 'ingredient',
 				dimension: 'mass',
 				displayUnit: 'lb'
-			}).id;
-			const pkg = addPackage(db, item, { size: 5, unit: 'lb' }).id;
-			const buy = (spentOn: string, priceEachCents: number) =>
-				recordExpense(
+			})).id;
+			const pkg = (await addPackage(db, item, { size: 5, unit: 'lb' })).id;
+			const buy = async (spentOn: string, priceEachCents: number) =>
+				await recordExpense(
 					db,
 					{
 						spentOn,
@@ -266,10 +266,10 @@ describe('expenses list', () => {
 					},
 					{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
 				);
-			buy('2026-10-05', 500); // $1.00 per lb
-			buy('2026-11-05', 500 + n * 50); // 10% more per step
+			await buy('2026-10-05', 500); // $1.00 per lb
+			await buy('2026-11-05', 500 + n * 50); // 10% more per step
 		};
-		for (const n of [1, 2, 3, 4, 5, 6]) rise(n);
+		for (const n of [1, 2, 3, 4, 5, 6]) await rise(n);
 		const data = await list('?p=month&d=2026-11-01');
 		expect(data.allRises).toHaveLength(6);
 		expect(data.rises).toHaveLength(5);
@@ -297,7 +297,7 @@ describe('expense detail', () => {
 	});
 
 	it('shows the saved notice and the facts', async () => {
-		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
+		const id = await add('2026-03-02', 1250, 'Equipment', 'Target');
 		const data = await detail(id, '?saved=1');
 		expect(data).toMatchObject({
 			saved: true,
@@ -309,8 +309,8 @@ describe('expense detail', () => {
 		});
 	});
 
-	const trip = (amountCents: number | null) =>
-		recordExpense(
+	const trip = async (amountCents: number | null) =>
+		(await recordExpense(
 			db,
 			{
 				spentOn: '2026-11-28',
@@ -319,58 +319,58 @@ describe('expense detail', () => {
 				payee: 'Costco',
 				paymentMethod: 'Visa',
 				lines: [
-					{ kind: 'other', description: 'Tape', categoryId: cat('Supplies'), amountCents: 1000 }
+					{ kind: 'other', description: 'Tape', categoryId: await cat('Supplies'), amountCents: 1000 }
 				],
 				userId: null
 			},
 			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
-		).id;
+		)).id;
 
 	it('shows the receipt total only when it differs', async () => {
-		const differs = await detail(trip(800));
+		const differs = await detail(await trip(800));
 		expect(differs).toMatchObject({ totalText: '$10.00', receiptTotalText: '$8.00', itemCount: 1 });
-		const same = await detail(trip(1000));
+		const same = await detail(await trip(1000));
 		expect(same).toMatchObject({ totalText: '$10.00', receiptTotalText: null });
 		expect(same.subtitle).toBe('Sat Nov 28 · Visa');
 	});
 
 	it('shows the year only when the expense is from another year', async () => {
 		const thisYear = new Date().getFullYear();
-		const old = await detail(add(`${thisYear - 1}-11-28`, 1000, 'Equipment', 'Target'));
+		const old = await detail(await add(`${thisYear - 1}-11-28`, 1000, 'Equipment', 'Target'));
 		expect(old.subtitle).toMatch(new RegExp(`^[A-Z][a-z]{2} Nov 28, ${thisYear - 1}$`));
-		const now = await detail(add(`${thisYear}-01-05`, 1000, 'Equipment', 'Target'));
+		const now = await detail(await add(`${thisYear}-01-05`, 1000, 'Equipment', 'Target'));
 		expect(now.subtitle).toMatch(/^[A-Z][a-z]{2} Jan 5$/);
-		const withCard = await detail(trip(1000));
+		const withCard = await detail(await trip(1000));
 		expect(withCard.subtitle).toMatch(
 			new RegExp(thisYear === 2026 ? '^Sat Nov 28 · Visa$' : ', 2026 · Visa$')
 		);
 	});
 
 	it('has no business or personal text', async () => {
-		const data = await detail(trip(800));
+		const data = await detail(await trip(800));
 		expect(Object.keys(data).filter((k) => /personal|business/i.test(k))).toEqual([]);
 		expect(Object.keys(data)).not.toContain('amountText');
 	});
 
 	it('void needs a reason', async () => {
-		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
+		const id = await add('2026-03-02', 1250, 'Equipment', 'Target');
 		const r = await act('void', id, { reason: '  ' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.reason).toBeTruthy();
-		expect(getExpense(db, id)!.voided).toBe(false);
+		expect((await getExpense(db, id))!.voided).toBe(false);
 		await act('void', id, { reason: 'typo' });
 		expect((await detail(id)).voidReason).toBe('typo');
 	});
 
 	it('shows the cascade message when voiding re-costs a later make session', async () => {
-		const flour = createItem(db, {
+		const flour = (await createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
-		const pkg = addPackage(db, flour, { size: 1000, unit: 'g' }).id;
-		const id = recordExpense(
+		})).id;
+		const pkg = (await addPackage(db, flour, { size: 1000, unit: 'g' })).id;
+		const id = (await recordExpense(
 			db,
 			{
 				spentOn: '2026-03-02',
@@ -381,17 +381,17 @@ describe('expense detail', () => {
 				userId: null
 			},
 			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
-		).id;
-		const recipe = saveRecipe(
+		)).id;
+		const recipe = await saveRecipe(
 			db,
 			recipeDraft({
 				stages: [stageDraft({ key: 'bake', name: 'Bake', unit: 'count', countLabel: 'cookie' })],
 				lines: [ingDraft(flour, { amount: '600', stage: 'bake' })]
 			})
 		);
-		saveSession(db, {
+		await saveSession(db, {
 			recipeId: recipe,
-			stopStageId: getRecipe(db, recipe)!.stages[0].id,
+			stopStageId: (await getRecipe(db, recipe))!.stages[0].id,
 			from: { kind: 'scratch', batches: 1 },
 			count: 12,
 			location: 'pantry',
@@ -416,7 +416,7 @@ describe('expense detail', () => {
 
 describe('receipt route', () => {
 	it('sends the stored photo with its headers', async () => {
-		const id = add('2026-03-02', 1250, 'Equipment', 'Target', true);
+		const id = await add('2026-03-02', 1250, 'Equipment', 'Target', true);
 		const res: Response = await receipt(id);
 		expect(res.status).toBe(200);
 		expect(res.headers.get('Content-Type')).toBe('image/jpeg');
@@ -430,7 +430,7 @@ describe('receipt route', () => {
 	});
 
 	it('404s without a receipt or for an unknown expense', async () => {
-		const id = add('2026-03-02', 1250, 'Equipment', 'Target');
+		const id = await add('2026-03-02', 1250, 'Equipment', 'Target');
 		await expect(receipt(id)).rejects.toMatchObject({ status: 404 });
 		await expect(receipt('nope')).rejects.toMatchObject({ status: 404 });
 	});

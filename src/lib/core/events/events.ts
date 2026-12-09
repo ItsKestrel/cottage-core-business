@@ -7,6 +7,7 @@ import { recordExpense } from '../expenses/expenses';
 import type { Files } from '../files';
 import { todayYmd } from '../../dates';
 import type { TaxSetup } from '../../sale-math';
+import { mapSeq } from '../async';
 
 export type EventRow = typeof events.$inferSelect;
 
@@ -61,13 +62,13 @@ function clean(input: EventInput) {
 }
 
 /** `opts.id`: an id the device chose, for an event started on the selling screen. */
-export function createEvent(
+export async function createEvent(
 	db: CoreDb,
 	input: EventInput,
 	opts: { id?: string; now?: number } = {}
-): EventRow {
+): Promise<EventRow> {
 	const values = clean(input);
-	return db
+	return await db
 		.insert(events)
 		.values({
 			id: opts.id ?? crypto.randomUUID(),
@@ -78,39 +79,39 @@ export function createEvent(
 		.get();
 }
 
-export function updateEvent(db: CoreDb, id: string, input: EventInput): EventRow {
+export async function updateEvent(db: CoreDb, id: string, input: EventInput): Promise<EventRow> {
 	const values = clean(input);
-	const row = db.update(events).set(values).where(eq(events.id, id)).returning().get();
+	const row = await db.update(events).set(values).where(eq(events.id, id)).returning().get();
 	if (!row) throw new ValidationError({ event: 'Event not found' });
 	return row;
 }
 
-export function archiveEvent(db: CoreDb, id: string): void {
-	db.update(events).set({ archivedAt: Date.now() }).where(eq(events.id, id)).run();
+export async function archiveEvent(db: CoreDb, id: string): Promise<void> {
+	await db.update(events).set({ archivedAt: Date.now() }).where(eq(events.id, id)).run();
 }
 
-export function getEvent(db: CoreDb, id: string): EventRow | null {
-	return db.select().from(events).where(eq(events.id, id)).get() ?? null;
+export async function getEvent(db: CoreDb, id: string): Promise<EventRow | null> {
+	return await db.select().from(events).where(eq(events.id, id)).get() ?? null;
 }
 
 const byStart = (a: EventRow, b: EventRow) =>
 	a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '');
 
 /** Live events: today and later (soonest first), then earlier ones (latest first). */
-export function listEvents(
+export async function listEvents(
 	db: CoreDb,
 	now = new Date()
-): { upcoming: EventRow[]; past: EventRow[] } {
-	const today = todayYmd(getSettings(db)?.timezone ?? 'UTC', now);
-	const live = db.select().from(events).where(isNull(events.archivedAt)).all();
+): Promise<{ upcoming: EventRow[]; past: EventRow[] }> {
+	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC', now);
+	const live = await db.select().from(events).where(isNull(events.archivedAt)).all();
 	return {
 		upcoming: live.filter((e) => e.date >= today).sort(byStart),
 		past: live.filter((e) => e.date < today).sort((a, b) => byStart(b, a))
 	};
 }
 
-export function eventsOn(db: CoreDb, date: string): EventRow[] {
-	return db
+export async function eventsOn(db: CoreDb, date: string): Promise<EventRow[]> {
+	return await db
 		.select()
 		.from(events)
 		.where(and(eq(events.date, date), isNull(events.archivedAt)))
@@ -119,21 +120,21 @@ export function eventsOn(db: CoreDb, date: string): EventRow[] {
 }
 
 /** The tax setup for a sale: the event's own rate when it has one, else the default. */
-export function taxFor(db: CoreDb, eventId: string | null): TaxSetup {
-	const s = getSettings(db);
+export async function taxFor(db: CoreDb, eventId: string | null): Promise<TaxSetup> {
+	const s = await getSettings(db);
 	const mode = s?.taxMode ?? 'off';
-	const rate = eventId ? getEvent(db, eventId)?.taxRateBps : null;
+	const rate = eventId ? (await getEvent(db, eventId))?.taxRateBps : null;
 	return { mode, rateBps: rate ?? s?.taxRateBps ?? 0 };
 }
 
 /** Today's events with the tax each one sells at, for the device to choose from. */
-export function todayEvents(db: CoreDb, now: number) {
-	const tz = getSettings(db)?.timezone ?? 'UTC';
+export async function todayEvents(db: CoreDb, now: number) {
+	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const today = todayYmd(tz, new Date(now));
 	return {
 		today,
 		timezone: tz,
-		events: eventsOn(db, today).map((e) => ({ id: e.id, name: e.name, tax: taxFor(db, e.id) }))
+		events: await mapSeq((await eventsOn(db, today)), async (e) => ({ id: e.id, name: e.name, tax: await taxFor(db, e.id) }))
 	};
 }
 
@@ -141,9 +142,9 @@ export function todayEvents(db: CoreDb, now: number) {
 export const BOOTH_CATEGORY = 'cat-booth-event-fees';
 
 /** The id of the event's booth fee expense (not voided, tagged to it, in the booth category), or null. */
-export function boothFeeExpense(db: CoreDb, eventId: string): string | null {
+export async function boothFeeExpense(db: CoreDb, eventId: string): Promise<string | null> {
 	return (
-		db
+		(await db
 			.selectDistinct({ id: expenses.id })
 			.from(expenses)
 			.innerJoin(expenseLines, eq(expenseLines.expenseId, expenses.id))
@@ -155,7 +156,7 @@ export function boothFeeExpense(db: CoreDb, eventId: string): string | null {
 				)
 			)
 			.orderBy(desc(expenses.createdAt))
-			.get()?.id ?? null
+			.get())?.id ?? null
 	);
 }
 
@@ -163,20 +164,20 @@ export function boothFeeExpense(db: CoreDb, eventId: string): string | null {
  * Records the event's booth fee as an expense: paid to the event, on its date (even one still
  * ahead), tagged with it. When one is already recorded it returns that one instead.
  */
-export function recordBoothFee(
+export async function recordBoothFee(
 	db: CoreDb,
 	files: Files,
 	eventId: string,
 	userId: string | null,
 	now: number
-): { expenseId: string } {
-	const e = getEvent(db, eventId);
+): Promise<{ expenseId: string }> {
+	const e = await getEvent(db, eventId);
 	if (!e) throw new ValidationError({ event: 'Event not found' });
 	if (!e.boothFeeCents || e.boothFeeCents <= 0)
 		throw new ValidationError({ boothFee: 'Add the booth fee to the event first' });
-	const existing = boothFeeExpense(db, eventId);
+	const existing = await boothFeeExpense(db, eventId);
 	if (existing) return { expenseId: existing };
-	const { id } = recordExpense(
+	const { id } = await recordExpense(
 		db,
 		files,
 		{
@@ -189,7 +190,7 @@ export function recordBoothFee(
 			eventId
 		},
 		{
-			timeZone: getSettings(db)?.timezone ?? 'UTC',
+			timeZone: (await getSettings(db))?.timezone ?? 'UTC',
 			now,
 			allowFuture: true
 		}

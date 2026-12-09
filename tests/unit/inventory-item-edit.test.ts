@@ -38,12 +38,12 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	itemId = createItem(db, {
+	itemId = (await createItem(db, {
 		name: 'Sugar',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'lb'
-	}).id;
+	})).id;
 });
 
 /** A stand-in for the request's cookies: what an action sets, the next load reads. */
@@ -108,7 +108,7 @@ const redirectOf = async (p: Promise<unknown>) => {
 
 describe('made items', () => {
 	it('editing a made item keeps basePerBatch and countLabel', async () => {
-		const made = createItem(db, {
+		const made = await createItem(db, {
 			name: 'Cookies',
 			kind: 'made',
 			dimension: 'count',
@@ -133,7 +133,7 @@ describe('save', () => {
 		const r: any = await redirectOf(act('save', saveValues({ name: 'Sugar 2' })));
 		expect(isRedirect(r)).toBe(true);
 		expect(r.location).toBe(`/inventory/${itemId}?saved=1`);
-		expect(getItem(db, itemId)!.name).toBe('Sugar 2');
+		expect((await getItem(db, itemId))!.name).toBe('Sugar 2');
 	});
 
 	it('save with the cost window changes the average', async () => {
@@ -181,18 +181,18 @@ describe('save', () => {
 		const r = await act('save', saveValues({ name: 'Renamed', gramsPerCup: 'abc', minimum: '5' }));
 		expect(r.status).toBe(400);
 		expect(r.data.fields).toHaveProperty('gramsPerCup');
-		const item = getItem(db, itemId)!;
+		const item = (await getItem(db, itemId))!;
 		expect(item.name).toBe('Sugar');
 		expect(item.minimumBase).toBeNull();
 		expect(item.gramsPerMl).not.toBeNull();
 	});
 
 	it('keeps the kind and dimension of a made item', async () => {
-		saveRecipe(
+		await saveRecipe(
 			db,
 			recipeDraft({ name: 'Cookies', stages: [stageDraft({ countLabel: 'cookie' })] })
 		);
-		const m = listItems(db).find((i) => i.kind === 'made')!;
+		const m = (await listItems(db)).find((i) => i.kind === 'made')!;
 		await redirectOf(
 			act(
 				'save',
@@ -238,14 +238,14 @@ describe('load', () => {
 
 describe('change measure', () => {
 	let vanilla: string;
-	beforeEach(() => {
+	beforeEach(async () => {
 		jar.clear();
-		vanilla = createItem(db, {
+		vanilla = (await createItem(db, {
 			name: 'Vanilla',
 			kind: 'ingredient',
 			dimension: 'volume',
 			displayUnit: 'ml'
-		}).id;
+		})).id;
 	});
 	const stock = () =>
 		(actionsItemPage.opening as unknown as Fn)({
@@ -263,7 +263,7 @@ describe('change measure', () => {
 		const r = await redirected({ dimension: 'mass', gramsPerCup: '208', gramsPerEach: '' });
 		expect(r).toMatchObject({ status: 303, location: `/inventory/${vanilla}` });
 		expect(getItem(db, vanilla)).toMatchObject({ dimension: 'mass', displayUnit: 'g' });
-		expect(getItem(db, vanilla)!.needsCountAt).toBeNull();
+		expect((await getItem(db, vanilla))!.needsCountAt).toBeNull();
 		expect((await itemPage(vanilla)).measureFlash).toBe('Vanilla is now measured by weight');
 		expect((await itemPage(vanilla)).measureFlash).toBeNull();
 	});
@@ -301,19 +301,19 @@ describe('change measure', () => {
 	});
 
 	it('refuses made items', async () => {
-		const made = createItem(db, {
+		const made = (await createItem(db, {
 			name: 'Dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
+		})).id;
 		const r = await act(
 			'changeMeasure',
 			{ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' },
 			made
 		);
 		expect(r.status).toBe(400);
-		expect(getItem(db, made)!.dimension).toBe('batch');
+		expect((await getItem(db, made))!.dimension).toBe('batch');
 	});
 
 	it('goes through the sheet only once there is stock or packages', async () => {

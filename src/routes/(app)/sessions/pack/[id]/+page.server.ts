@@ -8,15 +8,16 @@ import { formatMoney, formatUnitPrice } from '../../../../../lib/money';
 import { lotAmountText } from '../../../../../lib/lot-amount';
 import { UNITS, formatQty, type UnitId } from '../../../../../lib/units';
 import type { Actions, PageServerLoad } from './$types';
+import { mapSeq } from '../../../../../lib/core/async';
 
 const LOCALE = 'en-US';
 
 // An owner page: a pack's lots, packaging and cost, and voiding it.
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = async ({ params }) => {
 	const db = getDb();
-	const p = getPack(db, params.id);
+	const p = await getPack(db, params.id);
 	if (!p) error(404, 'Pack not found');
-	const { currency, timezone } = getSettings(db) ?? { currency: 'USD', timezone: 'UTC' };
+	const { currency, timezone } = await getSettings(db) ?? { currency: 'USD', timezone: 'UTC' };
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, LOCALE);
 	const date = new Intl.DateTimeFormat(LOCALE, {
 		timeZone: timezone,
@@ -36,8 +37,8 @@ export const load: PageServerLoad = ({ params }) => {
 			costIncomplete: p.costIncomplete,
 			voided: p.voided,
 			voidReason: p.voidReason,
-			lines: p.lines.map((l) => {
-				const lot = l.lotId ? getLot(db, l.lotId) : null;
+			lines: await mapSeq(p.lines, async (l) => {
+				const lot = l.lotId ? await getLot(db, l.lotId) : null;
 				const unit = UNITS[l.unit as UnitId]?.label ?? l.unit;
 				return {
 					id: l.id,
@@ -58,7 +59,7 @@ export const actions: Actions = {
 		const data = await request.formData();
 		const reason = typeof data.get('reason') === 'string' ? (data.get('reason') as string) : '';
 		try {
-			voidPack(getDb(), params.id, reason, Date.now());
+			await voidPack(getDb(), params.id, reason, Date.now());
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void', fields: e.fields, values: { reason } });

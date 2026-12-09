@@ -67,9 +67,9 @@ const md = (ymd: string) =>
 
 let today: string;
 let card: string;
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
 		timezone: 'UTC',
@@ -77,14 +77,14 @@ beforeEach(() => {
 		taxRateBps: 0
 	});
 	today = todayYmd('UTC');
-	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });
 
-const product = (name: string, priceCents: number) =>
-	createProduct(db, { name, priceCents, taxable: false, forSale: true });
+const product = async (name: string, priceCents: number) =>
+	await createProduct(db, { name, priceCents, taxable: false, forSale: true });
 
-function sell(eventId: string, productId: string, qty = 1, costCents?: number) {
-	const s = recordSale(db, {
+async function sell(eventId: string, productId: string, qty = 1, costCents?: number) {
+	const s = await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: Date.now(),
 		eventId,
@@ -98,13 +98,13 @@ function sell(eventId: string, productId: string, qty = 1, costCents?: number) {
 }
 
 describe('event page', () => {
-	it('before: Plan card, booth fee Record, last time with best seller, no tiles', () => {
-		const cookie = product('Choc chip cookie', 200);
-		const loaf = product('Sourdough loaf', 800);
-		const last = createEvent(db, { name: ' saturday farmers market ', date: addDays(today, -7) });
-		sell(last.id, cookie.id, 5);
-		sell(last.id, loaf.id, 2);
-		const ev = createEvent(db, {
+	it('before: Plan card, booth fee Record, last time with best seller, no tiles', async () => {
+		const cookie = await product('Choc chip cookie', 200);
+		const loaf = await product('Sourdough loaf', 800);
+		const last = await createEvent(db, { name: ' saturday farmers market ', date: addDays(today, -7) });
+		await sell(last.id, cookie.id, 5);
+		await sell(last.id, loaf.id, 2);
+		const ev = await createEvent(db, {
 			name: 'Saturday Farmers Market',
 			date: addDays(today, 4),
 			startTime: '08:00',
@@ -114,7 +114,7 @@ describe('event page', () => {
 			taxRateBps: 825,
 			notes: 'Bring the second table.'
 		});
-		setMenuQty(db, ev.id, cookie.id, 24);
+		await setMenuQty(db, ev.id, cookie.id, 24);
 		const d = page(ev.id);
 		expect(d.tab).toBe('overview');
 		expect(d.phase).toBe('before');
@@ -143,20 +143,20 @@ describe('event page', () => {
 		});
 	});
 
-	it('says Today and Tomorrow, and the back param comes back', () => {
-		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 1) });
+	it('says Today and Tomorrow, and the back param comes back', async () => {
+		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 1) });
 		expect(page(ev.id).header.subText).toMatch(/ · Tomorrow$/);
-		const t = createEvent(db, { name: 'Fair', date: today });
+		const t = await createEvent(db, { name: 'Fair', date: today });
 		const d = page(t.id, `?back=${encodeURIComponent('/')}`);
 		expect(d.header.subText).toMatch(/^\w{3} \w{3} \d{1,2} · Today$/);
 		expect(d.header).toMatchObject({ backHref: '/', backLabel: 'Home' });
 		expect(page(t.id, '?back=https://evil.example').header.backHref).toBe('/calendar');
 	});
 
-	it('on the day: Open Checkout and tiles both show', () => {
-		const p = product('Cake', 1000);
-		const ev = createEvent(db, { name: 'Fair', date: today });
-		sell(ev.id, p.id);
+	it('on the day: Open Checkout and tiles both show', async () => {
+		const p = await product('Cake', 1000);
+		const ev = await createEvent(db, { name: 'Fair', date: today });
+		await sell(ev.id, p.id);
 		const d = page(ev.id);
 		expect(d.phase).toBe('day');
 		expect(d.checkoutHref).toBe('/sell');
@@ -166,17 +166,17 @@ describe('event page', () => {
 		expect(d.details.taxText).toBe('Default rate');
 	});
 
-	it('after: tiles with change vs the last same-name event, and the sale count', () => {
-		const small = product('Bar', 1200);
-		const big = product('Platter', 5200);
-		const whole = product('Whole', 38000);
-		const last = createEvent(db, { name: 'Market', date: addDays(today, -10) });
-		sell(last.id, whole.id);
-		const ev = createEvent(db, { name: 'Market', date: addDays(today, -3), boothFeeCents: 3500 });
-		for (let i = 0; i < 30; i++) sell(ev.id, small.id);
-		sell(ev.id, big.id);
-		const voided = sell(ev.id, big.id);
-		voidSale(db, voided.id, 'twice', Date.now());
+	it('after: tiles with change vs the last same-name event, and the sale count', async () => {
+		const small = await product('Bar', 1200);
+		const big = await product('Platter', 5200);
+		const whole = await product('Whole', 38000);
+		const last = await createEvent(db, { name: 'Market', date: addDays(today, -10) });
+		await sell(last.id, whole.id);
+		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -3), boothFeeCents: 3500 });
+		for (let i = 0; i < 30; i++) await sell(ev.id, small.id);
+		await sell(ev.id, big.id);
+		const voided = await sell(ev.id, big.id);
+		await voidSale(db, voided.id, 'twice', Date.now());
 		const d = page(ev.id);
 		expect(d.phase).toBe('after');
 		expect(d.checkoutHref).toBeNull();
@@ -195,62 +195,62 @@ describe('event page', () => {
 		expect(d.howItWent.boothFee).toMatchObject({ recorded: false, text: '$35.00' });
 	});
 
-	it('the event page shows supplies used', () => {
-		const ev = createEvent(db, { name: 'Market', date: today });
+	it('the event page shows supplies used', async () => {
+		const ev = await createEvent(db, { name: 'Market', date: today });
 		expect(page(ev.id).howItWent.suppliesText).toBeNull();
-		const napkins = createItem(db, {
+		const napkins = (await createItem(db, {
 			name: 'Napkins',
 			kind: 'supply',
 			dimension: 'count',
 			displayUnit: 'each'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: napkins,
 			qtyBase: 100,
 			unitCostCents: 2,
 			occurredAt: Date.now() - 86_400_000,
 			userId: null
 		});
-		addSupply(
+		await addSupply(
 			db,
 			ev.id,
 			{ itemId: napkins, containers: 1, qtyEach: 100, unit: 'each' },
 			{ today, userId: null, now: Date.now() }
 		);
-		setCameBack(db, listSupplies(db, ev.id)[0].id, [1], null, Date.now() + 1000);
+		await setCameBack(db, (await listSupplies(db, ev.id))[0].id, [1], null, Date.now() + 1000);
 		expect(page(ev.id).howItWent.suppliesText).toBe('$1.50');
 	});
 
-	it('a drop reads ▼ and the same reads —', () => {
-		const p = product('Cake', 1000);
-		const last = createEvent(db, { name: 'Market', date: addDays(today, -10) });
-		sell(last.id, p.id, 4);
-		const ev = createEvent(db, { name: 'Market', date: addDays(today, -3) });
-		sell(ev.id, p.id, 3);
+	it('a drop reads ▼ and the same reads —', async () => {
+		const p = await product('Cake', 1000);
+		const last = await createEvent(db, { name: 'Market', date: addDays(today, -10) });
+		await sell(last.id, p.id, 4);
+		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -3) });
+		await sell(ev.id, p.id, 3);
 		expect(page(ev.id).tiles.changeText).toBe(`▼ 25% vs ${md(last.date)}`);
-		sell(ev.id, p.id, 1);
+		await sell(ev.id, p.id, 1);
 		expect(page(ev.id).tiles.changeText).toBe(`— vs ${md(last.date)}`);
 	});
 
-	it('no change line when there is no earlier event or either is 0', () => {
-		const p = product('Cake', 1000);
-		const first = createEvent(db, { name: 'Market', date: addDays(today, -10) });
-		sell(first.id, p.id);
+	it('no change line when there is no earlier event or either is 0', async () => {
+		const p = await product('Cake', 1000);
+		const first = await createEvent(db, { name: 'Market', date: addDays(today, -10) });
+		await sell(first.id, p.id);
 		expect(page(first.id).tiles.changeText).toBeNull();
-		const ev = createEvent(db, { name: 'Market', date: addDays(today, -3) });
+		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -3) });
 		expect(page(ev.id).tiles.changeText).toBeNull();
 		// An earlier same-name event with no sales.
-		const a = createEvent(db, { name: 'Fair', date: addDays(today, -9) });
-		const b = createEvent(db, { name: 'Fair', date: addDays(today, -2) });
-		sell(b.id, p.id);
+		const a = await createEvent(db, { name: 'Fair', date: addDays(today, -9) });
+		const b = await createEvent(db, { name: 'Fair', date: addDays(today, -2) });
+		await sell(b.id, p.id);
 		expect(page(b.id).tiles.changeText).toBeNull();
 		expect(page(b.id).lastTime).toMatchObject({ date: a.date, bestSeller: null });
 	});
 
-	it('gross profit is salesCents − cogsCents and its share of sales', () => {
-		const p = product('Platter', 41200);
-		const ev = createEvent(db, { name: 'Market', date: addDays(today, -1) });
-		sell(ev.id, p.id, 1, 15200);
+	it('gross profit is salesCents − cogsCents and its share of sales', async () => {
+		const p = await product('Platter', 41200);
+		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -1) });
+		await sell(ev.id, p.id, 1, 15200);
 		const d = page(ev.id);
 		expect(d.tiles).toMatchObject({
 			grossText: '$260.00',
@@ -260,19 +260,19 @@ describe('event page', () => {
 	});
 
 	it('a recorded booth fee links to its expense', async () => {
-		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 2), boothFeeCents: 3500 });
+		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 2), boothFeeCents: 3500 });
 		const r = await post(actions.boothFee, {}, ev.id);
 		expect(r).toEqual({ boothFeeRecorded: true });
 		const d = page(ev.id);
 		expect(d.boothFee).toMatchObject({ text: '$35.00', recorded: true });
 		expect(d.boothFee.href).toMatch(/^\/expenses\/[0-9a-f-]{36}$/);
-		expect(page(createEvent(db, { name: 'X', date: today }).id).boothFee).toBeNull();
+		expect(page((await createEvent(db, { name: 'X', date: today })).id).boothFee).toBeNull();
 	});
 
 	it("an event's page shows its till and takes a correction", async () => {
-		const e = createEvent(db, { name: 'Fair', date: today });
-		const cash = listPaymentTypes(db).find((t) => t.isCash)!.id;
-		recordSale(db, {
+		const e = await createEvent(db, { name: 'Fair', date: today });
+		const cash = (await listPaymentTypes(db)).find((t) => t.isCash)!.id;
+		await recordSale(db, {
 			id: crypto.randomUUID(),
 			occurredAt: Date.now(),
 			eventId: e.id,
@@ -304,12 +304,12 @@ describe('event page', () => {
 	});
 
 	it('a correction from a page drawn earlier keeps a count that landed since', async () => {
-		const e = createEvent(db, { name: 'Fair', date: today });
+		const e = await createEvent(db, { name: 'Fair', date: today });
 		expect(
 			await post(actions.till, { start: '100', startWas: '', counted: '', countedWas: '' }, e.id)
 		).toEqual({ tillSaved: true });
 		// A phone's count syncs; the page still shows Counted blank.
-		setTill(db, {
+		await setTill(db, {
 			eventId: e.id,
 			day: today,
 			field: 'counted',
@@ -326,49 +326,49 @@ describe('event page', () => {
 		expect(page(e.id).till.countedInput).toBe('98.00');
 	});
 
-	it('an event still ahead shows no till until one is started', () => {
-		const e = createEvent(db, { name: 'Later', date: addDays(today, 3) });
+	it('an event still ahead shows no till until one is started', async () => {
+		const e = await createEvent(db, { name: 'Later', date: addDays(today, 3) });
 		expect(page(e.id).till).toBeNull();
 	});
 
-	it('the Plan tab is chosen by ?tab=plan', () => {
-		const ev = createEvent(db, { name: 'Fair', date: today });
+	it('the Plan tab is chosen by ?tab=plan', async () => {
+		const ev = await createEvent(db, { name: 'Fair', date: today });
 		expect(page(ev.id, '?tab=plan').tab).toBe('plan');
 		expect(page(ev.id, '?tab=junk').tab).toBe('overview');
 	});
 
-	it('an archived event is not found', () => {
-		const ev = createEvent(db, { name: 'Fair', date: today });
-		archiveEvent(db, ev.id);
+	it('an archived event is not found', async () => {
+		const ev = await createEvent(db, { name: 'Fair', date: today });
+		await archiveEvent(db, ev.id);
 		expect(() => page(ev.id)).toThrow();
 	});
 
 	it('archive redirects to /calendar', async () => {
-		const ev = createEvent(db, { name: 'Fair', date: today });
+		const ev = await createEvent(db, { name: 'Fair', date: today });
 		expect(await redirected(Promise.resolve().then(() => post(actions.archive, {}, ev.id)))).toBe(
 			'/calendar'
 		);
-		expect(getEvent(db, ev.id)!.archivedAt).not.toBeNull();
+		expect((await getEvent(db, ev.id))!.archivedAt).not.toBeNull();
 	});
 });
 
 describe('the Plan tab', () => {
 	it('setQty saves, and 0 removes', async () => {
-		const p = product('Cookie', 300);
-		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 7) });
+		const p = await product('Cookie', 300);
+		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 7) });
 		expect(await post(actions.setQty, { product: p.id, qty: '36' }, ev.id)).toEqual({
 			planSaved: true
 		});
-		expect(menuLines(db, ev.id).map((l) => [l.productId, l.qty])).toEqual([[p.id, 36]]);
+		expect((await menuLines(db, ev.id)).map((l) => [l.productId, l.qty])).toEqual([[p.id, 36]]);
 		const d = page(ev.id, '?tab=plan');
 		expect(d.plan.rows).toMatchObject([{ productId: p.id, bring: 36, short: 36 }]);
 		await post(actions.setQty, { product: p.id, qty: '0' }, ev.id);
 		expect(menuLines(db, ev.id)).toEqual([]);
 	});
 
-	it("a later event's plan counts what an earlier event brings; a past event doesn't", () => {
-		const p = product('Cookie', 300);
-		addStockByHand(db, {
+	it("a later event's plan counts what an earlier event brings; a past event doesn't", async () => {
+		const p = await product('Cookie', 300);
+		await addStockByHand(db, {
 			productId: p.id,
 			qty: 5,
 			unitCostCents: 100,
@@ -376,18 +376,18 @@ describe('the Plan tab', () => {
 			occurredAt: Date.now() - 86_400_000,
 			userId: null
 		});
-		const a = createEvent(db, { name: 'Fair', date: addDays(today, 3) });
-		const b = createEvent(db, { name: 'Market', date: addDays(today, 7) });
-		const past = createEvent(db, { name: 'Old fair', date: addDays(today, -3) });
-		for (const ev of [a, b, past]) setMenuQty(db, ev.id, p.id, 4);
+		const a = await createEvent(db, { name: 'Fair', date: addDays(today, 3) });
+		const b = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		const past = await createEvent(db, { name: 'Old fair', date: addDays(today, -3) });
+		for (const ev of [a, b, past]) await setMenuQty(db, ev.id, p.id, 4);
 		expect(page(a.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
 		expect(page(b.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 1, short: 3 });
 		expect(page(past.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
 	});
 
-	it('held for counts only orders, not what an earlier event brings', () => {
-		const p = product('Cookie', 300);
-		addStockByHand(db, {
+	it('held for counts only orders, not what an earlier event brings', async () => {
+		const p = await product('Cookie', 300);
+		await addStockByHand(db, {
 			productId: p.id,
 			qty: 6,
 			unitCostCents: 100,
@@ -395,7 +395,7 @@ describe('the Plan tab', () => {
 			occurredAt: Date.now() - 86_400_000,
 			userId: null
 		});
-		createOrder(
+		await createOrder(
 			db,
 			{
 				customer: { name: 'Quinn' },
@@ -409,20 +409,20 @@ describe('the Plan tab', () => {
 			null,
 			Date.now()
 		);
-		const a = createEvent(db, { name: 'Fair', date: addDays(today, 3) });
-		const b = createEvent(db, { name: 'Market', date: addDays(today, 7) });
-		setMenuQty(db, a.id, p.id, 4);
-		setMenuQty(db, b.id, p.id, 4);
+		const a = await createEvent(db, { name: 'Fair', date: addDays(today, 3) });
+		const b = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		await setMenuQty(db, a.id, p.id, 4);
+		await setMenuQty(db, b.id, p.id, 4);
 		const row = page(b.id, '?tab=plan').plan.rows[0];
 		expect(row).toMatchObject({ packagedFree: 1, short: 3 });
 		expect(row.heldText).toMatch(/^1 held for #\d+ Quinn$/);
 	});
 
 	it('setQty with a bad amount fails 400 with "Enter 0 to 9999"', async () => {
-		const p = product('Cookie', 300);
-		const ev = createEvent(db, { name: 'Fair', date: addDays(today, 7) });
-		setMenuQty(db, ev.id, p.id, 12);
-		const saved = () => menuLines(db, ev.id).map((l) => [l.productId, l.qty]);
+		const p = await product('Cookie', 300);
+		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 7) });
+		await setMenuQty(db, ev.id, p.id, 12);
+		const saved = async () => (await menuLines(db, ev.id)).map((l) => [l.productId, l.qty]);
 		for (const qty of ['', '-1', '1.5', '10000', 'abc']) {
 			const r = await post(actions.setQty, { product: p.id, qty }, ev.id);
 			expect(r.status).toBe(400);
@@ -436,30 +436,30 @@ describe('the Plan tab', () => {
 	});
 
 	it("copyLast copies last time's amounts", async () => {
-		const cookie = product('Cookie', 300);
-		const loaf = product('Loaf', 800);
-		const last = createEvent(db, { name: 'Market', date: addDays(today, -7) });
-		sell(last.id, cookie.id, 31);
-		sell(last.id, loaf.id, 10);
-		const ev = createEvent(db, { name: 'Market', date: addDays(today, 7) });
-		setMenuQty(db, ev.id, cookie.id, 5);
+		const cookie = await product('Cookie', 300);
+		const loaf = await product('Loaf', 800);
+		const last = await createEvent(db, { name: 'Market', date: addDays(today, -7) });
+		await sell(last.id, cookie.id, 31);
+		await sell(last.id, loaf.id, 10);
+		const ev = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		await setMenuQty(db, ev.id, cookie.id, 5);
 		expect(page(ev.id, '?tab=plan').plan.canCopy).toBe(true);
 		expect(await post(actions.copyLast, {}, ev.id)).toEqual({ copied: { added: 1, updated: 1 } });
-		expect(menuLines(db, ev.id).map((l) => [l.name, l.qty])).toEqual([
+		expect((await menuLines(db, ev.id)).map((l) => [l.name, l.qty])).toEqual([
 			['Cookie', 31],
 			['Loaf', 10]
 		]);
 	});
 
-	it('addable leaves out products already on the menu', () => {
-		const cookie = product('Cookie', 300);
-		const loaf = product('Loaf', 800);
-		const bar = product('Bar', 500);
-		createProduct(db, { name: 'Hidden', priceCents: 100, taxable: false, forSale: false });
-		const last = createEvent(db, { name: 'Market', date: addDays(today, -7) });
-		sell(last.id, loaf.id, 10);
-		const ev = createEvent(db, { name: 'Market', date: addDays(today, 7) });
-		setMenuQty(db, ev.id, cookie.id, 12);
+	it('addable leaves out products already on the menu', async () => {
+		const cookie = await product('Cookie', 300);
+		const loaf = await product('Loaf', 800);
+		const bar = await product('Bar', 500);
+		await createProduct(db, { name: 'Hidden', priceCents: 100, taxable: false, forSale: false });
+		const last = await createEvent(db, { name: 'Market', date: addDays(today, -7) });
+		await sell(last.id, loaf.id, 10);
+		const ev = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
+		await setMenuQty(db, ev.id, cookie.id, 12);
 		expect(page(ev.id, '?tab=plan').addable).toEqual([
 			{ id: bar.id, name: 'Bar', soldLast: null },
 			{ id: loaf.id, name: 'Loaf', soldLast: 10 }
@@ -469,7 +469,7 @@ describe('the Plan tab', () => {
 
 describe('edit and new event', () => {
 	it('edit route saves and redirects to the event; validation errors stay on the edit page', async () => {
-		const ev = createEvent(db, { name: 'Old', date: '2026-05-02', taxRateBps: 650 });
+		const ev = await createEvent(db, { name: 'Old', date: '2026-05-02', taxRateBps: 650 });
 		const d = (editLoad as unknown as Fn)({
 			params: { id: ev.id },
 			url: new URL(`http://localhost/events/${ev.id}/edit`)
@@ -492,13 +492,13 @@ describe('edit and new event', () => {
 		expect(loc).toMatch(/^\/events\/[0-9a-f-]{36}\?tab=plan$/);
 	});
 
-	it('pastEvents lists one per name, newest first, with the date blank', () => {
-		createEvent(db, {
+	it('pastEvents lists one per name, newest first, with the date blank', async () => {
+		await createEvent(db, {
 			name: 'Saturday Farmers Market',
 			date: addDays(today, -14),
 			location: 'Old lot'
 		});
-		createEvent(db, {
+		await createEvent(db, {
 			name: ' saturday farmers market',
 			date: addDays(today, -7),
 			startTime: '08:00',
@@ -506,10 +506,10 @@ describe('edit and new event', () => {
 			boothFeeCents: 3500,
 			taxRateBps: 825
 		});
-		createEvent(db, { name: 'Holiday Fair', date: addDays(today, -3) });
-		createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
-		const gone = createEvent(db, { name: 'Gone', date: addDays(today, -1) });
-		archiveEvent(db, gone.id);
+		await createEvent(db, { name: 'Holiday Fair', date: addDays(today, -3) });
+		await createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
+		const gone = await createEvent(db, { name: 'Gone', date: addDays(today, -1) });
+		await archiveEvent(db, gone.id);
 		const d = (newLoad as unknown as Fn)({ url: new URL('http://localhost/events/new') });
 		expect(d.today).toBe(today);
 		expect(d.pastEvents.map((p: { label: string }) => p.label)).toEqual([

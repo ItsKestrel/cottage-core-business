@@ -43,14 +43,14 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	const mk = (name: string, qty: number) => {
-		const id = createItem(db, {
+	const mk = async (name: string, qty: number) => {
+		const id = (await createItem(db, {
 			name,
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'lb'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: id,
 			qtyBase: lb(qty),
 			unitCostCents: 0.2,
@@ -59,19 +59,19 @@ beforeEach(async () => {
 		});
 		return id;
 	};
-	flourId = mk('Flour', 10);
-	sugarId = mk('Sugar', 4);
+	flourId = await mk('Flour', 10);
+	sugarId = await mk('Sugar', 4);
 });
 
 const save = (values: Record<string, string>) =>
 	(actions.save as unknown as Fn)({ request: form(values), locals: { user: { id: ownerId } } });
-const dough = () =>
-	createItem(db, {
+const dough = async () =>
+	(await createItem(db, {
 		name: 'Cookie dough',
 		kind: 'made',
 		dimension: 'batch',
 		displayUnit: 'batch'
-	}).id;
+	})).id;
 const page = (query = '') =>
 	(load as unknown as Fn)({ url: new URL('http://localhost/inventory/count' + query) });
 
@@ -79,24 +79,24 @@ describe('stock count action', () => {
 	it('adjusts only non-blank inputs', async () => {
 		const r = await save({ [`count:${flourId}`]: '8', [`count:${sugarId}`]: '', reason: '' });
 		expect(r).toEqual({ adjusted: 1 });
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(8), 6);
-		expect(getItem(db, sugarId)!.onHandBase).toBeCloseTo(lb(4), 6);
-		expect(listMovements(db, flourId)[0].note).toBe('Stock count');
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(8), 6);
+		expect((await getItem(db, sugarId))!.onHandBase).toBeCloseTo(lb(4), 6);
+		expect((await listMovements(db, flourId))[0].note).toBe('Stock count');
 	});
 
 	it('treats 0 as a real count and uses the shared reason', async () => {
 		const r = await save({ [`count:${sugarId}`]: '0', reason: 'Dropped' });
 		expect(r).toEqual({ adjusted: 1 });
-		expect(getItem(db, sugarId)!.onHandBase).toBeCloseTo(0, 6);
-		expect(listMovements(db, sugarId)[0].note).toBe('Dropped');
+		expect((await getItem(db, sugarId))!.onHandBase).toBeCloseTo(0, 6);
+		expect((await listMovements(db, sugarId))[0].note).toBe('Dropped');
 	});
 
 	it('rejects non-numeric input and changes nothing', async () => {
 		const r = await save({ [`count:${flourId}`]: '8', [`count:${sugarId}`]: 'abc' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${sugarId}`]).toBe('Enter a number');
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
-		expect(getItem(db, sugarId)!.onHandBase).toBeCloseTo(lb(4), 6);
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10), 6);
+		expect((await getItem(db, sugarId))!.onHandBase).toBeCloseTo(lb(4), 6);
 	});
 
 	it('ignores unknown item ids and rejects a bad date', async () => {
@@ -104,12 +104,12 @@ describe('stock count action', () => {
 		const r = await save({ [`count:${flourId}`]: '8', date: '2026-02-31' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.occurredAt).toBeTruthy();
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
 	it('a count for a made item with open lots is refused', async () => {
-		const made = dough();
-		addStartingLot(db, {
+		const made = await dough();
+		await addStartingLot(db, {
 			itemId: made,
 			amountBase: 1,
 			location: 'pantry',
@@ -121,36 +121,36 @@ describe('stock count action', () => {
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${made}`]).toBe('Made items are counted by lot');
 		expect(openLots(db, { itemIds: [made] })).toHaveLength(1);
-		expect(getItem(db, made)!.onHandBase).toBe(1);
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+		expect((await getItem(db, made))!.onHandBase).toBe(1);
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
 	it('a count for a made item with no lots adds a starting lot in the fridge', async () => {
-		const made = dough();
+		const made = await dough();
 		const r = await save({ [`count:${made}`]: '4', [`count:${flourId}`]: '8' });
 		expect(r).toEqual({ adjusted: 2 });
-		const lots = openLots(db, { itemIds: [made] });
+		const lots = await openLots(db, { itemIds: [made] });
 		expect(lots).toHaveLength(1);
 		expect(lots[0]).toMatchObject({ location: 'fridge', remainingBase: 4, sessionId: null });
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(8), 6);
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(8), 6);
 	});
 
 	it('a count for a made item with no batch size says so and saves nothing', async () => {
-		const filling = createItem(db, {
+		const filling = (await createItem(db, {
 			name: 'Pie filling',
 			kind: 'made',
 			dimension: 'mass',
 			displayUnit: 'g'
-		}).id;
+		})).id;
 		const r = await save({ [`count:${filling}`]: '2000', [`count:${flourId}`]: '8' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${filling}`]).toBe(NO_BATCH_SIZE);
 		expect(openLots(db, { itemIds: [filling] })).toHaveLength(0);
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10), 6);
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
 	it('a count of 0 for a made item with no lots does nothing', async () => {
-		const made = dough();
+		const made = await dough();
 		expect(await save({ [`count:${made}`]: '0' })).toEqual({ adjusted: 0 });
 		expect(openLots(db, { itemIds: [made] })).toHaveLength(0);
 	});
@@ -170,14 +170,14 @@ describe('stock count load', () => {
 	});
 
 	it('the count page lists made items and leaves untracked items off', async () => {
-		const made = dough();
-		const withLot = createItem(db, {
+		const made = await dough();
+		const withLot = (await createItem(db, {
 			name: 'Pie dough',
 			kind: 'made',
 			dimension: 'batch',
 			displayUnit: 'batch'
-		}).id;
-		addStartingLot(db, {
+		})).id;
+		await addStartingLot(db, {
 			itemId: withLot,
 			amountBase: 2,
 			location: 'fridge',
@@ -185,7 +185,7 @@ describe('stock count load', () => {
 			costCents: null,
 			userId: null
 		});
-		createItem(db, {
+		await createItem(db, {
 			name: 'Tap water',
 			kind: 'ingredient',
 			dimension: 'mass',
@@ -225,7 +225,7 @@ describe('count date', () => {
 		});
 		expect(r.status).toBe(400);
 		expect(r.data.fields.occurredAt).toBe("Date can't be in the future");
-		expect(getItem(db, flourId)!.onHandBase).toBeCloseTo(lb(10));
+		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10));
 		// Today there (already tomorrow in UTC for part of the day) is fine.
 		expect(await save({ [`count:${flourId}`]: '8', date: ymd(Date.now(), tz) })).toEqual({
 			adjusted: 1
@@ -235,13 +235,13 @@ describe('count date', () => {
 
 describe('count matches the shown expected amount', () => {
 	it('skips an item when the typed value equals the shown expected text', async () => {
-		const id = createItem(db, {
+		const id = (await createItem(db, {
 			name: 'Cocoa',
 			kind: 'ingredient',
 			dimension: 'mass',
 			displayUnit: 'lb'
-		}).id;
-		recordOpening(db, {
+		})).id;
+		await recordOpening(db, {
 			itemId: id,
 			qtyBase: lb(2.004),
 			unitCostCents: 0.2,
@@ -259,9 +259,9 @@ describe('count matches the shown expected amount', () => {
 
 describe('stock count barcodes', () => {
 	it('returns codes with item names, leaving out archived items', async () => {
-		attachBarcode(db, addPackage(db, flourId, { size: 5, unit: 'lb' }).id, '036000291452');
-		attachBarcode(db, addPackage(db, sugarId, { size: 4, unit: 'lb' }).id, '4006381333931');
-		archiveItem(db, sugarId);
+		await attachBarcode(db, (await addPackage(db, flourId, { size: 5, unit: 'lb' })).id, '036000291452');
+		await attachBarcode(db, (await addPackage(db, sugarId, { size: 4, unit: 'lb' })).id, '4006381333931');
+		await archiveItem(db, sugarId);
 		const d = await page('?kind=packaging');
 		expect(d.barcodes).toEqual([{ code: '0036000291452', itemId: flourId, itemName: 'Flour' }]);
 	});

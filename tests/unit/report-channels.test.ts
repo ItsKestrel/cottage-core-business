@@ -16,26 +16,26 @@ const NOON = (d: string) => at(`${d}T12:00:00Z`);
 let db: AppDb;
 let card: string;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
-	updateSettings(db, {
+	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
 		timezone: 'UTC',
 		taxMode: 'added',
 		taxRateBps: 700
 	});
-	card = listPaymentTypes(db).find((t) => t.label === 'Card')!.id;
+	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });
 
-const sell = (occurredAt: number, priceCents: number, eventId: string | null = null) => {
-	const p = createProduct(db, {
+const sell = async (occurredAt: number, priceCents: number, eventId: string | null = null) => {
+	const p = (await createProduct(db, {
 		name: `P${priceCents}${Math.random()}`,
 		priceCents,
 		taxable: true,
 		forSale: true
-	}).id;
-	return recordSale(db, {
+	})).id;
+	return await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt,
 		eventId,
@@ -46,8 +46,8 @@ const sell = (occurredAt: number, priceCents: number, eventId: string | null = n
 	});
 };
 
-const order = (cents: number) =>
-	createOrder(
+const order = async (cents: number) =>
+	await createOrder(
 		db,
 		{
 			customer: { name: 'Jane Doe' },
@@ -72,8 +72,8 @@ const order = (cents: number) =>
 		NOON('2026-11-18')
 	);
 
-const pay = (orderId: string, kind: 'payment' | 'refund', amountCents: number, paidOn: string) =>
-	recordPayment(db, {
+const pay = async (orderId: string, kind: 'payment' | 'refund', amountCents: number, paidOn: string) =>
+	await recordPayment(db, {
 		orderId,
 		kind,
 		amountCents,
@@ -85,19 +85,19 @@ const pay = (orderId: string, kind: 'payment' | 'refund', amountCents: number, p
 
 const week = { from: '2026-11-23', to: '2026-11-29' };
 
-it('channelSummary matches salesSummary', () => {
-	const ev = createEvent(db, { name: 'Market', date: '2026-11-24' });
-	sell(NOON('2026-11-24'), 1000, ev.id);
-	sell(NOON('2026-11-25'), 400);
-	const gone = sell(NOON('2026-11-25'), 999);
-	voidSale(db, gone.id, 'Mistake', NOON('2026-11-25'));
-	const o = order(2500);
-	pay(o.id, 'payment', o.totalCents, '2026-11-25');
-	pickUpOrder(db, o.id, null, NOON('2026-11-25'));
-	pay(o.id, 'refund', 535, '2026-11-27');
+it('channelSummary matches salesSummary', async () => {
+	const ev = await createEvent(db, { name: 'Market', date: '2026-11-24' });
+	await sell(NOON('2026-11-24'), 1000, ev.id);
+	await sell(NOON('2026-11-25'), 400);
+	const gone = await sell(NOON('2026-11-25'), 999);
+	await voidSale(db, gone.id, 'Mistake', NOON('2026-11-25'));
+	const o = await order(2500);
+	await pay(o.id, 'payment', o.totalCents, '2026-11-25');
+	await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
+	await pay(o.id, 'refund', 535, '2026-11-27');
 
-	const s = salesSummary(db, week);
-	const c = channelSummary(db, week);
+	const s = await salesSummary(db, week);
+	const c = await channelSummary(db, week);
 	expect(c.total.salesCents).toBe(s.salesCents);
 	expect(c.total.cogsCents).toBe(s.cogsCents);
 	expect(c.total.grossProfitCents).toBe(s.grossProfitCents);
@@ -110,13 +110,13 @@ it('channelSummary matches salesSummary', () => {
 	expect(c.costsMissing).toBe(true);
 });
 
-it('byDay splits booth and orders', () => {
-	sell(NOON('2026-11-25'), 400);
-	const o = order(2500);
-	pay(o.id, 'payment', o.totalCents, '2026-11-25');
-	pickUpOrder(db, o.id, null, NOON('2026-11-25'));
-	pay(o.id, 'refund', 535, '2026-11-27');
-	const c = channelSummary(db, week);
+it('byDay splits booth and orders', async () => {
+	await sell(NOON('2026-11-25'), 400);
+	const o = await order(2500);
+	await pay(o.id, 'payment', o.totalCents, '2026-11-25');
+	await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
+	await pay(o.id, 'refund', 535, '2026-11-27');
+	const c = await channelSummary(db, week);
 	expect(c.byDay.get('2026-11-25')).toEqual({ boothCents: 400, ordersCents: 2500 });
 	expect(c.byDay.get('2026-11-27')).toEqual({ boothCents: 0, ordersCents: -500 });
 });

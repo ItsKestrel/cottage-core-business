@@ -21,8 +21,8 @@ const link = (id: string) => ({ orderExtraId: id });
 type ExtraRow = typeof orderExtras.$inferSelect;
 
 /** Refuses a change once the order is picked up or cancelled. */
-function assertOpen(db: CoreDb, orderId: string): typeof orders.$inferSelect {
-	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
+async function assertOpen(db: CoreDb, orderId: string): Promise<typeof orders.$inferSelect> {
+	const o = await db.select().from(orders).where(eq(orders.id, orderId)).get();
 	if (!o) throw new ValidationError({ order: 'Order not found' });
 	if (o.status === 'picked_up')
 		throw new ValidationError({ extra: 'Move the order back from Picked up first' });
@@ -30,8 +30,8 @@ function assertOpen(db: CoreDb, orderId: string): typeof orders.$inferSelect {
 	return o;
 }
 
-function rowsOf(db: CoreDb, orderId: string): ExtraRow[] {
-	return db
+async function rowsOf(db: CoreDb, orderId: string): Promise<ExtraRow[]> {
+	return await db
 		.select()
 		.from(orderExtras)
 		.where(eq(orderExtras.orderId, orderId))
@@ -39,14 +39,14 @@ function rowsOf(db: CoreDb, orderId: string): ExtraRow[] {
 		.all();
 }
 
-export function listExtras(db: CoreDb, orderId: string): ExtraView[] {
-	return db
+export async function listExtras(db: CoreDb, orderId: string): Promise<ExtraView[]> {
+	return (await db
 		.select({ x: orderExtras, name: items.name })
 		.from(orderExtras)
 		.innerJoin(items, eq(items.id, orderExtras.itemId))
 		.where(eq(orderExtras.orderId, orderId))
 		.orderBy(asc(orderExtras.position))
-		.all()
+		.all())
 		.map(({ x, name }) => ({
 			id: x.id,
 			itemId: x.itemId,
@@ -55,19 +55,19 @@ export function listExtras(db: CoreDb, orderId: string): ExtraView[] {
 		}));
 }
 
-export function addExtra(db: CoreDb, orderId: string, input: ExtraInput): void {
-	withTransaction(db, async (t) => {
-		assertOpen(t, orderId);
+export async function addExtra(db: CoreDb, orderId: string, input: ExtraInput): Promise<void> {
+	await withTransaction(db, async (t) => {
+		await assertOpen(t, orderId);
 		const errors: Record<string, string> = {};
-		const ok = itemAmountErrors(t, input, errors);
+		const ok = await itemAmountErrors(t, input, errors);
 		if (!ok) throw new ValidationError(errors);
 		const last =
-			t
+			(await t
 				.select({ m: max(orderExtras.position) })
 				.from(orderExtras)
 				.where(eq(orderExtras.orderId, orderId))
-				.get()?.m ?? 0;
-		t.insert(orderExtras)
+				.get())?.m ?? 0;
+		await t.insert(orderExtras)
 			.values({
 				id: crypto.randomUUID(),
 				orderId,
@@ -82,19 +82,19 @@ export function addExtra(db: CoreDb, orderId: string, input: ExtraInput): void {
 	});
 }
 
-export function removeExtra(db: CoreDb, id: string): void {
-	withTransaction(db, async (t) => {
-		const row = t.select().from(orderExtras).where(eq(orderExtras.id, id)).get();
+export async function removeExtra(db: CoreDb, id: string): Promise<void> {
+	await withTransaction(db, async (t) => {
+		const row = await t.select().from(orderExtras).where(eq(orderExtras.id, id)).get();
 		if (!row) throw new ValidationError({ extra: 'Extra not found' });
-		assertOpen(t, row.orderId);
-		t.delete(orderExtras).where(eq(orderExtras.id, id)).run();
+		await assertOpen(t, row.orderId);
+		await t.delete(orderExtras).where(eq(orderExtras.id, id)).run();
 	});
 }
 
 /** Item id to the amount (in its base unit) the order's extras use. */
-export function extraNeeds(db: CoreDb, orderId: string): Map<string, number> {
+export async function extraNeeds(db: CoreDb, orderId: string): Promise<Map<string, number>> {
 	const out = new Map<string, number>();
-	for (const x of rowsOf(db, orderId)) out.set(x.itemId, (out.get(x.itemId) ?? 0) + x.qtyBase);
+	for (const x of await rowsOf(db, orderId)) out.set(x.itemId, (out.get(x.itemId) ?? 0) + x.qtyBase);
 	return out;
 }
 
@@ -102,16 +102,16 @@ export function extraNeeds(db: CoreDb, orderId: string): Map<string, number> {
  * Takes the order's extras out of stock at pickup. Runs inside the caller's transaction; returns
  * their cost and whether every cost is known (a made item short in its lots is not).
  */
-export function takeExtras(
+export async function takeExtras(
 	t: CoreDb,
 	o: { id: string; number: number },
 	userId: string | null,
 	now: number
-): { costCents: number; complete: boolean } {
+): Promise<{ costCents: number; complete: boolean }> {
 	let costCents = 0;
 	let complete = true;
-	for (const x of rowsOf(t, o.id)) {
-		const r = takeStock(t, {
+	for (const x of await rowsOf(t, o.id)) {
+		const r = await takeStock(t, {
 			itemId: x.itemId,
 			qtyBase: x.qtyBase,
 			link: link(x.id),
@@ -126,16 +126,16 @@ export function takeExtras(
 }
 
 /** Puts back what the order's extras took at pickup. Runs inside the caller's transaction. */
-export function returnExtras(t: CoreDb, orderId: string, reason: string, now: number): void {
-	for (const x of rowsOf(t, orderId)) voidTaken(t, link(x.id), reason, now);
+export async function returnExtras(t: CoreDb, orderId: string, reason: string, now: number): Promise<void> {
+	for (const x of await rowsOf(t, orderId)) await voidTaken(t, link(x.id), reason, now);
 }
 
 /** What the extras took at pickup and its cost; incomplete as at pickup. */
-export function extrasCost(db: CoreDb, orderId: string): { costCents: number; complete: boolean } {
+export async function extrasCost(db: CoreDb, orderId: string): Promise<{ costCents: number; complete: boolean }> {
 	let costCents = 0;
 	let complete = true;
-	for (const x of rowsOf(db, orderId)) {
-		const u = usedCost(db, link(x.id));
+	for (const x of await rowsOf(db, orderId)) {
+		const u = await usedCost(db, link(x.id));
 		costCents += u.costCents;
 		if (!u.costKnown || u.takenBase < x.qtyBase - EPSILON) complete = false;
 	}
@@ -143,14 +143,14 @@ export function extrasCost(db: CoreDb, orderId: string): { costCents: number; co
 }
 
 /** What the extras would cost today, at each item's average; items with no cost are named. */
-export function extrasEstimate(db: CoreDb, orderId: string): { cents: number; missing: string[] } {
+export async function extrasEstimate(db: CoreDb, orderId: string): Promise<{ cents: number; missing: string[] }> {
 	let cents = 0;
 	const missing: string[] = [];
-	for (const x of rowsOf(db, orderId)) {
-		const item = db.select().from(items).where(eq(items.id, x.itemId)).get();
+	for (const x of await rowsOf(db, orderId)) {
+		const item = await db.select().from(items).where(eq(items.id, x.itemId)).get();
 		if (!item) continue;
 		cents += x.qtyBase * item.avgCostCentsPerBase;
-		if (!(item.avgCostCentsPerBase > 0) && !isNoCost(db, item.id) && !missing.includes(item.name))
+		if (!(item.avgCostCentsPerBase > 0) && !await isNoCost(db, item.id) && !missing.includes(item.name))
 			missing.push(item.name);
 	}
 	return { cents, missing };

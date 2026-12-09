@@ -14,6 +14,7 @@ import { listPaymentTypes, listSavedDiscounts } from '../../lib/core/selling/set
 import { tillStates } from '../../lib/core/selling/till';
 import { getSettings } from '../../lib/core/settings';
 import type { Actions, PageServerLoad } from './$types';
+import { mapSeq } from '../../lib/core/async';
 
 /**
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the
@@ -25,13 +26,13 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 	depends('app:sell');
 	const db = getDb();
 	const now = Date.now();
-	const s = getSettings(db);
-	const stock = stockByProduct(db);
-	const held = heldByProduct(db);
-	const { events, today, timezone } = todayEvents(db, now);
+	const s = await getSettings(db);
+	const stock = await stockByProduct(db);
+	const held = await heldByProduct(db);
+	const { events, today, timezone } = await todayEvents(db, now);
 	return {
 		currency: s?.currency ?? 'USD',
-		products: listProducts(db)
+		products: (await listProducts(db))
 			.filter((p) => p.forSale)
 			.map((p) => ({
 				id: p.id,
@@ -44,25 +45,25 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 				held: held.get(p.id) ?? 0,
 				taxable: p.taxable
 			})),
-		paymentTypes: listPaymentTypes(db).map((p) => ({ id: p.id, label: p.label, isCash: p.isCash })),
-		savedDiscounts: listSavedDiscounts(db).map((d) => ({
+		paymentTypes: (await listPaymentTypes(db)).map((p) => ({ id: p.id, label: p.label, isCash: p.isCash })),
+		savedDiscounts: (await listSavedDiscounts(db)).map((d) => ({
 			id: d.id,
 			label: d.label,
 			kind: d.kind,
 			value: d.value
 		})),
-		defaultTax: taxFor(db, null),
+		defaultTax: await taxFor(db, null),
 		// Each event's menu, in its planned order: the grid opens on it, online or not.
-		events: events.map((e) => ({ ...e, menu: menuProductIds(db, e.id) })),
+		events: await mapSeq(events, async (e) => ({ ...e, menu: await menuProductIds(db, e.id) })),
 		// Whether each of today's tills has its starting cash; the amounts stay off this screen.
-		tills: tillStates(
+		tills: await tillStates(
 			db,
 			events.map((e) => e.id),
 			today
 		),
 		today,
 		timezone,
-		todayCount: todaySummary(db, now).count
+		todayCount: (await todaySummary(db, now)).count
 	};
 };
 
@@ -92,7 +93,7 @@ export const actions: Actions = {
 				revealMessage: 'Wrong PIN',
 				remaining: pinAttemptsRemaining(db, locals.session.id)
 			});
-		const currency = getSettings(db)?.currency ?? 'USD';
-		return { todayTotalText: formatMoney(todaySummary(db, now).totalCents, currency, 'en-US') };
+		const currency = (await getSettings(db))?.currency ?? 'USD';
+		return { todayTotalText: formatMoney((await todaySummary(db, now)).totalCents, currency, 'en-US') };
 	}
 };

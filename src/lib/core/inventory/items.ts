@@ -101,8 +101,8 @@ export function isBelowMinimum(onHandBase: number, minimumBase: number | null): 
 }
 
 /** The stage storing each made item, by item id. */
-function producingStages(db: CoreDb, itemId?: string): Map<string, string> {
-	const rows = db
+async function producingStages(db: CoreDb, itemId?: string): Promise<Map<string, string>> {
+	const rows = await db
 		.select({ id: recipeStages.id, itemId: recipeStages.outputItemId })
 		.from(recipeStages)
 		.where(itemId ? eq(recipeStages.outputItemId, itemId) : isNotNull(recipeStages.outputItemId))
@@ -139,13 +139,13 @@ const positiveOrNull = (v: number | null | undefined) =>
 	v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v) && v > 0);
 
 /** Validates input and returns the row values to store (without id/timestamps). */
-function prepare(db: CoreDb, input: ItemInput, existingId: string | null) {
+async function prepare(db: CoreDb, input: ItemInput, existingId: string | null) {
 	const errors: Record<string, string> = {};
 
 	const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
 	if (name.length < 1 || name.length > 80) errors.name = 'Name must be 1 to 80 characters';
 	else {
-		const dupe = db
+		const dupe = await db
 			.select({ id: items.id, archivedAt: items.archivedAt })
 			.from(items)
 			.where(eq(items.nameKey, nameKey(name)))
@@ -154,7 +154,7 @@ function prepare(db: CoreDb, input: ItemInput, existingId: string | null) {
 			errors.name =
 				dupe.archivedAt !== null ? ARCHIVED_NAME : 'An item with this name already exists';
 		else {
-			const taken = variantNameTaken(db, name, null);
+			const taken = await variantNameTaken(db, name, null);
 			if (taken) errors.name = taken;
 		}
 	}
@@ -228,35 +228,35 @@ function prepare(db: CoreDb, input: ItemInput, existingId: string | null) {
 	};
 }
 
-export function getItem(db: CoreDb, id: string): Item | null {
-	const row = db.select().from(items).where(eq(items.id, id)).get();
-	return row ? toItem(row, producingStages(db, id)) : null;
+export async function getItem(db: CoreDb, id: string): Promise<Item | null> {
+	const row = await db.select().from(items).where(eq(items.id, id)).get();
+	return row ? toItem(row, await producingStages(db, id)) : null;
 }
 
 /** The item (archived or not) whose name matches, ignoring case and spacing. */
-export function findItemByName(db: CoreDb, name: string): Item | null {
-	const row = db
+export async function findItemByName(db: CoreDb, name: string): Promise<Item | null> {
+	const row = await db
 		.select()
 		.from(items)
 		.where(eq(items.nameKey, nameKey(name)))
 		.get();
-	return row ? toItem(row, producingStages(db, row.id)) : null;
+	return row ? toItem(row, await producingStages(db, row.id)) : null;
 }
 
-export function createItem(db: CoreDb, input: ItemInput): Item {
-	const values = prepare(db, input, null);
+export async function createItem(db: CoreDb, input: ItemInput): Promise<Item> {
+	const values = await prepare(db, input, null);
 	const id = crypto.randomUUID();
-	db.insert(items)
+	await db.insert(items)
 		.values({ id, ...values, createdAt: Date.now() })
 		.run();
-	return getItem(db, id)!;
+	return (await getItem(db, id))!;
 }
 
 const USE_CHANGE_MEASURE = 'Use Change measure to switch how this item is measured.';
 
 /** Made items and batches never change how they're measured; other items switch with Change measure. */
-export function isDimensionLocked(db: CoreDb, id: string): boolean {
-	const item = db
+export async function isDimensionLocked(db: CoreDb, id: string): Promise<boolean> {
+	const item = await db
 		.select({ kind: items.kind, dimension: items.dimension })
 		.from(items)
 		.where(eq(items.id, id))
@@ -268,13 +268,13 @@ export function isDimensionLocked(db: CoreDb, id: string): boolean {
  * Ledger rows and package sizes are stored in the base unit, so once either exists a switch has
  * to convert them (Change measure); before that, Save can change the dimension.
  */
-export function hasStockOrPackages(db: CoreDb, id: string): boolean {
-	const moved = db
+export async function hasStockOrPackages(db: CoreDb, id: string): Promise<boolean> {
+	const moved = await db
 		.select({ id: stockMovements.id })
 		.from(stockMovements)
 		.where(eq(stockMovements.itemId, id))
 		.get();
-	const packaged = db
+	const packaged = await db
 		.select({ id: packages.id })
 		.from(packages)
 		.where(eq(packages.itemId, id))
@@ -282,11 +282,11 @@ export function hasStockOrPackages(db: CoreDb, id: string): boolean {
 	return !!(moved || packaged);
 }
 
-export function updateItem(db: CoreDb, id: string, input: ItemInput): Item {
-	const current = db.select().from(items).where(eq(items.id, id)).get();
+export async function updateItem(db: CoreDb, id: string, input: ItemInput): Promise<Item> {
+	const current = await db.select().from(items).where(eq(items.id, id)).get();
 	if (!current) throw new ValidationError({ item: 'Item not found' });
 	// A caller that doesn't mention a switch (an import, say) leaves it as it is.
-	const values = prepare(
+	const values = await prepare(
 		db,
 		{
 			...input,
@@ -296,23 +296,23 @@ export function updateItem(db: CoreDb, id: string, input: ItemInput): Item {
 		id
 	);
 	// Also guards a stale form from another tab undoing a switch made since it loaded.
-	if (values.dimension !== current.dimension && hasStockOrPackages(db, id))
+	if (values.dimension !== current.dimension && await hasStockOrPackages(db, id))
 		throw new ValidationError({ dimension: USE_CHANGE_MEASURE });
-	withTransaction(db, async (tx) => {
-		tx.update(items).set(values).where(eq(items.id, id)).run();
+	await withTransaction(db, async (tx) => {
+		await tx.update(items).set(values).where(eq(items.id, id)).run();
 		// A yield is per base unit of the item, which a new measure changes: ask for it again.
 		if (values.dimension !== current.dimension)
-			tx.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, id)).run();
+			await tx.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, id)).run();
 		if (values.costWindow !== current.costWindow || values.noCost !== current.noCost)
-			recomputeItem(tx, id);
+			await recomputeItem(tx, id);
 		// No cost applies to every cost, past ones too: re-cost what used the item from the start.
 		if (values.noCost !== current.noCost)
-			cascadeCosts(tx, [id], 0, [], new Map([[id, current.noCost]]));
+			await cascadeCosts(tx, [id], 0, [], new Map([[id, current.noCost]]));
 	});
-	return getItem(db, id)!;
+	return (await getItem(db, id))!;
 }
 
-export function listItems(
+export async function listItems(
 	db: CoreDb,
 	opts: {
 		kind?: ItemKind;
@@ -322,19 +322,19 @@ export function listItems(
 		/** Untracked items: left out, the only ones, or listed with the rest (the default). */
 		untracked?: 'hide' | 'only' | 'include';
 	} = {}
-): Item[] {
+): Promise<Item[]> {
 	const conds = [];
 	if (opts.kind) conds.push(eq(items.kind, opts.kind));
 	if (opts.untracked === 'hide') conds.push(eq(items.untracked, false));
 	else if (opts.untracked === 'only') conds.push(eq(items.untracked, true));
 	if (opts.archivedOnly) conds.push(isNotNull(items.archivedAt));
 	else if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
-	const producing = producingStages(db);
-	let list = db
+	const producing = await producingStages(db);
+	let list = (await db
 		.select()
 		.from(items)
 		.where(conds.length ? and(...conds) : undefined)
-		.all()
+		.all())
 		.map((r) => toItem(r, producing));
 	const q = opts.search?.trim().toLowerCase();
 	if (q) {
@@ -345,8 +345,8 @@ export function listItems(
 	return list.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
 }
 
-export function listCategories(db: CoreDb): string[] {
-	const rows = db.selectDistinct({ category: items.category }).from(items).all();
+export async function listCategories(db: CoreDb): Promise<string[]> {
+	const rows = await db.selectDistinct({ category: items.category }).from(items).all();
 	return rows
 		.map((r) => r.category)
 		.filter((c): c is string => !!c)
@@ -354,17 +354,17 @@ export function listCategories(db: CoreDb): string[] {
 }
 
 /** Archives the item and its variants, marked with the same moment so a restore finds them. */
-export function archiveItem(db: CoreDb, id: string): void {
+export async function archiveItem(db: CoreDb, id: string): Promise<void> {
 	// Later than any variant archived on its own, so a restore can tell those apart.
-	const last = db
+	const last = (await db
 		.select({ at: sql<number | null>`max(${itemVariants.archivedAt})` })
 		.from(itemVariants)
 		.where(eq(itemVariants.itemId, id))
-		.get()?.at;
+		.get())?.at;
 	const at = Math.max(Date.now(), (last ?? 0) + 1);
-	withTransaction(db, async (tx) => {
-		tx.update(items).set({ archivedAt: at }).where(eq(items.id, id)).run();
-		tx.update(itemVariants)
+	await withTransaction(db, async (tx) => {
+		await tx.update(items).set({ archivedAt: at }).where(eq(items.id, id)).run();
+		await tx.update(itemVariants)
 			.set({ archivedAt: at })
 			.where(and(eq(itemVariants.itemId, id), isNull(itemVariants.archivedAt)))
 			.run();
@@ -372,12 +372,12 @@ export function archiveItem(db: CoreDb, id: string): void {
 }
 
 /** Restores the item and the variants archived with it; one archived on its own stays so. */
-export function restoreItem(db: CoreDb, id: string): void {
-	const row = db.select({ at: items.archivedAt }).from(items).where(eq(items.id, id)).get();
-	withTransaction(db, async (tx) => {
-		tx.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
+export async function restoreItem(db: CoreDb, id: string): Promise<void> {
+	const row = await db.select({ at: items.archivedAt }).from(items).where(eq(items.id, id)).get();
+	await withTransaction(db, async (tx) => {
+		await tx.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
 		if (row?.at != null)
-			tx.update(itemVariants)
+			await tx.update(itemVariants)
 				.set({ archivedAt: null })
 				.where(and(eq(itemVariants.itemId, id), eq(itemVariants.archivedAt, row.at)))
 				.run();
@@ -402,16 +402,16 @@ export function isAutoLabel(label: string): boolean {
 }
 
 /** Saves the size of a package that needed re-entering after a measure change, and clears the flag. */
-export function setPackageSize(
+export async function setPackageSize(
 	db: CoreDb,
 	packageId: string,
 	input: { size: number; unit: UnitId }
-): void {
-	const pkg = db.select().from(packages).where(eq(packages.id, packageId)).get();
+): Promise<void> {
+	const pkg = await db.select().from(packages).where(eq(packages.id, packageId)).get();
 	if (!pkg) throw new ValidationError({ id: 'Not found' });
 	if (!pkg.needsSize)
 		throw new ValidationError({ id: "This package's size doesn't need entering" });
-	const item = db.select().from(items).where(eq(items.id, pkg.itemId)).get()!;
+	const item = (await db.select().from(items).where(eq(items.id, pkg.itemId)).get())!;
 	if (!(typeof input.size === 'number' && Number.isFinite(input.size) && input.size > 0))
 		throw new ValidationError({ size: 'Size must be greater than 0' });
 	if (!Object.hasOwn(UNITS, input.unit)) throw new ValidationError({ unit: 'Choose a unit' });
@@ -426,18 +426,18 @@ export function setPackageSize(
 	const label = isAutoLabel(pkg.label)
 		? `${formatQty(input.size)} ${UNITS[input.unit].label}`
 		: pkg.label;
-	db.update(packages)
+	await db.update(packages)
 		.set({ sizeBase, label, needsSize: false })
 		.where(eq(packages.id, packageId))
 		.run();
 }
 
-export function addPackage(
+export async function addPackage(
 	db: CoreDb,
 	itemId: string,
 	input: { size: number; unit: UnitId; label?: string }
-): Package {
-	const item = db.select().from(items).where(eq(items.id, itemId)).get();
+): Promise<Package> {
+	const item = await db.select().from(items).where(eq(items.id, itemId)).get();
 	if (!item) throw new ValidationError({ item: 'Item not found' });
 	if (item.kind === 'made') throw new ValidationError({ item: MADE_NO_PACKAGES });
 	const errors: Record<string, string> = {};
@@ -456,27 +456,27 @@ export function addPackage(
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	const id = crypto.randomUUID();
 	const label = input.label?.trim() || `${formatQty(input.size)} ${UNITS[input.unit].label}`;
-	db.insert(packages).values({ id, itemId, label, sizeBase, createdAt: Date.now() }).run();
-	return toPackage(db.select().from(packages).where(eq(packages.id, id)).get()!);
+	await db.insert(packages).values({ id, itemId, label, sizeBase, createdAt: Date.now() }).run();
+	return toPackage((await db.select().from(packages).where(eq(packages.id, id)).get())!);
 }
 
-export function listPackages(
+export async function listPackages(
 	db: CoreDb,
 	itemId: string,
 	opts: { includeArchived?: boolean } = {}
-): Package[] {
+): Promise<Package[]> {
 	const where = opts.includeArchived
 		? eq(packages.itemId, itemId)
 		: and(eq(packages.itemId, itemId), isNull(packages.archivedAt));
-	return db
+	return (await db
 		.select()
 		.from(packages)
 		.where(where)
 		.orderBy(asc(packages.sizeBase))
-		.all()
+		.all())
 		.map(toPackage);
 }
 
-export function archivePackage(db: CoreDb, id: string): void {
-	db.update(packages).set({ archivedAt: Date.now() }).where(eq(packages.id, id)).run();
+export async function archivePackage(db: CoreDb, id: string): Promise<void> {
+	await db.update(packages).set({ archivedAt: Date.now() }).where(eq(packages.id, id)).run();
 }

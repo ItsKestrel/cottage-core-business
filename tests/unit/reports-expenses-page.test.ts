@@ -31,36 +31,36 @@ const run = async (query: string) =>
 	})) as Data;
 
 let dir: string;
-const cat = (name: string) =>
-	listExpenseCategories(db, { includeArchived: true }).find((c) => c.name === name)!.id;
+const cat = async (name: string) =>
+	(await listExpenseCategories(db, { includeArchived: true })).find((c) => c.name === name)!.id;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
 	dir = mkdtempSync(join(tmpdir(), 'reports-expenses-'));
-	updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
+	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const spend = (input: Parameters<typeof recordExpense>[1]) =>
-	recordExpense(db, input, { timeZone: 'UTC', now: Date.now(), receiptsDir: dir });
+const spend = async (input: Parameters<typeof recordExpense>[1]) =>
+	await recordExpense(db, input, { timeZone: 'UTC', now: Date.now(), receiptsDir: dir });
 
 it('groups ingredients by item', async () => {
-	const item = createItem(db, {
+	const item = await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
 		dimension: 'mass',
 		displayUnit: 'lb'
 	});
-	const pkg = addPackage(db, item.id, { size: 1, unit: 'lb' }).id;
-	spend({
+	const pkg = (await addPackage(db, item.id, { size: 1, unit: 'lb' })).id;
+	await spend({
 		spentOn: todayYmd('UTC'),
 		amountCents: 1000,
-		categoryId: cat('Ingredients'),
+		categoryId: await cat('Ingredients'),
 		payee: 'Costco',
 		lines: [{ kind: 'stock', itemId: item.id, packageId: pkg, count: 2, priceEachCents: 500 }],
 		userId: null
 	});
-	const c = cat('Ingredients');
+	const c = await cat('Ingredients');
 	const data = await run(`?cat=${c}`);
 	expect(data.title).toBe('Ingredients · $10.00');
 	expect(data.items[0]).toMatchObject({

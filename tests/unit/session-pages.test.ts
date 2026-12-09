@@ -34,7 +34,7 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	const recipeId = saveRecipe(db, recipeDraft());
+	const recipeId = await saveRecipe(db, recipeDraft());
 	parent = insertSession(db, recipeId);
 	child = insertSession(db, recipeId);
 	db.update(makeSessions).set({ parentSessionId: parent }).where(eq(makeSessions.id, child)).run();
@@ -80,9 +80,9 @@ describe('sessions pages', () => {
 
 describe('a session with variant lines', () => {
 	it('shows what each variant line took of its parent', async () => {
-		const k = variantKit();
+		const k = await variantKit();
 		db = k.db;
-		const recipeId = saveRecipe(
+		const recipeId = await saveRecipe(
 			db,
 			recipeDraft({
 				name: 'Pavlova',
@@ -93,9 +93,9 @@ describe('a session with variant lines', () => {
 				]
 			})
 		);
-		const { sessionId } = saveSession(db, {
+		const { sessionId } = await saveSession(db, {
 			recipeId,
-			stopStageId: getRecipe(db, recipeId)!.stages[0].id,
+			stopStageId: (await getRecipe(db, recipeId))!.stages[0].id,
 			from: { kind: 'scratch', batches: 1 },
 			count: 12,
 			location: 'fridge',

@@ -37,6 +37,7 @@ import {
 	storeSetup,
 	type SessionStart
 } from './make-plan';
+import { mapSeq } from '../async';
 
 export { saveSession, type LinkChoice, type SaveInput, type SaveResult } from './make-save';
 export { defaultLocation, type SessionStart, type StartLot } from './make-plan';
@@ -57,26 +58,25 @@ export type StartingPoints = {
 };
 
 /** The storing stages a session can start from, each with its open lots, in the order made. */
-export function startingPoints(db: CoreDb, recipeId: string): StartingPoints | null {
-	const outline = recipeOutline(db, recipeId, 1);
+export async function startingPoints(db: CoreDb, recipeId: string): Promise<StartingPoints | null> {
+	const outline = await recipeOutline(db, recipeId, 1);
 	if (!outline) return null;
-	const sections = chainOrder(outline.blocks)
-		.filter(isStartStage)
-		.map((n) => ({
+	const sections = await mapSeq(chainOrder(outline.blocks)
+		.filter(isStartStage), async (n) => ({
 			stageId: n.stage.stageId,
 			recipeId: n.stage.recipeId,
 			recipeName: n.stage.recipeName,
 			stageName: n.stage.name,
-			lots: openLots(db, { itemIds: [n.stage.output!.itemId] })
+			lots: await openLots(db, { itemIds: [n.stage.output!.itemId] })
 		}));
 	const last = outline.blocks.at(-1);
 	let finished: StartingPoints['finished'] = null;
 	if (last?.output) {
-		const total = openLots(db, { itemIds: [last.output.itemId] }).reduce(
+		const total = (await openLots(db, { itemIds: [last.output.itemId] })).reduce(
 			(s, l) => s + l.remainingBase,
 			0
 		);
-		const label = storeSetup(db, last.stageId)?.unitLabel ?? last.output.unitLabel;
+		const label = (await storeSetup(db, last.stageId))?.unitLabel ?? last.output.unitLabel;
 		finished = { itemName: last.output.name, amountText: lotAmountText(round9(total), label) };
 	}
 	return {
@@ -129,19 +129,19 @@ function markDone(stages: OutlineStage[], done: Set<string>, inherited = false):
 }
 
 /** What's left to make from a start, the places you can stop, and the linked items to choose. */
-export function planSession(db: CoreDb, start: SessionStart): SessionPlan {
-	const r = resolveStart(db, start);
-	const outline = recipeOutline(db, start.recipeId, r.batches)!;
+export async function planSession(db: CoreDb, start: SessionStart): Promise<SessionPlan> {
+	const r = await resolveStart(db, start);
+	const outline = (await recipeOutline(db, start.recipeId, r.batches))!;
 	const order = chainOrder(outline.blocks);
 	const startIdx = r.start ? order.findIndex((n) => n.stage.stageId === r.start!.stageId) : -1;
 	const done = new Set(order.slice(0, startIdx + 1).map((n) => n.stage.stageId));
 	const startNode = startIdx >= 0 ? order[startIdx] : null;
 
 	const stops: SessionStop[] = [];
-	order.forEach((n, i) => {
-		if (i <= startIdx || !n.stage.stores || !n.stage.output || !canStopAt(n, startNode)) return;
-		const setup = storeSetup(db, n.stage.stageId);
-		if (!setup) return;
+	for (const [i, n] of order.entries()) {
+		if (i <= startIdx || !n.stage.stores || !n.stage.output || !canStopAt(n, startNode)) continue;
+		const setup = await storeSetup(db, n.stage.stageId);
+		if (!setup) continue;
 		const batches = n.path.length ? n.path.at(-1)!.batches : r.batches;
 		const name = n.stage.output.name;
 		stops.push({
@@ -151,9 +151,9 @@ export function planSession(db: CoreDb, start: SessionStart): SessionPlan {
 			unitLabel: setup.unitLabel,
 			expectedBase: setup.basePerBatch === null ? null : round9(batches * setup.basePerBatch),
 			kit: setup.kit,
-			defaultLocation: defaultLocation(db, setup.itemId, setup.kit)
+			defaultLocation: await defaultLocation(db, setup.itemId, setup.kit)
 		});
-	});
+	}
 
 	const linkChoices: SessionPlan['linkChoices'] = [];
 	for (const n of order) {
@@ -170,8 +170,8 @@ export function planSession(db: CoreDb, start: SessionStart): SessionPlan {
 			linkChoices.push({
 				lineKey: link.lineKey,
 				itemName: link.itemName,
-				neededBase: linkNeed(db, link, batches),
-				lots: openLots(db, { itemIds: [link.itemId] })
+				neededBase: await linkNeed(db, link, batches),
+				lots: await openLots(db, { itemIds: [link.itemId] })
 			});
 		}
 	}
@@ -193,10 +193,10 @@ const inChainPath = (path: OutlineLink[], link: OutlineLink) =>
 // ---- Voids -------------------------------------------------------------------------------
 
 /** The session and every session made inside it, parent first. */
-function sessionGroup(db: CoreDb, id: string): string[] {
+async function sessionGroup(db: CoreDb, id: string): Promise<string[]> {
 	const ids = [id];
 	for (let i = 0; i < ids.length; i++)
-		for (const c of db
+		for (const c of await db
 			.select({ id: makeSessions.id })
 			.from(makeSessions)
 			.where(eq(makeSessions.parentSessionId, ids[i]))
@@ -210,33 +210,33 @@ function sessionGroup(db: CoreDb, id: string): string[] {
  * the lots they stored. Refused while any of those lots has been used outside the group, or
  * returned or written off (parent-first rule).
  */
-export function voidSession(db: CoreDb, id: string, reason: string, now: number): void {
+export async function voidSession(db: CoreDb, id: string, reason: string, now: number): Promise<void> {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	withTransaction(db, async (t) => {
-		const session = t.select().from(makeSessions).where(eq(makeSessions.id, id)).get();
+	await withTransaction(db, async (t) => {
+		const session = await t.select().from(makeSessions).where(eq(makeSessions.id, id)).get();
 		if (!session) throw new ValidationError({ session: 'Session not found' });
 		if (session.voidedAt !== null)
 			throw new ValidationError({ session: 'This session is already voided' });
 		if (session.parentSessionId)
 			throw new ValidationError({ session: 'Void the session it was made in' });
-		const group = sessionGroup(t, id);
+		const group = await sessionGroup(t, id);
 		const lineIds = new Set(
-			t
+			(await t
 				.select({ id: makeSessionLines.id })
 				.from(makeSessionLines)
 				.where(inArray(makeSessionLines.sessionId, group))
-				.all()
+				.all())
 				.map((l) => l.id)
 		);
-		const made = t
+		const made = await t
 			.select({ id: lots.id, itemId: lots.itemId })
 			.from(lots)
 			.where(and(inArray(lots.sessionId, group), isNull(lots.voidedAt)))
 			.all();
 		const madeIds = made.map((l) => l.id);
 		const onMade = madeIds.length
-			? t
+			? await t
 					.select()
 					.from(stockMovements)
 					.where(and(inArray(stockMovements.lotId, madeIds), isNull(stockMovements.voidedAt)))
@@ -253,7 +253,7 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 		// A picked-up order's pickup used the lot: the order has to move back first.
 		const picked = outside.find((m) => m.type === 'lot_use' && m.orderLineId && !m.makeLineId);
 		if (picked) {
-			const o = t
+			const o = await t
 				.select({ number: orders.number })
 				.from(orderLines)
 				.innerJoin(orders, eq(orders.id, orderLines.orderId))
@@ -268,7 +268,7 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 		// An event's supply or an order's extra took from the lot: undo it there first.
 		const supplied = outside.find((m) => m.type === 'lot_use' && m.eventSupplyId);
 		if (supplied) {
-			const ev = t
+			const ev = await t
 				.select({ name: events.name })
 				.from(eventSupplies)
 				.innerJoin(events, eq(events.id, eventSupplies.eventId))
@@ -282,7 +282,7 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 		}
 		const extra = outside.find((m) => m.type === 'lot_use' && m.orderExtraId);
 		if (extra) {
-			const o = t
+			const o = await t
 				.select({ number: orders.number })
 				.from(orderExtras)
 				.innerJoin(orders, eq(orders.id, orderExtras.orderId))
@@ -301,7 +301,7 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 
 		const lines = [...lineIds];
 		const used = lines.length
-			? t
+			? await t
 					.select()
 					.from(stockMovements)
 					.where(
@@ -320,11 +320,11 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 		);
 		if (
 			usedLots.length &&
-			t
+			(await t
 				.select({ status: lots.status })
 				.from(lots)
 				.where(inArray(lots.id, usedLots))
-				.all()
+				.all())
 				.some((l) => l.status === 'returned' || l.status === 'written_off')
 		)
 			throw new ValidationError({ session: 'Undo the return or toss of that lot first' });
@@ -333,7 +333,7 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 		const own = onMade.filter((m) => m.type === 'lot_in' || m.type === 'lot_adjust');
 		const rows = [...used, ...own];
 		if (rows.length)
-			t.update(stockMovements)
+			await t.update(stockMovements)
 				.set({ voidedAt: now, voidReason: why })
 				.where(
 					inArray(
@@ -343,20 +343,20 @@ export function voidSession(db: CoreDb, id: string, reason: string, now: number)
 				)
 				.run();
 		if (madeIds.length) {
-			t.update(lots).set({ voidedAt: now, voidReason: why }).where(inArray(lots.id, madeIds)).run();
-			t.update(lotMoves)
+			await t.update(lots).set({ voidedAt: now, voidReason: why }).where(inArray(lots.id, madeIds)).run();
+			await t.update(lotMoves)
 				.set({ voidedAt: now })
 				.where(and(inArray(lotMoves.lotId, madeIds), isNull(lotMoves.voidedAt)))
 				.run();
 		}
-		t.update(makeSessions)
+		await t.update(makeSessions)
 			.set({ voidedAt: now, voidReason: why })
 			.where(inArray(makeSessions.id, group))
 			.run();
-		for (const lotId of usedLots) recomputeLot(t, lotId);
+		for (const lotId of usedLots) await recomputeLot(t, lotId);
 		for (const itemId of new Set([...rows.map((m) => m.itemId), ...made.map((l) => l.itemId)]))
-			recomputeItem(t, itemId);
-		if (session.orderId) refreshOrderStatus(t, session.orderId, now);
+			await recomputeItem(t, itemId);
+		if (session.orderId) await refreshOrderStatus(t, session.orderId, now);
 	});
 }
 
@@ -387,27 +387,25 @@ export type SessionDetail = {
 	children: SessionDetail[];
 };
 
-function detailOf(db: CoreDb, s: typeof makeSessions.$inferSelect): SessionDetail {
-	const lines = db
+async function detailOf(db: CoreDb, s: typeof makeSessions.$inferSelect): Promise<SessionDetail> {
+	const lines = await db
 		.select()
 		.from(makeSessionLines)
 		.where(eq(makeSessionLines.sessionId, s.id))
 		.orderBy(makeSessionLines.position)
 		.all();
-	const stored = db
+	const stored = await mapSeq((await db
 		.select({ id: lots.id, unitCostCents: lots.unitCostCents })
 		.from(lots)
 		.where(eq(lots.sessionId, s.id))
 		.orderBy(lots.createdAt, lots.id)
-		.all()
-		.map((l) => ({ ...getLot(db, l.id)!, unitCostCents: l.unitCostCents }));
-	const children = db
+		.all()), async (l) => ({ ...(await getLot(db, l.id))!, unitCostCents: l.unitCostCents }));
+	const children = await mapSeq((await db
 		.select()
 		.from(makeSessions)
 		.where(eq(makeSessions.parentSessionId, s.id))
 		.orderBy(makeSessions.createdAt, makeSessions.id)
-		.all()
-		.map((c) => detailOf(db, c));
+		.all()), async (c) => await detailOf(db, c));
 	return {
 		id: s.id,
 		recipeId: s.recipeId,
@@ -430,20 +428,19 @@ function detailOf(db: CoreDb, s: typeof makeSessions.$inferSelect): SessionDetai
 	};
 }
 
-export function getSession(db: CoreDb, id: string): SessionDetail | null {
-	const s = db.select().from(makeSessions).where(eq(makeSessions.id, id)).get();
-	return s ? detailOf(db, s) : null;
+export async function getSession(db: CoreDb, id: string): Promise<SessionDetail | null> {
+	const s = await db.select().from(makeSessions).where(eq(makeSessions.id, id)).get();
+	return s ? await detailOf(db, s) : null;
 }
 
 /** Top-level sessions, newest first, each with the sessions made inside it. Voided ones too. */
-export function listSessions(db: CoreDb, opts: { limit?: number } = {}): SessionDetail[] {
+export async function listSessions(db: CoreDb, opts: { limit?: number } = {}): Promise<SessionDetail[]> {
 	const limit = opts.limit ?? 50;
-	return db
+	return await mapSeq((await db
 		.select()
 		.from(makeSessions)
 		.where(isNull(makeSessions.parentSessionId))
 		.orderBy(desc(makeSessions.occurredAt), desc(makeSessions.createdAt))
 		.limit(limit)
-		.all()
-		.map((s) => detailOf(db, s));
+		.all()), async (s) => await detailOf(db, s));
 }

@@ -2,14 +2,14 @@ import { fail } from '@sveltejs/kit';
 import { ValidationError } from '../core/errors';
 
 /** Wraps an action: validation errors become fail(400, { action, id, fields, values }). */
-export function handler(action: string, fn: (data: FormData) => void) {
+export function handler(action: string, fn: (data: FormData) => void | Promise<void>) {
 	return async ({ request }: { request: Request }) => {
 		const data = await request.formData();
 		const values = Object.fromEntries(
 			[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
 		);
 		try {
-			fn(data);
+			await fn(data);
 			return { action, ok: true };
 		} catch (e) {
 			if (e instanceof ValidationError)

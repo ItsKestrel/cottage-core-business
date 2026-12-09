@@ -55,7 +55,7 @@ afterEach(() => {
 
 describe('settings home', () => {
 	it('home rows show current values', async () => {
-		updateSettings(db, { taxMode: 'added', taxRateBps: 825, barcodeLookup: true });
+		await updateSettings(db, { taxMode: 'added', taxRateBps: 825, barcodeLookup: true });
 		const g = await home();
 		expect(row(g, 'Name, currency, time zone').value).toBe("Rosie's Bakes · USD · America/Chicago");
 		expect(row(g, 'Sales tax').value).toBe('Added · 8.25%');
@@ -69,8 +69,8 @@ describe('settings home', () => {
 	});
 
 	it('shows tax off, baking never, and discount/category counts', async () => {
-		updateSettings(db, { bakingLockMinutes: 0 });
-		saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
+		await updateSettings(db, { bakingLockMinutes: 0 });
+		await saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
 		const g = await home();
 		expect(row(g, 'Sales tax').value).toBe('Off');
 		expect(row(g, 'Auto-lock').value).toBe('5 min · baking view never');
@@ -80,7 +80,7 @@ describe('settings home', () => {
 
 	it('lists payment types, with +N past three', async () => {
 		for (const l of ['Zelle', 'Check', 'Gift card', 'Barter']) {
-			savePaymentType(db, { label: l, isCash: false });
+			await savePaymentType(db, { label: l, isCash: false });
 		}
 		const value = row(await home(), 'Payment types').value;
 		expect(value).toMatch(/^[^,]+, [^,]+, [^,]+ \+\d+$/);
@@ -154,9 +154,9 @@ describe('settings home', () => {
 
 	it('Kitchen row counts active recipe categories', async () => {
 		expect(row(await home(), 'Recipe categories').value).toBe('None');
-		addRecipeCategory(db, 'Cookies');
+		await addRecipeCategory(db, 'Cookies');
 		expect(row(await home(), 'Recipe categories').value).toBe('1 category');
-		addRecipeCategory(db, 'Breads');
+		await addRecipeCategory(db, 'Breads');
 		expect(row(await home(), 'Recipe categories').value).toBe('2 categories');
 	});
 

@@ -40,6 +40,7 @@ import { formatMoney } from '../../../../lib/money';
 import { bpsToPercent } from '../../../../lib/tax-rate';
 import { daysAway } from '../../../../lib/order-text';
 import type { Actions, PageServerLoad } from './$types';
+import { serverFiles } from '../../../../lib/server/files';
 
 const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) =>
 	new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(
@@ -69,8 +70,8 @@ function soon(date: string, today: string): string | null {
 }
 
 /** The product sold most at the event, by quantity; ties go to the name first in order. */
-function bestSeller(db: AppDb, eventId: string): string | null {
-	const sold = soldByProduct(db, eventId);
+async function bestSeller(db: AppDb, eventId: string): Promise<string | null> {
+	const sold = await soldByProduct(db, eventId);
 	if (!sold.size) return null;
 	const names = new Map(
 		db
@@ -99,10 +100,10 @@ function changeText(now: number, before: number, vs: string): string | null {
 }
 
 /** For-sale, non-archived products not on the menu, with what each sold last time. */
-function addableProducts(db: AppDb, eventId: string) {
-	const on = new Set(menuLines(db, eventId).map((l) => l.productId));
-	const last = lastSameName(db, eventId, { withSales: true });
-	const sold = last ? soldByProduct(db, last.id) : new Map<string, number>();
+async function addableProducts(db: AppDb, eventId: string) {
+	const on = new Set((await menuLines(db, eventId)).map((l) => l.productId));
+	const last = await lastSameName(db, eventId, { withSales: true });
+	const sold = last ? await soldByProduct(db, last.id) : new Map<string, number>();
 	return db
 		.select({ id: products.id, name: products.name })
 		.from(products)
@@ -119,17 +120,17 @@ function wholeNumber(raw: FormDataEntryValue | null): number {
 	return /^-?\d+$/.test(t) ? Number(t) : NaN;
 }
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = async ({ params, url }) => {
 	const db = getDb();
-	const e = getEvent(db, params.id);
+	const e = await getEvent(db, params.id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
-	const s = getSettings(db);
+	const s = await getSettings(db);
 	const currency = s?.currency ?? 'USD';
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	// From the event's day on, its supplies are out of stock.
-	if (e.date <= today) takeDueSupplies(db, today, Date.now());
-	const sum = eventSummary(db, e.id)!;
+	if (e.date <= today) await takeDueSupplies(db, today, Date.now());
+	const sum = (await eventSummary(db, e.id))!;
 
 	const tab = url.searchParams.get('tab') === 'plan' ? ('plan' as const) : ('overview' as const);
 	const phase = e.date > today ? 'before' : e.date === today ? 'day' : 'after';
@@ -147,8 +148,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 	// An upcoming event plans against what the events before it take; a past one, against stock.
 	const plan =
 		e.date >= today && !e.archivedAt
-			? planUpcoming(db, today, { until: e.id }).at(-1)!.plan
-			: eventPlan(db, e.id);
+			? (await planUpcoming(db, today, { until: e.id })).at(-1)!.plan
+			: await eventPlan(db, e.id);
 	const planCard = plan.productCount
 		? {
 				productCount: plan.productCount,
@@ -165,8 +166,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 			? { text: money(fee.cents), recorded: false, href: null }
 			: null;
 
-	const last = lastSameName(db, e.id, { withSales: false });
-	const lastSum = last ? eventSummary(db, last.id)! : null;
+	const last = await lastSameName(db, e.id, { withSales: false });
+	const lastSum = last ? (await eventSummary(db, last.id))! : null;
 	const lastTime =
 		last && lastSum
 			? {
@@ -175,7 +176,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 					href: `/events/${last.id}`,
 					salesText: money(lastSum.salesCents),
 					profitText: money(lastSum.profitCents),
-					bestSeller: bestSeller(db, last.id)
+					bestSeller: await bestSeller(db, last.id)
 				}
 			: null;
 
@@ -197,7 +198,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 					profitText: money(sum.profitCents)
 				};
 
-	const count = eventSaleCount(db, e.id);
+	const count = await eventSaleCount(db, e.id);
 	const howItWent = {
 		salesText: money(sum.salesCents),
 		discountText: sum.discountCents > 0 ? money(sum.discountCents) : null,
@@ -223,14 +224,14 @@ export const load: PageServerLoad = ({ params, url }) => {
 			subText,
 			editHref: `/events/${e.id}/edit`,
 			backHref,
-			backLabel: backLabel(db, backHref)
+			backLabel: await backLabel(db, backHref)
 		},
 		editValues: rowValues(e),
 		phase,
 		plan,
-		addable: addableProducts(db, e.id),
-		supplies: listSupplies(db, e.id),
-		supplyChoices: supplyChoices(db),
+		addable: await addableProducts(db, e.id),
+		supplies: await listSupplies(db, e.id),
+		supplyChoices: await supplyChoices(db),
 		/** Supply lines are taken as they are added from the event's day on. */
 		suppliesDue: e.date <= today,
 		checkoutHref: phase === 'day' ? '/sell' : null,
@@ -243,7 +244,7 @@ export const load: PageServerLoad = ({ params, url }) => {
 		till:
 			phase !== 'before' ||
 			db.select({ id: tills.id }).from(tills).where(eq(tills.eventId, e.id)).get()
-				? tillView(db, e.id, e.date, money)
+				? await tillView(db, e.id, e.date, money)
 				: null,
 		details: {
 			taxText:
@@ -255,8 +256,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 };
 
 /** The event being changed, or a 404. */
-function liveEvent(id: string) {
-	const e = getEvent(getDb(), id);
+async function liveEvent(id: string) {
+	const e = await getEvent(getDb(), id);
 	if (!e || e.archivedAt !== null) error(404, 'Event not found');
 	return e;
 }
@@ -288,17 +289,21 @@ type SupplyEvent = {
 /** A supply action: validation errors become fail(400, { action, fields, values }). */
 function supplyAction(
 	action: string,
-	fn: (e: { id: string; today: string }, data: FormData, userId: string | null) => void
+	fn: (
+		e: { id: string; today: string },
+		data: FormData,
+		userId: string | null
+	) => unknown
 ) {
 	return async ({ params, request, locals }: SupplyEvent) => {
-		const e = liveEvent(params.id);
+		const e = await liveEvent(params.id);
 		const data = await request.formData();
 		const values = Object.fromEntries(
 			[...data.entries()].filter((v): v is [string, string] => typeof v[1] === 'string')
 		);
-		const today = todayYmd(getSettings(getDb())?.timezone ?? 'UTC');
+		const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
 		try {
-			fn({ id: e.id, today }, data, locals?.user?.id ?? null);
+			await fn({ id: e.id, today }, data, locals?.user?.id ?? null);
 			return { action, ok: true };
 		} catch (err) {
 			if (err instanceof ValidationError) return fail(400, { action, fields: err.fields, values });
@@ -308,30 +313,30 @@ function supplyAction(
 }
 
 export const actions: Actions = {
-	addSupply: supplyAction('addSupply', (e, data, userId) =>
-		addSupply(getDb(), e.id, supplyInput(data), { today: e.today, userId, now: Date.now() })
+	addSupply: supplyAction('addSupply', async (e, data, userId) =>
+		await addSupply(getDb(), e.id, supplyInput(data), { today: e.today, userId, now: Date.now() })
 	),
-	editSupply: supplyAction('editSupply', (e, data) =>
-		updateSupply(getDb(), ownSupply(e.id, data), supplyInput(data))
+	editSupply: supplyAction('editSupply', async (e, data) =>
+		await updateSupply(getDb(), ownSupply(e.id, data), supplyInput(data))
 	),
-	removeSupply: supplyAction('removeSupply', (e, data) =>
-		removeSupply(getDb(), ownSupply(e.id, data), Date.now())
+	removeSupply: supplyAction('removeSupply', async (e, data) =>
+		await removeSupply(getDb(), ownSupply(e.id, data), Date.now())
 	),
-	takeSupplies: supplyAction('takeSupplies', (e, _data, userId) => {
-		takeSupplies(getDb(), e.id, userId, Date.now());
+	takeSupplies: supplyAction('takeSupplies', async (e, _data, userId) => {
+		await takeSupplies(getDb(), e.id, userId, Date.now());
 	}),
-	cameBack: supplyAction('cameBack', (e, data, userId) => {
+	cameBack: supplyAction('cameBack', async (e, data, userId) => {
 		const id = ownSupply(e.id, data);
 		const quarters: number[] = [];
 		for (let i = 0; data.has(`q${i}`); i++) quarters.push(wholeNumber(data.get(`q${i}`)));
-		setCameBack(getDb(), id, quarters, userId, Date.now());
+		await setCameBack(getDb(), id, quarters, userId, Date.now());
 	}),
-	boothFee: ({ params, locals }) => {
+	boothFee: async ({ params, locals }) => {
 		const db = getDb();
-		const e = getEvent(db, params.id);
+		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
 		try {
-			recordBoothFee(db, e.id, locals.user?.id ?? null, Date.now());
+			await recordBoothFee(db, serverFiles(), e.id, locals.user?.id ?? null, Date.now());
 		} catch (err) {
 			if (err instanceof ValidationError) return fail(400, { boothFeeError: err.message });
 			throw err;
@@ -340,32 +345,32 @@ export const actions: Actions = {
 	},
 	setQty: async ({ params, request }) => {
 		const db = getDb();
-		const e = getEvent(db, params.id);
+		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
 		const fd = await request.formData();
 		const product = String(fd.get('product') ?? '');
 		try {
-			setMenuQty(db, e.id, product, wholeNumber(fd.get('qty')));
+			await setMenuQty(db, e.id, product, wholeNumber(fd.get('qty')));
 		} catch (err) {
 			if (err instanceof ValidationError) return fail(400, { planError: err.message, product });
 			throw err;
 		}
 		return { planSaved: true };
 	},
-	copyLast: ({ params }) => {
+	copyLast: async ({ params }) => {
 		const db = getDb();
-		const e = getEvent(db, params.id);
+		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
-		return { copied: copyLastTime(db, e.id) };
+		return { copied: await copyLastTime(db, e.id) };
 	},
 	till: async ({ params, request, locals }) => {
 		const db = getDb();
-		const e = getEvent(db, params.id);
+		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
 		const amounts = tillAmounts(await request.formData());
 		if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
 		try {
-			correctTill(db, {
+			await correctTill(db, {
 				eventId: e.id,
 				day: e.date,
 				...amounts,
@@ -379,8 +384,8 @@ export const actions: Actions = {
 		}
 		return { tillSaved: true };
 	},
-	archive: ({ params }) => {
-		archiveEvent(getDb(), params.id);
+	archive: async ({ params }) => {
+		await archiveEvent(getDb(), params.id);
 		redirect(303, '/calendar');
 	}
 };

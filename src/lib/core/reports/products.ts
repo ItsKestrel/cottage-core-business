@@ -26,17 +26,17 @@ type LineFacts = {
 };
 
 /** Per-product units, sales and gross profit from sale lines and picked-up order lines in the range. */
-export function productSales(
+export async function productSales(
 	db: CoreDb,
 	r: Range,
 	sort: 'profit' | 'units' | 'sales' = 'profit'
-): ProductRow[] {
+): Promise<ProductRow[]> {
 	const tagged: { line: LineFacts; included: boolean }[] = [];
 
-	const saleList = salesIn(db, r);
+	const saleList = await salesIn(db, r);
 	if (saleList.length > 0) {
 		const mode = new Map(saleList.map((s) => [s.id, s.taxMode === 'included']));
-		const lines = db
+		const lines = await db
 			.select()
 			.from(saleLines)
 			.where(
@@ -51,10 +51,10 @@ export function productSales(
 			.all();
 		for (const line of lines) tagged.push({ line, included: mode.get(line.saleId)! });
 	}
-	const orderList = pickedUpOrdersIn(db, r);
+	const orderList = await pickedUpOrdersIn(db, r);
 	if (orderList.length > 0) {
 		const mode = new Map(orderList.map((o) => [o.id, o.taxMode === 'included']));
-		const lines = db
+		const lines = await db
 			.select()
 			.from(orderLines)
 			.where(
@@ -95,11 +95,11 @@ export function productSales(
 	if (byProduct.size === 0) return [];
 
 	const names = new Map(
-		db
+		(await db
 			.select({ id: products.id, name: products.name })
 			.from(products)
 			.where(inArray(products.id, [...byProduct.keys()]))
-			.all()
+			.all())
 			.map((p) => [p.id, p.name])
 	);
 	const rows = [...byProduct.values()];

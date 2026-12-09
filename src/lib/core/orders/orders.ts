@@ -100,7 +100,7 @@ type ResolvedLine = {
 	discount: Discount | null;
 };
 
-function resolveLines(db: CoreDb, input: OrderInput, stored: OrderLineRow[] = []): ResolvedLine[] {
+async function resolveLines(db: CoreDb, input: OrderInput, stored: OrderLineRow[] = []): Promise<ResolvedLine[]> {
 	const byId = new Map(stored.map((l) => [l.id, l]));
 	const errors: Record<string, string> = {};
 	const out: ResolvedLine[] = [];
@@ -135,7 +135,7 @@ function resolveLines(db: CoreDb, input: OrderInput, stored: OrderLineRow[] = []
 				});
 				continue;
 			}
-			const p = db.select().from(products).where(eq(products.id, l.productId)).get();
+			const p = await db.select().from(products).where(eq(products.id, l.productId)).get();
 			if (!p) {
 				errors.lines = 'Product not found';
 				continue;
@@ -215,15 +215,15 @@ function priceOrder(lines: ResolvedLine[], discount: Discount | null, tax: TaxSe
 	);
 }
 
-function insertLines(
+async function insertLines(
 	tx: CoreDb,
 	orderId: string,
 	lines: ResolvedLine[],
 	priced: ReturnType<typeof priceOrder>
 ) {
-	lines.forEach((l, i) => {
+	for (const [i, l] of lines.entries()) {
 		const p = priced.lines[i];
-		tx.insert(orderLines)
+		await tx.insert(orderLines)
 			.values({
 				id: crypto.randomUUID(),
 				orderId,
@@ -243,7 +243,7 @@ function insertLines(
 				taxCents: p.taxCents
 			})
 			.run();
-	});
+	}
 }
 
 const header = (input: OrderInput) => ({
@@ -255,27 +255,27 @@ const header = (input: OrderInput) => ({
 });
 
 /** Starts as `new`, or `confirmed` when asked. `number` is the next one after the highest. */
-export function createOrder(
+export async function createOrder(
 	db: CoreDb,
 	input: OrderInput & { status?: 'new' | 'confirmed' },
 	userId: string | null,
 	now: number
-): OrderRow {
+): Promise<OrderRow> {
 	checkHeader(input);
-	const lines = resolveLines(db, input);
-	const s = getSettings(db);
+	const lines = await resolveLines(db, input);
+	const s = await getSettings(db);
 	const mode = s?.taxMode ?? 'off';
 	const rateBps = input.taxRateOverrideBps ?? s?.taxRateBps ?? 0;
 	const priced = priceOrder(lines, input.discount, { mode, rateBps });
-	return withTransaction(db, async (tx) => {
-		const customer = findOrCreateCustomer(tx, input.customer, now);
-		tx.update(customers).set({ lastOrderAt: now }).where(eq(customers.id, customer.id)).run();
+	return await withTransaction(db, async (tx) => {
+		const customer = await findOrCreateCustomer(tx, input.customer, now);
+		await tx.update(customers).set({ lastOrderAt: now }).where(eq(customers.id, customer.id)).run();
 		const top =
-			tx
+			(await tx
 				.select({ n: max(orders.number) })
 				.from(orders)
-				.get()?.n ?? 0;
-		const row = tx
+				.get())?.n ?? 0;
+		const row = await tx
 			.insert(orders)
 			.values({
 				id: crypto.randomUUID(),
@@ -298,7 +298,7 @@ export function createOrder(
 			})
 			.returning()
 			.get();
-		insertLines(tx, row.id, lines, priced);
+		await insertLines(tx, row.id, lines, priced);
 		return row;
 	});
 }
@@ -330,14 +330,14 @@ function sameLines(stored: OrderLineRow[], input: OrderLineInput[]): boolean {
  * saved, and so does the rate unless the tax override changes. A picked-up order's items and
  * pricing are locked; the rest (customer, due date, notes) can still change.
  */
-export function updateOrder(db: CoreDb, id: string, input: OrderInput, now: number): OrderRow {
-	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
+export async function updateOrder(db: CoreDb, id: string, input: OrderInput, now: number): Promise<OrderRow> {
+	const cur = await db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
 	if (cur.status === 'cancelled')
 		throw new ValidationError({ lines: 'Reopen the order to change it' });
 	checkHeader(input);
 	const locked = cur.status === 'picked_up';
-	const storedLines = db
+	const storedLines = await db
 		.select()
 		.from(orderLines)
 		.where(eq(orderLines.orderId, id))
@@ -351,25 +351,25 @@ export function updateOrder(db: CoreDb, id: string, input: OrderInput, now: numb
 		if (!unchanged)
 			throw new ValidationError({ lines: 'Move it back from Picked up to change its items' });
 	}
-	const lines = locked ? [] : resolveLines(db, input, storedLines);
-	const row = withTransaction(db, async (tx) => {
-		const customer = findOrCreateCustomer(tx, input.customer, now);
+	const lines = locked ? [] : await resolveLines(db, input, storedLines);
+	const row = await withTransaction(db, async (tx) => {
+		const customer = await findOrCreateCustomer(tx, input.customer, now);
 		const base = {
 			customerId: customer.id,
 			customerName: customer.name,
 			...header(input)
 		};
 		if (locked) {
-			return tx.update(orders).set(base).where(eq(orders.id, id)).returning().get();
+			return await tx.update(orders).set(base).where(eq(orders.id, id)).returning().get();
 		}
-		const s = getSettings(tx);
+		const s = await getSettings(tx);
 		const rateBps =
 			input.taxRateOverrideBps ??
 			(cur.taxRateOverrideBps === null ? cur.taxRateBps : (s?.taxRateBps ?? 0));
 		const priced = priceOrder(lines, input.discount, { mode: cur.taxMode, rateBps });
-		tx.delete(orderLines).where(eq(orderLines.orderId, id)).run();
-		insertLines(tx, id, lines, priced);
-		return tx
+		await tx.delete(orderLines).where(eq(orderLines.orderId, id)).run();
+		await insertLines(tx, id, lines, priced);
+		return await tx
 			.update(orders)
 			.set({
 				...base,
@@ -386,8 +386,8 @@ export function updateOrder(db: CoreDb, id: string, input: OrderInput, now: numb
 			.get();
 	});
 	// New items can change what is covered.
-	refreshOrderStatus(db, id, now);
-	return db.select().from(orders).where(eq(orders.id, id)).get() ?? row;
+	await refreshOrderStatus(db, id, now);
+	return await db.select().from(orders).where(eq(orders.id, id)).get() ?? row;
 }
 
 function paidFor(payments: OrderPaymentRow[]): number {
@@ -406,16 +406,16 @@ function money(o: OrderRow, paidCents: number, today: string): OrderMoney {
  * The order with its lines, payments and money. `today` is the business's current date
  * (YYYY-MM-DD, from `todayYmd(timezone)`); an open order due before it is `overdue`.
  */
-export function getOrder(db: CoreDb, id: string, today: string): OrderDetail | null {
-	const o = db.select().from(orders).where(eq(orders.id, id)).get();
+export async function getOrder(db: CoreDb, id: string, today: string): Promise<OrderDetail | null> {
+	const o = await db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!o) return null;
-	const lines = db
+	const lines = await db
 		.select()
 		.from(orderLines)
 		.where(eq(orderLines.orderId, id))
 		.orderBy(asc(orderLines.position))
 		.all();
-	const payments = db
+	const payments = await db
 		.select()
 		.from(orderPayments)
 		.where(eq(orderPayments.orderId, id))
@@ -430,13 +430,13 @@ const byDue = (a: OrderRow, b: OrderRow) =>
 	a.number - b.number;
 
 /** Open orders by due date and time; with `status: 'all'` (the default), the rest follow, newest due first. */
-export function listOrders(
+export async function listOrders(
 	db: CoreDb,
 	opts: { status?: 'open' | 'all'; today: string }
-): OrderSummary[] {
-	const rows = db.select().from(orders).all();
+): Promise<OrderSummary[]> {
+	const rows = await db.select().from(orders).all();
 	const paid = new Map<string, number>();
-	for (const p of db.select().from(orderPayments).where(isNull(orderPayments.voidedAt)).all())
+	for (const p of await db.select().from(orderPayments).where(isNull(orderPayments.voidedAt)).all())
 		paid.set(p.orderId, (paid.get(p.orderId) ?? 0) + p.amountCents);
 	const open = rows.filter((o) => isOpen(o.status)).sort(byDue);
 	const rest =
@@ -458,19 +458,19 @@ export const MOVED_BACK = 'Moved back from Picked up';
  * Sets an order's status by hand, so automatic moves leave it alone (`statusAuto` false). It
  * reopens a cancelled order, and moves a picked-up one back first (its items go back in stock).
  */
-export function setStatusByHand(
+export async function setStatusByHand(
 	db: CoreDb,
 	id: string,
 	status: HandStatus,
 	now = Date.now()
-): OrderRow {
+): Promise<OrderRow> {
 	if (!(HAND_STATUSES as readonly string[]).includes(status))
 		throw new ValidationError({ status: 'Choose New, Confirmed, Prepping or Ready' });
-	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
+	const cur = await db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
-	return withTransaction(db, async (tx) => {
-		if (cur.status === 'picked_up') undoPickup(tx, id, MOVED_BACK, now);
-		return tx
+	return await withTransaction(db, async (tx) => {
+		if (cur.status === 'picked_up') await undoPickup(tx, id, MOVED_BACK, now);
+		return await tx
 			.update(orders)
 			.set({
 				status,
@@ -487,19 +487,19 @@ export function setStatusByHand(
  * The owner's own number of batches of a recipe for this order (e.g. 1.5), or null to go back
  * to the rounded-up default. More than 0, with at most 2 decimals.
  */
-export function setOrderBatches(
+export async function setOrderBatches(
 	db: CoreDb,
 	orderId: string,
 	recipeId: string,
 	batches: number | null
-): void {
-	const o = db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get();
+): Promise<void> {
+	const o = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get();
 	if (!o) throw new ValidationError({ order: 'Order not found' });
 	if (!isOpen(o.status)) throw new ValidationError({ batches: 'This order is closed' });
 	const key = and(eq(orderBatches.orderId, orderId), eq(orderBatches.recipeId, recipeId));
 	if (batches === null) {
-		db.delete(orderBatches).where(key).run();
-		refreshOrderStatus(db, orderId, Date.now());
+		await db.delete(orderBatches).where(key).run();
+		await refreshOrderStatus(db, orderId, Date.now());
 		return;
 	}
 	const hundredths = batches * 100;
@@ -510,11 +510,11 @@ export function setOrderBatches(
 		Math.abs(hundredths - Math.round(hundredths)) > 1e-6
 	)
 		throw new ValidationError({ batches: 'Batches must be more than 0, like 2 or 1.5' });
-	if (!db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId)).get())
+	if (!await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId)).get())
 		throw new ValidationError({ batches: 'Recipe not found' });
-	db.insert(orderBatches)
+	await db.insert(orderBatches)
 		.values({ orderId, recipeId, batches })
 		.onConflictDoUpdate({ target: [orderBatches.orderId, orderBatches.recipeId], set: { batches } })
 		.run();
-	refreshOrderStatus(db, orderId, Date.now());
+	await refreshOrderStatus(db, orderId, Date.now());
 }

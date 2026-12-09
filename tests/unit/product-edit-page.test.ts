@@ -31,8 +31,8 @@ beforeEach(async () => {
 	});
 });
 
-const make = () =>
-	createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true });
+const make = async () =>
+	await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true });
 
 function post(fn: unknown, values: Record<string, string>, id: string) {
 	const fd = new FormData();
@@ -55,7 +55,7 @@ async function redirectOf(p: Promise<unknown>): Promise<{ status: number; locati
 
 describe('edit product page', () => {
 	it('edit load returns the product, lines and choices', async () => {
-		const p = make();
+		const p = await make();
 		const d = await (load as unknown as Fn)({ params: { id: p.id } });
 		expect(d.product).toEqual({
 			id: p.id,
@@ -75,34 +75,34 @@ describe('edit product page', () => {
 	});
 
 	it('edit save redirects to the product page', async () => {
-		const p = make();
+		const p = await make();
 		const r = await redirectOf(post(actions.save, { name: 'Cookie', price: '4.00' }, p.id));
 		expect(r).toEqual({ status: 303, location: `/products/${p.id}` });
-		expect(getProduct(db, p.id)!.priceCents).toBe(400);
+		expect((await getProduct(db, p.id))!.priceCents).toBe(400);
 	});
 
 	it('edit save with a blank price fails and keeps every value', async () => {
-		const p = make();
+		const p = await make();
 		const r = await post(actions.save, { name: 'Cookie', price: '', sortOrder: '7' }, p.id);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.price).toBeTruthy();
 		expect(r.data.values.sortOrder).toBe('7');
-		expect(getProduct(db, p.id)!.sortOrder).toBe(0);
+		expect((await getProduct(db, p.id))!.sortOrder).toBe(0);
 	});
 
 	it('edit archive then restore redirect back', async () => {
-		const p = make();
+		const p = await make();
 		const back = { status: 303, location: `/products/${p.id}` };
 		expect(await redirectOf(post(actions.archive, {}, p.id))).toEqual(back);
-		expect(getProduct(db, p.id)!.archived).toBe(true);
+		expect((await getProduct(db, p.id))!.archived).toBe(true);
 		expect(await redirectOf(post(actions.restore, {}, p.id))).toEqual(back);
-		expect(getProduct(db, p.id)!.archived).toBe(false);
+		expect((await getProduct(db, p.id))!.archived).toBe(false);
 	});
 
 	it('edit load always gives the stock average (null when none), contents or not', async () => {
-		const p = make();
+		const p = await make();
 		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
-		addStockByHand(db, {
+		await addStockByHand(db, {
 			productId: p.id,
 			qty: 10,
 			unitCostCents: 50,
@@ -111,7 +111,7 @@ describe('edit product page', () => {
 			userId: null
 		});
 		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBe(50);
-		const made = createItem(db, {
+		const made = await createItem(db, {
 			name: 'Choc',
 			kind: 'made',
 			dimension: 'count',
@@ -143,18 +143,18 @@ describe('edit product photo', () => {
 	});
 
 	it('save with a valid photo saves it, and removePhoto clears it', async () => {
-		const p = make();
+		const p = await make();
 		expect((await redirectOf(saveWith(p.id, jpeg()))).location).toBe(`/products/${p.id}`);
-		expect(getProduct(db, p.id)!.photo).not.toBeNull();
+		expect((await getProduct(db, p.id))!.photo).not.toBeNull();
 		await post(actions.removePhoto, {}, p.id);
-		expect(getProduct(db, p.id)!.photo).toBeNull();
+		expect((await getProduct(db, p.id))!.photo).toBeNull();
 	});
 
 	it('save with a refused photo still saves the product and flags it', async () => {
-		const p = make();
+		const p = await make();
 		const bad = new File(['not a photo'], 'p.jpg', { type: 'image/jpeg' });
 		const r = await redirectOf(saveWith(p.id, bad));
 		expect(r).toEqual({ status: 303, location: `/products/${p.id}?photoError=1` });
-		expect(getProduct(db, p.id)!.photo).toBeNull();
+		expect((await getProduct(db, p.id))!.photo).toBeNull();
 	});
 });

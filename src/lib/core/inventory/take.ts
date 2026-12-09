@@ -29,8 +29,8 @@ const linkWhere = (link: TakeLink): SQL =>
 
 type Row = typeof stockMovements.$inferSelect;
 
-function liveRows(db: CoreDb, link: TakeLink, types: readonly Row['type'][]): Row[] {
-	return db
+async function liveRows(db: CoreDb, link: TakeLink, types: readonly Row['type'][]): Promise<Row[]> {
+	return await db
 		.select()
 		.from(stockMovements)
 		.where(
@@ -45,9 +45,9 @@ function liveRows(db: CoreDb, link: TakeLink, types: readonly Row['type'][]): Ro
 }
 
 /** Voids rows and re-derives the lots and items they touched. */
-function voidRows(t: CoreDb, rows: Row[], reason: string, now: number): void {
+async function voidRows(t: CoreDb, rows: Row[], reason: string, now: number): Promise<void> {
 	if (!rows.length) return;
-	t.update(stockMovements)
+	await t.update(stockMovements)
 		.set({ voidedAt: now, voidReason: reason })
 		.where(
 			inArray(
@@ -57,8 +57,8 @@ function voidRows(t: CoreDb, rows: Row[], reason: string, now: number): void {
 		)
 		.run();
 	for (const lotId of new Set(rows.flatMap((r) => (r.lotId ? [r.lotId] : []))))
-		recomputeLot(t, lotId);
-	for (const itemId of new Set(rows.map((r) => r.itemId))) recomputeItem(t, itemId);
+		await recomputeLot(t, lotId);
+	for (const itemId of new Set(rows.map((r) => r.itemId))) await recomputeItem(t, itemId);
 }
 
 /**
@@ -66,7 +66,7 @@ function voidRows(t: CoreDb, rows: Row[], reason: string, now: number): void {
  * A made item takes only what its lots hold; `costKnown` is false when that fell short or a
  * lot had no cost.
  */
-export function takeStock(
+export async function takeStock(
 	t: CoreDb,
 	input: {
 		itemId: string;
@@ -76,14 +76,14 @@ export function takeStock(
 		userId: string | null;
 		note: string;
 	}
-): { takenBase: number; costCents: number; costKnown: boolean } {
-	const item = t.select().from(items).where(eq(items.id, input.itemId)).get();
+): Promise<{ takenBase: number; costCents: number; costKnown: boolean }> {
+	const item = await t.select().from(items).where(eq(items.id, input.itemId)).get();
 	if (!item) throw new ValidationError({ item: 'Item not found' });
 	if (!(input.qtyBase > 0)) throw new ValidationError({ qty: 'Must be greater than 0' });
 	const link = linkFields(input.link);
 	if (item.kind !== 'made') {
-		const unit = avgCostAt(t, item.id, input.at);
-		recordDerivedMovement(t, {
+		const unit = await avgCostAt(t, item.id, input.at);
+		await recordDerivedMovement(t, {
 			itemId: item.id,
 			type: 'take_out',
 			qtyBase: -input.qtyBase,
@@ -96,10 +96,10 @@ export function takeStock(
 		return {
 			takenBase: input.qtyBase,
 			costCents: input.qtyBase * unit,
-			costKnown: costKnown(t, item.id, unit)
+			costKnown: await costKnown(t, item.id, unit)
 		};
 	}
-	const pool = t
+	const pool = await t
 		.select()
 		.from(lots)
 		.where(
@@ -120,7 +120,7 @@ export function takeStock(
 		if (left <= EPSILON) break;
 		const take = tidy(Math.min(lot.remainingBase, left));
 		if (take <= EPSILON) continue;
-		useLot(t, {
+		await useLot(t, {
 			lotId: lot.id,
 			qtyBase: take,
 			occurredAt: input.at,
@@ -131,7 +131,7 @@ export function takeStock(
 		taken += take;
 		left = tidy(left - take);
 		cost += take * (lot.unitCostCents ?? 0);
-		if (!costKnown(t, item.id, lot.unitCostCents)) known = false;
+		if (!await costKnown(t, item.id, lot.unitCostCents)) known = false;
 	}
 	if (left > EPSILON) known = false;
 	return { takenBase: tidy(taken), costCents: cost, costKnown: known };
@@ -142,23 +142,23 @@ export function takeStock(
  * the lots it came from (the most recently taken-from first, each up to what it gave), or for a
  * bought item at the cost it went out at. More than was taken is capped at what was taken.
  */
-export function bringBack(
+export async function bringBack(
 	t: CoreDb,
 	link: TakeLink,
 	qtyBase: number,
 	at: number,
 	userId: string | null
-): void {
+): Promise<void> {
 	if (!(qtyBase >= 0)) throw new ValidationError({ qty: 'Enter how much came back' });
-	voidRows(t, liveRows(t, link, BACK_TYPES), 'Came back changed', at);
+	await voidRows(t, await liveRows(t, link, BACK_TYPES), 'Came back changed', at);
 	let left = qtyBase;
 	const fields = linkFields(link);
-	for (const row of liveRows(t, link, TAKE_TYPES)) {
+	for (const row of await liveRows(t, link, TAKE_TYPES)) {
 		if (left <= EPSILON) break;
 		const back = tidy(Math.min(left, -row.qtyBase));
 		if (back <= EPSILON) continue;
 		left = tidy(left - back);
-		recordDerivedMovement(t, {
+		await recordDerivedMovement(t, {
 			itemId: row.itemId,
 			type: row.type === 'lot_use' ? 'lot_return' : 'came_back',
 			qtyBase: back,
@@ -170,30 +170,30 @@ export function bringBack(
 		});
 		if (!row.lotId) continue;
 		// A lot used up, tossed or returned since holds what came back: the recount reopens it.
-		recomputeLot(t, row.lotId);
+		await recomputeLot(t, row.lotId);
 	}
 }
 
 /** Voids everything the link took out and brought back, as if it never happened. */
-export function voidTaken(t: CoreDb, link: TakeLink, reason: string, now: number): void {
-	voidRows(t, liveRows(t, link, [...TAKE_TYPES, ...BACK_TYPES]), reason, now);
+export async function voidTaken(t: CoreDb, link: TakeLink, reason: string, now: number): Promise<void> {
+	await voidRows(t, await liveRows(t, link, [...TAKE_TYPES, ...BACK_TYPES]), reason, now);
 }
 
 /** What the link took out, what it used (taken out less came back) and that cost, from its live rows. */
-export function usedCost(
+export async function usedCost(
 	db: CoreDb,
 	link: TakeLink
-): { takenBase: number; usedBase: number; costCents: number; costKnown: boolean } {
+): Promise<{ takenBase: number; usedBase: number; costCents: number; costKnown: boolean }> {
 	let takenBase = 0;
 	let usedBase = 0;
 	let costCents = 0;
 	let known = true;
-	for (const r of liveRows(db, link, [...TAKE_TYPES, ...BACK_TYPES])) {
+	for (const r of await liveRows(db, link, [...TAKE_TYPES, ...BACK_TYPES])) {
 		usedBase -= r.qtyBase;
 		costCents -= r.qtyBase * (r.unitCostCents ?? 0);
 		if (r.qtyBase < 0) {
 			takenBase -= r.qtyBase;
-			if (!costKnown(db, r.itemId, r.unitCostCents)) known = false;
+			if (!await costKnown(db, r.itemId, r.unitCostCents)) known = false;
 		}
 	}
 	return {
