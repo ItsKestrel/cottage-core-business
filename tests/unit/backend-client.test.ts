@@ -72,3 +72,28 @@ it('a layout load still sends the page it is for, but depends on neither URL nor
 	expect(sent.get('url')).toBe('/orders/o1?tab=items');
 	expect(JSON.parse(sent.get('params')!)).toEqual({ id: 'o1' });
 });
+
+it('a refused load keeps the message the server gave, as JSON or as text', async () => {
+	const json = loadEvent('/orders', {});
+	json.fetch.mockResolvedValueOnce(Response.json({ message: 'Bad request' }, { status: 400 }));
+	await expect(backendLoad(json.event, 'page:/(app)/orders')).rejects.toMatchObject({
+		status: 400,
+		body: { message: 'Bad request' }
+	});
+	const text = loadEvent('/orders', {});
+	text.fetch.mockResolvedValueOnce(
+		new Response('Restoring a backup, try again in a moment', { status: 503 })
+	);
+	await expect(backendLoad(text.event, 'page:/(app)/orders')).rejects.toMatchObject({
+		status: 503,
+		body: { message: 'Restoring a backup, try again in a moment' }
+	});
+	const html = loadEvent('/orders', {});
+	html.fetch.mockResolvedValueOnce(
+		new Response('<html>Bad gateway</html>', { status: 502, statusText: 'Bad Gateway' })
+	);
+	await expect(backendLoad(html.event, 'page:/(app)/orders')).rejects.toMatchObject({
+		status: 502,
+		body: { message: 'Bad Gateway' }
+	});
+});

@@ -41,3 +41,32 @@ test('a form sent before the page is ready is ignored, and saves once it is', as
 	await cost.getByRole('button', { name: 'Save' }).click();
 	await expect(cost.getByText('Saved.')).toBeVisible();
 });
+
+test('opening another page with no signal shows the offline page', async ({ page, context }) => {
+	await page.goto('/login');
+	await page.getByLabel('Username').fill('Owner');
+	await page.getByLabel('Password').fill('correct horse');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).not.toHaveURL(/\/login/);
+
+	// The service worker in control, so a full page load with no signal gets the offline page.
+	await page.goto('/inventory');
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+	await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+	await expect(page.locator('html[data-hydrated]')).toBeAttached();
+
+	await context.setOffline(true);
+	try {
+		await page
+			.getByRole('navigation', { name: 'Main' })
+			.getByRole('link', { name: 'Recipes' })
+			.click();
+		await expect(page).toHaveTitle('No connection');
+		await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible();
+		await expect(page.getByText('Internal Error')).toHaveCount(0);
+		expect(new URL(page.url()).pathname).toBe('/recipes');
+	} finally {
+		await context.setOffline(false);
+	}
+});
