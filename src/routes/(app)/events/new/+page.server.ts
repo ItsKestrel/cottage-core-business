@@ -1,10 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
-import { createEvent } from '../../../../lib/server/events/events';
-import { eventInputFrom, formValues } from '../../../../lib/server/events/form';
-import { pastEventChoices } from '../../../../lib/server/events/past';
-import { getSettings } from '../../../../lib/server/settings';
+import { ValidationError } from '../../../../lib/core/errors';
+import { createEvent } from '../../../../lib/core/events/events';
+import { eventInputFrom, formValues } from '../../../../lib/core/events/form';
+import { pastEventChoices } from '../../../../lib/core/events/past';
+import { getSettings } from '../../../../lib/core/settings';
 import { safeBack } from '../../../../lib/back-link';
 import { todayYmd } from '../../../../lib/dates';
 import type { Actions, PageServerLoad } from './$types';

@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { packLines, productMovements, stockMovements } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { getLot } from '../../src/lib/server/kitchen/lots';
-import { saveSession, voidSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { createProduct } from '../../src/lib/server/products/products';
-import { saveProductLines } from '../../src/lib/server/products/contents';
-import { recomputeProduct, stockByProduct } from '../../src/lib/server/products/stock';
+import { packLines, productMovements, stockMovements } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { getLot } from '../../src/lib/core/kitchen/lots';
+import { saveSession, voidSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { createProduct } from '../../src/lib/core/products/products';
+import { saveProductLines } from '../../src/lib/core/products/contents';
+import { recomputeProduct, stockByProduct } from '../../src/lib/core/products/stock';
 import {
 	getPack,
 	listPacks,
@@ -18,7 +18,7 @@ import {
 	packPreview,
 	recordPack,
 	voidPack
-} from '../../src/lib/server/products/packing';
+} from '../../src/lib/core/products/packing';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

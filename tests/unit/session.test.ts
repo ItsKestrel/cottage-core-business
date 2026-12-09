@@ -1,7 +1,7 @@
 import { AREAS } from '../../src/lib/areas';
 import { eq } from 'drizzle-orm';
 import { openDb } from '../../src/lib/server/db';
-import { sessions, users } from '../../src/lib/server/db/schema';
+import { sessions, users } from '../../src/lib/core/db/schema';
 import {
 	LoginRateLimiter,
 	loginGuard,

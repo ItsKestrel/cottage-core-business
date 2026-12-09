@@ -1,13 +1,13 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { applyImport, parseCsv, previewImport } from '../../src/lib/server/inventory/csv';
+import { applyImport, parseCsv, previewImport } from '../../src/lib/core/inventory/csv';
 import {
 	archiveItem,
 	createItem,
 	listItems,
 	listPackages,
 	getItem
-} from '../../src/lib/server/inventory/items';
-import { listMovements, recordOpening } from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/inventory/items';
+import { listMovements, recordOpening } from '../../src/lib/core/inventory/ledger';
 
 let db: AppDb;
 beforeEach(() => {

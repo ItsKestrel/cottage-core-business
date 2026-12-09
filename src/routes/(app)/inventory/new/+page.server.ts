@@ -7,9 +7,9 @@ import {
 	attachBarcode,
 	barcodeAnswer,
 	barcodeOwnerMessage
-} from '../../../../lib/server/inventory/barcodes';
-import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
-import { ValidationError } from '../../../../lib/server/errors';
+} from '../../../../lib/core/inventory/barcodes';
+import { ITEM_FLASH } from '../../../../lib/core/inventory/flash';
+import { ValidationError } from '../../../../lib/core/errors';
 import {
 	ARCHIVED_NAME,
 	addPackage,
@@ -18,9 +18,9 @@ import {
 	listCategories,
 	type ItemInput,
 	type ItemKind
-} from '../../../../lib/server/inventory/items';
-import { num, str } from '../../../../lib/server/inventory/form';
-import { recordOpening } from '../../../../lib/server/inventory/ledger';
+} from '../../../../lib/core/inventory/items';
+import { num, str } from '../../../../lib/core/inventory/form';
+import { recordOpening } from '../../../../lib/core/inventory/ledger';
 import {
 	UnitConversionError,
 	densityFromCupGrams,

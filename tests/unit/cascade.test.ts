@@ -10,30 +10,30 @@ import {
 	products,
 	stockMovements,
 	writeOffs
-} from '../../src/lib/server/db/schema';
-import { createItem, getItem, updateItem } from '../../src/lib/server/inventory/items';
-import { recordOpening, recordPurchase, voidMovement } from '../../src/lib/server/inventory/ledger';
-import { cascadeCosts } from '../../src/lib/server/kitchen/cascade';
-import { madeItemCost } from '../../src/lib/server/recipes/links';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
-import { voidSale } from '../../src/lib/server/selling/sales';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { returnKitLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { createProduct } from '../../src/lib/server/products/products';
-import { saveProductLines } from '../../src/lib/server/products/contents';
-import { recordPack } from '../../src/lib/server/products/packing';
+} from '../../src/lib/core/db/schema';
+import { createItem, getItem, updateItem } from '../../src/lib/core/inventory/items';
+import { recordOpening, recordPurchase, voidMovement } from '../../src/lib/core/inventory/ledger';
+import { cascadeCosts } from '../../src/lib/core/kitchen/cascade';
+import { madeItemCost } from '../../src/lib/core/recipes/links';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { recordLeftovers } from '../../src/lib/core/selling/leftovers';
+import { voidSale } from '../../src/lib/core/selling/sales';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { returnKitLot, writeOffLot } from '../../src/lib/core/kitchen/lots';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { createProduct } from '../../src/lib/core/products/products';
+import { saveProductLines } from '../../src/lib/core/products/contents';
+import { recordPack } from '../../src/lib/core/products/packing';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { updateSettings } from '../../src/lib/server/settings';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { recordSale } from '../../src/lib/server/selling/sales';
-import { recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
-import { orderLines, orders, saleLines, sales } from '../../src/lib/server/db/schema';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { pickUpOrder, undoPickup } from '../../src/lib/server/orders/pickup';
+import { updateSettings } from '../../src/lib/core/settings';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { recordSale } from '../../src/lib/core/selling/sales';
+import { recordExpense, voidExpense } from '../../src/lib/core/expenses/expenses';
+import { orderLines, orders, saleLines, sales } from '../../src/lib/core/db/schema';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { pickUpOrder, undoPickup } from '../../src/lib/core/orders/pickup';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

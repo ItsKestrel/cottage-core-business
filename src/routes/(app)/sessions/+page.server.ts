@@ -1,9 +1,9 @@
 import { getDb } from '../../../lib/server/db';
-import { creatorNames } from '../../../lib/server/users';
-import { getSettings } from '../../../lib/server/settings';
-import { listSessions } from '../../../lib/server/kitchen/make';
-import { listPacks } from '../../../lib/server/products/packing';
-import { byNewest, packRow, sessionRow } from '../../../lib/server/kitchen/history';
+import { creatorNames } from '../../../lib/core/users';
+import { getSettings } from '../../../lib/core/settings';
+import { listSessions } from '../../../lib/core/kitchen/make';
+import { listPacks } from '../../../lib/core/products/packing';
+import { byNewest, packRow, sessionRow } from '../../../lib/core/kitchen/history';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => {

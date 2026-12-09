@@ -1,19 +1,19 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createEvent } from '../../src/lib/server/events/events';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { recordSale, setSaleEvent, voidSale } from '../../src/lib/server/selling/sales';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createEvent } from '../../src/lib/core/events/events';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { recordSale, setSaleEvent, voidSale } from '../../src/lib/core/selling/sales';
 import {
 	correctTill,
 	setTill,
 	tillFigures,
 	tillKey,
 	tillStates
-} from '../../src/lib/server/selling/till';
-import { tillView } from '../../src/lib/server/selling/till-view';
+} from '../../src/lib/core/selling/till';
+import { tillView } from '../../src/lib/core/selling/till-view';
 import { formatMoney } from '../../src/lib/money';
 import { createOwner } from '../../src/lib/server/users';
-import { tills } from '../../src/lib/server/db/schema';
+import { tills } from '../../src/lib/core/db/schema';
 
 const NOW = Date.UTC(2026, 11, 7, 18);
 const DAY = '2026-12-07';

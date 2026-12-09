@@ -1,8 +1,8 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

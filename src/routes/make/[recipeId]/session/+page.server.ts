@@ -2,19 +2,19 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { safeBack, withBack } from '../../../../lib/back-link';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { orders, recipes } from '../../../../lib/server/db/schema';
-import { ValidationError } from '../../../../lib/server/errors';
+import { orders, recipes } from '../../../../lib/core/db/schema';
+import { ValidationError } from '../../../../lib/core/errors';
 import { setFlashCookie } from '../../../../lib/server/auth/cookies';
-import { getLot, type LotLocation } from '../../../../lib/server/kitchen/lots';
+import { getLot, type LotLocation } from '../../../../lib/core/kitchen/lots';
 import {
 	planSession,
 	saveSession,
 	type LinkChoice,
 	type PlanStage,
 	type SessionStart
-} from '../../../../lib/server/kitchen/make';
-import { storeSetup } from '../../../../lib/server/kitchen/make-plan';
-import { isOpen, orderTitle } from '../../../../lib/server/orders/orders';
+} from '../../../../lib/core/kitchen/make';
+import { storeSetup } from '../../../../lib/core/kitchen/make-plan';
+import { isOpen, orderTitle } from '../../../../lib/core/orders/orders';
 import {
 	WARNINGS_COOKIE,
 	makeLot,
@@ -22,8 +22,8 @@ import {
 	sessionWarnings,
 	shownUnit,
 	timeZoneOf
-} from '../../../../lib/server/kitchen/make-view';
-import { parseOccurredAt } from '../../../../lib/server/inventory/form';
+} from '../../../../lib/core/kitchen/make-view';
+import { parseOccurredAt } from '../../../../lib/core/inventory/form';
 import { parseAmount } from '../../../../lib/amount';
 import { todayYmd } from '../../../../lib/dates';
 import { can } from '../../../../lib/areas';

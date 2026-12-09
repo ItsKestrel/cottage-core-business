@@ -1,6 +1,6 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { recipes } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
+import { recipes } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	RECIPE_CATEGORY_DUPLICATE,
 	addRecipeCategory,
@@ -10,7 +10,7 @@ import {
 	recipeCountsByCategory,
 	renameRecipeCategory,
 	restoreRecipeCategory
-} from '../../src/lib/server/recipes/categories';
+} from '../../src/lib/core/recipes/categories';
 
 let db: AppDb;
 beforeEach(() => {

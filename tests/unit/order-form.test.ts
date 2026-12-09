@@ -1,8 +1,8 @@
-import { ValidationError } from '../../src/lib/server/errors';
-import { orderFormValues, readOrderForm, toOrderInput } from '../../src/lib/server/orders/form';
+import { ValidationError } from '../../src/lib/core/errors';
+import { orderFormValues, readOrderForm, toOrderInput } from '../../src/lib/core/orders/form';
 import { openDb } from '../../src/lib/server/db';
-import { createOrder, getOrder } from '../../src/lib/server/orders/orders';
-import { updateSettings } from '../../src/lib/server/settings';
+import { createOrder, getOrder } from '../../src/lib/core/orders/orders';
+import { updateSettings } from '../../src/lib/core/settings';
 
 type Line = Record<string, string>;
 const form = (fields: Record<string, string>, lines: Line[] = []) => {

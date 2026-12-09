@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { makeSessions } from '../../src/lib/server/db/schema';
+import { makeSessions } from '../../src/lib/core/db/schema';
 import { createOwner } from '../../src/lib/server/users';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { saveSession } from '../../src/lib/server/kitchen/make';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { saveSession } from '../../src/lib/core/kitchen/make';
 import { insertSession, recipeDraft } from './recipe-fixtures';
 import { T0, variantKit, variantLine } from './variant-fixtures';
 

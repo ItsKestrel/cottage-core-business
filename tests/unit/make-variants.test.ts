@@ -1,15 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { AppDb } from '../../src/lib/server/db';
-import { makeSessionLines, makeSessions } from '../../src/lib/server/db/schema';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { avgCostAt, recordOpening } from '../../src/lib/server/inventory/ledger';
-import { changeMeasure } from '../../src/lib/server/inventory/measure';
-import { createVariant } from '../../src/lib/server/inventory/variants';
-import { planSession, saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { sessionWarnings } from '../../src/lib/server/kitchen/make-view';
-import { recipeOutline } from '../../src/lib/server/recipes/outline';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { makeSessionLines, makeSessions } from '../../src/lib/core/db/schema';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
+import { avgCostAt, recordOpening } from '../../src/lib/core/inventory/ledger';
+import { changeMeasure } from '../../src/lib/core/inventory/measure';
+import { createVariant } from '../../src/lib/core/inventory/variants';
+import { planSession, saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { sessionWarnings } from '../../src/lib/core/kitchen/make-view';
+import { recipeOutline } from '../../src/lib/core/recipes/outline';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { T0, variantKit, variantLine } from './variant-fixtures';
 

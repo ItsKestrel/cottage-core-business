@@ -2,7 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { isValidPassword, normalizeUsername } from '../../../lib/server/auth/password';
 import { loginGuard } from '../../../lib/server/auth/rate-limit';
 import { getDb } from '../../../lib/server/db';
-import { ValidationError } from '../../../lib/server/errors';
+import { ValidationError } from '../../../lib/core/errors';
 import { authenticate, setPassword } from '../../../lib/server/users';
 import type { Actions } from './$types';
 

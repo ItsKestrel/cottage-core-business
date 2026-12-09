@@ -1,5 +1,5 @@
 import type { AppDb } from '../../src/lib/server/db';
-import { lots, makeSessions } from '../../src/lib/server/db/schema';
+import { lots, makeSessions } from '../../src/lib/core/db/schema';
 import type { RecipeDraft, RecipeLineDraft, StageDraft } from '../../src/lib/recipe-draft';
 
 /** A storing count stage keyed `s1`, Finished when it is a recipe's last stage. */

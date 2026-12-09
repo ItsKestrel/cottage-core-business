@@ -1,9 +1,9 @@
 import { getDb } from '../../../../lib/server/db';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd, ymdText } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import { parsePeriod, periodQuery, shiftPeriod } from '../../../../lib/report-period';
-import { ordersInRange } from '../../../../lib/server/reports/orders';
+import { ordersInRange } from '../../../../lib/core/reports/orders';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.

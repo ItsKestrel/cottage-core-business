@@ -1,9 +1,9 @@
 import { getDb } from '../../../../lib/server/db';
-import { shoppingWithPlans, suggestPackage } from '../../../../lib/server/inventory/shopping';
-import { getSettings } from '../../../../lib/server/settings';
+import { shoppingWithPlans, suggestPackage } from '../../../../lib/core/inventory/shopping';
+import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd } from '../../../../lib/dates';
 import { UNITS, fromBase, formatQty } from '../../../../lib/units';
-import { getItem, type ItemKind } from '../../../../lib/server/inventory/items';
+import { getItem, type ItemKind } from '../../../../lib/core/inventory/items';
 import type { PageServerLoad } from './$types';
 
 const GROUPS: { kind: ItemKind; title: string }[] = [

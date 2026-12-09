@@ -7,18 +7,18 @@ import {
 	packLines,
 	packs,
 	stockMovements
-} from '../../src/lib/server/db/schema';
-import { addPackage, createItem, getItem, listItems } from '../../src/lib/server/inventory/items';
-import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/db/schema';
+import { addPackage, createItem, getItem, listItems } from '../../src/lib/core/inventory/items';
+import { recordDerivedMovement } from '../../src/lib/core/inventory/ledger';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { createLot, getLot } from '../../src/lib/server/kitchen/lots';
-import { lots } from '../../src/lib/server/db/schema';
+import { saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { createLot, getLot } from '../../src/lib/core/kitchen/lots';
+import { lots } from '../../src/lib/core/db/schema';
 import { insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
+import { recordExpense } from '../../src/lib/core/expenses/expenses';
+import { attachBarcode, findByBarcode } from '../../src/lib/core/inventory/barcodes';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

@@ -1,7 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { packs } from '../../src/lib/server/db/schema';
-import { createProduct } from '../../src/lib/server/products/products';
-import { ValidationError } from '../../src/lib/server/errors';
+import { packs } from '../../src/lib/core/db/schema';
+import { createProduct } from '../../src/lib/core/products/products';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	addStockByHand,
 	freeze,
@@ -15,7 +15,7 @@ import {
 	voidProductMovement,
 	voidProductMovementsForPack,
 	type ProductEntry
-} from '../../src/lib/server/products/stock';
+} from '../../src/lib/core/products/stock';
 
 import type Database from 'better-sqlite3';
 

@@ -1,6 +1,6 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { getSettings, updateSettings } from '../../src/lib/server/settings';
+import { getSettings, updateSettings } from '../../src/lib/core/settings';
 import { saveSettingsCard } from '../../src/lib/server/settings-form';
 
 let db: AppDb;
@@ -45,8 +45,8 @@ describe('settings cards', () => {
 	});
 
 	it('cost card with a new window recomputes', async () => {
-		const { createItem, getItem } = await import('../../src/lib/server/inventory/items');
-		const { recordOpening } = await import('../../src/lib/server/inventory/ledger');
+		const { createItem, getItem } = await import('../../src/lib/core/inventory/items');
+		const { recordOpening } = await import('../../src/lib/core/inventory/ledger');
 		const item = createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',

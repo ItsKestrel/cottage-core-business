@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
+import { ValidationError } from '../../../../lib/core/errors';
 import {
 	type Ctx,
 	handler,
@@ -21,7 +21,7 @@ import {
 	listPackages,
 	setPackageSize,
 	type Item
-} from '../../../../lib/server/inventory/items';
+} from '../../../../lib/core/inventory/items';
 import {
 	costState,
 	derivedSources,
@@ -30,15 +30,11 @@ import {
 	recordOpening,
 	voidMovement,
 	type MovementType
-} from '../../../../lib/server/inventory/ledger';
-import { unitForRowAt } from '../../../../lib/server/inventory/measure';
-import { purchaseSources } from '../../../../lib/server/expenses/expenses';
-import { itemView } from '../../../../lib/server/inventory/present';
-import {
-	attachBarcode,
-	barcodesFor,
-	detachBarcode
-} from '../../../../lib/server/inventory/barcodes';
+} from '../../../../lib/core/inventory/ledger';
+import { unitForRowAt } from '../../../../lib/core/inventory/measure';
+import { purchaseSources } from '../../../../lib/core/expenses/expenses';
+import { itemView } from '../../../../lib/core/inventory/present';
+import { attachBarcode, barcodesFor, detachBarcode } from '../../../../lib/core/inventory/barcodes';
 import { displayBarcode } from '../../../../lib/barcodes';
 import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
@@ -54,10 +50,10 @@ import {
 	updateVariant,
 	type Variant,
 	type VariantInput
-} from '../../../../lib/server/inventory/variants';
-import { recipeStages, recipes } from '../../../../lib/server/db/schema';
-import { madeItemCost, producingStage } from '../../../../lib/server/recipes/links';
-import { defaultLocation } from '../../../../lib/server/kitchen/make-plan';
+} from '../../../../lib/core/inventory/variants';
+import { recipeStages, recipes } from '../../../../lib/core/db/schema';
+import { madeItemCost, producingStage } from '../../../../lib/core/recipes/links';
+import { defaultLocation } from '../../../../lib/core/kitchen/make-plan';
 import { parseMoney } from '../../../../lib/money';
 import {
 	addStartingLot,
@@ -71,11 +67,11 @@ import {
 	writeOffLot,
 	type LotLocation,
 	type LotView
-} from '../../../../lib/server/kitchen/lots';
+} from '../../../../lib/core/kitchen/lots';
 import { lotAmountText } from '../../../../lib/lot-amount';
 import { parseAmount } from '../../../../lib/amount';
-import { ITEM_FLASH } from '../../../../lib/server/inventory/flash';
-import { creatorName, creatorNames } from '../../../../lib/server/users';
+import { ITEM_FLASH } from '../../../../lib/core/inventory/flash';
+import { creatorName, creatorNames } from '../../../../lib/core/users';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOCALE = 'en-US';

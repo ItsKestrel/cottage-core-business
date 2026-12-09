@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb, getDb, rawClient, setBeforeMigrate } from '../../src/lib/server/db';
 import { appliedLastWhen, journalLastWhen } from '../../src/lib/server/db/migrations';
 import { createSession } from '../../src/lib/server/auth/session';
-import { createItem } from '../../src/lib/server/inventory/items';
+import { createItem } from '../../src/lib/core/inventory/items';
 import { createOwner } from '../../src/lib/server/users';
 import {
 	BackupBusyError,

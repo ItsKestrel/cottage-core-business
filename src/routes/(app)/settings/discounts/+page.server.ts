@@ -1,6 +1,6 @@
 import { getDb } from '../../../../lib/server/db';
 import { dir, handler, str } from '../../../../lib/server/form-action';
-import { ValidationError } from '../../../../lib/server/errors';
+import { ValidationError } from '../../../../lib/core/errors';
 import { discountText, parseDiscountText } from '../../../../lib/discount-text';
 import {
 	archiveSavedDiscount,
@@ -8,7 +8,7 @@ import {
 	moveSavedDiscount,
 	restoreSavedDiscount,
 	saveSavedDiscount
-} from '../../../../lib/server/selling/setup';
+} from '../../../../lib/core/selling/setup';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {

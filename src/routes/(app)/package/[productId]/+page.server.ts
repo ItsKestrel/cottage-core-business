@@ -1,10 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import {
-	contentItemIds,
-	requireProduct,
-	runPack
-} from '../../../../lib/server/products/pack-action';
+import { contentItemIds } from '../../../../lib/core/products/pack-action';
+import { requireProduct, runPack } from '../../../../lib/server/products/pack-action';
 import type { Actions, PageServerLoad } from './$types';
 
 // The old per-product Package page: now a link into /package, keeping the order it was for.

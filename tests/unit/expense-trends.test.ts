@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import {
 	recordExpense,
 	voidExpense,
 	type ExpenseInput
-} from '../../src/lib/server/expenses/expenses';
-import { categoryChanges, monthlyTotals, priceWatch } from '../../src/lib/server/expenses/trends';
-import { addPackage, createItem } from '../../src/lib/server/inventory/items';
+} from '../../src/lib/core/expenses/expenses';
+import { categoryChanges, monthlyTotals, priceWatch } from '../../src/lib/core/expenses/trends';
+import { addPackage, createItem } from '../../src/lib/core/inventory/items';
 
 const NOW = Date.UTC(2026, 10, 20, 15);
 

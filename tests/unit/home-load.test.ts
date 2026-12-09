@@ -3,23 +3,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AREAS, type Area } from '../../src/lib/areas';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { products, users } from '../../src/lib/server/db/schema';
+import { products, users } from '../../src/lib/core/db/schema';
 import { writeState } from '../../src/lib/server/backup/state';
-import { updateSettings } from '../../src/lib/server/settings';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { createItem, updateItem } from '../../src/lib/server/inventory/items';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { createProduct } from '../../src/lib/server/products/products';
-import { saveProductLines } from '../../src/lib/server/products/contents';
-import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { addStockByHand, freeze } from '../../src/lib/server/products/stock';
-import { createOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
-import { createEvent } from '../../src/lib/server/events/events';
-import { pickUpOrder } from '../../src/lib/server/orders/pickup';
-import { recordPayment } from '../../src/lib/server/orders/payments';
+import { updateSettings } from '../../src/lib/core/settings';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { recordExpense } from '../../src/lib/core/expenses/expenses';
+import { createItem, updateItem } from '../../src/lib/core/inventory/items';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { createProduct } from '../../src/lib/core/products/products';
+import { saveProductLines } from '../../src/lib/core/products/contents';
+import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { addStockByHand, freeze } from '../../src/lib/core/products/stock';
+import { createOrder, setStatusByHand } from '../../src/lib/core/orders/orders';
+import { createEvent } from '../../src/lib/core/events/events';
+import { pickUpOrder } from '../../src/lib/core/orders/pickup';
+import { recordPayment } from '../../src/lib/core/orders/payments';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
@@ -30,18 +30,18 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-vi.mock('../../src/lib/server/products/stock', async (orig) => {
-	const m = await orig<typeof import('../../src/lib/server/products/stock')>();
+vi.mock('../../src/lib/core/products/stock', async (orig) => {
+	const m = await orig<typeof import('../../src/lib/core/products/stock')>();
 	return { ...m, stockByProduct: vi.fn(m.stockByProduct) };
 });
-vi.mock('../../src/lib/server/orders/set-aside', async (orig) => {
-	const m = await orig<typeof import('../../src/lib/server/orders/set-aside')>();
+vi.mock('../../src/lib/core/orders/set-aside', async (orig) => {
+	const m = await orig<typeof import('../../src/lib/core/orders/set-aside')>();
 	return { ...m, heldByProduct: vi.fn(m.heldByProduct) };
 });
 
 import { load } from '../../src/routes/(app)/+page.server';
-import { stockByProduct } from '../../src/lib/server/products/stock';
-import { heldByProduct } from '../../src/lib/server/orders/set-aside';
+import { stockByProduct } from '../../src/lib/core/products/stock';
+import { heldByProduct } from '../../src/lib/core/orders/set-aside';
 
 const runAs = async (areas: readonly Area[]) =>
 	(await (load as unknown as (e: unknown) => unknown)({

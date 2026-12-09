@@ -1,11 +1,11 @@
 import { openDb } from '../../src/lib/server/db';
-import { packages } from '../../src/lib/server/db/schema';
+import { packages } from '../../src/lib/core/db/schema';
 import {
 	addPackage,
 	archiveItem,
 	archivePackage,
 	createItem
-} from '../../src/lib/server/inventory/items';
+} from '../../src/lib/core/inventory/items';
 import {
 	attachBarcode,
 	barcodeMap,
@@ -14,7 +14,7 @@ import {
 	detachBarcode,
 	findByBarcode,
 	knownBarcode
-} from '../../src/lib/server/inventory/barcodes';
+} from '../../src/lib/core/inventory/barcodes';
 
 let db: ReturnType<typeof openDb>;
 let flour: ReturnType<typeof createItem>;

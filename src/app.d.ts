@@ -1,5 +1,5 @@
 import type { SessionInfo } from './lib/server/auth/session';
-import type { User } from './lib/server/users';
+import type { User } from './lib/core/users';
 
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces

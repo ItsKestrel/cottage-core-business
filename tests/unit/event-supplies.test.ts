@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { eventSupplies, lots, stockMovements } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { overrideAverageCost, recordOpening } from '../../src/lib/server/inventory/ledger';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { eventSupplies, lots, stockMovements } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
+import { overrideAverageCost, recordOpening } from '../../src/lib/core/inventory/ledger';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
-import { createLot, undoLotClose, writeOffLot } from '../../src/lib/server/kitchen/lots';
-import { archiveEvent, createEvent } from '../../src/lib/server/events/events';
+import { createLot, undoLotClose, writeOffLot } from '../../src/lib/core/kitchen/lots';
+import { archiveEvent, createEvent } from '../../src/lib/core/events/events';
 import {
 	addSupply,
 	eventSuppliesCost,
@@ -21,8 +21,8 @@ import {
 	takeDueSupplies,
 	takeSupplies,
 	updateSupply
-} from '../../src/lib/server/events/supplies';
-import { updateSettings } from '../../src/lib/server/settings';
+} from '../../src/lib/core/events/supplies';
+import { updateSettings } from '../../src/lib/core/settings';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 8, 12);

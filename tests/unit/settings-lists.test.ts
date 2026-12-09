@@ -1,17 +1,15 @@
 import { AREAS } from '../../src/lib/areas';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import {
-	addExpenseCategory,
-	listExpenseCategories
-} from '../../src/lib/server/expenses/categories';
-import { createUser, disableUser, getUser, listUsers, setPin } from '../../src/lib/server/users';
+import { addExpenseCategory, listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { createUser, disableUser, setPin } from '../../src/lib/server/users';
+import { getUser, listUsers } from '../../src/lib/core/users';
 import {
 	archivePaymentType,
 	archiveSavedDiscount,
 	listPaymentTypes,
 	saveSavedDiscount,
 	savePaymentType
-} from '../../src/lib/server/selling/setup';
+} from '../../src/lib/core/selling/setup';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

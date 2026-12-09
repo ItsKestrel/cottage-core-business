@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { getDb } from '../../../../../lib/server/db';
-import { photoResponse } from '../../../../../lib/server/photos';
-import { getProduct } from '../../../../../lib/server/products/products';
+import { photoResponse } from '../../../../../lib/core/photos';
+import { getProduct } from '../../../../../lib/core/products/products';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ params }) => {

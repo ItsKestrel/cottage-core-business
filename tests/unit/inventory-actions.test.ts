@@ -1,11 +1,11 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { archiveItem, getItem, listItems } from '../../src/lib/server/inventory/items';
-import { knownBarcode } from '../../src/lib/server/inventory/barcodes';
-import { updateSettings } from '../../src/lib/server/settings';
+import { archiveItem, getItem, listItems } from '../../src/lib/core/inventory/items';
+import { knownBarcode } from '../../src/lib/core/inventory/barcodes';
+import { updateSettings } from '../../src/lib/core/settings';
 import { BAD_BARCODE } from '../../src/lib/barcodes';
-import { recordDerivedMovement } from '../../src/lib/server/inventory/ledger';
+import { recordDerivedMovement } from '../../src/lib/core/inventory/ledger';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Sheet from '../../../lib/components/Sheet.svelte';
 	import EventForm from './EventForm.svelte';
-	import type { EventFormValues } from '../../../lib/server/events/form';
+	import type { EventFormValues } from '../../../lib/core/events/form';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { applyAction } from '$app/forms';
 	import type { ActionResult } from '$app/forms';

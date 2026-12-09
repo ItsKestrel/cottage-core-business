@@ -1,10 +1,10 @@
 import { getDb } from '../../../../lib/server/db';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import { parsePeriod, periodQuery, shiftPeriod, type Period } from '../../../../lib/report-period';
-import { taxSummary } from '../../../../lib/server/reports/tax';
-import { salesSummary } from '../../../../lib/server/reports/sales';
+import { taxSummary } from '../../../../lib/core/reports/tax';
+import { salesSummary } from '../../../../lib/core/reports/sales';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.

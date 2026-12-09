@@ -1,5 +1,5 @@
 import { fail } from '@sveltejs/kit';
-import { ValidationError } from './errors';
+import { ValidationError } from '../core/errors';
 
 /** Wraps an action: validation errors become fail(400, { action, id, fields, values }). */
 export function handler(action: string, fn: (data: FormData) => void) {

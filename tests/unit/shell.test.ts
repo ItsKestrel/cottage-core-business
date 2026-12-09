@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { orders } from '../../src/lib/server/db/schema';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { openOrderCount, shellData } from '../../src/lib/server/shell';
+import { orders } from '../../src/lib/core/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { openOrderCount, shellData } from '../../src/lib/core/shell';
 import { AREAS } from '../../src/lib/areas';
 import { businessItems, countText, navFor } from '../../src/lib/nav';
 

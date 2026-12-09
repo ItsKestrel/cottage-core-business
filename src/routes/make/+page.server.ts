@@ -1,6 +1,6 @@
 import { asc, isNull } from 'drizzle-orm';
 import { getDb } from '../../lib/server/db';
-import { recipes } from '../../lib/server/db/schema';
+import { recipes } from '../../lib/core/db/schema';
 import type { PageServerLoad } from './$types';
 
 // The recipes you can make: every one not archived, by name. Names only, no money.

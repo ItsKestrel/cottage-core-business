@@ -7,18 +7,18 @@ import {
 	recipeLines,
 	makeSessions,
 	stockMovements
-} from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { getRecipe, saveRecipe, toDraft } from '../../src/lib/server/recipes/recipes';
+} from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { getRecipe, saveRecipe, toDraft } from '../../src/lib/core/recipes/recipes';
 import {
 	countLot,
 	getLot,
 	returnKitLot,
 	undoLotClose,
 	writeOffLot
-} from '../../src/lib/server/kitchen/lots';
+} from '../../src/lib/core/kitchen/lots';
 import {
 	getSession,
 	listSessions,
@@ -27,8 +27,8 @@ import {
 	startingPoints,
 	voidSession,
 	type SaveInput
-} from '../../src/lib/server/kitchen/make';
-import { makeStage, type MakeStage } from '../../src/lib/server/kitchen/make-view';
+} from '../../src/lib/core/kitchen/make';
+import { makeStage, type MakeStage } from '../../src/lib/core/kitchen/make-view';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

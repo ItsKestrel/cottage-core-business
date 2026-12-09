@@ -6,7 +6,7 @@ import { normalizeUsername } from '../../lib/server/auth/password';
 import { loginGuard } from '../../lib/server/auth/rate-limit';
 import { createSession } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
-import { getSettings } from '../../lib/server/settings';
+import { getSettings } from '../../lib/core/settings';
 import { authenticate } from '../../lib/server/users';
 import { landingPath } from '../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';

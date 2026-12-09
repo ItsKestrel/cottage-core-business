@@ -1,7 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, lockSession, touchSession } from '../../src/lib/server/auth/session';
 import { eq } from 'drizzle-orm';
-import { sessions, settings } from '../../src/lib/server/db/schema';
+import { sessions, settings } from '../../src/lib/core/db/schema';
 import { createOwner, createUser, setPin } from '../../src/lib/server/users';
 
 let db: AppDb;

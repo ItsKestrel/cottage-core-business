@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { items } from '../../src/lib/server/db/schema';
+import { items } from '../../src/lib/core/db/schema';
 import { eq } from 'drizzle-orm';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { createProduct } from '../../src/lib/server/products/products';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { createProduct } from '../../src/lib/core/products/products';
 import {
 	NEW_ITEM,
 	productCost,
 	productLines,
 	saveProductLines,
 	type ProductLineDraft
-} from '../../src/lib/server/products/contents';
-import { ValidationError } from '../../src/lib/server/errors';
+} from '../../src/lib/core/products/contents';
+import { ValidationError } from '../../src/lib/core/errors';
 
 let db: AppDb;
 let pid: string;

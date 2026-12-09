@@ -1,9 +1,9 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
-import { readOrderForm, toOrderInput } from '../../../../lib/server/orders/form';
-import { createOrder } from '../../../../lib/server/orders/orders';
-import { stepsData } from '../../../../lib/server/orders/steps-data';
+import { ValidationError } from '../../../../lib/core/errors';
+import { readOrderForm, toOrderInput } from '../../../../lib/core/orders/form';
+import { createOrder } from '../../../../lib/core/orders/orders';
+import { stepsData } from '../../../../lib/core/orders/steps-data';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => stepsData(getDb(), new Date());

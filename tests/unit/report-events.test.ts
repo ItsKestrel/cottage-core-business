@@ -3,19 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { sales, writeOffs } from '../../src/lib/server/db/schema';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordGiveaway, recordSale } from '../../src/lib/server/selling/sales';
-import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { archiveEvent, createEvent, recordBoothFee } from '../../src/lib/server/events/events';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { eventSalesByIds, eventsInRange, eventSummary } from '../../src/lib/server/reports/events';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { addSupply, listSupplies, setCameBack } from '../../src/lib/server/events/supplies';
+import { sales, writeOffs } from '../../src/lib/core/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordGiveaway, recordSale } from '../../src/lib/core/selling/sales';
+import { recordLeftovers } from '../../src/lib/core/selling/leftovers';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { archiveEvent, createEvent, recordBoothFee } from '../../src/lib/core/events/events';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { recordExpense } from '../../src/lib/core/expenses/expenses';
+import { eventSalesByIds, eventsInRange, eventSummary } from '../../src/lib/core/reports/events';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/supplies';
 
 let db: AppDb;
 let dir: string;
@@ -25,8 +25,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
-vi.mock('../../src/lib/server/expenses/receipts', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/expenses/receipts')>()),
+vi.mock('../../src/lib/core/expenses/receipts', async (orig) => ({
+	...(await orig<typeof import('../../src/lib/core/expenses/receipts')>()),
 	receiptsDir: () => dir
 }));
 

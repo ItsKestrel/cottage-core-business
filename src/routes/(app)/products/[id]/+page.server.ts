@@ -1,22 +1,22 @@
 import { error, fail } from '@sveltejs/kit';
-import { heldByProduct } from '../../../../lib/server/orders/set-aside';
+import { heldByProduct } from '../../../../lib/core/orders/set-aside';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
+import { ValidationError } from '../../../../lib/core/errors';
 import {
 	getProduct,
 	PRODUCT_COLORS,
 	setProductForSale
-} from '../../../../lib/server/products/products';
+} from '../../../../lib/core/products/products';
 import {
 	productCost,
 	productCostLines,
 	productLines
-} from '../../../../lib/server/products/contents';
-import { getSettings } from '../../../../lib/server/settings';
+} from '../../../../lib/core/products/contents';
+import { getSettings } from '../../../../lib/core/settings';
 import { marginOf } from '../../../../lib/recipe-cost';
 import { UNITS } from '../../../../lib/units';
 import { formatMoney, moneyInput, parseMoney } from '../../../../lib/money';
-import { parseOccurredAt } from '../../../../lib/server/inventory/form';
+import { parseOccurredAt } from '../../../../lib/core/inventory/form';
 import {
 	addStockByHand,
 	freeze,
@@ -25,9 +25,9 @@ import {
 	stockByProduct,
 	thaw,
 	voidProductMovement
-} from '../../../../lib/server/products/stock';
-import { productMovements, products, writeOffs } from '../../../../lib/server/db/schema';
-import { voidWriteOff } from '../../../../lib/server/selling/leftovers';
+} from '../../../../lib/core/products/stock';
+import { productMovements, products, writeOffs } from '../../../../lib/core/db/schema';
+import { voidWriteOff } from '../../../../lib/core/selling/leftovers';
 import { eq, inArray } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 

@@ -1,10 +1,10 @@
 import type Database from 'better-sqlite3';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct, updateProduct } from '../../src/lib/server/products/products';
-import { addStockByHand, recordCount } from '../../src/lib/server/products/stock';
-import { createEvent } from '../../src/lib/server/events/events';
-import { archivePaymentType, listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct, updateProduct } from '../../src/lib/core/products/products';
+import { addStockByHand, recordCount } from '../../src/lib/core/products/stock';
+import { createEvent } from '../../src/lib/core/events/events';
+import { archivePaymentType, listPaymentTypes } from '../../src/lib/core/selling/setup';
 import {
 	getSale,
 	giveawayIds,
@@ -15,7 +15,7 @@ import {
 	todaySummary,
 	voidSale,
 	type SaleInput
-} from '../../src/lib/server/selling/sales';
+} from '../../src/lib/core/selling/sales';
 
 const NOW = Date.UTC(2026, 10, 27, 15);
 let db: AppDb;

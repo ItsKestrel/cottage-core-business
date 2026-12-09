@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	archiveItem,
 	createItem,
 	restoreItem,
 	updateItem,
 	type ItemInput
-} from '../../src/lib/server/inventory/items';
-import { changeMeasure } from '../../src/lib/server/inventory/measure';
+} from '../../src/lib/core/inventory/items';
+import { changeMeasure } from '../../src/lib/core/inventory/measure';
 import {
 	archiveVariant,
 	createVariant,
@@ -16,7 +16,7 @@ import {
 	listVariants,
 	restoreVariant,
 	updateVariant
-} from '../../src/lib/server/inventory/variants';
+} from '../../src/lib/core/inventory/variants';
 import { UNITS } from '../../src/lib/units';
 
 const T0 = Date.UTC(2026, 11, 7, 12);

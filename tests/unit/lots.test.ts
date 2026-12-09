@@ -9,15 +9,15 @@ import {
 	makeSessions,
 	stockMovements,
 	writeOffs
-} from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
+} from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
 import {
 	recomputeItem,
 	recordDerivedMovement,
 	recordOpening
-} from '../../src/lib/server/inventory/ledger';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+} from '../../src/lib/core/inventory/ledger';
+import { saveRecipe } from '../../src/lib/core/recipes/recipes';
 import {
 	addStartingLot,
 	NO_BATCH_SIZE,
@@ -33,7 +33,7 @@ import {
 	undoLotClose,
 	useLot,
 	writeOffLot
-} from '../../src/lib/server/kitchen/lots';
+} from '../../src/lib/core/kitchen/lots';
 import { insertSession, recipeDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

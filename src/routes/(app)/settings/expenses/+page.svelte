@@ -1,6 +1,6 @@
 <script lang="ts">
 	import SettingsCard from '../../../../lib/components/SettingsCard.svelte';
-	import type { CardId } from '../../../../lib/server/settings-form';
+	import type { CardId } from '../../../../lib/core/settings-form';
 	import type { PageProps } from './$types';
 
 	let { data, form: result }: PageProps = $props();

@@ -1,7 +1,8 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, lockSession } from '../../src/lib/server/auth/session';
-import { createOwner, createUser, getUser, setPin } from '../../src/lib/server/users';
+import { createOwner, createUser, setPin } from '../../src/lib/server/users';
+import { getUser } from '../../src/lib/core/users';
 import { makeReturnOf, safeMakeReturn, unlockUrl } from '../../src/lib/return-to';
 
 let db: AppDb;

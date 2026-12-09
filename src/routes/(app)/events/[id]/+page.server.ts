@@ -1,19 +1,19 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { products } from '../../../../lib/server/db/schema';
-import { ValidationError } from '../../../../lib/server/errors';
-import { archiveEvent, getEvent, recordBoothFee } from '../../../../lib/server/events/events';
+import { products } from '../../../../lib/core/db/schema';
+import { ValidationError } from '../../../../lib/core/errors';
+import { archiveEvent, getEvent, recordBoothFee } from '../../../../lib/core/events/events';
 import {
 	copyLastTime,
 	lastSameName,
 	menuLines,
 	setMenuQty,
 	soldByProduct
-} from '../../../../lib/server/events/menu';
-import { rowValues } from '../../../../lib/server/events/form';
-import { eventPlan } from '../../../../lib/server/events/plan';
-import { planUpcoming } from '../../../../lib/server/events/needs';
+} from '../../../../lib/core/events/menu';
+import { rowValues } from '../../../../lib/core/events/form';
+import { eventPlan } from '../../../../lib/core/events/plan';
+import { planUpcoming } from '../../../../lib/core/events/needs';
 import {
 	addSupply,
 	listSupplies,
@@ -24,16 +24,16 @@ import {
 	takeSupplies,
 	updateSupply,
 	type SupplyInput
-} from '../../../../lib/server/events/supplies';
-import { eventSupplies } from '../../../../lib/server/db/schema';
+} from '../../../../lib/core/events/supplies';
+import { eventSupplies } from '../../../../lib/core/db/schema';
 import { parseAmount } from '../../../../lib/amount';
 import type { UnitId } from '../../../../lib/units';
-import { eventSaleCount, eventSummary } from '../../../../lib/server/reports/events';
-import { getSettings } from '../../../../lib/server/settings';
-import { AMOUNT_ERROR, correctTill } from '../../../../lib/server/selling/till';
-import { tillAmounts, tillView } from '../../../../lib/server/selling/till-view';
-import { tills } from '../../../../lib/server/db/schema';
-import { backLabel } from '../../../../lib/server/back-label';
+import { eventSaleCount, eventSummary } from '../../../../lib/core/reports/events';
+import { getSettings } from '../../../../lib/core/settings';
+import { AMOUNT_ERROR, correctTill } from '../../../../lib/core/selling/till';
+import { tillAmounts, tillView } from '../../../../lib/core/selling/till-view';
+import { tills } from '../../../../lib/core/db/schema';
+import { backLabel } from '../../../../lib/core/back-label';
 import { safeBack } from '../../../../lib/back-link';
 import { todayYmd } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';

@@ -8,7 +8,7 @@ import {
 } from '../../../lib/server/backup/restore-form';
 import { copyDir } from '../../../lib/server/backup/state';
 import { getDb } from '../../../lib/server/db';
-import { hasOwner } from '../../../lib/server/settings';
+import { hasOwner } from '../../../lib/core/settings';
 import type { Actions, PageServerLoad } from './$types';
 
 // Reachable without a session, so every step checks again at the moment of use that

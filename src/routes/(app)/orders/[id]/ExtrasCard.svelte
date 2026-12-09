@@ -5,8 +5,8 @@
 	import ItemCombobox from '../../../../lib/components/ItemCombobox.svelte';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import { actionErrors, actionValues } from '../../../../lib/item-page';
-	import type { SupplyChoice } from '../../../../lib/server/events/supplies';
-	import type { ExtraView } from '../../../../lib/server/orders/extras';
+	import type { SupplyChoice } from '../../../../lib/core/events/supplies';
+	import type { ExtraView } from '../../../../lib/core/orders/extras';
 
 	let {
 		extras,

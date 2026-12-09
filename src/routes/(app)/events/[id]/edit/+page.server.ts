@@ -1,8 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../../lib/server/db';
-import { ValidationError } from '../../../../../lib/server/errors';
-import { getEvent, updateEvent } from '../../../../../lib/server/events/events';
-import { eventInputFrom, formValues, rowValues } from '../../../../../lib/server/events/form';
+import { ValidationError } from '../../../../../lib/core/errors';
+import { getEvent, updateEvent } from '../../../../../lib/core/events/events';
+import { eventInputFrom, formValues, rowValues } from '../../../../../lib/core/events/form';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params }) => {

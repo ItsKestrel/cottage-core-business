@@ -1,14 +1,14 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
+import { updateSettings } from '../../src/lib/core/settings';
 import { isRedirect } from '@sveltejs/kit';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
-import { eventSummary } from '../../src/lib/server/reports/events';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
+import { eventSummary } from '../../src/lib/core/reports/events';
 import { formatMoney } from '../../src/lib/money';
-import { createEvent } from '../../src/lib/server/events/events';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { createEvent } from '../../src/lib/core/events/events';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 

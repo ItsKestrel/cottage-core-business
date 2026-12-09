@@ -1,29 +1,23 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import {
-	lots,
-	orderLines,
-	orders,
-	productMovements,
-	products
-} from '../../src/lib/server/db/schema';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { createProduct } from '../../src/lib/server/products/products';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { saveSession, voidSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { ValidationError } from '../../src/lib/server/errors';
+import { lots, orderLines, orders, productMovements, products } from '../../src/lib/core/db/schema';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { createProduct } from '../../src/lib/core/products/products';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { saveSession, voidSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	createOrder,
 	setStatusByHand,
 	type OrderLineInput
-} from '../../src/lib/server/orders/orders';
-import { setAside } from '../../src/lib/server/orders/set-aside';
-import { pickUpOrder, pickupPreview, undoPickup } from '../../src/lib/server/orders/pickup';
-import { cancelOrder } from '../../src/lib/server/orders/payments';
-import { updateSettings } from '../../src/lib/server/settings';
+} from '../../src/lib/core/orders/orders';
+import { setAside } from '../../src/lib/core/orders/set-aside';
+import { pickUpOrder, pickupPreview, undoPickup } from '../../src/lib/core/orders/pickup';
+import { cancelOrder } from '../../src/lib/core/orders/payments';
+import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

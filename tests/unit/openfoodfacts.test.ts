@@ -1,6 +1,6 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { lookupBarcodeName } from '../../src/lib/server/inventory/openfoodfacts';
+import { updateSettings } from '../../src/lib/core/settings';
+import { lookupBarcodeName } from '../../src/lib/core/inventory/openfoodfacts';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -8,8 +8,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 import { GET } from '../../src/routes/(app)/inventory/barcode/+server';
-import { addPackage, createItem } from '../../src/lib/server/inventory/items';
-import { attachBarcode, barcodeAnswer } from '../../src/lib/server/inventory/barcodes';
+import { addPackage, createItem } from '../../src/lib/core/inventory/items';
+import { attachBarcode, barcodeAnswer } from '../../src/lib/core/inventory/barcodes';
 
 const URL_OK =
 	'https://world.openfoodfacts.org/api/v2/product/0036000291452.json?fields=product_name,brands';

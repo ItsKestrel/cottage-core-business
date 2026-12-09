@@ -15,8 +15,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { backupFileName, filesToPrune, type BackupKind } from '../../backup-rules';
 import { getDb, rawClient } from '../db';
 import { appliedLastWhen, rawSettings } from '../db/migrations';
-import { receiptsDir } from '../expenses/receipts';
-import { photosDir } from '../photos';
+import { receiptsDir } from '../../core/expenses/receipts';
+import { photosDir } from '../../core/photos';
 import { isRestoring } from './flags';
 import { backupsDir, copyDir, readState, writeState } from './state';
 

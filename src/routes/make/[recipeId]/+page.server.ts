@@ -1,20 +1,20 @@
 import { error, fail } from '@sveltejs/kit';
 import { safeBack } from '../../../lib/back-link';
-import { backLabel } from '../../../lib/server/back-label';
+import { backLabel } from '../../../lib/core/back-label';
 import { getDb } from '../../../lib/server/db';
-import { ValidationError } from '../../../lib/server/errors';
-import { countLot, getLot, moveLot, openLots, writeOffLot } from '../../../lib/server/kitchen/lots';
-import type { LotLocation } from '../../../lib/server/kitchen/lots';
-import { startingPoints } from '../../../lib/server/kitchen/make';
-import { storeSetup } from '../../../lib/server/kitchen/make-plan';
+import { ValidationError } from '../../../lib/core/errors';
+import { countLot, getLot, moveLot, openLots, writeOffLot } from '../../../lib/core/kitchen/lots';
+import type { LotLocation } from '../../../lib/core/kitchen/lots';
+import { startingPoints } from '../../../lib/core/kitchen/make';
+import { storeSetup } from '../../../lib/core/kitchen/make-plan';
 import {
 	WARNINGS_COOKIE,
 	makeLot,
 	shownUnit,
 	storedToast,
 	timeZoneOf
-} from '../../../lib/server/kitchen/make-view';
-import { recipeOutline } from '../../../lib/server/recipes/outline';
+} from '../../../lib/core/kitchen/make-view';
+import { recipeOutline } from '../../../lib/core/recipes/outline';
 import { shownText, typedBase } from '../../../lib/lot-amount';
 import type { AppDb } from '../../../lib/server/db';
 import type { Actions, PageServerLoad } from './$types';

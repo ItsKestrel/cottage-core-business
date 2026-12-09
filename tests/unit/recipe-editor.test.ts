@@ -1,8 +1,8 @@
 import { openDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, findItemByName } from '../../src/lib/server/inventory/items';
-import { editorData } from '../../src/lib/server/recipes/editor';
-import { getRecipe, newItemFactor, saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, findItemByName } from '../../src/lib/core/inventory/items';
+import { editorData } from '../../src/lib/core/recipes/editor';
+import { getRecipe, newItemFactor, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { densityFromCupGrams } from '../../src/lib/units';
 import { ingDraft, recipeDraft } from './recipe-fixtures';
 import {

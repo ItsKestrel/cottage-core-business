@@ -4,7 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { formatMoney } from '../../../lib/money';
 	import type { TaxSetup } from '../../../lib/sale-math';
-	import type { OrderFormValues } from '../../../lib/server/orders/form';
+	import type { OrderFormValues } from '../../../lib/core/orders/form';
 	import CustomerStep from './steps/CustomerStep.svelte';
 	import ItemsStep from './steps/ItemsStep.svelte';
 	import ReviewStep from './steps/ReviewStep.svelte';

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { runExclusive } from '../../src/lib/core/db/lock';
 import { withTransaction } from '../../src/lib/core/db/transaction';
 import type { CoreDb } from '../../src/lib/core/db/types';
-import { settings } from '../../src/lib/server/db/schema';
+import { settings } from '../../src/lib/core/db/schema';
 import { openTestDb } from './helpers/db';
 
 const t = sqliteTable('t', { id: integer('id').primaryKey(), v: text('v') });

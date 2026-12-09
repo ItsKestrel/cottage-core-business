@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { can } from '../../../lib/areas';
 import { getDb } from '../../../lib/server/db';
-import { applyOps } from '../../../lib/server/selling/sync';
+import { applyOps } from '../../../lib/core/selling/sync';
 import { MAX_OPS } from '../../../lib/sync-ops';
 import type { RequestHandler } from './$types';
 

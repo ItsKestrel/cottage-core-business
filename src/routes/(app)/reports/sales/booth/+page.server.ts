@@ -1,5 +1,5 @@
 import { getDb } from '../../../../../lib/server/db';
-import { getSettings } from '../../../../../lib/server/settings';
+import { getSettings } from '../../../../../lib/core/settings';
 import { todayYmd } from '../../../../../lib/dates';
 import { formatMoney } from '../../../../../lib/money';
 import { changeText } from '../../../../../lib/change-text';
@@ -9,12 +9,12 @@ import {
 	periodQuery,
 	shiftPeriod
 } from '../../../../../lib/report-period';
-import { channelSummary, type ChannelFigures } from '../../../../../lib/server/reports/channels';
-import { boothList, boothTrends } from '../../../../../lib/server/reports/booth';
+import { channelSummary, type ChannelFigures } from '../../../../../lib/core/reports/channels';
+import { boothList, boothTrends } from '../../../../../lib/core/reports/booth';
 import { fail } from '@sveltejs/kit';
-import { ValidationError } from '../../../../../lib/server/errors';
-import { AMOUNT_ERROR, correctTill } from '../../../../../lib/server/selling/till';
-import { tillAmounts, tillView } from '../../../../../lib/server/selling/till-view';
+import { ValidationError } from '../../../../../lib/core/errors';
+import { AMOUNT_ERROR, correctTill } from '../../../../../lib/core/selling/till';
+import { tillAmounts, tillView } from '../../../../../lib/core/selling/till-view';
 import type { Actions, PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.

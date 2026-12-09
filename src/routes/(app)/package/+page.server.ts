@@ -1,6 +1,7 @@
 import { getDb } from '../../../lib/server/db';
-import { packageView, runPack } from '../../../lib/server/products/pack-action';
-import { takePackFlash } from '../../../lib/server/products/pack-view';
+import { packageView } from '../../../lib/core/products/pack-action';
+import { runPack } from '../../../lib/server/products/pack-action';
+import { takePackFlash } from '../../../lib/server/products/pack-flash';
 import type { Actions, PageServerLoad } from './$types';
 
 // What's ready to package, which products it packs into, and the pack form for the one picked.

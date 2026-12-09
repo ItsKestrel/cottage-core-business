@@ -1,13 +1,13 @@
 import { heldText } from '../../../lib/held-stock';
-import { heldByProduct } from '../../../lib/server/orders/set-aside';
+import { heldByProduct } from '../../../lib/core/orders/set-aside';
 import { getDb } from '../../../lib/server/db';
-import { listProducts } from '../../../lib/server/products/products';
-import { getSettings } from '../../../lib/server/settings';
+import { listProducts } from '../../../lib/core/products/products';
+import { getSettings } from '../../../lib/core/settings';
 import { marginOf } from '../../../lib/recipe-cost';
-import { PRODUCT_COLORS } from '../../../lib/server/products/products';
+import { PRODUCT_COLORS } from '../../../lib/core/products/products';
 import { formatMoney } from '../../../lib/money';
-import { stockByProduct } from '../../../lib/server/products/stock';
-import { productCost } from '../../../lib/server/products/contents';
+import { stockByProduct } from '../../../lib/core/products/stock';
+import { productCost } from '../../../lib/core/products/contents';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {

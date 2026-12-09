@@ -1,5 +1,5 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
+import { updateSettings } from '../../src/lib/core/settings';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -8,7 +8,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 const productSales = vi.fn();
-vi.mock('../../src/lib/server/reports/products', () => ({
+vi.mock('../../src/lib/core/reports/products', () => ({
 	productSales: (...a: unknown[]) => productSales(...a)
 }));
 

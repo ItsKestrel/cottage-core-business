@@ -2,7 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { loginGuard } from '../../src/lib/server/auth/rate-limit';
 import { createSession, validateSessionToken } from '../../src/lib/server/auth/session';
-import { sessions } from '../../src/lib/server/db/schema';
+import { sessions } from '../../src/lib/core/db/schema';
 import { createOwner, createUser, setPin } from '../../src/lib/server/users';
 
 let db: AppDb;
@@ -57,7 +57,7 @@ function login(username: string, password: string) {
 }
 
 async function seedSession(username: string) {
-	const user = (await import('../../src/lib/server/users'))
+	const user = (await import('../../src/lib/core/users'))
 		.listUsers(db)
 		.find((u) => u.username === username)!;
 	const { token, session } = createSession(db, user.id, { userAgent: '', now: Date.now() });

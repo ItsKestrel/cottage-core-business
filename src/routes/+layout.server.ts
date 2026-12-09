@@ -1,5 +1,5 @@
 import { getDb } from '../lib/server/db';
-import { getSettings } from '../lib/server/settings';
+import { getSettings } from '../lib/core/settings';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = ({ locals }) => ({

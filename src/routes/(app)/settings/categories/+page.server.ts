@@ -6,7 +6,7 @@ import {
 	listExpenseCategories,
 	renameExpenseCategory,
 	restoreExpenseCategory
-} from '../../../../lib/server/expenses/categories';
+} from '../../../../lib/core/expenses/categories';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {

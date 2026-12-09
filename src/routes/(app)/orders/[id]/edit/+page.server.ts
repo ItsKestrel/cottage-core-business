@@ -1,15 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../../../../lib/server/db';
-import { customers } from '../../../../../lib/server/db/schema';
-import { ValidationError } from '../../../../../lib/server/errors';
-import {
-	orderFormValues,
-	readOrderForm,
-	toOrderInput
-} from '../../../../../lib/server/orders/form';
-import { getOrder, orderTitle, updateOrder } from '../../../../../lib/server/orders/orders';
-import { stepsData } from '../../../../../lib/server/orders/steps-data';
+import { customers } from '../../../../../lib/core/db/schema';
+import { ValidationError } from '../../../../../lib/core/errors';
+import { orderFormValues, readOrderForm, toOrderInput } from '../../../../../lib/core/orders/form';
+import { getOrder, orderTitle, updateOrder } from '../../../../../lib/core/orders/orders';
+import { stepsData } from '../../../../../lib/core/orders/steps-data';
 import type { Actions, PageServerLoad } from './$types';
 
 const STEPS = ['customer', 'items', 'when', 'review'] as const;

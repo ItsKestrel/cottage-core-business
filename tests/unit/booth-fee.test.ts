@@ -1,11 +1,11 @@
 import { count } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { expenses } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { updateSettings } from '../../src/lib/server/settings';
-import { boothFeeExpense, createEvent, recordBoothFee } from '../../src/lib/server/events/events';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
+import { expenses } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { updateSettings } from '../../src/lib/core/settings';
+import { boothFeeExpense, createEvent, recordBoothFee } from '../../src/lib/core/events/events';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { getExpense, recordExpense, voidExpense } from '../../src/lib/core/expenses/expenses';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
 let db: AppDb;

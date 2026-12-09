@@ -2,8 +2,9 @@ import { fail, redirect } from '@sveltejs/kit';
 import { normalizeUsername } from '../../../lib/server/auth/password';
 import { loginGuard } from '../../../lib/server/auth/rate-limit';
 import { getDb } from '../../../lib/server/db';
-import { ValidationError } from '../../../lib/server/errors';
-import { authenticate, isValidPin, setPin } from '../../../lib/server/users';
+import { ValidationError } from '../../../lib/core/errors';
+import { authenticate, setPin } from '../../../lib/server/users';
+import { isValidPin } from '../../../lib/core/users';
 import { landingPath } from '../../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 

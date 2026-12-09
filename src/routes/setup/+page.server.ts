@@ -2,7 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { setSessionCookie } from '../../lib/server/auth/cookies';
 import { createSession } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
-import { ValidationError } from '../../lib/server/errors';
+import { ValidationError } from '../../lib/core/errors';
 import { createOwner } from '../../lib/server/users';
 import type { Actions } from './$types';
 

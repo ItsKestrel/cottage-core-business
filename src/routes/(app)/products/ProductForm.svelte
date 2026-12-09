@@ -4,7 +4,7 @@
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../../../lib/image';
 	import { formatMoney, parseMoney } from '../../../lib/money';
 	import { packCost, type CostLine } from '../../../lib/product-cost';
-	import type { LineChoice } from '../../../lib/server/products/contents';
+	import type { LineChoice } from '../../../lib/core/products/contents';
 	import type { UnitId } from '../../../lib/units';
 	import ProductLinesEditor from './ProductLinesEditor.svelte';
 

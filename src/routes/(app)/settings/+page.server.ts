@@ -3,11 +3,11 @@ import { BackupStateError } from '../../../lib/server/backup/state';
 import { backupStatus } from '../../../lib/server/backup/status';
 import { listSessions } from '../../../lib/server/auth/session';
 import { getDb, type AppDb } from '../../../lib/server/db';
-import { listExpenseCategories } from '../../../lib/server/expenses/categories';
-import { listPaymentTypes, listSavedDiscounts } from '../../../lib/server/selling/setup';
-import { listRecipeCategories } from '../../../lib/server/recipes/categories';
-import { getSettings } from '../../../lib/server/settings';
-import { listUsers } from '../../../lib/server/users';
+import { listExpenseCategories } from '../../../lib/core/expenses/categories';
+import { listPaymentTypes, listSavedDiscounts } from '../../../lib/core/selling/setup';
+import { listRecipeCategories } from '../../../lib/core/recipes/categories';
+import { getSettings } from '../../../lib/core/settings';
+import { listUsers } from '../../../lib/core/users';
 import { bpsToPercent } from '../../../lib/tax-rate';
 import type { PageServerLoad } from './$types';
 

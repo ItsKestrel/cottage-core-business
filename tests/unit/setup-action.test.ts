@@ -1,6 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { hasOwner } from '../../src/lib/server/settings';
+import { hasOwner } from '../../src/lib/core/settings';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

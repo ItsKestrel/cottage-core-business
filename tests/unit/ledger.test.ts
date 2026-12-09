@@ -1,7 +1,7 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createItem, getItem, updateItem } from '../../src/lib/server/inventory/items';
+import { ValidationError } from '../../src/lib/core/errors';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createItem, getItem, updateItem } from '../../src/lib/core/inventory/items';
 import {
 	avgCostAt,
 	COST_BASIS_TYPES,
@@ -16,7 +16,7 @@ import {
 	voidMovement,
 	voidPurchases,
 	type LedgerEntry
-} from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/inventory/ledger';
 
 let seq = 0;
 function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEntry {

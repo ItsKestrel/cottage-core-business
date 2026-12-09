@@ -1,14 +1,14 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../lib/server/db';
-import { ValidationError } from '../../../lib/server/errors';
-import { listProducts } from '../../../lib/server/products/products';
-import { stockByProduct } from '../../../lib/server/products/stock';
-import { todayEvents } from '../../../lib/server/events/events';
+import { ValidationError } from '../../../lib/core/errors';
+import { listProducts } from '../../../lib/core/products/products';
+import { stockByProduct } from '../../../lib/core/products/stock';
+import { todayEvents } from '../../../lib/core/events/events';
 import {
 	recordLeftovers,
 	type LeftoverOutcome,
 	type LeftoversInput
-} from '../../../lib/server/selling/leftovers';
+} from '../../../lib/core/selling/leftovers';
 import type { Actions, PageServerLoad } from './$types';
 
 const OUTCOMES: LeftoverOutcome[] = ['stock', 'frozen', 'given_away', 'tossed'];

@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import type { AppDb } from '../db';
-import { sessions, users } from '../db/schema';
-import { getUser, type User } from '../users';
+import { sessions, users } from '../../core/db/schema';
+import { getUser, type User } from '../../core/users';
 import { verifySecret } from './password';
 
 export const SESSION_COOKIE = 'session';

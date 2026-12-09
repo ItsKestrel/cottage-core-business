@@ -3,7 +3,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
-	import type { EventPlan, PlanRow } from '../../../../lib/server/events/plan';
+	import type { EventPlan, PlanRow } from '../../../../lib/core/events/plan';
 
 	type Addable = { id: string; name: string; soldLast: number | null };
 	type Row = PlanRow & { placeholder: boolean };

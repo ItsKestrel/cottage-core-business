@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matchOptions, resolveTyped, type MatchOption } from '../../src/lib/item-match';
 import { nameKey as fromShared } from '../../src/lib/name-key';
-import { nameKey as fromServer } from '../../src/lib/server/inventory/items';
+import { nameKey as fromServer } from '../../src/lib/core/inventory/items';
 
 const opts: MatchOption[] = [
 	{ id: 'a', label: 'Flour, all-purpose' },

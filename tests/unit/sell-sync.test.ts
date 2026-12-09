@@ -1,18 +1,19 @@
 import type Database from 'better-sqlite3';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createOwner, getUser } from '../../src/lib/server/users';
-import { createProduct } from '../../src/lib/server/products/products';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { getSale } from '../../src/lib/server/selling/sales';
-import { sales, writeOffs } from '../../src/lib/server/db/schema';
+import { createOwner } from '../../src/lib/server/users';
+import { getUser } from '../../src/lib/core/users';
+import { createProduct } from '../../src/lib/core/products/products';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { getSale } from '../../src/lib/core/selling/sales';
+import { sales, writeOffs } from '../../src/lib/core/db/schema';
 import { eq } from 'drizzle-orm';
 import { MAX_OPS, parseOp, type SyncOp } from '../../src/lib/sync-ops';
-import { createEvent, getEvent } from '../../src/lib/server/events/events';
-import { events } from '../../src/lib/server/db/schema';
-import { UNDO_WINDOW_MS, applyOps } from '../../src/lib/server/selling/sync';
-import { setTill } from '../../src/lib/server/selling/till';
-import { tills } from '../../src/lib/server/db/schema';
+import { createEvent, getEvent } from '../../src/lib/core/events/events';
+import { events } from '../../src/lib/core/db/schema';
+import { UNDO_WINDOW_MS, applyOps } from '../../src/lib/core/selling/sync';
+import { setTill } from '../../src/lib/core/selling/till';
+import { tills } from '../../src/lib/core/db/schema';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

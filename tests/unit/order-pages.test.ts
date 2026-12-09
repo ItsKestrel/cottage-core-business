@@ -1,14 +1,14 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createProduct, updateProduct } from '../../src/lib/server/products/products';
-import { createOrder, getOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
-import { pickUpOrder } from '../../src/lib/server/orders/pickup';
-import { findOrCreateCustomer } from '../../src/lib/server/orders/customers';
-import { updateSettings } from '../../src/lib/server/settings';
+import { createProduct, updateProduct } from '../../src/lib/core/products/products';
+import { createOrder, getOrder, setStatusByHand } from '../../src/lib/core/orders/orders';
+import { pickUpOrder } from '../../src/lib/core/orders/pickup';
+import { findOrCreateCustomer } from '../../src/lib/core/orders/customers';
+import { updateSettings } from '../../src/lib/core/settings';
 import { balanceText, daysAway, dueText, ordinal, timeText } from '../../src/lib/order-text';
 import { formatMoney } from '../../src/lib/money';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { addStockByHand } from '../../src/lib/server/products/stock';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { addStockByHand } from '../../src/lib/core/products/stock';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -25,12 +25,12 @@ import {
 	actions as orderActions,
 	load as orderLoad
 } from '../../src/routes/(app)/orders/[id]/+page.server';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
 import { load as listLoad } from '../../src/routes/(app)/orders/+page.server';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { GET as customersGet } from '../../src/routes/(app)/orders/customers/+server';
 

@@ -1,7 +1,7 @@
 import { openDb } from '../../src/lib/server/db';
-import { stockMovements } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { getSettings, updateSettings } from '../../src/lib/server/settings';
+import { stockMovements } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { getSettings, updateSettings } from '../../src/lib/core/settings';
 import {
 	addPackage,
 	archiveItem,
@@ -13,7 +13,7 @@ import {
 	restoreItem,
 	updateItem,
 	type ItemInput
-} from '../../src/lib/server/inventory/items';
+} from '../../src/lib/core/inventory/items';
 import { densityFromCupGrams } from '../../src/lib/units';
 
 const flour: ItemInput = {

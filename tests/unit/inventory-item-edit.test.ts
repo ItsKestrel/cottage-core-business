@@ -1,8 +1,8 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { isRedirect } from '@sveltejs/kit';
-import { createItem, getItem, listItems } from '../../src/lib/server/inventory/items';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { createItem, getItem, listItems } from '../../src/lib/core/inventory/items';
+import { saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;

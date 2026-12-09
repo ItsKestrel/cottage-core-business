@@ -1,13 +1,13 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
-import { createEvent } from '../../src/lib/server/events/events';
-import { cashFlow } from '../../src/lib/server/reports/cash';
-import { taxSummary } from '../../src/lib/server/reports/tax';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
+import { createEvent } from '../../src/lib/core/events/events';
+import { cashFlow } from '../../src/lib/core/reports/cash';
+import { taxSummary } from '../../src/lib/core/reports/tax';
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const week = { from: '2026-11-23', to: '2026-11-29' };

@@ -1,13 +1,13 @@
 import { getDb } from '../../../lib/server/db';
-import { calendarEntries, monthEntries, type CalendarEntry } from '../../../lib/server/calendar';
-import { getSettings } from '../../../lib/server/settings';
+import { calendarEntries, monthEntries, type CalendarEntry } from '../../../lib/core/calendar';
+import { getSettings } from '../../../lib/core/settings';
 import { todayYmd } from '../../../lib/dates';
-import { eventSalesByIds } from '../../../lib/server/reports/events';
+import { eventSalesByIds } from '../../../lib/core/reports/events';
 import { formatMoney } from '../../../lib/money';
 import { isMonth, monthTitle, shiftMonth } from '../../../lib/month-grid';
 import { STATUS_TEXT, balanceText, dayText, timeText } from '../../../lib/order-text';
 import { withBack } from '../../../lib/back-link';
-import { pastEventChoices } from '../../../lib/server/events/past';
+import { pastEventChoices } from '../../../lib/core/events/past';
 import type { PageServerLoad } from './$types';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

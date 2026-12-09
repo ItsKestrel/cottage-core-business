@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { orders } from '../../src/lib/server/db/schema';
-import { updateSettings } from '../../src/lib/server/settings';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { pickUpOrder } from '../../src/lib/server/orders/pickup';
-import { recordPayment } from '../../src/lib/server/orders/payments';
+import { orders } from '../../src/lib/core/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { pickUpOrder } from '../../src/lib/core/orders/pickup';
+import { recordPayment } from '../../src/lib/core/orders/payments';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

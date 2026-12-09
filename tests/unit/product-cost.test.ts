@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb } from '../../src/lib/server/db';
-import { items } from '../../src/lib/server/db/schema';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { createProduct } from '../../src/lib/server/products/products';
+import { items } from '../../src/lib/core/db/schema';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { createProduct } from '../../src/lib/core/products/products';
 import {
 	lineChoices,
 	productCost,
 	productCostLines,
 	productLines,
 	saveProductLines
-} from '../../src/lib/server/products/contents';
+} from '../../src/lib/core/products/contents';
 import { packCost, type CostLine } from '../../src/lib/product-cost';
 import { parseAmount } from '../../src/lib/amount';
 

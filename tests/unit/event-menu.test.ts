@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { products } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { updateSettings } from '../../src/lib/server/settings';
-import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
-import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { archiveEvent, createEvent } from '../../src/lib/server/events/events';
+import { products } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { updateSettings } from '../../src/lib/core/settings';
+import { archiveProduct, createProduct } from '../../src/lib/core/products/products';
+import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { archiveEvent, createEvent } from '../../src/lib/core/events/events';
 import {
 	copyLastTime,
 	lastSameName,
@@ -14,7 +14,7 @@ import {
 	menuProductIds,
 	setMenuQty,
 	soldByProduct
-} from '../../src/lib/server/events/menu';
+} from '../../src/lib/core/events/menu';
 
 let db: AppDb;
 let card: string;

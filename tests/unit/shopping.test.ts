@@ -6,31 +6,31 @@ import {
 	getItem,
 	updateItem,
 	type ItemInput
-} from '../../src/lib/server/inventory/items';
-import { belowZeroWarnings, itemView } from '../../src/lib/server/inventory/present';
+} from '../../src/lib/core/inventory/items';
+import { belowZeroWarnings, itemView } from '../../src/lib/core/inventory/present';
 import {
 	recordCount,
 	recordDerivedMovement,
 	recordOpening
-} from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/inventory/ledger';
 import {
 	lowStock,
 	plannedShortfalls,
 	shoppingList,
 	shoppingWithPlans,
 	suggestPackage
-} from '../../src/lib/server/inventory/shopping';
-import { changeMeasure } from '../../src/lib/server/inventory/measure';
+} from '../../src/lib/core/inventory/shopping';
+import { changeMeasure } from '../../src/lib/core/inventory/measure';
 import { toBase } from '../../src/lib/units';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { createProduct } from '../../src/lib/server/products/products';
-import { saveProductLines } from '../../src/lib/server/products/contents';
-import { createOrder, getOrder, setStatusByHand } from '../../src/lib/server/orders/orders';
-import { setAside } from '../../src/lib/server/orders/set-aside';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { createEvent } from '../../src/lib/server/events/events';
-import { setMenuQty } from '../../src/lib/server/events/menu';
-import { addStockByHand } from '../../src/lib/server/products/stock';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { createProduct } from '../../src/lib/core/products/products';
+import { saveProductLines } from '../../src/lib/core/products/contents';
+import { createOrder, getOrder, setStatusByHand } from '../../src/lib/core/orders/orders';
+import { setAside } from '../../src/lib/core/orders/set-aside';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { createEvent } from '../../src/lib/core/events/events';
+import { setMenuQty } from '../../src/lib/core/events/menu';
+import { addStockByHand } from '../../src/lib/core/products/stock';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const LB = 453.59237;

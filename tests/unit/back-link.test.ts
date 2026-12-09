@@ -1,9 +1,9 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { recipes } from '../../src/lib/server/db/schema';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createEvent } from '../../src/lib/server/events/events';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { backLabel } from '../../src/lib/server/back-label';
+import { recipes } from '../../src/lib/core/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createEvent } from '../../src/lib/core/events/events';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { backLabel } from '../../src/lib/core/back-label';
 import { safeBack, withBack } from '../../src/lib/back-link';
 
 describe('safeBack', () => {

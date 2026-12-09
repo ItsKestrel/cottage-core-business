@@ -11,12 +11,12 @@ import {
 	packages,
 	payees,
 	stockMovements
-} from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
+} from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	archiveExpenseCategory,
 	listExpenseCategories
-} from '../../src/lib/server/expenses/categories';
+} from '../../src/lib/core/expenses/categories';
 import {
 	expenseTotals,
 	getExpense,
@@ -26,7 +26,7 @@ import {
 	recordExpense,
 	voidExpense,
 	type ExpenseInput
-} from '../../src/lib/server/expenses/expenses';
+} from '../../src/lib/core/expenses/expenses';
 import {
 	ARCHIVED_NAME,
 	addPackage,
@@ -36,20 +36,20 @@ import {
 	findItemByName,
 	getItem,
 	listPackages
-} from '../../src/lib/server/inventory/items';
-import { changeMeasure } from '../../src/lib/server/inventory/measure';
-import { attachBarcode, findByBarcode } from '../../src/lib/server/inventory/barcodes';
-import { listMovements, recordCount, voidMovement } from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/inventory/items';
+import { changeMeasure } from '../../src/lib/core/inventory/measure';
+import { attachBarcode, findByBarcode } from '../../src/lib/core/inventory/barcodes';
+import { listMovements, recordCount, voidMovement } from '../../src/lib/core/inventory/ledger';
 import { BAD_BARCODE } from '../../src/lib/barcodes';
 import { localNoonUtc } from '../../src/lib/dates';
-import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
-import { recordSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { productMovements, products } from '../../src/lib/server/db/schema';
+import { archiveProduct, createProduct } from '../../src/lib/core/products/products';
+import { recordSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { productMovements, products } from '../../src/lib/core/db/schema';
 import { eq } from 'drizzle-orm';
-import { createEvent } from '../../src/lib/server/events/events';
-import { createOrder } from '../../src/lib/server/orders/orders';
+import { createEvent } from '../../src/lib/core/events/events';
+import { createOrder } from '../../src/lib/core/orders/orders';
 
 const LB = 453.59237;
 const NOW = Date.UTC(2026, 10, 20, 15);

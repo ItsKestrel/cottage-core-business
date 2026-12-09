@@ -1,7 +1,7 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { sessions } from '../../src/lib/server/db/schema';
+import { sessions } from '../../src/lib/core/db/schema';
 import {
 	createSession,
 	enterSelling,
@@ -9,9 +9,10 @@ import {
 	lockSession,
 	type SessionInfo
 } from '../../src/lib/server/auth/session';
-import { createOwner, createUser, getUser, setPin } from '../../src/lib/server/users';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { recordSale } from '../../src/lib/server/selling/sales';
+import { createOwner, createUser, setPin } from '../../src/lib/server/users';
+import { getUser } from '../../src/lib/core/users';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { recordSale } from '../../src/lib/core/selling/sales';
 import { safeExitTarget } from '../../src/lib/return-to';
 
 let db: AppDb;

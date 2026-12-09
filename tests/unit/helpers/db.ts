@@ -4,7 +4,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { drizzle as drizzleProxy } from 'drizzle-orm/sqlite-proxy';
 import { resolve } from 'node:path';
 import type { CoreDb } from '../../../src/lib/core/db/types';
-import * as schema from '../../../src/lib/server/db/schema';
+import * as schema from '../../../src/lib/core/db/schema';
 
 // An in-memory, fully migrated database. With CORE_DRIVER=proxy the handle is asynchronous (like
 // an asynchronous driver), and each call yields to the event loop, so a missing `await` shows up as a

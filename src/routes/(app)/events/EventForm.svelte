@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
 	import { onMount } from 'svelte';
-	import type { EventFormValues } from '../../../lib/server/events/form';
+	import type { EventFormValues } from '../../../lib/core/events/form';
 
 	let {
 		action,

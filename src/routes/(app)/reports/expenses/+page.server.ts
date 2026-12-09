@@ -1,10 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import { parsePeriod, periodQuery, shiftPeriod, type Period } from '../../../../lib/report-period';
-import { categoryDetail } from '../../../../lib/server/reports/cash';
+import { categoryDetail } from '../../../../lib/core/reports/cash';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.

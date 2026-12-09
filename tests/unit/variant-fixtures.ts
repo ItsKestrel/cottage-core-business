@@ -1,8 +1,8 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { createVariant } from '../../src/lib/server/inventory/variants';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { createVariant } from '../../src/lib/core/inventory/variants';
+import { saveRecipe } from '../../src/lib/core/recipes/recipes';
 import type { RecipeLineDraft } from '../../src/lib/recipe-draft';
 import { ingDraft, recipeDraft } from './recipe-fixtures';
 

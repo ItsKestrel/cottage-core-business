@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
 import { receiveChunk } from '../../../../lib/server/backup/upload';
-import { hasOwner } from '../../../../lib/server/settings';
+import { hasOwner } from '../../../../lib/core/settings';
 import type { RequestHandler } from './$types';
 
 /** One chunk of a backup zip, with no session: only while no owner exists. */

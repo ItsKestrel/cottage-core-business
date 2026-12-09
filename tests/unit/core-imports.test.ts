@@ -1,0 +1,80 @@
+import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { join, relative, resolve, sep, dirname } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const root = resolve(process.cwd());
+const posix = (p: string) => p.split(sep).join('/');
+
+function tsFiles(dir: string, skip: (p: string) => boolean = () => false): string[] {
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir).flatMap((name) => {
+		const p = join(dir, name);
+		if (skip(p)) return [];
+		if (statSync(p).isDirectory()) return tsFiles(p, skip);
+		return p.endsWith('.ts') ? [p] : [];
+	});
+}
+
+function specifiers(text: string): string[] {
+	const out: string[] = [];
+	const re = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"\n]+)\1/g;
+	for (const m of text.matchAll(re)) out.push(m[2]);
+	return out;
+}
+
+const intoServer = (file: string, spec: string) =>
+	spec.includes('lib/server') ||
+	(spec.startsWith('.') &&
+		posix(relative(root, resolve(dirname(file), spec))).startsWith('src/lib/server'));
+
+// Temporary: the two files that still use node:fs and DATA_DIR directly.
+const ALLOW_NODE_AND_PROCESS = ['src/lib/core/photos.ts', 'src/lib/core/expenses/receipts.ts'];
+
+const CORE_BANNED = [/^node:/, /^better-sqlite3/, /^@sveltejs\/kit/, /^\$app\//, /^\$env\//];
+const BACKEND_BANNED = [/^node:/, /^better-sqlite3/];
+
+describe('src/lib/core stays portable', () => {
+	const files = tsFiles(join(root, 'src/lib/core'));
+
+	it('has files', () => expect(files.length).toBeGreaterThan(0));
+
+	it('imports nothing from node, sqlite, kit or lib/server, and never reads process', () => {
+		const problems: string[] = [];
+		for (const file of files) {
+			const rel = posix(relative(root, file));
+			const allowed = ALLOW_NODE_AND_PROCESS.includes(rel);
+			const text = readFileSync(file, 'utf8');
+			for (const spec of specifiers(text)) {
+				if (intoServer(file, spec)) problems.push(`${rel}: ${spec}`);
+				else if (!allowed && CORE_BANNED.some((re) => re.test(spec)))
+					problems.push(`${rel}: ${spec}`);
+			}
+			if (!allowed && /\bprocess\./.test(text)) problems.push(`${rel}: process.`);
+		}
+		expect(problems).toEqual([]);
+	});
+});
+
+describe('backend code stays portable', () => {
+	const backendDir = join(root, 'src/lib/backend');
+	const backend = tsFiles(
+		backendDir,
+		(p) =>
+			posix(relative(backendDir, p)) === 'server' ||
+			posix(relative(backendDir, p)).startsWith('server/')
+	);
+	const routes = tsFiles(join(root, 'src/routes')).filter((f) =>
+		/(page|layout)\.backend\.ts$/.test(f)
+	);
+
+	it('imports no node, sqlite or lib/server', () => {
+		const problems: string[] = [];
+		for (const file of [...backend, ...routes]) {
+			const rel = posix(relative(root, file));
+			for (const spec of specifiers(readFileSync(file, 'utf8')))
+				if (intoServer(file, spec) || BACKEND_BANNED.some((re) => re.test(spec)))
+					problems.push(`${rel}: ${spec}`);
+		}
+		expect(problems).toEqual([]);
+	});
+});

@@ -1,6 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { getDb } from '../../../../../lib/server/db';
-import { ValidationError } from '../../../../../lib/server/errors';
+import { ValidationError } from '../../../../../lib/core/errors';
 import {
 	archiveItem,
 	getItem,
@@ -10,13 +10,13 @@ import {
 	updateItem,
 	type ItemInput,
 	type ItemKind
-} from '../../../../../lib/server/inventory/items';
+} from '../../../../../lib/core/inventory/items';
 import {
 	canChangeMeasure,
 	changeMeasure,
 	measurePreview,
 	type MeasureInput
-} from '../../../../../lib/server/inventory/measure';
+} from '../../../../../lib/core/inventory/measure';
 import {
 	handler,
 	measureInput,
@@ -25,7 +25,7 @@ import {
 	str
 } from '../../../../../lib/server/inventory/item-actions';
 import { setFlashCookie } from '../../../../../lib/server/auth/cookies';
-import { ITEM_FLASH } from '../../../../../lib/server/inventory/flash';
+import { ITEM_FLASH } from '../../../../../lib/core/inventory/flash';
 import {
 	UNITS,
 	cupGramsFromDensity,

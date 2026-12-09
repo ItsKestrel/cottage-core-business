@@ -5,7 +5,7 @@
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import SegRadio from '../../../../lib/components/SegRadio.svelte';
 	import { actionErrors, actionValues } from '../../../../lib/item-page';
-	import type { SupplyChoice, SupplyView } from '../../../../lib/server/events/supplies';
+	import type { SupplyChoice, SupplyView } from '../../../../lib/core/events/supplies';
 
 	let {
 		supplies,

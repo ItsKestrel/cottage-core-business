@@ -1,7 +1,7 @@
 import { getDb } from '../../../lib/server/db';
-import { listItems, type ItemKind } from '../../../lib/server/inventory/items';
-import { itemView } from '../../../lib/server/inventory/present';
-import { getSettings } from '../../../lib/server/settings';
+import { listItems, type ItemKind } from '../../../lib/core/inventory/items';
+import { itemView } from '../../../lib/core/inventory/present';
+import { getSettings } from '../../../lib/core/settings';
 import type { PageServerLoad } from './$types';
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];

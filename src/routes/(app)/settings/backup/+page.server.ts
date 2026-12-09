@@ -14,7 +14,7 @@ import {
 import { backupsDir, copyDir } from '../../../../lib/server/backup/state';
 import { backupStatus } from '../../../../lib/server/backup/status';
 import { getDb } from '../../../../lib/server/db';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import type { Actions, PageServerLoad } from './$types';
 
 const BUSY = 'A backup is already running';

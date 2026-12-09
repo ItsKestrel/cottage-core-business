@@ -8,7 +8,7 @@ import {
 	recipeCountsByCategory,
 	renameRecipeCategory,
 	restoreRecipeCategory
-} from '../../../../lib/server/recipes/categories';
+} from '../../../../lib/core/recipes/categories';
 import type { Actions, PageServerLoad } from './$types';
 
 const recipesText = (n: number) => (n === 0 ? 'No recipes' : n === 1 ? '1 recipe' : `${n} recipes`);

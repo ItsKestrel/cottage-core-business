@@ -1,8 +1,8 @@
 import { getDb } from '../../../lib/server/db';
-import { listRecipes } from '../../../lib/server/recipes/recipes';
-import { listRecipeCategories } from '../../../lib/server/recipes/categories';
+import { listRecipes } from '../../../lib/core/recipes/recipes';
+import { listRecipeCategories } from '../../../lib/core/recipes/categories';
 import { groupRecipes } from '../../../lib/recipe-groups';
-import { getSettings } from '../../../lib/server/settings';
+import { getSettings } from '../../../lib/core/settings';
 import { formatMoney } from '../../../lib/money';
 import type { PageServerLoad } from './$types';
 

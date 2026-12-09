@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { getDb } from '../../../../../lib/server/db';
-import { getExpense } from '../../../../../lib/server/expenses/expenses';
-import { readReceipt, receiptsDir } from '../../../../../lib/server/expenses/receipts';
+import { getExpense } from '../../../../../lib/core/expenses/expenses';
+import { readReceipt, receiptsDir } from '../../../../../lib/core/expenses/receipts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ params }) => {

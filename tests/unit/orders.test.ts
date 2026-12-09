@@ -1,14 +1,10 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import {
-	archiveProduct,
-	createProduct,
-	updateProduct
-} from '../../src/lib/server/products/products';
-import { ValidationError } from '../../src/lib/server/errors';
-import { orders } from '../../src/lib/server/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
+import { archiveProduct, createProduct, updateProduct } from '../../src/lib/core/products/products';
+import { ValidationError } from '../../src/lib/core/errors';
+import { orders } from '../../src/lib/core/db/schema';
 import { eq } from 'drizzle-orm';
-import { searchCustomers } from '../../src/lib/server/orders/customers';
+import { searchCustomers } from '../../src/lib/core/orders/customers';
 import {
 	createOrder,
 	getOrder,
@@ -17,7 +13,7 @@ import {
 	setStatusByHand,
 	updateOrder,
 	type OrderInput
-} from '../../src/lib/server/orders/orders';
+} from '../../src/lib/core/orders/orders';
 
 const BASE = { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' };
 const NOW = Date.UTC(2026, 10, 27, 12);

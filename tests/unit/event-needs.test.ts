@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { createProduct } from '../../src/lib/server/products/products';
-import { saveProductLines } from '../../src/lib/server/products/contents';
-import { archiveEvent, createEvent } from '../../src/lib/server/events/events';
-import { setMenuQty } from '../../src/lib/server/events/menu';
-import { eventNeeds, upcomingEvents } from '../../src/lib/server/events/needs';
-import { updateSettings } from '../../src/lib/server/settings';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { createProduct } from '../../src/lib/core/products/products';
+import { saveProductLines } from '../../src/lib/core/products/contents';
+import { archiveEvent, createEvent } from '../../src/lib/core/events/events';
+import { setMenuQty } from '../../src/lib/core/events/menu';
+import { eventNeeds, upcomingEvents } from '../../src/lib/core/events/needs';
+import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;

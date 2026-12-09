@@ -1,13 +1,13 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner, createUser } from '../../src/lib/server/users';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { createLot } from '../../src/lib/server/kitchen/lots';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { makeSessions } from '../../src/lib/server/db/schema';
-import { updateSettings } from '../../src/lib/server/settings';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { recordExpense } from '../../src/lib/core/expenses/expenses';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { createLot } from '../../src/lib/core/kitchen/lots';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { makeSessions } from '../../src/lib/core/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
 import { eq } from 'drizzle-orm';
 import { insertSession, recipeDraft } from './recipe-fixtures';
 

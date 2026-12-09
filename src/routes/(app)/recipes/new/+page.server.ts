@@ -1,5 +1,6 @@
 import { getDb } from '../../../../lib/server/db';
-import { editorData, saveFromForm } from '../../../../lib/server/recipes/editor';
+import { editorData } from '../../../../lib/core/recipes/editor';
+import { saveFromForm } from '../../../../lib/server/recipes/save-form';
 import { parseViewPref, VIEW_COOKIE } from '../../../../lib/view-pref';
 import type { Actions, PageServerLoad } from './$types';
 

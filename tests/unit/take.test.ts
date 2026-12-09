@@ -1,22 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { eventSupplies, lots, stockMovements } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening, voidMovement } from '../../src/lib/server/inventory/ledger';
-import { createLot } from '../../src/lib/server/kitchen/lots';
-import { saveSession, voidSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { createEvent } from '../../src/lib/server/events/events';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { updateSettings } from '../../src/lib/server/settings';
+import { eventSupplies, lots, stockMovements } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
+import { recordOpening, voidMovement } from '../../src/lib/core/inventory/ledger';
+import { createLot } from '../../src/lib/core/kitchen/lots';
+import { saveSession, voidSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { createEvent } from '../../src/lib/core/events/events';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { updateSettings } from '../../src/lib/core/settings';
 import {
 	bringBack,
 	takeStock,
 	usedCost,
 	voidTaken,
 	type TakeLink
-} from '../../src/lib/server/inventory/take';
+} from '../../src/lib/core/inventory/take';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

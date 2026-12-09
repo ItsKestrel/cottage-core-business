@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { products } from '../../src/lib/server/db/schema';
+import { products } from '../../src/lib/core/db/schema';
 import { createOwner } from '../../src/lib/server/users';
-import { updateSettings } from '../../src/lib/server/settings';
-import { getProduct, createProduct, listProducts } from '../../src/lib/server/products/products';
-import { addStockByHand, stockByProduct } from '../../src/lib/server/products/stock';
-import { recordLeftovers } from '../../src/lib/server/selling/leftovers';
-import { recordSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { updateSettings } from '../../src/lib/core/settings';
+import { getProduct, createProduct, listProducts } from '../../src/lib/core/products/products';
+import { addStockByHand, stockByProduct } from '../../src/lib/core/products/stock';
+import { recordLeftovers } from '../../src/lib/core/selling/leftovers';
+import { recordSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import type Database from 'better-sqlite3';
 
 let db: AppDb;
@@ -427,8 +427,8 @@ describe('product stock actions', () => {
 
 describe('product contents form', () => {
 	it('saves contents from the product form', async () => {
-		const { createItem } = await import('../../src/lib/server/inventory/items');
-		const { productLines } = await import('../../src/lib/server/products/contents');
+		const { createItem } = await import('../../src/lib/core/inventory/items');
+		const { productLines } = await import('../../src/lib/core/products/contents');
 		const cookie = createItem(db, {
 			name: 'Choc',
 			kind: 'made',
@@ -455,8 +455,8 @@ describe('product contents form', () => {
 	});
 
 	it('leaves lines alone when the form sends none, and shows both kinds of error', async () => {
-		const { createItem } = await import('../../src/lib/server/inventory/items');
-		const { productLines } = await import('../../src/lib/server/products/contents');
+		const { createItem } = await import('../../src/lib/core/inventory/items');
+		const { productLines } = await import('../../src/lib/core/products/contents');
 		const cookie = createItem(db, {
 			name: 'Choc2',
 			kind: 'made',
@@ -516,9 +516,9 @@ describe('product page tabs, For sale and contents', () => {
 	});
 
 	async function withContents() {
-		const { createItem } = await import('../../src/lib/server/inventory/items');
-		const { saveProductLines } = await import('../../src/lib/server/products/contents');
-		const { items } = await import('../../src/lib/server/db/schema');
+		const { createItem } = await import('../../src/lib/core/inventory/items');
+		const { saveProductLines } = await import('../../src/lib/core/products/contents');
+		const { items } = await import('../../src/lib/core/db/schema');
 		const mk = (name: string, cents: number) => {
 			const id = createItem(db, { name, kind: 'made', dimension: 'count', displayUnit: 'each' }).id;
 			db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
@@ -548,9 +548,9 @@ describe('product page tabs, For sale and contents', () => {
 	});
 
 	it('load lists packaging after contents, with its cost share, and drops the form-only data', async () => {
-		const { createItem } = await import('../../src/lib/server/inventory/items');
-		const { saveProductLines } = await import('../../src/lib/server/products/contents');
-		const { items } = await import('../../src/lib/server/db/schema');
+		const { createItem } = await import('../../src/lib/core/inventory/items');
+		const { saveProductLines } = await import('../../src/lib/core/products/contents');
+		const { items } = await import('../../src/lib/core/db/schema');
 		const mk = (name: string, kind: 'made' | 'packaging', cents: number) => {
 			const id = createItem(db, { name, kind, dimension: 'count', displayUnit: 'each' }).id;
 			db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();

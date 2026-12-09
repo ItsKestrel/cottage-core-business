@@ -1,9 +1,9 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { and, gte, isNotNull, isNull } from 'drizzle-orm';
 import { getDb, type AppDb } from '../../../../lib/server/db';
-import { events, expenses, productLines } from '../../../../lib/server/db/schema';
-import { ValidationError } from '../../../../lib/server/errors';
-import { listExpenseCategories } from '../../../../lib/server/expenses/categories';
+import { events, expenses, productLines } from '../../../../lib/core/db/schema';
+import { ValidationError } from '../../../../lib/core/errors';
+import { listExpenseCategories } from '../../../../lib/core/expenses/categories';
 import {
 	getExpense,
 	lastPrices,
@@ -13,22 +13,22 @@ import {
 	type OtherLineInput,
 	type ResaleLineInput,
 	type StockLineInput
-} from '../../../../lib/server/expenses/expenses';
-import { listPayees } from '../../../../lib/server/expenses/payees';
-import { MAX_RECEIPT_BYTES, receiptsDir } from '../../../../lib/server/expenses/receipts';
-import { barcodeMap } from '../../../../lib/server/inventory/barcodes';
-import { str } from '../../../../lib/server/inventory/form';
+} from '../../../../lib/core/expenses/expenses';
+import { listPayees } from '../../../../lib/core/expenses/payees';
+import { MAX_RECEIPT_BYTES, receiptsDir } from '../../../../lib/core/expenses/receipts';
+import { barcodeMap } from '../../../../lib/core/inventory/barcodes';
+import { str } from '../../../../lib/core/inventory/form';
 import {
 	listItems,
 	listPackages,
 	nameKey,
 	type BoughtKind,
 	type Item
-} from '../../../../lib/server/inventory/items';
-import { getEvent } from '../../../../lib/server/events/events';
-import { getOrder, listOrders, orderTitle } from '../../../../lib/server/orders/orders';
-import { listProducts } from '../../../../lib/server/products/products';
-import { getSettings } from '../../../../lib/server/settings';
+} from '../../../../lib/core/inventory/items';
+import { getEvent } from '../../../../lib/core/events/events';
+import { getOrder, listOrders, orderTitle } from '../../../../lib/core/orders/orders';
+import { listProducts } from '../../../../lib/core/products/products';
+import { getSettings } from '../../../../lib/core/settings';
 import { businessDate, ymdText } from '../../../../lib/dates';
 import { addDays } from '../../../../lib/month-grid';
 import { dayText } from '../../../../lib/order-text';

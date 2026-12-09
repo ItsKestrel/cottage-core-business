@@ -1,9 +1,10 @@
 import type Database from 'better-sqlite3';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createOwner, getUser } from '../../src/lib/server/users';
-import { createProduct } from '../../src/lib/server/products/products';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { createEvent } from '../../src/lib/server/events/events';
+import { createOwner } from '../../src/lib/server/users';
+import { getUser } from '../../src/lib/core/users';
+import { createProduct } from '../../src/lib/core/products/products';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { createEvent } from '../../src/lib/core/events/events';
 import { todayYmd } from '../../src/lib/dates';
 
 let db: AppDb;

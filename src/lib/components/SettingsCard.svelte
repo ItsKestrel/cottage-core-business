@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import type { CardId } from '../server/settings-form';
+	import type { CardId } from '../core/settings-form';
 
 	type Props = {
 		id: CardId;

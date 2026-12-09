@@ -1,23 +1,25 @@
 import { eq } from 'drizzle-orm';
 import { AREAS, type Area } from '../../src/lib/areas';
 import { openDb } from '../../src/lib/server/db';
-import { sessions, users } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { getSettings } from '../../src/lib/server/settings';
+import { sessions, users } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { getSettings } from '../../src/lib/core/settings';
 import { createSession, enterSelling } from '../../src/lib/server/auth/session';
 import {
 	authenticate,
 	createOwner,
 	createUser,
-	creatorName,
-	creatorNames,
 	disableUser,
-	getUser,
-	isValidPin,
-	listUsers,
 	setAreas,
 	setPin
 } from '../../src/lib/server/users';
+import {
+	creatorName,
+	creatorNames,
+	getUser,
+	isValidPin,
+	listUsers
+} from '../../src/lib/core/users';
 
 const owner = {
 	username: '  Quinn ',

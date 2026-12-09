@@ -5,17 +5,17 @@ import { isRedirect } from '@sveltejs/kit';
 import { count } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { expenses } from '../../src/lib/server/db/schema';
-import { addPackage, createItem } from '../../src/lib/server/inventory/items';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { getExpense, recordExpense, voidExpense } from '../../src/lib/server/expenses/expenses';
-import { barcodesFor, findByBarcode } from '../../src/lib/server/inventory/barcodes';
-import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
-import { stockByProduct } from '../../src/lib/server/products/stock';
+import { expenses } from '../../src/lib/core/db/schema';
+import { addPackage, createItem } from '../../src/lib/core/inventory/items';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { getExpense, recordExpense, voidExpense } from '../../src/lib/core/expenses/expenses';
+import { barcodesFor, findByBarcode } from '../../src/lib/core/inventory/barcodes';
+import { archiveProduct, createProduct } from '../../src/lib/core/products/products';
+import { stockByProduct } from '../../src/lib/core/products/stock';
 import { businessDate } from '../../src/lib/dates';
-import { createEvent } from '../../src/lib/server/events/events';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { cancelOrder } from '../../src/lib/server/orders/payments';
+import { createEvent } from '../../src/lib/core/events/events';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { cancelOrder } from '../../src/lib/core/orders/payments';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

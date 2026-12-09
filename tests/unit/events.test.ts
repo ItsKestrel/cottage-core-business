@@ -1,6 +1,6 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createEvent, eventsOn, listEvents, taxFor } from '../../src/lib/server/events/events';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createEvent, eventsOn, listEvents, taxFor } from '../../src/lib/core/events/events';
 
 const BASE = { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' };
 let db: AppDb;

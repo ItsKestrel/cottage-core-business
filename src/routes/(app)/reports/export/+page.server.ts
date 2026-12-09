@@ -1,5 +1,5 @@
 import { getDb } from '../../../../lib/server/db';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd } from '../../../../lib/dates';
 import { parsePeriod, periodQuery, shiftPeriod, type Period } from '../../../../lib/report-period';
 import type { PageServerLoad } from './$types';

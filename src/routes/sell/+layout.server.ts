@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { enterSelling } from '../../lib/server/auth/session';
 import { getDb } from '../../lib/server/db';
-import { getSettings } from '../../lib/server/settings';
+import { getSettings } from '../../lib/core/settings';
 import { can, isSellingOnly } from '../../lib/areas';
 import type { LayoutServerLoad } from './$types';
 

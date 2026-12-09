@@ -1,14 +1,9 @@
 import { fail } from '@sveltejs/kit';
 import { areasText, parseAreas } from '../../../../lib/areas';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
-import {
-	createUser,
-	disableUser,
-	listUsers,
-	setAreas,
-	setPassword
-} from '../../../../lib/server/users';
+import { ValidationError } from '../../../../lib/core/errors';
+import { createUser, disableUser, setAreas, setPassword } from '../../../../lib/server/users';
+import { listUsers } from '../../../../lib/core/users';
 import type { Actions, PageServerLoad } from './$types';
 
 const str = (data: FormData, key: string) => {

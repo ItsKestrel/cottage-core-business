@@ -1,6 +1,6 @@
 import { openDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
-import { getSettings, hasOwner, updateSettings } from '../../src/lib/server/settings';
+import { ValidationError } from '../../src/lib/core/errors';
+import { getSettings, hasOwner, updateSettings } from '../../src/lib/core/settings';
 
 const db = () => openDb(':memory:');
 it('starts with no settings and no owner', () => {

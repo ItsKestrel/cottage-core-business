@@ -1,10 +1,10 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { createEvent } from '../../src/lib/server/events/events';
-import { channelSummary } from '../../src/lib/server/reports/channels';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { createEvent } from '../../src/lib/core/events/events';
+import { channelSummary } from '../../src/lib/core/reports/channels';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -13,7 +13,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/(app)/reports/sales/booth/+page.server';
-import { tillFigures } from '../../src/lib/server/selling/till';
+import { tillFigures } from '../../src/lib/core/selling/till';
 
 type Row = { label: string; href: string; amountText: string };
 type Data = {

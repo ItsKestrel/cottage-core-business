@@ -1,5 +1,5 @@
 import { getDb } from '../../../../lib/server/db';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import { todayYmd } from '../../../../lib/dates';
 import { formatMoney } from '../../../../lib/money';
 import { changeText } from '../../../../lib/change-text';
@@ -11,8 +11,8 @@ import {
 	periodQuery,
 	shiftPeriod
 } from '../../../../lib/report-period';
-import { channelSummary, type ChannelFigures } from '../../../../lib/server/reports/channels';
-import { productSales } from '../../../../lib/server/reports/products';
+import { channelSummary, type ChannelFigures } from '../../../../lib/core/reports/channels';
+import { productSales } from '../../../../lib/core/reports/products';
 import type { PageServerLoad } from './$types';
 
 // Fixed locale so the server renders the exact strings the page shows.

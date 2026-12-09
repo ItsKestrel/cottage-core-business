@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	PRODUCT_COLORS,
 	archiveProduct,
@@ -11,7 +11,7 @@ import {
 	setProductForSale,
 	updateProduct,
 	type ProductInput
-} from '../../src/lib/server/products/products';
+} from '../../src/lib/core/products/products';
 
 let db: AppDb;
 beforeEach(() => {

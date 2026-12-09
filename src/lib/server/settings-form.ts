@@ -1,19 +1,10 @@
 import { fail, type Actions, type ActionFailure } from '@sveltejs/kit';
 import { getDb, type AppDb } from './db';
-import { ValidationError } from './errors';
-import { recomputeAll } from './inventory/ledger';
-import { getSettings, updateSettings, type Settings } from './settings';
+import { ValidationError } from '../core/errors';
+import { recomputeAll } from '../core/inventory/ledger';
+import { getSettings, updateSettings, type Settings } from '../core/settings';
+import type { CardId } from '../core/settings-form';
 import { percentToBps } from '../tax-rate';
-
-export type CardId = 'business' | 'tax' | 'cost' | 'locks' | 'barcodes';
-
-export const CARD_FIELDS: Record<CardId, (keyof Settings)[]> = {
-	business: ['businessName', 'currency', 'timezone'],
-	tax: ['taxMode', 'taxRateBps'],
-	cost: ['costWindow', 'marginWarningPercent'],
-	locks: ['autoLockMinutes', 'bakingLockMinutes'],
-	barcodes: ['barcodeLookup']
-};
 
 const TAX_MODES = ['off', 'added', 'included'] as const;
 
@@ -32,12 +23,6 @@ type CardFail = ActionFailure<{
 	fields: Record<string, string>;
 	values: Partial<Settings>;
 }>;
-
-/** Reads `?edit=` and returns it only when it names one of the page's own cards. */
-export function pickEdit(url: URL, cards: CardId[]): CardId | null {
-	const e = url.searchParams.get('edit');
-	return cards.find((c) => c === e) ?? null;
-}
 
 function parseCard(card: CardId, data: FormData): Partial<Settings> {
 	switch (card) {

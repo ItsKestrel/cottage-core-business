@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { getExpense, recordExpense } from '../../src/lib/server/expenses/expenses';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { getExpense, recordExpense } from '../../src/lib/core/expenses/expenses';
 import { businessDate } from '../../src/lib/dates';
-import { addPackage, createItem } from '../../src/lib/server/inventory/items';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
+import { addPackage, createItem } from '../../src/lib/core/inventory/items';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;

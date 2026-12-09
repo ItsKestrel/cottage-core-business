@@ -1,22 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { orders } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { createItem, updateItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { archiveProduct, createProduct } from '../../src/lib/server/products/products';
-import { saveProductLines } from '../../src/lib/server/products/contents';
+import { orders } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { createItem, updateItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { archiveProduct, createProduct } from '../../src/lib/core/products/products';
+import { saveProductLines } from '../../src/lib/core/products/contents';
 import {
 	createOrder,
 	getOrder,
 	setOrderBatches,
 	type OrderLineInput
-} from '../../src/lib/server/orders/orders';
-import { orderNeeds } from '../../src/lib/server/orders/needs';
-import { setAside } from '../../src/lib/server/orders/set-aside';
-import { updateSettings } from '../../src/lib/server/settings';
+} from '../../src/lib/core/orders/orders';
+import { orderNeeds } from '../../src/lib/core/orders/needs';
+import { setAside } from '../../src/lib/core/orders/set-aside';
+import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const NOW = Date.UTC(2026, 10, 27, 12);

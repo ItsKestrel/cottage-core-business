@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { AppDb } from '../../src/lib/server/db';
-import { createEvent } from '../../src/lib/server/events/events';
-import { setMenuQty } from '../../src/lib/server/events/menu';
-import { eventNeeds } from '../../src/lib/server/events/needs';
-import { shoppingWithPlans } from '../../src/lib/server/inventory/shopping';
-import { orderNeeds } from '../../src/lib/server/orders/needs';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { saveProductLines } from '../../src/lib/server/products/contents';
-import { createProduct } from '../../src/lib/server/products/products';
-import { getRecipe } from '../../src/lib/server/recipes/recipes';
-import { updateSettings } from '../../src/lib/server/settings';
+import { createEvent } from '../../src/lib/core/events/events';
+import { setMenuQty } from '../../src/lib/core/events/menu';
+import { eventNeeds } from '../../src/lib/core/events/needs';
+import { shoppingWithPlans } from '../../src/lib/core/inventory/shopping';
+import { orderNeeds } from '../../src/lib/core/orders/needs';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { saveProductLines } from '../../src/lib/core/products/contents';
+import { createProduct } from '../../src/lib/core/products/products';
+import { getRecipe } from '../../src/lib/core/recipes/recipes';
+import { updateSettings } from '../../src/lib/core/settings';
 import { recipeOf, variantKit, variantLine, type VariantKit } from './variant-fixtures';
 
 /** Meringues: 12 a batch from 3 yolks and 6 whites, sold one at a time. */

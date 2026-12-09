@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { getRecipe, saveRecipe } from '../../src/lib/server/recipes/recipes';
-import { recipeOutline } from '../../src/lib/server/recipes/outline';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
+import { recipeOutline } from '../../src/lib/core/recipes/outline';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;

@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { searchCustomers } from '../../../../lib/server/orders/customers';
-import { getSettings } from '../../../../lib/server/settings';
+import { searchCustomers } from '../../../../lib/core/orders/customers';
+import { getSettings } from '../../../../lib/core/settings';
 import type { RequestHandler } from './$types';
 
 /** Past customers for the New order name field. Owner only, as part of (app). */

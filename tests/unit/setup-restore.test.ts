@@ -16,7 +16,7 @@ import { closeDb, getDb } from '../../src/lib/server/db';
 import { createBackup, type Made } from '../../src/lib/server/backup/create';
 import { listBackups } from '../../src/lib/server/backup/list';
 import { backupsDir, readState } from '../../src/lib/server/backup/state';
-import { hasOwner } from '../../src/lib/server/settings';
+import { hasOwner } from '../../src/lib/core/settings';
 import { authenticate, createOwner } from '../../src/lib/server/users';
 import { actions, load } from '../../src/routes/setup/restore/+page.server';
 import { POST as uploadChunk } from '../../src/routes/setup/restore/upload/+server';

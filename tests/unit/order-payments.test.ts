@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { orders } from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
+import { orders } from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import {
 	createOrder,
 	getOrder,
 	setStatusByHand,
 	updateOrder,
 	type OrderInput
-} from '../../src/lib/server/orders/orders';
-import { cancelOrder, recordPayment, voidPayment } from '../../src/lib/server/orders/payments';
+} from '../../src/lib/core/orders/orders';
+import { cancelOrder, recordPayment, voidPayment } from '../../src/lib/core/orders/payments';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
 let db: AppDb;

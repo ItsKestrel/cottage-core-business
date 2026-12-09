@@ -3,7 +3,7 @@ import {
 	listPaymentTypes,
 	listSavedDiscounts,
 	savePaymentType
-} from '../../src/lib/server/selling/setup';
+} from '../../src/lib/core/selling/setup';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

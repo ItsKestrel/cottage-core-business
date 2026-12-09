@@ -6,9 +6,9 @@ import { createSession } from '../../src/lib/server/auth/session';
 import { backupsDir, writeState } from '../../src/lib/server/backup/state';
 import { backupStatus } from '../../src/lib/server/backup/status';
 import { createOwner, createUser, disableUser } from '../../src/lib/server/users';
-import { saveSavedDiscount, savePaymentType } from '../../src/lib/server/selling/setup';
-import { addRecipeCategory } from '../../src/lib/server/recipes/categories';
-import { updateSettings } from '../../src/lib/server/settings';
+import { saveSavedDiscount, savePaymentType } from '../../src/lib/core/selling/setup';
+import { addRecipeCategory } from '../../src/lib/core/recipes/categories';
+import { updateSettings } from '../../src/lib/core/settings';
 import { APP_VERSION, SOURCE_URL } from '../../src/lib/app-info';
 
 let db: AppDb;

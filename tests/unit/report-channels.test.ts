@@ -1,14 +1,14 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { createOrder } from '../../src/lib/server/orders/orders';
-import { pickUpOrder } from '../../src/lib/server/orders/pickup';
-import { recordPayment } from '../../src/lib/server/orders/payments';
-import { createEvent } from '../../src/lib/server/events/events';
-import { salesSummary } from '../../src/lib/server/reports/sales';
-import { channelSummary } from '../../src/lib/server/reports/channels';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { createOrder } from '../../src/lib/core/orders/orders';
+import { pickUpOrder } from '../../src/lib/core/orders/pickup';
+import { recordPayment } from '../../src/lib/core/orders/payments';
+import { createEvent } from '../../src/lib/core/events/events';
+import { salesSummary } from '../../src/lib/core/reports/sales';
+import { channelSummary } from '../../src/lib/core/reports/channels';
 
 const at = (iso: string) => new Date(iso).getTime();
 const NOON = (d: string) => at(`${d}T12:00:00Z`);

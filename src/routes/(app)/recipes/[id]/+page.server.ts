@@ -1,16 +1,16 @@
 import { error, fail } from '@sveltejs/kit';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
-import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/server/photos';
+import { ValidationError } from '../../../../lib/core/errors';
+import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/core/photos';
 import {
 	archiveRecipe,
 	getRecipe,
 	restoreRecipe,
 	setRecipePhoto
-} from '../../../../lib/server/recipes/recipes';
-import { getSettings } from '../../../../lib/server/settings';
+} from '../../../../lib/core/recipes/recipes';
+import { getSettings } from '../../../../lib/core/settings';
 import { formatMoney } from '../../../../lib/money';
-import { outlinePreview, recipeOutline } from '../../../../lib/server/recipes/outline';
+import { outlinePreview, recipeOutline } from '../../../../lib/core/recipes/outline';
 import type { Actions, PageServerLoad } from './$types';
 
 const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });

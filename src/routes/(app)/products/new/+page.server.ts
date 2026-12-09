@@ -1,14 +1,14 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { getSettings } from '../../../../lib/server/settings';
+import { getSettings } from '../../../../lib/core/settings';
 import { getDb } from '../../../../lib/server/db';
-import { ValidationError } from '../../../../lib/server/errors';
-import { PRODUCT_COLORS } from '../../../../lib/server/products/products';
+import { ValidationError } from '../../../../lib/core/errors';
+import { PRODUCT_COLORS } from '../../../../lib/core/products/products';
 import {
 	readProductForm,
 	saveProductForm,
 	savePhotoFromForm
-} from '../../../../lib/server/products/form';
-import { lineChoices } from '../../../../lib/server/products/contents';
+} from '../../../../lib/core/products/form';
+import { lineChoices } from '../../../../lib/core/products/contents';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => ({

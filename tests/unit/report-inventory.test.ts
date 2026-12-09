@@ -1,11 +1,11 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { archiveItem, createItem, updateItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
-import { inventoryValue } from '../../src/lib/server/reports/inventory';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { archiveItem, createItem, updateItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { createLot, writeOffLot } from '../../src/lib/core/kitchen/lots';
+import { inventoryValue } from '../../src/lib/core/reports/inventory';
 
 let db: AppDb;
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();

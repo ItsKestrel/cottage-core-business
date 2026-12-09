@@ -6,7 +6,7 @@
 	import { amountNumber, lotAmountText, typedBase, unitPlural } from '../../../lib/lot-amount';
 	import { packWord } from '../../../lib/pack-words';
 	import { formatQty } from '../../../lib/units';
-	import type { PackageView } from '../../../lib/server/products/pack-action';
+	import type { PackageView } from '../../../lib/core/products/pack-action';
 
 	let {
 		product,

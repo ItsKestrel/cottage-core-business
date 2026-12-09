@@ -1,22 +1,22 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { getSettings } from '../../../../../lib/server/settings';
+import { getSettings } from '../../../../../lib/core/settings';
 import { getDb } from '../../../../../lib/server/db';
-import { ValidationError } from '../../../../../lib/server/errors';
-import { removePhoto } from '../../../../../lib/server/photos';
+import { ValidationError } from '../../../../../lib/core/errors';
+import { removePhoto } from '../../../../../lib/core/photos';
 import {
 	archiveProduct,
 	getProduct,
 	PRODUCT_COLORS,
 	restoreProduct,
 	setProductPhoto
-} from '../../../../../lib/server/products/products';
+} from '../../../../../lib/core/products/products';
 import {
 	readProductForm,
 	saveProductForm,
 	savePhotoFromForm
-} from '../../../../../lib/server/products/form';
-import { lineChoices, productLines } from '../../../../../lib/server/products/contents';
-import { stockByProduct } from '../../../../../lib/server/products/stock';
+} from '../../../../../lib/core/products/form';
+import { lineChoices, productLines } from '../../../../../lib/core/products/contents';
+import { stockByProduct } from '../../../../../lib/core/products/stock';
 import { moneyInput } from '../../../../../lib/money';
 import type { Actions, PageServerLoad } from './$types';
 

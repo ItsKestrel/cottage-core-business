@@ -14,15 +14,15 @@ import {
 	packages,
 	packs,
 	stockMovements
-} from '../../src/lib/server/db/schema';
-import { ValidationError } from '../../src/lib/server/errors';
+} from '../../src/lib/core/db/schema';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	addPackage,
 	createItem,
 	getItem,
 	updateItem,
 	type ItemInput
-} from '../../src/lib/server/inventory/items';
+} from '../../src/lib/core/inventory/items';
 import {
 	avgCostAt,
 	overrideAverageCost,
@@ -31,7 +31,7 @@ import {
 	recordDerivedMovement,
 	recordOpening,
 	recordPurchase
-} from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/inventory/ledger';
 import {
 	canChangeMeasure,
 	changeMeasure,
@@ -39,11 +39,11 @@ import {
 	measureFactor,
 	measurePreview,
 	unitForRowAt
-} from '../../src/lib/server/inventory/measure';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { saveRecipe, getRecipe } from '../../src/lib/server/recipes/recipes';
-import { saveSession, type SaveInput } from '../../src/lib/server/kitchen/make';
-import { createProduct } from '../../src/lib/server/products/products';
+} from '../../src/lib/core/inventory/measure';
+import { recordExpense } from '../../src/lib/core/expenses/expenses';
+import { saveRecipe, getRecipe } from '../../src/lib/core/recipes/recipes';
+import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
+import { createProduct } from '../../src/lib/core/products/products';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;

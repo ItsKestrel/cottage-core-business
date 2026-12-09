@@ -1,42 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AREAS, NEEDS_ADMIN_ERROR, can, parseAreas, type Area } from '../areas';
+import { getUser, isValidPin, toUser, type User } from '../core/users';
 import {
 	hashSecret,
 	isValidPassword,
-	isValidPin,
 	isValidUsername,
 	normalizeUsername,
 	verifySecret
 } from './auth/password';
 import type { AppDb } from './db';
-import { sessions, users } from './db/schema';
-import { ValidationError } from './errors';
-import { checkSettings, updateSettings } from './settings';
-
-export { isValidPin };
-
-export type User = {
-	id: string;
-	username: string;
-	displayName: string;
-	areas: Area[];
-	hasPin: boolean;
-	disabled: boolean;
-};
-
-type Row = typeof users.$inferSelect;
-
-function toUser(r: Row): User {
-	return {
-		id: r.id,
-		username: r.username,
-		displayName: r.displayName,
-		areas: parseAreas(r.areas),
-		hasPin: r.pinHash !== null,
-		disabled: r.disabledAt !== null
-	};
-}
+import { sessions, users } from '../core/db/schema';
+import { ValidationError } from '../core/errors';
+import { checkSettings, updateSettings } from '../core/settings';
 
 function checkUserFields(
 	errors: Record<string, string>,
@@ -259,27 +235,4 @@ export function setAreas(db: AppDb, userId: string, input: Area[]): User {
 				.get()
 		);
 	});
-}
-
-export function listUsers(db: AppDb): User[] {
-	return db.select().from(users).orderBy(users.createdAt).all().map(toUser);
-}
-
-export function getUser(db: AppDb, id: string): User | null {
-	const r = db.select().from(users).where(eq(users.id, id)).get();
-	return r ? toUser(r) : null;
-}
-
-/**
- * Every user id (disabled included) to display name, for "Made by" lines. `many` is true when
- * more than one user row exists, which is when list rows show a name.
- */
-export function creatorNames(db: AppDb): { names: Map<string, string>; many: boolean } {
-	const rows = db.select({ id: users.id, displayName: users.displayName }).from(users).all();
-	return { names: new Map(rows.map((r) => [r.id, r.displayName])), many: rows.length > 1 };
-}
-
-/** The creator's display name, or null when there is no creator or it isn't a known user. */
-export function creatorName(names: Map<string, string>, id: string | null): string | null {
-	return (id && names.get(id)) || null;
 }

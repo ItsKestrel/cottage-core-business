@@ -1,8 +1,9 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, validateSessionToken } from '../../src/lib/server/auth/session';
-import { createOwner, listUsers } from '../../src/lib/server/users';
-import { getSettings } from '../../src/lib/server/settings';
+import { createOwner } from '../../src/lib/server/users';
+import { listUsers } from '../../src/lib/core/users';
+import { getSettings } from '../../src/lib/core/settings';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -11,8 +12,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 const recompute = vi.hoisted(() => ({ fail: false }));
-vi.mock('../../src/lib/server/inventory/ledger', async (orig) => {
-	const real = await orig<typeof import('../../src/lib/server/inventory/ledger')>();
+vi.mock('../../src/lib/core/inventory/ledger', async (orig) => {
+	const real = await orig<typeof import('../../src/lib/core/inventory/ledger')>();
 	return {
 		...real,
 		recomputeAll: (d: AppDb) => {
@@ -348,8 +349,8 @@ describe('settings cost window recompute', () => {
 	});
 
 	it('recomputes item caches when the business costWindow changes', async () => {
-		const { createItem, getItem } = await import('../../src/lib/server/inventory/items');
-		const { recordOpening } = await import('../../src/lib/server/inventory/ledger');
+		const { createItem, getItem } = await import('../../src/lib/core/inventory/items');
+		const { recordOpening } = await import('../../src/lib/core/inventory/ledger');
 		const item = createItem(db, {
 			name: 'Flour',
 			kind: 'ingredient',

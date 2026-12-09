@@ -1,10 +1,10 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
-import { recordSale, voidSale } from '../../src/lib/server/selling/sales';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { createEvent } from '../../src/lib/server/events/events';
-import { boothList, boothTrends } from '../../src/lib/server/reports/booth';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
+import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { createEvent } from '../../src/lib/core/events/events';
+import { boothList, boothTrends } from '../../src/lib/core/reports/booth';
 
 const at = (iso: string) => new Date(iso).getTime();
 const NOON = (d: string) => at(`${d}T12:00:00Z`);

@@ -1,19 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { writeOffs } from '../../src/lib/server/db/schema';
-import { updateSettings } from '../../src/lib/server/settings';
-import { createProduct } from '../../src/lib/server/products/products';
+import { writeOffs } from '../../src/lib/core/db/schema';
+import { updateSettings } from '../../src/lib/core/settings';
+import { createProduct } from '../../src/lib/core/products/products';
 import {
 	addStockByHand,
 	recordCount as recordProductCount
-} from '../../src/lib/server/products/stock';
-import { recordGiveaway } from '../../src/lib/server/selling/sales';
-import { recordLeftovers, voidWriteOff } from '../../src/lib/server/selling/leftovers';
-import { createEvent } from '../../src/lib/server/events/events';
-import { createItem } from '../../src/lib/server/inventory/items';
-import { recordCount, recordOpening } from '../../src/lib/server/inventory/ledger';
-import { createLot, writeOffLot } from '../../src/lib/server/kitchen/lots';
-import { wasteSummary } from '../../src/lib/server/reports/waste';
+} from '../../src/lib/core/products/stock';
+import { recordGiveaway } from '../../src/lib/core/selling/sales';
+import { recordLeftovers, voidWriteOff } from '../../src/lib/core/selling/leftovers';
+import { createEvent } from '../../src/lib/core/events/events';
+import { createItem } from '../../src/lib/core/inventory/items';
+import { recordCount, recordOpening } from '../../src/lib/core/inventory/ledger';
+import { createLot, writeOffLot } from '../../src/lib/core/kitchen/lots';
+import { wasteSummary } from '../../src/lib/core/reports/waste';
 
 let db: AppDb;
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();

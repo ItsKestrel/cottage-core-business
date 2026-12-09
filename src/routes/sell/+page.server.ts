@@ -4,15 +4,15 @@ import { pinAttemptsRemaining, unlockWithPin } from '../../lib/server/auth/sessi
 import { getDb } from '../../lib/server/db';
 import { can } from '../../lib/areas';
 import { formatMoney } from '../../lib/money';
-import { taxFor, todayEvents } from '../../lib/server/events/events';
-import { menuProductIds } from '../../lib/server/events/menu';
-import { heldByProduct } from '../../lib/server/orders/set-aside';
-import { listProducts } from '../../lib/server/products/products';
-import { stockByProduct } from '../../lib/server/products/stock';
-import { todaySummary } from '../../lib/server/selling/sales';
-import { listPaymentTypes, listSavedDiscounts } from '../../lib/server/selling/setup';
-import { tillStates } from '../../lib/server/selling/till';
-import { getSettings } from '../../lib/server/settings';
+import { taxFor, todayEvents } from '../../lib/core/events/events';
+import { menuProductIds } from '../../lib/core/events/menu';
+import { heldByProduct } from '../../lib/core/orders/set-aside';
+import { listProducts } from '../../lib/core/products/products';
+import { stockByProduct } from '../../lib/core/products/stock';
+import { todaySummary } from '../../lib/core/selling/sales';
+import { listPaymentTypes, listSavedDiscounts } from '../../lib/core/selling/setup';
+import { tillStates } from '../../lib/core/selling/till';
+import { getSettings } from '../../lib/core/settings';
 import type { Actions, PageServerLoad } from './$types';
 
 /**

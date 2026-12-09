@@ -1,5 +1,5 @@
 import { openDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	addExpenseCategory,
 	archiveExpenseCategory,
@@ -7,8 +7,8 @@ import {
 	listExpenseCategories,
 	renameExpenseCategory,
 	restoreExpenseCategory
-} from '../../src/lib/server/expenses/categories';
-import { findOrCreatePayee, listPayees } from '../../src/lib/server/expenses/payees';
+} from '../../src/lib/core/expenses/categories';
+import { findOrCreatePayee, listPayees } from '../../src/lib/core/expenses/payees';
 
 function fieldsOf(fn: () => unknown): Record<string, string> {
 	try {

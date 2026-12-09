@@ -1,10 +1,10 @@
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { createEvent, getEvent, listEvents } from '../../src/lib/server/events/events';
-import { addSupply, listSupplies } from '../../src/lib/server/events/supplies';
-import { createItem, getItem } from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
-import { updateSettings } from '../../src/lib/server/settings';
+import { createEvent, getEvent, listEvents } from '../../src/lib/core/events/events';
+import { addSupply, listSupplies } from '../../src/lib/core/events/supplies';
+import { createItem, getItem } from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { updateSettings } from '../../src/lib/core/settings';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 

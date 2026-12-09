@@ -1,11 +1,11 @@
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { archiveEvent, createEvent } from '../../src/lib/server/events/events';
-import { createOrder, type OrderInput } from '../../src/lib/server/orders/orders';
-import { cancelOrder, recordPayment } from '../../src/lib/server/orders/payments';
-import { pickUpOrder } from '../../src/lib/server/orders/pickup';
-import { listPaymentTypes } from '../../src/lib/server/selling/setup';
-import { calendarEntries, monthEntries } from '../../src/lib/server/calendar';
+import { updateSettings } from '../../src/lib/core/settings';
+import { archiveEvent, createEvent } from '../../src/lib/core/events/events';
+import { createOrder, type OrderInput } from '../../src/lib/core/orders/orders';
+import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
+import { pickUpOrder } from '../../src/lib/core/orders/pickup';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
+import { calendarEntries, monthEntries } from '../../src/lib/core/calendar';
 import { monthGrid, monthTitle, shiftMonth } from '../../src/lib/month-grid';
 
 const TODAY = '2026-11-27';

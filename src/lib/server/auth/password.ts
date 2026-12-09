@@ -26,7 +26,3 @@ export function isValidUsername(u: string): boolean {
 export function isValidPassword(p: string): boolean {
 	return typeof p === 'string' && p.length >= 8;
 }
-
-export function isValidPin(p: string): boolean {
-	return typeof p === 'string' && /^\d{4,6}$/.test(p);
-}

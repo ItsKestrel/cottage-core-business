@@ -1,6 +1,6 @@
 import { getDb } from '../../lib/server/db';
-import { getSettings } from '../../lib/server/settings';
-import { shellData } from '../../lib/server/shell';
+import { getSettings } from '../../lib/core/settings';
+import { shellData } from '../../lib/core/shell';
 import type { LayoutServerLoad } from './$types';
 
 // Make pages lock on the baking auto-lock, not the main one.

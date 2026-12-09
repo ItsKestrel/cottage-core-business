@@ -1,15 +1,15 @@
 import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	ARCHIVED_NAME,
 	archiveItem,
 	createItem,
 	findItemByName,
 	updateItem
-} from '../../src/lib/server/inventory/items';
-import { recordOpening } from '../../src/lib/server/inventory/ledger';
+} from '../../src/lib/core/inventory/items';
+import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import {
 	archiveRecipe,
 	getRecipe,
@@ -17,13 +17,13 @@ import {
 	restoreRecipe,
 	saveRecipe,
 	toDraft
-} from '../../src/lib/server/recipes/recipes';
+} from '../../src/lib/core/recipes/recipes';
 import { newRecipeDraft, type RecipeDraft, type RecipeLineDraft } from '../../src/lib/recipe-draft';
 import {
 	addRecipeCategory,
 	archiveRecipeCategory,
 	listRecipeCategories
-} from '../../src/lib/server/recipes/categories';
+} from '../../src/lib/core/recipes/categories';
 import { ingDraft, insertLot, insertSession, recipeDraft, stageDraft } from './recipe-fixtures';
 
 let db: AppDb;

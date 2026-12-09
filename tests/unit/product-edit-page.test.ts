@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { isRedirect } from '@sveltejs/kit';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
-import { createProduct, getProduct } from '../../src/lib/server/products/products';
-import { addStockByHand } from '../../src/lib/server/products/stock';
-import { createItem } from '../../src/lib/server/inventory/items';
+import { createProduct, getProduct } from '../../src/lib/core/products/products';
+import { addStockByHand } from '../../src/lib/core/products/stock';
+import { createItem } from '../../src/lib/core/inventory/items';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({

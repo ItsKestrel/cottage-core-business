@@ -1,10 +1,10 @@
 import { redirect } from '@sveltejs/kit';
 import { getDb } from '../../../lib/server/db';
-import { listExpenseCategories } from '../../../lib/server/expenses/categories';
-import { expenseTotals, listExpenses } from '../../../lib/server/expenses/expenses';
-import { categoryChanges, monthlyTotals, priceWatch } from '../../../lib/server/expenses/trends';
-import { creatorName, creatorNames } from '../../../lib/server/users';
-import { getSettings } from '../../../lib/server/settings';
+import { listExpenseCategories } from '../../../lib/core/expenses/categories';
+import { expenseTotals, listExpenses } from '../../../lib/core/expenses/expenses';
+import { categoryChanges, monthlyTotals, priceWatch } from '../../../lib/core/expenses/trends';
+import { creatorName, creatorNames } from '../../../lib/core/users';
+import { getSettings } from '../../../lib/core/settings';
 import { todayYmd } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
 import { changeText as changeTextFor } from '../../../lib/change-text';

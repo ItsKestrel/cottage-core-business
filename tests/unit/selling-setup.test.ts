@@ -1,5 +1,5 @@
 import { openDb } from '../../src/lib/server/db';
-import { ValidationError } from '../../src/lib/server/errors';
+import { ValidationError } from '../../src/lib/core/errors';
 import {
 	archivePaymentType,
 	listPaymentTypes,
@@ -8,7 +8,7 @@ import {
 	restorePaymentType,
 	savePaymentType,
 	saveSavedDiscount
-} from '../../src/lib/server/selling/setup';
+} from '../../src/lib/core/selling/setup';
 
 const labels = (d: ReturnType<typeof openDb>) => listPaymentTypes(d).map((p) => p.label);
 

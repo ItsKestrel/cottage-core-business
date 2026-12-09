@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, type AppDb } from '../../src/lib/server/db';
-import { updateSettings } from '../../src/lib/server/settings';
-import { listExpenseCategories } from '../../src/lib/server/expenses/categories';
-import { recordExpense } from '../../src/lib/server/expenses/expenses';
-import { addPackage, createItem } from '../../src/lib/server/inventory/items';
+import { updateSettings } from '../../src/lib/core/settings';
+import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
+import { recordExpense } from '../../src/lib/core/expenses/expenses';
+import { addPackage, createItem } from '../../src/lib/core/inventory/items';
 import { todayYmd } from '../../src/lib/dates';
 
 let db: AppDb;

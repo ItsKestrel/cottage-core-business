@@ -14,7 +14,7 @@ import { startScheduler } from './lib/server/backup/schedule';
 import { getDb } from './lib/server/db';
 import { THEME_COOKIE, parseTheme } from './lib/theme';
 import { makeReturnOf, unlockUrl } from './lib/return-to';
-import { getSettings, hasOwner } from './lib/server/settings';
+import { getSettings, hasOwner } from './lib/core/settings';
 
 // SvelteKit runs this once when the server starts.
 export const init: ServerInit = () => startScheduler();
