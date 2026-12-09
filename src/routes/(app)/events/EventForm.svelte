@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../lib/backend/enhance';
 	import type { ActionResult } from '$app/forms';
 	import { onMount } from 'svelte';
 	import type { EventFormValues } from '../../../lib/core/events/form';
@@ -43,6 +43,7 @@
 <form
 	method="post"
 	{action}
+	data-hydrated={hydrated ? 'true' : undefined}
 	use:enhance={() => {
 		posting = true;
 		return async ({ result, update }) => {

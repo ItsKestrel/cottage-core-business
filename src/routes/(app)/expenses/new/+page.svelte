@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
 	import { onMount, tick } from 'svelte';
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../../../../lib/image';
 	import ReceiptPicker from './ReceiptPicker.svelte';
@@ -13,9 +13,11 @@
 		type LineErrors
 	} from './LineEditor.svelte';
 	import { nameKey, type LineDraft } from './lines';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	// After a failed save, restore what was sent; otherwise start from ?from= or blank.
 	// svelte-ignore state_referenced_locally
@@ -73,6 +75,7 @@
 <form
 	class="page"
 	method="post"
+	data-hydrated={hydrated ? 'true' : undefined}
 	enctype="multipart/form-data"
 	use:enhance={async ({ formData, formElement, cancel }) => {
 		saving = true;

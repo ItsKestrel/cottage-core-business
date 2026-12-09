@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { toast } from '../../../../lib/toast.svelte';
 	import ExtrasCard from './ExtrasCard.svelte';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	const o = $derived(data.order);
 	const c = $derived(data.customer);

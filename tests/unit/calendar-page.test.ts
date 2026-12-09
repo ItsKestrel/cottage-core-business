@@ -19,7 +19,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { load } from '../../src/routes/(app)/calendar/page.backend';
-import { load as eventsLoad } from '../../src/routes/(app)/events/+page.server';
+import { load as eventsLoad } from '../../src/routes/(app)/events/page.backend';
 import { openTestDb } from './helpers/db';
 import { testEvent } from './helpers/event';
 
@@ -301,7 +301,7 @@ describe('calendar filter and event rows', () => {
 
 	it('/events redirects to /calendar?show=events with 308', async () => {
 		try {
-			await (eventsLoad as unknown as Fn)({});
+			await (eventsLoad as unknown as Fn)(testEvent({ db, url: '/events' }));
 			expect.unreachable();
 		} catch (e) {
 			expect(isRedirect(e)).toBe(true);

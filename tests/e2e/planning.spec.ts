@@ -84,6 +84,7 @@ async function saveProduct(page: Page): Promise<string> {
 
 async function newEvent(page: Page, name: string): Promise<string> {
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await expect(page.getByLabel('Date')).not.toHaveValue('');
 	await page.getByLabel('Name').fill(name);
 	await page.getByLabel('Date').fill(daysAhead(10));
@@ -167,7 +168,8 @@ test('rapid + taps save in order: the last one wins', async ({ page }) => {
 	// One save in flight per row: count overlapping setQty posts.
 	let open = 0;
 	let most = 0;
-	const isSave = (r: Request) => r.method() === 'POST' && r.url().includes('/setQty');
+	const isSave = (r: Request) =>
+		r.method() === 'POST' && decodeURIComponent(r.url()).includes('/setQty');
 	page.on('request', (r) => {
 		if (isSave(r)) most = Math.max(most, ++open);
 	});
@@ -262,6 +264,7 @@ test.afterAll(async ({ browser }) => {
 		await signIn(page);
 		for (const url of events) {
 			await page.goto(url);
+			await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 			await page.getByLabel('More actions').click();
 			await page.getByRole('button', { name: 'Archive event' }).click();
 			await expect(page).toHaveURL(/\/calendar$/);

@@ -43,6 +43,8 @@ test.beforeAll(async ({ browser }) => {
 	await expectStock(page, 10, 0);
 
 	await page.goto('/events/new');
+
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await expect(page.getByLabel('Date')).not.toHaveValue('');
 	await page.getByLabel('Name').fill('Tl Fair');
 	await page.getByRole('button', { name: 'Save event' }).click();
@@ -56,6 +58,7 @@ test.afterAll(async ({ browser }) => {
 	try {
 		await signIn(page);
 		await page.goto(eventUrl);
+		await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 		await page.getByLabel('More actions').click();
 		await page.getByRole('button', { name: 'Archive event' }).click();
 		await expect(page).toHaveURL(/\/calendar$/);

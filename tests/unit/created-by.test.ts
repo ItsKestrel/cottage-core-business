@@ -19,17 +19,16 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { load as sessionList } from '../../src/routes/(app)/sessions/page.backend';
 import { load as sessionPage } from '../../src/routes/(app)/sessions/[id]/page.backend';
-import { load as expenseList } from '../../src/routes/(app)/expenses/+page.server';
-import { load as expensePage } from '../../src/routes/(app)/expenses/[id]/+page.server';
-import { load as orderList } from '../../src/routes/(app)/orders/+page.server';
-import { load as orderPage } from '../../src/routes/(app)/orders/[id]/+page.server';
+import { load as expenseList } from '../../src/routes/(app)/expenses/page.backend';
+import { load as expensePage } from '../../src/routes/(app)/expenses/[id]/page.backend';
+import { load as orderList } from '../../src/routes/(app)/orders/page.backend';
+import { load as orderPage } from '../../src/routes/(app)/orders/[id]/page.backend';
 import { load as itemPage } from '../../src/routes/(app)/inventory/[id]/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { memoryFiles } from './helpers/memory-files';
 
 type Fn = (e: unknown) => any;
 const NOW = Date.UTC(2026, 11, 1, 15);
-const cookies = { get: () => undefined, delete: () => {}, set: () => {} };
 
 let ana: string;
 let recipeId: string;
@@ -100,14 +99,13 @@ describe('who made it', () => {
 			},
 			{ timeZone: 'UTC' }
 		);
-		const page = await (expensePage as unknown as Fn)({
-			params: { id: e.id },
-			url: new URL('http://localhost/expenses/' + e.id)
-		});
+		const page = await (expensePage as unknown as Fn)(
+			testEvent({ db, url: `/expenses/${e.id}`, params: { id: e.id } })
+		);
 		expect(page.byName).toBe('Cook One');
-		const list = await (expenseList as unknown as Fn)({
-			url: new URL('http://localhost/expenses?p=month&d=2026-12-01')
-		});
+		const list = await (expenseList as unknown as Fn)(
+			testEvent({ db, url: '/expenses?p=month&d=2026-12-01' })
+		);
 		expect(list.showBy).toBe(true);
 		expect(list.days[0].rows[0].byName).toBe('Cook One');
 	});
@@ -137,14 +135,12 @@ describe('who made it', () => {
 			u.id,
 			NOW
 		);
-		const page = await (orderPage as unknown as Fn)({
-			params: { id: o.id },
-			url: new URL('http://localhost/orders/' + o.id),
-			cookies
-		});
+		const page = await (orderPage as unknown as Fn)(
+			testEvent({ db, url: `/orders/${o.id}`, params: { id: o.id } })
+		);
 		expect(page.order.byName).toBe('Cook One');
 		expect(page.order.takenText).toBe('Taken by Cook One on Dec 1');
-		const list = await (orderList as unknown as Fn)({ url: new URL('http://localhost/orders') });
+		const list = await (orderList as unknown as Fn)(testEvent({ db, url: '/orders' }));
 		expect(list.showBy).toBe(true);
 		expect(list.orders[0].byName).toBe('Cook One');
 	});
@@ -219,10 +215,8 @@ describe('who made it', () => {
 				NOW
 			);
 		const expenses = () =>
-			(expenseList as unknown as Fn)({
-				url: new URL('http://localhost/expenses?p=month&d=2026-12-01')
-			});
-		const orders = () => (orderList as unknown as Fn)({ url: new URL('http://localhost/orders') });
+			(expenseList as unknown as Fn)(testEvent({ db, url: '/expenses?p=month&d=2026-12-01' }));
+		const orders = () => (orderList as unknown as Fn)(testEvent({ db, url: '/orders' }));
 
 		it('the Expenses list hides names with one user', async () => {
 			await expense(ana);
@@ -239,10 +233,9 @@ describe('who made it', () => {
 		it('an expense with no creator has no name', async () => {
 			await addUser();
 			const e = await expense(null);
-			const page = await (expensePage as unknown as Fn)({
-				params: { id: e.id },
-				url: new URL('http://localhost/expenses/' + e.id)
-			});
+			const page = await (expensePage as unknown as Fn)(
+				testEvent({ db, url: `/expenses/${e.id}`, params: { id: e.id } })
+			);
 			expect(page.byName).toBeNull();
 			expect((await expenses()).days[0].rows[0].byName).toBeNull();
 		});
@@ -250,11 +243,9 @@ describe('who made it', () => {
 		it('an order with no creator has no name', async () => {
 			await addUser();
 			const o = await order(null);
-			const page = await (orderPage as unknown as Fn)({
-				params: { id: o.id },
-				url: new URL('http://localhost/orders/' + o.id),
-				cookies
-			});
+			const page = await (orderPage as unknown as Fn)(
+				testEvent({ db, url: `/orders/${o.id}`, params: { id: o.id } })
+			);
 			expect(page.order.byName).toBeNull();
 			expect((await orders()).orders[0].byName).toBeNull();
 		});

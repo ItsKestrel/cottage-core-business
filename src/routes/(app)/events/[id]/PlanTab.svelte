@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
 	import type { EventPlan, PlanRow } from '../../../../lib/core/events/plan';

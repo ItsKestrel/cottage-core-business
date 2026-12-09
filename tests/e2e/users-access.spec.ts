@@ -165,6 +165,7 @@ test('records show who made them, and list rows show names', async ({ page }) =>
 
 	// An expense (cook1 has Money from the test above)
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('7');
 	await page.getByLabel('Category').selectOption({ label: 'Booth & event fees' });
 	await page.getByLabel('Paid to').fill('Who Paid');

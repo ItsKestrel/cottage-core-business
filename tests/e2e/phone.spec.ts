@@ -232,6 +232,7 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	const phoneSize = page.viewportSize()!;
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await expect(page.getByRole('button', { name: '📷 Scan' })).toBeVisible();
 	await check('/expenses/new');
 	// Two rows, then a row's sheet open.
@@ -252,6 +253,7 @@ test('phone layout: expense pages fit and every control is at least 44px tall', 
 	// An expense page, with its receipt below the lines, at 360px.
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('1234.56');
 	await page.getByLabel('Paid to').fill('A long named phone supply store');
 	await page.getByLabel('Paid to').blur();
@@ -915,6 +917,7 @@ const made: string[] = [];
 test.afterEach(async ({ page }) => {
 	for (const path of made.splice(0)) {
 		await page.goto(path);
+		await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 		await page.getByLabel('More actions').click();
 		await page.getByRole('button', { name: 'Archive event' }).click();
 		await expect(page).toHaveURL(/\/calendar/);
@@ -954,6 +957,7 @@ test('phone: the New event sheet starts from a past event, with the date blank',
 	await page.setViewportSize({ width: 360, height: 740 });
 	await ownerSignIn(page);
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Ph Past Fair');
 	await page.getByLabel('Date').fill('2020-01-04');
 	await page.getByLabel('Location').fill('Old Mill');
@@ -981,6 +985,7 @@ test('phone: Edit opens a sheet; errors stay in it', async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 740 });
 	await ownerSignIn(page);
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Sheet Edit Fair');
 	await page.getByLabel('Date').fill('2031-05-05');
 	await page.getByRole('button', { name: 'Save event' }).click();
@@ -1025,6 +1030,7 @@ test('phone layout: the event page and its edit page fit 360px with 44px header 
 	await page.setViewportSize({ width: 360, height: 740 });
 	await ownerSignIn(page);
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Phone Layout Fair');
 	await page.getByLabel('Date').fill('2031-05-06');
 	await page.getByRole('button', { name: 'Save event' }).click();
@@ -1063,6 +1069,7 @@ test('phone: saving the Edit sheet stays on the same tab and back link', async (
 	await page.setViewportSize({ width: 360, height: 740 });
 	await ownerSignIn(page);
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Sheet Stay Fair');
 	await page.getByLabel('Date').fill('2031-05-07');
 	await page.getByRole('button', { name: 'Save event' }).click();

@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
 	import { untrack } from 'svelte';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	// Errors show only next to the form that produced them.
 	const errs = (action: string) =>

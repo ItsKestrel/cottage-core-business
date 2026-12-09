@@ -9,39 +9,38 @@ import { formatMoney } from '../../src/lib/money';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { addStockByHand } from '../../src/lib/core/products/stock';
 
-let db: AppDb;
+let db: CoreDb;
+// The customer suggestions endpoint is still a server endpoint and opens the database itself.
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
-import { actions as newActions } from '../../src/routes/(app)/orders/new/+page.server';
+import { actions as newActions } from '../../src/routes/(app)/orders/new/page.backend';
 import {
 	actions as editActions,
 	load as editLoad
-} from '../../src/routes/(app)/orders/[id]/edit/+page.server';
+} from '../../src/routes/(app)/orders/[id]/edit/page.backend';
 import {
 	actions as orderActions,
 	load as orderLoad
-} from '../../src/routes/(app)/orders/[id]/+page.server';
+} from '../../src/routes/(app)/orders/[id]/page.backend';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { saveSession, type SaveInput } from '../../src/lib/core/kitchen/make';
 import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
-import { load as listLoad } from '../../src/routes/(app)/orders/+page.server';
+import { load as listLoad } from '../../src/routes/(app)/orders/page.backend';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { encodeFlash } from '../../src/lib/backend/flash';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { GET as customersGet } from '../../src/routes/(app)/orders/customers/+server';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
+import { openTestDb } from './helpers/db';
+import { memoryFlash, testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (fn: unknown, fd: FormData, id?: string) =>
-	(fn as Fn)({
-		request: new Request('http://localhost/orders', { method: 'POST', body: fd }),
-		params: { id },
-		locals: { user: null }
-	});
+	(fn as Fn)(testEvent({ db, url: '/orders', params: id ? { id } : {}, user: null, formData: fd }));
 const redirected = async (p: Promise<unknown>) => {
 	try {
 		await p;
@@ -53,10 +52,9 @@ const redirected = async (p: Promise<unknown>) => {
 };
 
 const NOW = Date.UTC(2026, 10, 27, 12);
-const noCookies = { get: () => undefined, delete: () => {} };
 let cookie: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	cookie = (
 		await createProduct(db, {
@@ -122,10 +120,9 @@ describe('order page actions', () => {
 			taxable: true,
 			forSale: true
 		});
-		const data = (await (editLoad as unknown as Fn)({
-			params: { id: o.id },
-			url: new URL(`http://localhost/orders/${o.id}/edit?step=items`)
-		})) as unknown as Awaited<ReturnType<Fn>>;
+		const data = (await (editLoad as unknown as Fn)(
+			testEvent({ db, url: `/orders/${o.id}/edit?step=items`, params: { id: o.id } })
+		)) as unknown as Awaited<ReturnType<Fn>>;
 		expect(data.step).toBe(1);
 		const line = data.values.lines[0];
 		expect(line).toMatchObject({ description: 'Cookie', price: '3.00', qty: '2' });
@@ -199,11 +196,9 @@ describe('order page actions', () => {
 		);
 		const pickup = async () =>
 			(
-				(await (orderLoad as unknown as Fn)({
-					cookies: noCookies,
-					params: { id: o.id },
-					url: new URL(`http://localhost/orders/${o.id}`)
-				})) as { pickup: any }
+				(await (orderLoad as unknown as Fn)(
+					testEvent({ db, url: `/orders/${o.id}`, params: { id: o.id } })
+				)) as { pickup: any }
 			).pickup;
 		expect(await pickup()).toEqual({
 			shortages: ['Only 0 Cookie in stock; this takes 3 (stock goes to -3)'],
@@ -232,32 +227,22 @@ describe('order page actions', () => {
 			message: 'Packed 2 · 2 set aside',
 			warnings: ['Short on flour']
 		});
-		const jar = new Map([['order-flash', encodeFlash(note, '/orders')]]);
-		const deleted: { name: string; opts: unknown }[] = [];
-		const cookies = {
-			get: (n: string) => jar.get(n),
-			delete: (n: string, opts: unknown) => {
-				jar.delete(n);
-				deleted.push({ name: n, opts });
-			}
-		};
+		const flash = memoryFlash();
+		flash.all.set('order-flash', encodeFlash(note, '/orders'));
 		const open = async () =>
-			(await (orderLoad as unknown as Fn)({
-				cookies,
-				params: { id: o.id },
-				url: new URL(`http://localhost/orders/${o.id}`)
-			})) as { packed: unknown };
+			(await (orderLoad as unknown as Fn)(
+				testEvent({ db, url: `/orders/${o.id}`, params: { id: o.id }, flash })
+			)) as { packed: unknown };
 		expect((await open()).packed).toEqual({
 			message: 'Packed 2 · 2 set aside',
 			warnings: ['Short on flour']
 		});
-		expect(jar.has('order-flash')).toBe(false);
-		expect(deleted).toEqual([{ name: 'order-flash', opts: { path: '/' } }]);
+		expect(flash.all.has('order-flash')).toBe(false);
 		expect((await open()).packed).toBeNull();
 		// A note for another part of the app is left for its own page.
-		jar.set('order-flash', encodeFlash(note, '/package'));
+		flash.all.set('order-flash', encodeFlash(note, '/package'));
 		expect((await open()).packed).toBeNull();
-		expect(jar.has('order-flash')).toBe(true);
+		expect(flash.all.has('order-flash')).toBe(true);
 	});
 
 	it('the Kitchen tab shows batches and short ingredients, and saves batches typed', async () => {
@@ -310,11 +295,9 @@ describe('order page actions', () => {
 		);
 		const kitchen = async () =>
 			(
-				(await (orderLoad as unknown as Fn)({
-					cookies: noCookies,
-					params: { id: o.id },
-					url: new URL(`http://localhost/orders/${o.id}?tab=kitchen`)
-				})) as { kitchen: any }
+				(await (orderLoad as unknown as Fn)(
+					testEvent({ db, url: `/orders/${o.id}?tab=kitchen`, params: { id: o.id } })
+				)) as { kitchen: any }
 			).kitchen;
 		expect(await kitchen()).toEqual({
 			recipes: [
@@ -414,11 +397,9 @@ describe('order page actions', () => {
 		);
 		const kitchen = async () =>
 			(
-				(await (orderLoad as unknown as Fn)({
-					cookies: noCookies,
-					params: { id: o.id },
-					url: new URL(`http://localhost/orders/${o.id}?tab=kitchen`)
-				})) as { kitchen: any }
+				(await (orderLoad as unknown as Fn)(
+					testEvent({ db, url: `/orders/${o.id}?tab=kitchen`, params: { id: o.id } })
+				)) as { kitchen: any }
 			).kitchen;
 		// 2 batches need 1000 g with 800 g on hand: short.
 		expect((await kitchen()).shortCount).toBe(1);
@@ -450,19 +431,24 @@ describe('order page actions', () => {
 		expect(k.shortCount).toBe(1);
 		// Back from Make: the order page shows what was stored, with Make's warnings, once.
 		// A make session stores it through the backend: the value carries the path it is for.
-		const jar = new Map([
-			['make-warnings', encodeFlash(JSON.stringify(['Expected about 60 cookies']), '/orders')]
-		]);
-		const back = (await (orderLoad as unknown as Fn)({
-			cookies: { get: (n: string) => jar.get(n), delete: (n: string) => void jar.delete(n) },
-			params: { id: o.id },
-			url: new URL(`http://localhost/orders/${o.id}?tab=kitchen&made=${saved.lotIds.join(',')}`)
-		})) as { stored: unknown };
+		const flash = memoryFlash();
+		flash.all.set(
+			'make-warnings',
+			encodeFlash(JSON.stringify(['Expected about 60 cookies']), '/orders')
+		);
+		const back = (await (orderLoad as unknown as Fn)(
+			testEvent({
+				db,
+				url: `/orders/${o.id}?tab=kitchen&made=${saved.lotIds.join(',')}`,
+				params: { id: o.id },
+				flash
+			})
+		)) as { stored: unknown };
 		expect(back.stored).toEqual({
 			message: 'Stored 30 cookies Sugar cookies',
 			warnings: ['Expected about 60 cookies']
 		});
-		expect(jar.has('make-warnings')).toBe(false);
+		expect(flash.all.has('make-warnings')).toBe(false);
 		await cancelOrder(db, o.id, null, null, NOW);
 		expect(await kitchen()).toMatchObject({ ingredients: [], shortCount: 0 });
 	});
@@ -491,11 +477,9 @@ describe('order page actions', () => {
 		);
 		const lineId = (await getOrder(db, o.id, '2026-11-27'))!.lines[0].id;
 		const data = async () =>
-			(await (orderLoad as unknown as Fn)({
-				cookies: noCookies,
-				params: { id: o.id },
-				url: new URL(`http://localhost/orders/${o.id}`)
-			})) as { order: { lines: any[]; status: string }; kitchen: { allSetAside: boolean } };
+			(await (orderLoad as unknown as Fn)(
+				testEvent({ db, url: `/orders/${o.id}`, params: { id: o.id } })
+			)) as { order: { lines: any[]; status: string }; kitchen: { allSetAside: boolean } };
 		const aside = async (qty: string) => {
 			const fd = new FormData();
 			fd.set('lineId', lineId);
@@ -573,15 +557,13 @@ describe('balance words', () => {
 			userId: null,
 			now: NOW
 		});
-		const list = (await (listLoad as unknown as Fn)({
-			url: new URL('http://localhost/orders')
-		})) as { orders: { balanceText: string }[] };
+		const list = (await (listLoad as unknown as Fn)(testEvent({ db, url: '/orders' }))) as {
+			orders: { balanceText: string }[];
+		};
 		expect(list.orders[0].balanceText).toBe('Overpaid $15.00');
-		const one = (await (orderLoad as unknown as Fn)({
-			cookies: noCookies,
-			params: { id: o.id },
-			url: new URL(`http://localhost/orders/${o.id}`)
-		})) as { order: { balanceText: string } };
+		const one = (await (orderLoad as unknown as Fn)(
+			testEvent({ db, url: `/orders/${o.id}`, params: { id: o.id } })
+		)) as { order: { balanceText: string } };
 		expect(one.order.balanceText).toBe('Overpaid $15.00');
 	});
 });
@@ -640,11 +622,9 @@ describe('order extras on the Kitchen tab', () => {
 	};
 	const kitchen = async (id: string) =>
 		(
-			(await (orderLoad as unknown as Fn)({
-				cookies: noCookies,
-				params: { id },
-				url: new URL(`http://localhost/orders/${id}?tab=kitchen`)
-			})) as { kitchen: { extras: { name: string; amountText: string; id: string }[] } }
+			(await (orderLoad as unknown as Fn)(
+				testEvent({ db, url: `/orders/${id}?tab=kitchen`, params: { id } })
+			)) as { kitchen: { extras: { name: string; amountText: string; id: string }[] } }
 		).kitchen;
 
 	it('addExtra adds a free extra and the page lists it', async () => {

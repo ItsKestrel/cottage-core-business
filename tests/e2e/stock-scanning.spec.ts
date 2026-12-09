@@ -253,6 +253,7 @@ const chosen = (select: ReturnType<Page['locator']>) => select.locator('option:c
 test('scanning builds an itemized expense and remembers a new barcode', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('20.00');
 	await page.getByLabel('Paid to').fill('Scan Mart');
 
@@ -297,6 +298,7 @@ test('scanning builds an itemized expense and remembers a new barcode', async ({
 
 	// The new code is remembered on the package, and the price comes from this store.
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Scan Mart');
 	await scan.fill('96385074');
 	await scan.press('Enter');
@@ -313,6 +315,7 @@ test('the Scan button beside the add row opens the camera', async ({ page, brows
 	await watchStreams(page);
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await items(page).getByRole('button', { name: '📷 Scan' }).click();
 
 	// The fake camera keeps showing Sugar's 10 lb barcode.
@@ -384,6 +387,8 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 	await expect(page.getByText('Size needed').first()).toBeVisible();
 
 	await page.goto('/expenses/new');
+
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Scan Mart');
 	const scan = page.getByLabel('Scan or type a barcode');
@@ -417,6 +422,7 @@ test('scanning a package that lost its size asks for it', async ({ page }) => {
 test('a barcode typed into the add row lands on its row, like a scan', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Scan Mart');
 	const add = addRow(page);
 

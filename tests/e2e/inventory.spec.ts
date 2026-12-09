@@ -325,6 +325,8 @@ test('add item with a typed barcode, then it scans onto an expense line', async 
 	).toBeVisible();
 
 	await page.goto('/expenses/new');
+
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await addRow(page).fill(NEW_CODE);
 	await addRow(page).press('Enter');
 	await expect(itemRows(page)).toHaveCount(1);

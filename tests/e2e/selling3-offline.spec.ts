@@ -341,6 +341,7 @@ test('offline: start an event on the selling screen, sell in it, and both sync',
 			const urls = await Promise.all(links.map((l) => l.getAttribute('href')));
 			for (const href of urls) {
 				await page.goto(new URL(href!, page.url()).pathname);
+				await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 				await page.getByLabel('More actions').click();
 				await page.getByRole('button', { name: 'Archive event' }).click();
 				await expect(page).toHaveURL(/\/calendar$/);

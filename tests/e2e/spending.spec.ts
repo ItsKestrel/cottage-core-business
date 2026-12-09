@@ -63,6 +63,7 @@ test('simple expense from Home', async ({ page }) => {
 
 test('itemized mixed trip with a receipt', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Date').fill(costcoDate);
 	await page.getByLabel('Amount').fill('40.00');
 	await page.getByLabel('Paid to').fill('Costco');
@@ -102,6 +103,7 @@ test('amount paid is only a check when there are items', async ({ page }) => {
 	const addSupply = (n: number, amount: string) =>
 		addOther(page, { description: `Supply ${n}`, category: 'Equipment', amount });
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Check store');
 	await page.getByLabel('Amount paid').fill('8.00');
 	await addSupply(2, '4.00');
@@ -114,6 +116,8 @@ test('amount paid is only a check when there are items', async ({ page }) => {
 	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
 
 	await page.goto('/expenses/new');
+
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Check store');
 	// Nothing priced yet: no check line at all.
 	await expect(page.getByText('Matches the receipt')).toHaveCount(0);
@@ -128,6 +132,7 @@ test('amount paid is only a check when there are items', async ({ page }) => {
 
 test('Enter in a line sheet is Done for the line, not Save for the expense', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Enter store');
 	const sheet = await pickInAddRow(page, 'Enter nuts', 'New item "Enter nuts"');
 	await sheet.getByLabel('Size', { exact: true }).fill('1');
@@ -151,6 +156,7 @@ test('Enter in a line sheet is Done for the line, not Save for the expense', asy
 
 test('the receipt preview can be replaced and removed', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount paid').fill('3.00');
 	await page.getByLabel('Category').selectOption({ label: 'Other' });
 	await page.getByLabel('Paid to').fill('Preview store');
@@ -178,6 +184,7 @@ test('the receipt preview can be replaced and removed', async ({ page }) => {
 
 test('price pre-fill and duplicate package', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('50');
 	await page.getByLabel('Paid to').fill('Costco');
 	await page.getByLabel('Paid to').blur();
@@ -199,6 +206,7 @@ test('price pre-fill and duplicate package', async ({ page }) => {
 
 test('items are rows: add by typing, edit in a sheet, remove', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Costco');
 	await page.getByLabel('Paid to').blur();
 
@@ -257,6 +265,7 @@ test('items are rows: add by typing, edit in a sheet, remove', async ({ page }) 
 
 test('a failed save brings the rows back and opens the bad one', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Paid to').fill('Hardware store');
 	await page.getByLabel(/^Receipt photo/).setInputFiles(fixture('receipt.jpg'));
 	await addOther(page, { description: 'Nails', category: 'Supplies', amount: '2.00' });
@@ -287,6 +296,7 @@ test('a failed save brings the rows back and opens the bad one', async ({ page }
 
 test('a bad photo is refused and the form keeps its values', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('7.50');
 	await page.getByLabel('Category').selectOption({ label: 'Other' });
 	await page.getByLabel('Paid to').fill('Office store');
@@ -300,6 +310,7 @@ test('a bad photo is refused and the form keeps its values', async ({ page }) =>
 
 test('a photo still over 10 MB after shrinking is refused before upload', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('7.50');
 	await page.getByLabel('Category').selectOption({ label: 'Other' });
 	await page.getByLabel('Paid to').fill('Office store');
@@ -323,8 +334,60 @@ test('a photo still over 10 MB after shrinking is refused before upload', async 
 	await expect(page.getByLabel('Paid to')).toHaveValue('Office store');
 });
 
+test('a receipt of exactly 10 MB is saved and shown', async ({ page }) => {
+	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
+	// Dated long ago, so the totals the later tests read do not change.
+	await page.getByLabel('Date').fill('2018-06-15');
+	await page.getByLabel('Amount').fill('3.00');
+	await page.getByLabel('Category').selectOption({ label: 'Other' });
+	await page.getByLabel('Paid to').fill('Big Receipt Co');
+	// Not decodable, so the browser sends it as it is: a JPEG header and 10 MB in all.
+	const size = 10 * 1024 * 1024;
+	const buffer = Buffer.alloc(size, 0x41);
+	Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(buffer);
+	await page.getByLabel(/^Receipt photo/).setInputFiles({
+		name: 'big.jpg',
+		mimeType: 'image/jpeg',
+		buffer
+	});
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page).toHaveURL(/\/expenses\/[^/]+\?saved/);
+	await expect(page.getByRole('status')).toContainText('Saved.');
+	await expect(page.getByRole('img', { name: 'Paper receipt' })).toBeAttached();
+	const stored = await page.request.get(`${new URL(page.url()).pathname}/receipt`);
+	expect(stored.status()).toBe(200);
+	expect(stored.headers()['content-type']).toBe('image/jpeg');
+	expect((await stored.body()).length).toBe(size);
+});
+
+test('a text file renamed to .jpg is refused with the photo message and nothing is saved', async ({
+	page
+}) => {
+	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
+	await page.getByLabel('Date').fill('2018-06-16');
+	await page.getByLabel('Amount').fill('3.00');
+	await page.getByLabel('Category').selectOption({ label: 'Other' });
+	await page.getByLabel('Paid to').fill('Fake Receipt Co');
+	await page.getByLabel(/^Receipt photo/).setInputFiles({
+		name: 'notes.jpg',
+		mimeType: 'image/jpeg',
+		buffer: Buffer.from('Just some notes, not a photo.')
+	});
+	await page.getByRole('button', { name: 'Save expense' }).click();
+
+	await expect(page.getByRole('alert')).toContainText('Choose a photo (JPEG, PNG, WebP or HEIC)');
+	await expect(page).toHaveURL(/\/expenses\/new$/);
+	await expect(page.getByLabel('Paid to')).toHaveValue('Fake Receipt Co');
+	await page.goto('/expenses?p=day&d=2018-06-16');
+	await expect(page.getByText('Fake Receipt Co')).toHaveCount(0);
+});
+
 test('an opened but unused stock line does not block saving', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Hardware store');
 	// A line opened and closed with nothing typed leaves no row.
@@ -343,6 +406,7 @@ test('an opened but unused stock line does not block saving', async ({ page }) =
 
 test('a line error stays with its line', async ({ page }) => {
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('10.00');
 	await page.getByLabel('Paid to').fill('Hardware store');
 	await addOther(page, { description: 'Tape', category: 'Supplies', amount: '4.999' });
@@ -464,6 +528,7 @@ test('expenses screen: price watch shows the biggest rises, all of them in a she
 	const names = Array.from({ length: N }, (_, i) => `Rise Item ${i + 1}`);
 	// Two trips in a far-past month, so the shared DB's other spending never mixes in.
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Date').fill('2020-03-05');
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Rise Mart');
@@ -475,6 +540,7 @@ test('expenses screen: price watch shows the biggest rises, all of them in a she
 
 	// A month later each costs 10% more per step: item n is up 10n%.
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Date').fill('2020-04-05');
 	await page.getByLabel('Amount').fill('8.10');
 	await page.getByLabel('Paid to').fill('Rise Mart');
@@ -515,6 +581,7 @@ test('expenses screen: price watch shows the biggest rises, all of them in a she
 test('expense page: tiles, lines, receipt, and void from a sheet', async ({ page }) => {
 	// Items $10.00 but only $8.00 paid: the Total is the items, the receipt total sits under it.
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Amount').fill('8.00');
 	await page.getByLabel('Paid to').fill('Page store');
 	await page.getByLabel('Paid to').blur();

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
 	import { page } from '$app/state';
 	import { withBack } from '../../../../lib/back-link';
 	import { onMount } from 'svelte';
@@ -7,9 +7,11 @@
 	import PlanTab from './PlanTab.svelte';
 	import SuppliesCard from './SuppliesCard.svelte';
 	import TillCard from '../../../../lib/components/TillCard.svelte';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 	const h = $derived(data.header);
 	const tabs = [
 		{ id: 'overview', label: 'Overview' },
@@ -60,7 +62,7 @@
 
 <svelte:head><title>{h.name}</title></svelte:head>
 
-<div class="top">
+<div class="top" data-hydrated={hydrated ? 'true' : undefined}>
 	<a class="textlink" href={h.backHref}>&larr; {h.backLabel}</a>
 	<span class="grow"></span>
 	<a class="btn alt" href={h.editHref} onclick={openEdit}>Edit</a>
@@ -251,6 +253,7 @@
 				action={act('till')}
 				error={form && 'tillError' in form ? (form.tillError ?? null) : null}
 				saved={!!form && 'tillSaved' in form}
+				{enhance}
 			/>
 		{/if}
 

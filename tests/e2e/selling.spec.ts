@@ -509,6 +509,7 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		await signIn(page);
 		for (const name of ['Sl Morning market', 'Sl Evening fair']) {
 			await page.goto('/events/new');
+			await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 			await expect(page.getByLabel('Date')).not.toHaveValue('');
 			await page.getByLabel('Name').fill(name);
 			await page.getByRole('button', { name: 'Save event' }).click();
@@ -551,6 +552,7 @@ test('with two events today the chooser asks, and the sale is tagged with the on
 		for (const url of urls) {
 			try {
 				await page.goto(url);
+				await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 				await page.getByLabel('More actions').click();
 				await page.getByRole('button', { name: 'Archive event' }).click();
 				await expect(page).toHaveURL(/\/calendar$/);

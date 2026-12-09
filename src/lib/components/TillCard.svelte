@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance as formEnhance } from '$app/forms';
 
 	/** The till's figure, and a form to correct the starting cash and the count. */
 	let {
@@ -7,7 +7,8 @@
 		action,
 		title = 'Till',
 		error = null,
-		saved = false
+		saved = false,
+		enhance = formEnhance
 	}: {
 		till: {
 			lines: { label: string; text: string }[];
@@ -23,6 +24,8 @@
 		title?: string;
 		error?: string | null;
 		saved?: boolean;
+		/** The page's `enhance`, for pages whose actions run on a backend. */
+		enhance?: typeof formEnhance;
 	} = $props();
 
 	let saving = $state(false);

@@ -81,6 +81,7 @@ test('the kitchen is in the sidebar: Recipes, Products, Make, Package, Inventory
 test('buy flour, then create Sugar cookie dough and Cutouts with a link', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Date').fill(boughtOn);
 	await page.getByLabel('Amount').fill('6.00');
 	await page.getByLabel('Paid to').fill('Kt mill');

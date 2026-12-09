@@ -39,7 +39,18 @@ const PAGES = [
 	'/(app)/package/[productId]',
 	'/(app)/sessions',
 	'/(app)/sessions/[id]',
-	'/(app)/sessions/pack/[id]'
+	'/(app)/sessions/pack/[id]',
+	'/(app)/orders',
+	'/(app)/orders/[id]',
+	'/(app)/orders/[id]/edit',
+	'/(app)/orders/new',
+	'/(app)/events',
+	'/(app)/events/[id]',
+	'/(app)/events/[id]/edit',
+	'/(app)/events/new',
+	'/(app)/expenses',
+	'/(app)/expenses/[id]',
+	'/(app)/expenses/new'
 ];
 
 /** Page routes with only actions: a backend file and no load, so no +page.ts. */
@@ -82,6 +93,13 @@ describe('converted page routes', () => {
 				const wrong = svelteFiles(dir).filter((file) => {
 					const text = readFileSync(file, 'utf8');
 					return /<ListRows[^>]*>/.test(text) && !/<ListRows[^>]*{enhance}/.test(text);
+				});
+				expect(wrong).toEqual([]);
+			});
+			it('passes its enhance to TillCard', () => {
+				const wrong = svelteFiles(dir).filter((file) => {
+					const text = readFileSync(file, 'utf8');
+					return /<TillCard/.test(text) && !/<TillCard[^/]*?\{enhance\}[^/]*?\/>/.test(text);
 				});
 				expect(wrong).toEqual([]);
 			});

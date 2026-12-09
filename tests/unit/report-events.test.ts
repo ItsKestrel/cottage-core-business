@@ -16,6 +16,7 @@ import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/supplies';
 import { memoryFiles } from './helpers/memory-files';
+import { testEvent } from './helpers/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let db: AppDb;
@@ -217,11 +218,10 @@ describe('eventsInRange', () => {
 describe('event page load', () => {
 	it('returns the summary', async () => {
 		const ev = await setup();
-		const { load } = await import('../../src/routes/(app)/events/[id]/+page.server');
-		const r = (await (load as any)({
-			params: { id: ev.id },
-			url: new URL(`http://localhost/events/${ev.id}`)
-		})) as any;
+		const { load } = await import('../../src/routes/(app)/events/[id]/page.backend');
+		const r = (await (load as any)(
+			testEvent({ db, url: `/events/${ev.id}`, params: { id: ev.id } })
+		)) as any;
 		expect(r.howItWent.profitText).toBe('$15.00');
 		expect(r.howItWent.boothFee).toMatchObject({ recorded: true });
 	});

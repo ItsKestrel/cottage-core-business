@@ -7,28 +7,23 @@ import { updateSettings } from '../../src/lib/core/settings';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
-let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
+let db: CoreDb;
 
-import { actions as newActions } from '../../src/routes/(app)/events/new/+page.server';
+import { actions as newActions } from '../../src/routes/(app)/events/new/page.backend';
 import {
 	actions as pageActions,
 	load as pageLoad
-} from '../../src/routes/(app)/events/[id]/+page.server';
-import { actions as editActions } from '../../src/routes/(app)/events/[id]/edit/+page.server';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+} from '../../src/routes/(app)/events/[id]/page.backend';
+import { actions as editActions } from '../../src/routes/(app)/events/[id]/edit/page.backend';
+import type { CoreDb } from '../../src/lib/core/db/types';
+import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (fn: unknown, values: Record<string, string>, id?: string) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (fn as Fn)({
-		request: new Request('http://localhost/events', { method: 'POST', body: fd }),
-		params: { id }
-	});
+	return (fn as Fn)(testEvent({ db, url: '/events', params: id ? { id } : {}, formData: fd }));
 };
 const redirected = async (p: Promise<unknown>) => {
 	try {
@@ -41,7 +36,7 @@ const redirected = async (p: Promise<unknown>) => {
 };
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 });
 
 describe('event actions', () => {
@@ -116,11 +111,9 @@ describe('supply actions', () => {
 	const act = (name: keyof typeof pageActions, values: Record<string, string>, id: string) => {
 		const fd = new FormData();
 		for (const [k, v] of Object.entries(values)) fd.set(k, v);
-		return (pageActions[name] as unknown as Fn)({
-			request: new Request('http://localhost/events', { method: 'POST', body: fd }),
-			params: { id },
-			locals: {}
-		});
+		return (pageActions[name] as unknown as Fn)(
+			testEvent({ db, url: '/events', params: { id }, formData: fd })
+		);
 	};
 	const line = { itemId: '', containers: '2', qtyEach: '10', unit: 'each' };
 
@@ -180,10 +173,9 @@ describe('supply actions', () => {
 			{ today: addDays(today, -1), userId: null, now: Date.now() }
 		);
 		expect((await listSupplies(db, ev.id))[0].taken).toBe(false);
-		const d = (await (pageLoad as unknown as Fn)({
-			params: { id: ev.id },
-			url: new URL(`http://localhost/events/${ev.id}?tab=plan`)
-		})) as unknown as { supplies: { taken: boolean }[]; supplyChoices: unknown[] };
+		const d = (await (pageLoad as unknown as Fn)(
+			testEvent({ db, url: `/events/${ev.id}?tab=plan`, params: { id: ev.id } })
+		)) as unknown as { supplies: { taken: boolean }[]; supplyChoices: unknown[] };
 		expect(d.supplies[0].taken).toBe(true);
 		expect(d.supplyChoices).toHaveLength(1);
 	});

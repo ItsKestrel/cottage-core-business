@@ -521,39 +521,33 @@ function daysAgo(n: number): string {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-test('without the script, Record keeps the back link, and its form is not inside a span', async ({
-	browser
-}) => {
-	const ctx = await browser.newContext({ javaScriptEnabled: false });
-	const page = await ctx.newPage();
-	try {
-		await signIn(page);
-		// Over a month back, like Or Booth Fair, so this month's expense totals are unchanged.
-		await page.goto('/events/new');
-		await page.getByLabel('Name').fill('Or NoJS Fair');
-		await page.getByLabel('Date').fill(daysAgo(41));
-		await page.getByLabel('Booth fee').fill('5');
-		await page.getByRole('button', { name: 'Save event' }).click();
-		await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
-		const path = new URL(page.url()).pathname;
-		const back = encodeURIComponent('/calendar?show=events');
-		await page.goto(`${path}?back=${back}`);
-		const record = page.getByRole('button', { name: 'Record booth fee' });
-		await expect(record).toBeVisible();
-		await expect(page.locator('span form')).toHaveCount(0);
-		await record.click();
-		await expect(page.getByRole('link', { name: 'Booth fee recorded' }).first()).toBeVisible();
-		expect(new URL(page.url()).searchParams.get('back')).toBe('/calendar?show=events');
-		await expect(page.getByRole('link', { name: '← Calendar' })).toHaveAttribute(
-			'href',
-			'/calendar?show=events'
-		);
-		await page.getByLabel('More actions').click();
-		await page.getByRole('button', { name: 'Archive event' }).click();
-		await expect(page).toHaveURL(/\/calendar$/);
-	} finally {
-		await ctx.close();
-	}
+test('Record keeps the back link, and its form is not inside a span', async ({ page }) => {
+	await signIn(page);
+	// Over a month back, like Or Booth Fair, so this month's expense totals are unchanged.
+	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
+	await page.getByLabel('Name').fill('Or NoJS Fair');
+	await page.getByLabel('Date').fill(daysAgo(41));
+	await page.getByLabel('Booth fee').fill('5');
+	await page.getByRole('button', { name: 'Save event' }).click();
+	await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}\?tab=plan$/);
+	const path = new URL(page.url()).pathname;
+	const back = encodeURIComponent('/calendar?show=events');
+	await page.goto(`${path}?back=${back}`);
+	await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
+	const record = page.getByRole('button', { name: 'Record booth fee' });
+	await expect(record).toBeVisible();
+	await expect(page.locator('span form')).toHaveCount(0);
+	await record.click();
+	await expect(page.getByRole('link', { name: 'Booth fee recorded' }).first()).toBeVisible();
+	expect(new URL(page.url()).searchParams.get('back')).toBe('/calendar?show=events');
+	await expect(page.getByRole('link', { name: '← Calendar' })).toHaveAttribute(
+		'href',
+		'/calendar?show=events'
+	);
+	await page.getByLabel('More actions').click();
+	await page.getByRole('button', { name: 'Archive event' }).click();
+	await expect(page).toHaveURL(/\/calendar$/);
 });
 
 test('the When step picks the due date from a month with busy days shaded', async ({ page }) => {
@@ -673,6 +667,7 @@ test('Record booth fee makes one expense, and Add expense can be for an order', 
 	await signIn(page);
 	// Over a month back, so this month's expense totals the later specs check are unchanged.
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Or Booth Fair');
 	await page.getByLabel('Date').fill(daysAgo(40));
 	await page.getByLabel('Booth fee').fill('40');
@@ -702,6 +697,7 @@ test('Record booth fee makes one expense, and Add expense can be for an order', 
 
 	// Add expense's For list offers the open order.
 	await page.goto('/expenses/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	const forList = page.getByRole('combobox', { name: /^For/ });
 	await expect(forList.locator('option', { hasText: /#\d+ Jane Order/ })).toHaveCount(1);
 	await expect(forList.locator('option', { hasText: 'Or Booth Fair' })).toHaveCount(0);

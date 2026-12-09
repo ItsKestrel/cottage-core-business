@@ -17,38 +17,30 @@ import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
-let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
+let db: CoreDb;
 
-import { load, actions } from '../../src/routes/(app)/events/[id]/+page.server';
+import { load, actions } from '../../src/routes/(app)/events/[id]/page.backend';
 import {
 	load as editLoad,
 	actions as editActions
-} from '../../src/routes/(app)/events/[id]/edit/+page.server';
+} from '../../src/routes/(app)/events/[id]/edit/page.backend';
 import {
 	load as newLoad,
 	actions as newActions
-} from '../../src/routes/(app)/events/new/+page.server';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+} from '../../src/routes/(app)/events/new/page.backend';
+import type { CoreDb } from '../../src/lib/core/db/types';
+import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 const page = (id: string, query = '') =>
-	(load as unknown as Fn)({
-		params: { id },
-		url: new URL(`http://localhost/events/${id}${query}`)
-	});
+	(load as unknown as Fn)(testEvent({ db, url: `/events/${id}${query}`, params: { id } }));
 const post = async (fn: unknown, values: Record<string, string>, id?: string) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return await (fn as Fn)({
-		request: new Request('http://localhost/events', { method: 'POST', body: fd }),
-		params: { id },
-		url: new URL('http://localhost/events'),
-		locals: {}
-	});
+	return await (fn as Fn)(
+		testEvent({ db, url: '/events', params: id ? { id } : {}, formData: fd })
+	);
 };
 const redirected = async (p: unknown) => {
 	try {
@@ -68,7 +60,7 @@ const md = (ymd: string) =>
 let today: string;
 let card: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -495,10 +487,9 @@ describe('the Plan tab', () => {
 describe('edit and new event', () => {
 	it('edit route saves and redirects to the event; validation errors stay on the edit page', async () => {
 		const ev = await createEvent(db, { name: 'Old', date: '2026-05-02', taxRateBps: 650 });
-		const d = await (editLoad as unknown as Fn)({
-			params: { id: ev.id },
-			url: new URL(`http://localhost/events/${ev.id}/edit`)
-		});
+		const d = await (editLoad as unknown as Fn)(
+			testEvent({ db, url: `/events/${ev.id}/edit`, params: { id: ev.id } })
+		);
 		expect(d.values).toMatchObject({ name: 'Old', taxRatePercent: '6.5' });
 		expect(d.cancelHref).toBe(`/events/${ev.id}`);
 		const loc = await redirected(
@@ -535,7 +526,7 @@ describe('edit and new event', () => {
 		await createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
 		const gone = await createEvent(db, { name: 'Gone', date: addDays(today, -1) });
 		await archiveEvent(db, gone.id);
-		const d = await (newLoad as unknown as Fn)({ url: new URL('http://localhost/events/new') });
+		const d = await (newLoad as unknown as Fn)(testEvent({ db, url: '/events/new' }));
 		expect(d.today).toBe(today);
 		expect(d.pastEvents.map((p: { label: string }) => p.label)).toEqual([
 			`Holiday Fair (${md(addDays(today, -3))})`,

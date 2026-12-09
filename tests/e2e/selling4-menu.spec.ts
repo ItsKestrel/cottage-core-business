@@ -48,6 +48,7 @@ async function product(page: Page, name: string) {
 /** An event dated today (the form's default date), left open on its Plan tab. */
 async function newEvent(page: Page, name: string) {
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await expect(page.getByLabel('Date')).not.toHaveValue('');
 	await page.getByLabel('Name').fill(name);
 	await page.getByRole('button', { name: 'Save event' }).click();
@@ -66,7 +67,7 @@ async function bring(page: Page, name: string, qty: string) {
 	const input = planMenu(page).getByLabel(`Bring ${name}`, { exact: true });
 	await input.fill(qty);
 	const saved = page.waitForResponse(
-		(r) => r.request().method() === 'POST' && r.url().includes('/setQty')
+		(r) => r.request().method() === 'POST' && decodeURIComponent(r.url()).includes('/setQty')
 	);
 	await input.press('Enter');
 	expect((await saved).ok()).toBe(true);
@@ -95,6 +96,7 @@ test.afterAll(async ({ browser }) => {
 		await signIn(page);
 		for (const url of events) {
 			await page.goto(url);
+			await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 			await page.getByLabel('More actions').click();
 			await page.getByRole('button', { name: 'Archive event' }).click();
 			await expect(page).toHaveURL(/\/calendar$/);

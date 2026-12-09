@@ -43,6 +43,7 @@ test('supplies: taken to an event, a quarter comes back', async ({ page }) => {
 	// An event whose day has passed, so a supply added now is taken at once. Over a month back,
 	// so the Sell screen doesn't pick it and the later specs' figures are unchanged.
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Sp Market');
 	await page.getByLabel('Date').fill(ymd(-40));
 	await page.getByRole('button', { name: 'Save event' }).click();

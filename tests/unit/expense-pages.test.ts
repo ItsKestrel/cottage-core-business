@@ -16,11 +16,12 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { load as listLoad } from '../../src/routes/(app)/expenses/+page.server';
-import { actions, load as detailLoad } from '../../src/routes/(app)/expenses/[id]/+page.server';
+import { load as listLoad } from '../../src/routes/(app)/expenses/page.backend';
+import { actions, load as detailLoad } from '../../src/routes/(app)/expenses/[id]/page.backend';
 import { GET } from '../../src/routes/(app)/expenses/[id]/receipt/+server';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { serverFiles } from '../../src/lib/server/files';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -56,19 +57,15 @@ async function add(
 }
 
 const list = (query = '') =>
-	(listLoad as unknown as Fn)({ url: new URL('http://localhost/expenses' + query) });
+	(listLoad as unknown as Fn)(testEvent({ db, url: '/expenses' + query }));
 const detail = async (id: string, query = '') =>
-	(detailLoad as unknown as Fn)({
-		params: { id },
-		url: new URL(`http://localhost/expenses/${id}${query}`)
-	});
+	(detailLoad as unknown as Fn)(testEvent({ db, url: `/expenses/${id}${query}`, params: { id } }));
 const act = (name: 'void', id: string, values: Record<string, string>) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (actions[name] as unknown as Fn)({
-		request: new Request('http://localhost/x', { method: 'POST', body: fd }),
-		params: { id }
-	});
+	return (actions[name] as unknown as Fn)(
+		testEvent({ db, url: `/expenses/${id}?/${name}`, params: { id }, formData: fd })
+	);
 };
 const receipt = async (id: string) => (GET as unknown as Fn)({ params: { id } });
 

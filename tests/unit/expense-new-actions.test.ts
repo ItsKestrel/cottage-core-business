@@ -22,9 +22,10 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions, load } from '../../src/routes/(app)/expenses/new/+page.server';
+import { actions, load } from '../../src/routes/(app)/expenses/new/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { serverFiles } from '../../src/lib/server/files';
+import { QUINN, testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -46,10 +47,15 @@ function post(values: Record<string, string>, receipt?: File) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
 	if (receipt) fd.set('receipt', receipt);
-	return (actions.default as unknown as Fn)({
-		request: new Request('http://localhost/expenses/new', { method: 'POST', body: fd }),
-		locals: { user: { id: ownerId } }
-	});
+	return (actions.default as unknown as Fn)(
+		testEvent({
+			db,
+			url: '/expenses/new',
+			user: { ...QUINN, id: ownerId },
+			files: serverFiles(dataDir),
+			formData: fd
+		})
+	);
 }
 
 /** Runs the action and returns the redirect location, failing if it did not redirect. */
@@ -67,7 +73,7 @@ async function saved(values: Record<string, string>, receipt?: File): Promise<st
 const idFrom = (location: string) => /^\/expenses\/([0-9a-f-]{36})\?saved=1$/.exec(location)![1];
 
 const page = (query = '') =>
-	(load as unknown as Fn)({ url: new URL('http://localhost/expenses/new' + query) });
+	(load as unknown as Fn)(testEvent({ db, url: '/expenses/new' + query }));
 
 beforeEach(async () => {
 	db = openDb(':memory:');

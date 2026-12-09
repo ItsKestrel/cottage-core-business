@@ -91,6 +91,7 @@ test('set included tax at 7% and check the saved discount Regulars 10%', async (
 test("create today's Holiday Market with a 6.5% override", async ({ page }) => {
 	await signIn(page);
 	await page.goto('/events/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await expect(page.getByLabel('Date')).not.toHaveValue('');
 	await page.getByLabel('Name').fill('Holiday Market');
 	await page.getByLabel('Tax rate for this event (%)').fill('6.5');
@@ -308,6 +309,7 @@ test.afterAll(async ({ browser }) => {
 		if (eventUrl) {
 			try {
 				await page.goto(eventUrl);
+				await expect(page.locator('.top[data-hydrated="true"]')).toBeAttached();
 				await page.getByLabel('More actions').click();
 				await page.getByRole('button', { name: 'Archive event' }).click();
 				await expect(page).toHaveURL(/\/calendar$/);
