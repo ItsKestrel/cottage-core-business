@@ -7,7 +7,7 @@ import type { CoreDb } from '../../../src/lib/core/db/types';
 import * as schema from '../../../src/lib/server/db/schema';
 
 // An in-memory, fully migrated database. With CORE_DRIVER=proxy the handle is asynchronous (like
-// the native driver), and each call yields to the event loop, so a missing `await` shows up as a
+// an asynchronous driver), and each call yields to the event loop, so a missing `await` shows up as a
 // Promise where rows were expected.
 export async function openTestDb(): Promise<CoreDb> {
 	const sqlite = new Database(':memory:');

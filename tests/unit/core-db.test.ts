@@ -50,6 +50,15 @@ describe('withTransaction', () => {
 		expect(await ids()).toEqual([1]);
 	});
 
+	it('rethrows the callback error even if the transaction is already closed', async () => {
+		await expect(
+			withTransaction(db, async () => {
+				await db.run(sql`ROLLBACK`);
+				throw new Error('x');
+			})
+		).rejects.toThrow('x');
+	});
+
 	it('after a throw the next withTransaction commits normally', async () => {
 		await withTransaction(db, async () => {
 			throw new Error('x');

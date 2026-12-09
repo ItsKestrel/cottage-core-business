@@ -4,6 +4,7 @@ import type { CoreDb } from './types';
 // How many transactions are open on each handle: 0 starts a real one, deeper levels use savepoints.
 const depths = new WeakMap<object, number>();
 
+// Concurrent callers on the same db must be serialized with runExclusive.
 // Drizzle's own transaction() can't take an async callback on a synchronous driver, so the
 // statements are issued by hand. `tx` is `db` itself: everything on one handle shares the
 // connection's transaction.
@@ -19,11 +20,15 @@ export async function withTransaction<T>(db: CoreDb, fn: (tx: CoreDb) => Promise
 		return result;
 	} catch (e) {
 		depths.set(db, depth);
-		if (depth === 0) {
-			await db.run(sql`ROLLBACK`);
-		} else {
-			await db.run(sql.raw(`ROLLBACK TO ${name}`));
-			await db.run(sql.raw(`RELEASE ${name}`));
+		try {
+			if (depth === 0) {
+				await db.run(sql`ROLLBACK`);
+			} else {
+				await db.run(sql.raw(`ROLLBACK TO ${name}`));
+				await db.run(sql.raw(`RELEASE ${name}`));
+			}
+		} catch {
+			// the callback's error is the useful one; a failed rollback must not replace it
 		}
 		throw e;
 	}
