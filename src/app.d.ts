@@ -17,6 +17,13 @@ declare global {
 		interface Locals {
 			user: User | null;
 			session: SessionInfo | null;
+			/**
+			 * Set by the hook on /api/load and /api/action when the page they act for may not be
+			 * opened: the redirect or refusal the endpoint answers with instead of running it.
+			 */
+			backendRefusal?:
+				| { type: 'redirect'; status: number; location: string }
+				| { type: 'error'; status: number; error: Error };
 		}
 		// interface PageData {}
 		// interface PageState {}

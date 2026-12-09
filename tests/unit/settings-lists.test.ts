@@ -17,7 +17,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { load as sellingLoad } from '../../src/routes/(app)/settings/selling/+page.server';
-import { load as payLoad } from '../../src/routes/(app)/settings/payment-types/+page.server';
+import { load as payBackendLoad } from '../../src/routes/(app)/settings/payment-types/page.backend';
 import { load as discLoad } from '../../src/routes/(app)/settings/discounts/+page.server';
 import { load as catLoad } from '../../src/routes/(app)/settings/categories/+page.server';
 import {
@@ -25,6 +25,7 @@ import {
 	load as usersLoad
 } from '../../src/routes/(app)/settings/users/+page.server';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { testEvent } from './helpers/event';
 
 type Item = { id: string; name: string; detail: string };
 type ListData = { items: Item[]; archived: Item[]; selected: string | null; adding: boolean };
@@ -32,6 +33,9 @@ const call = async (load: unknown, path: string) =>
 	(await (load as (e: { url: URL }) => unknown)({
 		url: new URL(`http://localhost${path}`)
 	})) as ListData;
+
+const payLoad = (e: { url: URL }) =>
+	payBackendLoad(testEvent({ db, url: e.url.href, routeId: '/(app)/settings/payment-types' }));
 
 beforeEach(async () => {
 	db = openDb(':memory:');

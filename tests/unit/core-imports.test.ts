@@ -80,3 +80,32 @@ describe('backend code stays portable', () => {
 		expect(problems).toEqual([]);
 	});
 });
+
+describe('the backend registry stays on the server', () => {
+	// Every file that could end up in browser code: anything in src but the server endpoints.
+	const all = (dir: string): string[] =>
+		readdirSync(dir).flatMap((name) => {
+			const p = join(dir, name);
+			if (statSync(p).isDirectory()) return all(p);
+			return /\.(ts|js|svelte)$/.test(p) ? [p] : [];
+		});
+	const files = all(join(root, 'src')).filter((f) => {
+		const rel = posix(relative(root, f));
+		return !rel.startsWith('src/lib/backend/server/') && !rel.startsWith('src/routes/api/');
+	});
+
+	it('is imported only by src/lib/backend/server and src/routes/api', () => {
+		const problems: string[] = [];
+		for (const file of files)
+			for (const spec of specifiers(readFileSync(file, 'utf8'))) {
+				const target = spec.startsWith('.')
+					? posix(relative(root, resolve(dirname(file), spec)))
+					: spec.replace(/^\$lib\//, 'src/lib/');
+				if (/(^|\/|#)lib\/backend\/server(\/|$)/.test(target))
+					problems.push(`${posix(relative(root, file))}: ${spec}`);
+			}
+		expect(problems).toEqual([]);
+	});
+
+	it('has files to check', () => expect(files.length).toBeGreaterThan(0));
+});

@@ -13,6 +13,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { handler } from '../../src/lib/server/form-action';
 import { cardActions } from '../../src/lib/server/settings-form';
 import { POST as sync } from '../../src/routes/sell/sync/+server';
+import { POST as apiAction } from '../../src/routes/api/action/+server';
+import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { GET as barcode } from '../../src/routes/(app)/inventory/barcode/+server';
 import { openTestDb } from './helpers/db';
 
@@ -68,6 +70,24 @@ it('a settings card waits for its body outside the lock', async () => {
 	expect(await lockState()).toBe('free');
 	release();
 	await pending;
+});
+
+it('a backend action waits for its body outside the lock', async () => {
+	const { request, release } = slowRequest(
+		'http://localhost/api/action?url=' + encodeURIComponent('/settings/payment-types?/addPayment'),
+		'label=Zelle',
+		FORM
+	);
+	const pending = (apiAction as unknown as (e: unknown) => Promise<Response>)({
+		request,
+		url: new URL(request.url),
+		cookies: { get: () => undefined, set() {}, delete() {} },
+		locals: { user: null, session: null }
+	});
+	expect(await lockState()).toBe('free');
+	release();
+	expect(await (await pending).json()).toMatchObject({ type: 'success' });
+	expect((await listPaymentTypes(db)).map((p) => p.label)).toContain('Zelle');
 });
 
 it('the till sync waits for its body outside the lock', async () => {

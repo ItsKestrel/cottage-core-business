@@ -1,7 +1,13 @@
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { noAccessError } from './lib/server/auth/no-access';
-import { decideAccess, decodePath, isSyncPost } from './lib/server/auth/access';
+import {
+	backendTarget,
+	decideAccess,
+	decodePath,
+	isBackendPath,
+	isSyncPost
+} from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
 import {
 	SESSION_COOKIE,
@@ -34,8 +40,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 			status: 503,
 			headers: { 'Cache-Control': 'no-store', 'Retry-After': '5' }
 		});
+	// The pages' backend endpoints are checked as the page they act for: its path is what every
+	// decision below uses, and a redirect or refusal is answered as JSON by the endpoint.
+	const backend = isBackendPath(event.url.pathname);
+	const target = backend ? backendTarget(event.url) : event.url;
+	if (target === null) error(400, 'Bad request');
 	// Decide on the path SvelteKit routes by, so an encoded path can't dodge an area check.
-	const path = decodePath(event.url.pathname);
+	const path = decodePath(target.pathname);
 	if (path === null) error(400, 'Bad request');
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	// The database part runs one request at a time; resolve() below stays outside, so a page's
@@ -85,9 +96,23 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// A locked GET of a Make page comes back to it after unlocking.
 		const back =
 			access.to === '/unlock' && event.request.method === 'GET'
-				? makeReturnOf(event.url.pathname, event.url.search)
+				? makeReturnOf(target.pathname, target.search)
 				: null;
-		redirect(303, back ? unlockUrl(back) : access.to);
+		const location = back ? unlockUrl(back) : access.to;
+		if (backend) {
+			event.locals.backendRefusal = { type: 'redirect', status: 303, location };
+			return answer(event, resolve, found !== null, theme);
+		}
+		redirect(303, location);
+	}
+	if (access.kind === 'forbidden' && backend) {
+		const { message, ...rest } = noAccessError(path, found?.user.areas ?? []);
+		event.locals.backendRefusal = {
+			type: 'error',
+			status: 403,
+			error: { ...rest, status: 403, message }
+		};
+		return answer(event, resolve, found !== null, theme);
 	}
 	if (access.kind === 'forbidden') {
 		const areas = found?.user.areas ?? [];
@@ -107,9 +132,18 @@ export const handle: Handle = async ({ event, resolve }) => {
 		error(403, message, rest);
 	}
 
+	return answer(event, resolve, found !== null, theme);
+};
+
+async function answer(
+	event: RequestEvent,
+	resolve: Parameters<Handle>[0]['resolve'],
+	signedIn: boolean,
+	theme: string
+) {
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('%theme%', theme)
 	});
-	if (found) response.headers.set('Cache-Control', 'no-store');
+	if (signedIn) response.headers.set('Cache-Control', 'no-store');
 	return response;
-};
+}

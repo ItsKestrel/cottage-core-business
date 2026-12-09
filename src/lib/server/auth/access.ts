@@ -23,6 +23,25 @@ export function decodePath(pathname: string): string | null {
 	}
 }
 
+/** The pages' backend endpoints. Each acts for the page named in its `url` parameter. */
+export const isBackendPath = (pathname: string) =>
+	pathname === '/api/load' || pathname === '/api/action';
+
+/**
+ * The page a backend request acts for: its `url` parameter, a path and search on this site.
+ * Null when it is missing or points anywhere else.
+ */
+export function backendTarget(url: URL): URL | null {
+	const raw = url.searchParams.get('url');
+	if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null;
+	try {
+		const target = new URL(raw, url.origin);
+		return target.origin === url.origin ? target : null;
+	} catch {
+		return null;
+	}
+}
+
 export function decideAccess(input: {
 	/** Decoded, see decodePath. */
 	path: string;

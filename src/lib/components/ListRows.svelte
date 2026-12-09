@@ -1,5 +1,5 @@
 <script lang="ts" generics="T extends ListItem">
-	import { enhance } from '$app/forms';
+	import { enhance as formEnhance } from '$app/forms';
 	import type { Snippet } from 'svelte';
 	import type { ListItem, ListSheetState } from './list-sheet.svelte';
 
@@ -10,7 +10,8 @@
 		addLabel,
 		restoreAction,
 		archivedName,
-		archivedLabel = 'Archived'
+		archivedLabel = 'Archived',
+		enhance = formEnhance
 	}: {
 		sheet: ListSheetState<T>;
 		/** Active items, in order. */
@@ -24,6 +25,8 @@
 		archivedName?: Snippet<[T]>;
 		/** The archived section's heading word, e.g. "Disabled". Without restoreAction its rows are read only. */
 		archivedLabel?: string;
+		/** The page's `enhance`, for pages whose actions run on a backend. */
+		enhance?: typeof formEnhance;
 	} = $props();
 </script>
 

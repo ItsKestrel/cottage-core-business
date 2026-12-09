@@ -11,17 +11,20 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions as payActions } from '../../src/routes/(app)/settings/payment-types/+page.server';
+import { actions as payActions } from '../../src/routes/(app)/settings/payment-types/page.backend';
 import { actions as discActions } from '../../src/routes/(app)/settings/discounts/+page.server';
 import { openTestDb } from './helpers/db';
-
-const actions = { ...payActions, ...discActions };
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 const run = (name: string, values: Record<string, string>) => {
+	if (Object.hasOwn(payActions, name))
+		return (payActions as unknown as Record<string, Fn>)[name](
+			testEvent({ db, url: `/settings/payment-types?/${name}`, formData: values })
+		);
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (actions as unknown as Record<string, Fn>)[name]({
+	return (discActions as unknown as Record<string, Fn>)[name]({
 		request: new Request('http://localhost/x', { method: 'POST', body: fd })
 	});
 };

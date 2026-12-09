@@ -43,8 +43,13 @@ it('every top-level route is in an area or open, and every open segment is a rou
 		readdirSync(resolve(process.cwd(), dir), { withFileTypes: true })
 			.filter((d) => d.isDirectory() && !d.name.startsWith('('))
 			.map((d) => d.name);
-	const pages = [...folders('src/routes'), ...folders('src/routes/(app)')];
+	// /api/load and /api/action are checked as the page each request acts for, never as /api,
+	// so /api itself stays refused.
+	const pages = [...folders('src/routes'), ...folders('src/routes/(app)')].filter(
+		(p) => p !== 'api'
+	);
 	expect(pages.length).toBeGreaterThan(10);
+	expect(areaOfPath('/api') ?? isOpenPath('/api')).toBe(false);
 	for (const p of pages) expect(areaOfPath(`/${p}`) !== null || isOpenPath(`/${p}`), p).toBe(true);
 	for (const seg of OPEN_SEGMENTS) {
 		expect(pages, seg).toContain(seg);
