@@ -18,7 +18,7 @@
 	// A lock on a Make page comes back to it after unlocking (the server re-checks the value).
 	// With no signal the lock page can't load. In Selling mode the screen must stay usable, so
 	// the lock waits: it re-arms, and fires on the next online event. Anywhere else the page's
-	// data leaves the screen instead (spec §7.14); the PIN is asked once back online.
+	// data leaves the screen instead; the PIN is asked once back online.
 	let locking = false;
 	async function lock() {
 		if (locking) return;

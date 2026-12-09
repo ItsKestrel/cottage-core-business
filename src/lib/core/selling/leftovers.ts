@@ -6,7 +6,7 @@ import { ValidationError } from '../errors';
 import { flagIfShort, freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
 import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt, undoElapsed } from './sales';
 
-/** 'donated' can be added later (spec 7.12) as another outcome beside given_away. */
+/** 'donated' can be added later as another outcome beside given_away. */
 export type LeftoverOutcome = 'stock' | 'frozen' | 'given_away' | 'tossed';
 
 export type LeftoversInput = {

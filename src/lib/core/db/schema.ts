@@ -588,7 +588,7 @@ export const productMovements = sqliteTable(
 
 export const writeOffs = sqliteTable('write_offs', {
 	id: text('id').primaryKey(),
-	/** 'donated' can be added later (spec 7.12). */
+	/** 'donated' can be added later. */
 	kind: text('kind', { enum: ['tossed', 'given_away'] }).notNull(),
 	subject: text('subject', { enum: ['lot', 'product'] }).notNull(),
 	lotId: text('lot_id').references(() => lots.id),

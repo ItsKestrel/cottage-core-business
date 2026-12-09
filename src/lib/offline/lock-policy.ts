@@ -1,5 +1,5 @@
 /**
- * What the idle lock does when it comes due (spec §7.14: the full app locks after a period of
+ * What the idle lock does when it comes due (the full app locks after a period of
  * inactivity, and other pages' data is cleared from the screen when it does).
  * - 'lock': post to /lock (needs the server).
  * - 'defer': in Selling mode with no signal, wait and lock once back online, so selling stays usable.

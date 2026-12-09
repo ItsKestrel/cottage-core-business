@@ -58,7 +58,7 @@ const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out', 'lot_retur
 
 /**
  * Re-derives the costs fixed on live make sessions and packs dated on or after `from` that used
- * these items, after a purchase-like row was added, voided or backdated (spec 8). Runs inside the
+ * these items, after a purchase-like row was added, voided or backdated. Runs inside the
  * caller's transaction. Prices and tax are never touched.
  *
  * A worklist over the cost DAG: ingredient lines re-cost at the item's average on the session's
