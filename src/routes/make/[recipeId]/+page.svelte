@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../lib/backend/enhance';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
@@ -7,9 +7,11 @@
 	import { parseAmount } from '../../../lib/amount';
 	import { amountNumber, shownText, typedBase, unitPlural } from '../../../lib/lot-amount';
 	import { toast } from '../../../lib/toast.svelte';
+	import type { ActionDataOf } from '../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	type Lot = PageProps['data']['sections'][number]['lots'][number];
 	type Pick = { lot: Lot; qtyBase: number };

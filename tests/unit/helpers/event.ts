@@ -57,6 +57,8 @@ type Options = {
 	selling?: boolean;
 	/** Backup and device facts; by default there are no backups to warn about and no devices. */
 	host?: Host;
+	/** Preferences the device remembers, by name (e.g. the recipe editor's view). */
+	devicePrefs?: Record<string, string>;
 };
 
 /** The web server's host over a test database (reads the backup state from DATA_DIR). */
@@ -84,7 +86,8 @@ export function testEvent(
 		host: o.host ?? {
 			backupWarnings: () => [],
 			backupStatus: () => null,
-			signedInDevices: () => 0
+			signedInDevices: () => 0,
+			devicePref: (name) => o.devicePrefs?.[name]
 		},
 		selling: {
 			get active() {

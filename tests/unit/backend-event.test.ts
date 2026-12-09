@@ -9,6 +9,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
+import { takeFlashCookie } from '../../src/lib/server/auth/cookies';
 import { backendEvent } from '../../src/lib/backend/server/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { memoryFlash, testEvent } from './helpers/event';
@@ -79,6 +80,18 @@ describe('a flash is only taken under the path it was set for', () => {
 		const jar: Jar = new Map([['make-warnings', { value: 'not json', opts: {} }]]);
 		const page = at(jar, '/make');
 		expect(page.e.flash.take('make-warnings')).toBeUndefined();
+		expect(jar.has('make-warnings')).toBe(false);
+	});
+
+	it('a server page reads a backend flash the same way (path in the value, deleted at /)', () => {
+		const jar: Jar = new Map();
+		at(jar, '/make/r1/session?/save').e.flash.set('make-warnings', '["w"]', '/orders');
+		const { event, deleted } = requestEvent({ user: null, session: null }, jar);
+		// A Make page leaves it; the order page takes it once and clears the site-wide cookie.
+		expect(takeFlashCookie(event.cookies, 'make-warnings', '/make/r1')).toBeUndefined();
+		expect(jar.has('make-warnings')).toBe(true);
+		expect(takeFlashCookie(event.cookies, 'make-warnings', '/orders/o1')).toBe('["w"]');
+		expect(deleted).toEqual([{ name: 'make-warnings', opts: { path: '/' } }]);
 		expect(jar.has('make-warnings')).toBe(false);
 	});
 

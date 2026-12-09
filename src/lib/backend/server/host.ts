@@ -50,7 +50,10 @@ function backupWarnings(db: AppDb, timezone: string): string[] {
 }
 
 /** The web server's view of its backups and signed-in devices. */
-export function serverHost(db: AppDb): Host {
+export function serverHost(
+	db: AppDb,
+	devicePref: (name: string) => string | undefined = () => undefined
+): Host {
 	return {
 		backupWarnings: (timezone) => backupWarnings(db, timezone),
 		backupStatus(timezone) {
@@ -61,6 +64,7 @@ export function serverHost(db: AppDb): Host {
 				throw e;
 			}
 		},
-		signedInDevices: () => listSessions(db).length
+		signedInDevices: () => listSessions(db).length,
+		devicePref
 	};
 }

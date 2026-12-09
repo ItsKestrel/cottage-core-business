@@ -1,6 +1,6 @@
 <script lang="ts">
 	import '../../../../lib/recipe-card.css';
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -10,9 +10,11 @@
 	import { withBack } from '../../../../lib/back-link';
 	import { toast } from '../../../../lib/toast.svelte';
 	import { keepAwake } from '../../../../lib/offline/wake-lock';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	let hydrated = $state(false);
 	onMount(() => {

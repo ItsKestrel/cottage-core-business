@@ -24,6 +24,7 @@ import { orderExtras } from '../../../../lib/core/db/schema';
 import type { UnitId } from '../../../../lib/units';
 import { dayText } from '../../../../lib/core/kitchen/dates';
 import { WARNINGS_COOKIE, storedToast } from '../../../../lib/core/kitchen/make-view';
+import { takeFlashCookie } from '../../../../lib/server/auth/cookies';
 import { takeOrderFlash } from '../../../../lib/server/products/pack-flash';
 import { creatorName, creatorNames } from '../../../../lib/core/users';
 import { getSettings } from '../../../../lib/core/settings';
@@ -135,9 +136,9 @@ export const load: PageServerLoad = ({ params, url, cookies }) =>
 		const payTypes = (await listPaymentTypes(db)).map((t) => ({ id: t.id, label: t.label }));
 		const KIND_TEXT = { deposit: 'Deposit', payment: 'Payment', refund: 'Refund' } as const;
 		// Back from a Make session for this order: what it stored, and its warnings.
-		const warned = cookies.get(WARNINGS_COOKIE);
+		// The session set it from the backend, so it is read the way the backend stores it.
+		const warned = takeFlashCookie(cookies, WARNINGS_COOKIE, url.pathname);
 		const stored = await storedToast(db, url.searchParams.get('made'), warned);
-		if (warned !== undefined) cookies.delete(WARNINGS_COOKIE, { path: '/orders' });
 		return {
 			tab,
 			stored,

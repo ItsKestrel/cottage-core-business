@@ -30,6 +30,7 @@ import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
 import { load as listLoad } from '../../src/routes/(app)/orders/+page.server';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
+import { encodeFlash } from '../../src/lib/backend/flash';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { GET as customersGet } from '../../src/routes/(app)/orders/customers/+server';
 import { openDb, type AppDb } from '../../src/lib/server/db';
@@ -401,7 +402,10 @@ describe('order page actions', () => {
 		]);
 		expect(k.shortCount).toBe(1);
 		// Back from Make: the order page shows what was stored, with Make's warnings, once.
-		const jar = new Map([['make-warnings', JSON.stringify(['Expected about 60 cookies'])]]);
+		// A make session stores it through the backend: the value carries the path it is for.
+		const jar = new Map([
+			['make-warnings', encodeFlash(JSON.stringify(['Expected about 60 cookies']), '/orders')]
+		]);
 		const back = (await (orderLoad as unknown as Fn)({
 			cookies: { get: (n: string) => jar.get(n), delete: (n: string) => void jar.delete(n) },
 			params: { id: o.id },

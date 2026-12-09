@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../backend/enhance';
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../image';
 
 	let { src, alt, error }: { src: string | null; alt: string; error?: string | null } = $props();

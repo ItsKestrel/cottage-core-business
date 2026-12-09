@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
 	import { safeBack, withBack } from '../../../../lib/back-link';
@@ -9,9 +9,11 @@
 	import { toast } from '../../../../lib/toast.svelte';
 	import { formatQty } from '../../../../lib/units';
 	import { perBatchCount } from '../../../../lib/make-batches';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	// Back goes to the starting screen, which remembers where that was reached from.
 	const backHref = $derived.by(() => {

@@ -23,14 +23,21 @@ const PAGES = [
 	'/(app)/inventory/[id]/edit',
 	'/(app)/inventory/count',
 	'/(app)/inventory/new',
-	'/(app)/inventory/shopping'
+	'/(app)/inventory/shopping',
+	'/(app)/recipes',
+	'/(app)/recipes/[id]',
+	'/(app)/recipes/[id]/edit',
+	'/(app)/recipes/new',
+	'/make',
+	'/make/[recipeId]',
+	'/make/[recipeId]/session'
 ];
 
 /** Page routes with only actions: a backend file and no load, so no +page.ts. */
 const ACTION_ONLY_PAGES = ['/(app)/inventory/import'];
 
 /** Layouts that load through the backend, as route ids. */
-const LAYOUTS = ['/(app)'];
+const LAYOUTS = ['/(app)', '/make'];
 
 const folder = (id: string) => join(routes, ...id.split('/').filter(Boolean));
 
@@ -112,6 +119,17 @@ describe('converted layouts', () => {
 });
 
 describe('shared components of converted routes', () => {
+	it('PhotoField and RecipeEditor use the backend enhance', () => {
+		for (const file of [
+			'src/lib/components/PhotoField.svelte',
+			'src/routes/(app)/recipes/RecipeEditor.svelte'
+		]) {
+			const text = readFileSync(resolve(process.cwd(), file), 'utf8');
+			expect(text, file).toContain('backend/enhance');
+			expect(text, file).not.toContain('$app/forms');
+		}
+	});
+
 	it('SettingsCard uses the backend enhance', () => {
 		const text = readFileSync(
 			resolve(process.cwd(), 'src/lib/components/SettingsCard.svelte'),

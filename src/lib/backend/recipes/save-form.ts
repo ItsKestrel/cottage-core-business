@@ -1,11 +1,11 @@
 import { fail, redirect } from '@sveltejs/kit';
-import type { AppDb } from '../db';
+import type { CoreDb } from '../../core/db/types';
 import { ValidationError } from '../../core/errors';
 import { parseDraft } from '../../core/recipes/editor';
 import { saveRecipe } from '../../core/recipes/recipes';
 
 /** The editor's save: redirects to the recipe, or fails with the field errors and the draft. */
-export async function saveFromForm(db: AppDb, data: FormData, id?: string) {
+export async function saveFromForm(db: CoreDb, data: FormData, id?: string) {
 	const raw = data.get('recipeJson');
 	const recipeJson = typeof raw === 'string' ? raw : '';
 	const draft = parseDraft(recipeJson);

@@ -9,38 +9,34 @@ import { archiveRecipe, getRecipe, saveRecipe } from '../../src/lib/core/recipes
 import { getLot } from '../../src/lib/core/kitchen/lots';
 import { saveSession } from '../../src/lib/core/kitchen/make';
 import { createOrder } from '../../src/lib/core/orders/orders';
+import { encodeFlash } from '../../src/lib/backend/flash';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { QUINN, memoryFlash, testEvent, type MemoryFlash } from './helpers/event';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { load as layoutLoad } from '../../src/routes/make/+layout.server';
-import { load as pickerLoad } from '../../src/routes/make/+page.server';
+import { load as layoutLoad } from '../../src/routes/make/layout.backend';
+import { load as pickerLoad } from '../../src/routes/make/page.backend';
 import {
 	load as startLoad,
 	actions as startActions
-} from '../../src/routes/make/[recipeId]/+page.server';
+} from '../../src/routes/make/[recipeId]/page.backend';
 import {
 	load as sessionLoad,
 	actions as sessionActions
-} from '../../src/routes/make/[recipeId]/session/+page.server';
+} from '../../src/routes/make/[recipeId]/session/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 const MONEY = /cents|cost|price|margin/i;
 
-function cookieJar(init: Record<string, string> = {}) {
-	const jar = new Map(Object.entries(init));
-	return {
-		jar,
-		get: (k: string) => jar.get(k),
-		set: (k: string, v: string) => void jar.set(k, v),
-		delete: (k: string) => void jar.delete(k)
-	};
+/** The make-warnings note a save left, and the path it is for. */
+function warned(flash: MemoryFlash) {
+	const note = JSON.parse(flash.all.get('make-warnings')!) as { path: string; value: string };
+	return { path: note.path, warnings: JSON.parse(note.value) as string[] };
 }
+
+const asOwner = (areas: string[] = [...AREAS]) =>
+	({ ...QUINN, id: ownerId, areas }) as typeof QUINN;
 
 let ownerId: string;
 let flour: string;
@@ -126,19 +122,20 @@ async function bulkLot(id: string, batches = 1.5): Promise<string> {
 	).lotIds[0];
 }
 
-const start = (id: string, query = '', cookies = cookieJar()) =>
-	(startLoad as unknown as Fn)({
-		params: { recipeId: id },
-		url: new URL(`http://localhost/make/${id}${query}`),
-		cookies
-	});
+const start = (id: string, query = '', flash = memoryFlash()) =>
+	(startLoad as unknown as Fn)(
+		testEvent({ db, url: `/make/${id}${query}`, params: { recipeId: id }, flash })
+	);
 
 const session = (id: string, query: string, areas: string[] = ['kitchen', 'orders']) =>
-	(sessionLoad as unknown as Fn)({
-		params: { recipeId: id },
-		url: new URL(`http://localhost/make/${id}/session${query}`),
-		locals: { user: { id: 'u', areas } }
-	});
+	(sessionLoad as unknown as Fn)(
+		testEvent({
+			db,
+			url: `/make/${id}/session${query}`,
+			params: { recipeId: id },
+			user: { ...QUINN, id: 'u', areas } as typeof QUINN
+		})
+	);
 
 async function status(fn: () => unknown): Promise<number | null> {
 	try {
@@ -186,27 +183,30 @@ describe('Make pages', () => {
 
 		// The picker and the layout carry no money either.
 		await archiveRecipe(db, await cookies('Old cookies'));
-		const picker = await (pickerLoad as unknown as Fn)({});
+		const picker = await (pickerLoad as unknown as Fn)(testEvent({ db, url: '/make' }));
 		expect(JSON.stringify(picker)).not.toMatch(MONEY);
 		expect(picker.recipes).toEqual([{ id, name: 'Chocolate chip' }]);
-		const layout = await (layoutLoad as unknown as Fn)({ locals: {} });
+		const layout = await (layoutLoad as unknown as Fn)(testEvent({ db, url: '/make', user: null }));
 		expect(layout).toMatchObject({ lockMinutes: 60, displayName: '', openOrders: 0 });
 		expect(JSON.stringify(layout)).not.toMatch(MONEY);
 		await db.update(settings).set({ bakingLockMinutes: 0 }).run();
-		expect(await (layoutLoad as unknown as Fn)({ locals: {} })).toMatchObject({ lockMinutes: 0 });
+		expect(
+			await (layoutLoad as unknown as Fn)(testEvent({ db, url: '/make', user: null }))
+		).toMatchObject({ lockMinutes: 0 });
 		expect(await status(() => start('nope'))).toBe(404);
 	});
 
 	it('shows what was stored, once, with any warnings', async () => {
 		const id = await cookies();
 		const lotId = await bulkLot(id);
-		const jar = cookieJar({ 'make-warnings': JSON.stringify(['Expected about 1.5']) });
+		const jar = memoryFlash();
+		jar.all.set('make-warnings', encodeFlash(JSON.stringify(['Expected about 1.5']), '/make'));
 		const data = await start(id, `?made=${lotId}`, jar);
 		expect(data.stored).toEqual({
 			message: 'Stored 1 1/2 batches Chocolate chip - Bulk dough',
 			warnings: ['Expected about 1.5']
 		});
-		expect(jar.jar.has('make-warnings')).toBe(false);
+		expect(jar.all.has('make-warnings')).toBe(false);
 		expect((await start(id)).stored).toBeNull();
 	});
 
@@ -276,17 +276,13 @@ describe('Make pages', () => {
 		fd.set('count', '30');
 		fd.set('location', 'freezer');
 		fd.set('links', '{}');
-		const jar = cookieJar();
-		const url = new URL(`http://localhost/make/${id}/session?from=${bulk}&lot=${lotId}:1`);
+		const jar = memoryFlash();
+		const url = `/make/${id}/session?from=${bulk}&lot=${lotId}:1`;
 		let location = '';
 		try {
-			await (sessionActions.save as unknown as Fn)({
-				params: { recipeId: id },
-				url,
-				request: new Request(url, { method: 'POST', body: fd }),
-				locals: { user: { id: ownerId } },
-				cookies: jar
-			});
+			await (sessionActions.save as unknown as Fn)(
+				testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner(), flash: jar })
+			);
 		} catch (e) {
 			if (!isRedirect(e)) throw e;
 			location = e.location;
@@ -302,17 +298,13 @@ describe('Make pages', () => {
 		expect(location).toBe(`/make/${id}?made=${balls.id}`);
 		expect((await getLot(db, lotId))!.remainingBase).toBe(0.5);
 		// 30 is far from the 48 expected: saved, with the warning for the next page.
-		expect(JSON.parse(jar.jar.get('make-warnings')!)).toEqual(['Expected about 48 cookies']);
+		expect(warned(jar)).toEqual({ path: '/make', warnings: ['Expected about 48 cookies'] });
 
 		// Unusable input is refused with a message, and nothing is saved.
 		fd.set('count', 'lots');
-		const refused = await (sessionActions.save as unknown as Fn)({
-			params: { recipeId: id },
-			url,
-			request: new Request(url, { method: 'POST', body: fd }),
-			locals: { user: { id: ownerId } },
-			cookies: cookieJar()
-		});
+		const refused = await (sessionActions.save as unknown as Fn)(
+			testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner() })
+		);
 		expect(refused).toMatchObject({ status: 400, data: { message: 'Enter how many you made' } });
 	});
 
@@ -349,20 +341,16 @@ describe('Make pages', () => {
 		fd.set('count', '30');
 		fd.set('location', 'fridge');
 		fd.set('links', '{}');
-		const jar = cookieJar();
-		const url = new URL(`http://localhost/make/${id}/session?from=scratch&batches=30`);
+		const jar = memoryFlash();
+		const url = `/make/${id}/session?from=scratch&batches=30`;
 		try {
-			await (sessionActions.save as unknown as Fn)({
-				params: { recipeId: id },
-				url,
-				request: new Request(url, { method: 'POST', body: fd }),
-				locals: { user: { id: ownerId } },
-				cookies: jar
-			});
+			await (sessionActions.save as unknown as Fn)(
+				testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner(), flash: jar })
+			);
 		} catch (e) {
 			if (!isRedirect(e)) throw e;
 		}
-		expect(JSON.parse(jar.jar.get('make-warnings')!)).toEqual(['Flour is below zero: -5000 g']);
+		expect(warned(jar)).toEqual({ path: '/make', warnings: ['Flour is below zero: -5000 g'] });
 	});
 
 	it('save action backdates a session to noon of the day chosen', async () => {
@@ -376,15 +364,11 @@ describe('Make pages', () => {
 			fd.set('location', 'fridge');
 			fd.set('links', '{}');
 			fd.set('date', date);
-			const url = new URL(`http://localhost/make/${id}/session${query}`);
+			const url = `/make/${id}/session${query}`;
 			try {
-				return await (sessionActions.save as unknown as Fn)({
-					params: { recipeId: id },
-					url,
-					request: new Request(url, { method: 'POST', body: fd }),
-					locals: { user: { id: ownerId } },
-					cookies: cookieJar()
-				});
+				return await (sessionActions.save as unknown as Fn)(
+					testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner() })
+				);
 			} catch (e) {
 				if (!isRedirect(e)) throw e;
 				return null;
@@ -437,16 +421,12 @@ describe('Make pages', () => {
 			const fd = new FormData();
 			for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 			const path = name === 'save' ? `/make/${id}/session` : `/make/${id}`;
-			const url = new URL(`http://localhost${path}${query}`);
+			const url = `${path}${query}`;
 			const actions = (name === 'save' ? sessionActions : startActions) as Record<string, Fn>;
 			try {
-				return await actions[name]({
-					params: { recipeId: id },
-					url,
-					request: new Request(url, { method: 'POST', body: fd }),
-					locals: { user: { id: ownerId } },
-					cookies: cookieJar()
-				});
+				return await actions[name](
+					testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner() })
+				);
 			} catch (e) {
 				if (!isRedirect(e)) throw e;
 				return null;
@@ -480,13 +460,10 @@ describe('Make pages', () => {
 		const post = async (name: string, fields: Record<string, string>) => {
 			const fd = new FormData();
 			for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-			const url = new URL(`http://localhost/make/${id}`);
-			return await (startActions[name] as unknown as Fn)({
-				params: { recipeId: id },
-				url,
-				request: new Request(url, { method: 'POST', body: fd }),
-				locals: { user: { id: ownerId } }
-			});
+			const url = `/make/${id}`;
+			return await ((startActions as Record<string, unknown>)[name] as Fn)(
+				testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner() })
+			);
 		};
 		await post('move', { lot: lotId, to: 'freezer' });
 		expect((await getLot(db, lotId))!.location).toBe('freezer');
@@ -522,25 +499,16 @@ describe('Make pages', () => {
 		expect((await session(id, q, ['kitchen'])).order).toBeNull();
 		expect((await session(id, '?from=scratch&batches=1&order=nope')).order).toBeNull();
 
-		const url = new URL(`http://localhost/make/${id}/session${q}`);
+		const url = `/make/${id}/session${q}`;
 		const fd = new FormData();
 		fd.set('stop', await stageId(id, 'Bake'));
 		fd.set('count', '48');
 		fd.set('location', 'pantry');
 		fd.set('links', '{}');
 		const save = () =>
-			(sessionActions.save as unknown as Fn)({
-				params: { recipeId: id },
-				url,
-				request: new Request(url, { method: 'POST', body: fd }),
-				locals: {
-					user: {
-						id: ownerId,
-						areas: [...AREAS]
-					}
-				},
-				cookies: cookieJar()
-			});
+			(sessionActions.save as unknown as Fn)(
+				testEvent({ db, url, params: { recipeId: id }, formData: fd, user: asOwner() })
+			);
 		const thrown = await save().catch((e: unknown) => e);
 		expect(isRedirect(thrown)).toBe(true);
 		const saved = await db.select().from(makeSessions).all();

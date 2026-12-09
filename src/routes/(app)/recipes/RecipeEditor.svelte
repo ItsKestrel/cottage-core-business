@@ -223,7 +223,7 @@
 
 <script lang="ts">
 	import '../../../lib/recipe-card.css';
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../lib/backend/enhance';
 	import { onMount, tick } from 'svelte';
 	import {
 		costRecipe,

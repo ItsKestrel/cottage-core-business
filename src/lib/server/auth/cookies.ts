@@ -1,5 +1,6 @@
 import type { Cookies } from '@sveltejs/kit';
 import { ALLOW_INSECURE_HTTP } from '$app/env/private';
+import { decodeFlash } from '../../backend/flash';
 import { cookieSecure } from './access';
 import { SESSION_COOKIE } from './session';
 
@@ -32,4 +33,18 @@ export function setFlashCookie(
 		secure: cookieSecure(url, ALLOW_INSECURE_HTTP),
 		maxAge: 300
 	});
+}
+
+/**
+ * The note a backend action left with `flash.set`, once: its value when the page at `pathname` is
+ * under the path it was set for. A note for another part of the app stays for its own page, and
+ * an unreadable one is dropped. The cookie covers the whole site, so it is deleted at `/`.
+ */
+export function takeFlashCookie(cookies: Cookies, name: string, pathname: string) {
+	const raw = cookies.get(name);
+	if (raw === undefined) return undefined;
+	const flash = decodeFlash(raw, pathname);
+	if (flash === 'elsewhere') return undefined;
+	cookies.delete(name, { path: '/' });
+	return flash?.value;
 }

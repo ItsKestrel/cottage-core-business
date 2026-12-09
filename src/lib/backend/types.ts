@@ -18,7 +18,8 @@ export type Flash = {
 export type SellingSession = { readonly active: boolean; enter(): Promise<void> };
 
 /**
- * What only the web server knows: its backup folder and the devices signed in. The native app has
+ * What only the web server knows: its backup folder, the devices signed in and the preferences
+ * a device keeps (the recipe editor's view). The native app has
  * neither, so its host answers with nothing to warn about.
  */
 export type Host = {
@@ -28,6 +29,8 @@ export type Host = {
 	backupStatus(timezone: string): { state: 'ok' | 'failed' | 'never'; text: string } | null;
 	/** How many devices are signed in. */
 	signedInDevices(): number;
+	/** A preference this device remembers, by name; undefined when it has none. */
+	devicePref(name: string): string | undefined;
 };
 
 /** What a page's backend load or action gets, wherever it runs. */

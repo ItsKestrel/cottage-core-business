@@ -1,0 +1,94 @@
+import { error, fail } from '@sveltejs/kit';
+import { ValidationError } from '../../../../lib/core/errors';
+import { readPhotoUpload, removePhoto, savePhoto } from '../../../../lib/core/photos';
+import {
+	archiveRecipe,
+	getRecipe,
+	restoreRecipe,
+	setRecipePhoto
+} from '../../../../lib/core/recipes/recipes';
+import { getSettings } from '../../../../lib/core/settings';
+import { formatMoney } from '../../../../lib/money';
+import { outlinePreview, recipeOutline } from '../../../../lib/core/recipes/outline';
+import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
+
+const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
+const perText = (per: 'batch' | 'item') => (per === 'item' ? 'per item' : 'per batch');
+
+export const load = async ({ db, params, url }: BackendEvent) => {
+	const r = await getRecipe(db, params.id);
+	if (!r) error(404, 'Recipe not found');
+	const s = await getSettings(db);
+	const currency = s?.currency ?? 'USD';
+	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
+
+	const extras: { description: string; perText: string; costText: string }[] = [];
+	const missing: string[] = [];
+	r.lines.forEach((l, i) => {
+		if (l.kind === 'extra') {
+			extras.push({
+				description: l.description,
+				perText: perText(l.per),
+				costText: money(r.cost.lineCents[i])
+			});
+		} else if (!(l.hasCost && l.qtyBase !== null) && !missing.includes(l.itemName))
+			missing.push(l.itemName);
+	});
+
+	// The card shows the recipe at 1 batch, stage by stage; no money per row.
+	const outline = await recipeOutline(db, params.id, 1);
+	return {
+		recipe: {
+			id: r.id,
+			name: r.name,
+			yieldCount: r.yieldCount,
+			archived: r.archived,
+			hasPhoto: r.photo !== null,
+			category: r.category,
+			notes: r.notes
+		},
+		stages: outline ? outlinePreview(outline.blocks) : [],
+		extras,
+		batchText: money(r.cost.batchCents),
+		perItemText: money(r.cost.perItemCents),
+		costIncompleteText: r.cost.missingCost
+			? missing.length
+				? `Cost incomplete - ${listFormat.format(missing)} can't be costed yet`
+				: "Cost incomplete - some lines can't be costed yet"
+			: null,
+		warnings: r.warnings,
+		saved: url.searchParams.get('saved') === '1'
+	};
+};
+
+export const actions = {
+	photo: async ({ db, files, formData, params }) => {
+		const r = await getRecipe(db, params.id);
+		if (!r) error(404, 'Recipe not found');
+		try {
+			const file = await savePhoto(files, 'recipe', params.id, await readPhotoUpload(formData));
+			await setRecipePhoto(db, params.id, file);
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { photoError: e.fields.photo });
+			throw e;
+		}
+		return { photoSaved: true };
+	},
+	removePhoto: async ({ db, files, params }) => {
+		const r = await getRecipe(db, params.id);
+		if (!r) error(404, 'Recipe not found');
+		if (r.photo) await removePhoto(files, r.photo);
+		await setRecipePhoto(db, params.id, null);
+		return { photoRemoved: true };
+	},
+	archive: async ({ db, params }) => {
+		if (!(await getRecipe(db, params.id))) error(404, 'Recipe not found');
+		await archiveRecipe(db, params.id);
+		return { ok: true };
+	},
+	restore: async ({ db, params }) => {
+		if (!(await getRecipe(db, params.id))) error(404, 'Recipe not found');
+		await restoreRecipe(db, params.id);
+		return { ok: true };
+	}
+} satisfies BackendActions;

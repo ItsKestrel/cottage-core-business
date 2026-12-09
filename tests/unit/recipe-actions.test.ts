@@ -7,25 +7,21 @@ import type { RecipeDraft } from '../../src/lib/recipe-draft';
 import { ingDraft, recipeDraft } from './recipe-fixtures';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
 import {
 	actions as newActions,
 	load as newLoad
-} from '../../src/routes/(app)/recipes/new/+page.server';
+} from '../../src/routes/(app)/recipes/new/page.backend';
 import {
 	actions as editActions,
 	load as editLoad
-} from '../../src/routes/(app)/recipes/[id]/edit/+page.server';
+} from '../../src/routes/(app)/recipes/[id]/edit/page.backend';
 import {
 	actions as detailActions,
 	load as detailLoad
-} from '../../src/routes/(app)/recipes/[id]/+page.server';
-import { load as listLoad } from '../../src/routes/(app)/recipes/+page.server';
+} from '../../src/routes/(app)/recipes/[id]/page.backend';
+import { load as listLoad } from '../../src/routes/(app)/recipes/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -64,12 +60,7 @@ const draft = (over: Partial<RecipeDraft> = {}): RecipeDraft =>
 function post(fn: unknown, values: Record<string, string>, params: Record<string, string> = {}) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (fn as Fn)({
-		request: new Request('http://localhost/recipes/x', { method: 'POST', body: fd }),
-		params,
-		locals: { user: { id: 'u' } },
-		url: new URL('http://localhost/recipes/x')
-	});
+	return (fn as Fn)(testEvent({ db, url: '/recipes/x', params, formData: fd }));
 }
 
 async function redirected(p: Promise<unknown>): Promise<string> {
@@ -118,10 +109,7 @@ describe('new recipe action', () => {
 	});
 
 	it('loads items with their units and cost', async () => {
-		const d = await (newLoad as unknown as Fn)({
-			url: new URL('http://localhost/recipes/new'),
-			cookies: { get: () => undefined }
-		});
+		const d = await (newLoad as unknown as Fn)(testEvent({ db, url: '/recipes/new' }));
 		const it = d.items.find((i: { id: string }) => i.id === flour);
 		expect(it).toMatchObject({
 			name: 'Flour',
@@ -139,10 +127,14 @@ describe('new recipe action', () => {
 describe('edit recipe action', () => {
 	it('loads the draft and saves over the recipe', async () => {
 		const id = await saveRecipe(db, draft());
-		const d = await (editLoad as unknown as Fn)({
-			params: { id },
-			cookies: { get: () => 'grouped' }
-		});
+		const d = await (editLoad as unknown as Fn)(
+			testEvent({
+				db,
+				url: `/recipes/${id}/edit`,
+				params: { id },
+				devicePrefs: { recipeView: 'grouped' }
+			})
+		);
 		expect(d.draft.name).toBe('Cookies');
 		expect(d.view).toBe('grouped');
 		const location = await redirected(
@@ -158,7 +150,9 @@ describe('edit recipe action', () => {
 
 	it('404s for an unknown recipe', async () => {
 		await expect(async () =>
-			(editLoad as unknown as Fn)({ params: { id: 'nope' } })
+			(editLoad as unknown as Fn)(
+				testEvent({ db, url: '/recipes/nope/edit', params: { id: 'nope' } })
+			)
 		).rejects.toMatchObject({
 			status: 404
 		});
@@ -168,9 +162,7 @@ describe('edit recipe action', () => {
 describe('recipe page and list', () => {
 	// The load returns groups; these tests read the rows flat.
 	const list = async (query = '') => {
-		const data = await (listLoad as unknown as Fn)({
-			url: new URL('http://localhost/recipes' + query)
-		});
+		const data = await (listLoad as unknown as Fn)(testEvent({ db, url: '/recipes' + query }));
 		return { ...data, recipes: data.groups.flatMap((g: { recipes: unknown[] }) => g.recipes) };
 	};
 
@@ -185,10 +177,9 @@ describe('recipe page and list', () => {
 		expect(archived).toContain('Cookies');
 
 		// An archived recipe's page still opens.
-		const page = await (detailLoad as unknown as Fn)({
-			params: { id },
-			url: new URL('http://localhost/recipes/' + id)
-		});
+		const page = await (detailLoad as unknown as Fn)(
+			testEvent({ db, url: '/recipes/' + id, params: { id } })
+		);
 		expect(page.recipe.archived).toBe(true);
 
 		await post(detailActions.restore, {}, { id });
@@ -218,10 +209,9 @@ describe('recipe page and list', () => {
 				]
 			})
 		);
-		const page = await (detailLoad as unknown as Fn)({
-			params: { id },
-			url: new URL('http://localhost/recipes/' + id)
-		});
+		const page = await (detailLoad as unknown as Fn)(
+			testEvent({ db, url: '/recipes/' + id, params: { id } })
+		);
 		const [stage] = page.stages;
 		expect(stage.lines.map((l: { itemName: string }) => l.itemName)).toEqual(['Sugar']);
 		expect(stage.lines[0].amountText).toContain('200');
