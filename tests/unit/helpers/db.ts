@@ -15,7 +15,7 @@ export async function openTestDb(): Promise<CoreDb> {
 	const syncDb = drizzle(sqlite, { schema });
 	migrate(syncDb, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
 	if (process.env.CORE_DRIVER !== 'proxy') return syncDb;
-	return drizzleProxy(
+	const db = drizzleProxy(
 		async (query, params, method) => {
 			const stmt = sqlite.prepare(query);
 			let rows: unknown[] | unknown;
@@ -32,4 +32,6 @@ export async function openTestDb(): Promise<CoreDb> {
 		},
 		{ schema }
 	);
+	// Tests that read the tables directly use the same connection either way.
+	return Object.assign(db, { $client: sqlite });
 }

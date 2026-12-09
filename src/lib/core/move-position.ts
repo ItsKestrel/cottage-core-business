@@ -1,5 +1,7 @@
 /** Swaps position with the neighbouring live row in the given direction. */
-export async function movePosition<T extends { id: string; position: number; archivedAt: number | null }>(
+export async function movePosition<
+	T extends { id: string; position: number; archivedAt: number | null }
+>(
 	rows: T[],
 	id: string,
 	dir: -1 | 1,

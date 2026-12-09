@@ -46,7 +46,11 @@ const order = async (name: string, dueDate: string, over: Partial<OrderInput> = 
 
 describe('calendarEntries', () => {
 	it('lists an order due today before an event tomorrow, both upcoming', async () => {
-		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-28', location: 'Square' });
+		const ev = await createEvent(db, {
+			name: 'Holiday Market',
+			date: '2026-11-28',
+			location: 'Square'
+		});
 		const o = await order('Jane Doe', TODAY, { dueTime: '14:00' });
 		const { upcoming, past } = await calendarEntries(db, TODAY);
 		expect(past).toEqual([]);

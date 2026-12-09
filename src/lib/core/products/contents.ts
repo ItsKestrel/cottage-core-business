@@ -102,7 +102,11 @@ export async function checkProductLines(
 }
 
 /** Replaces a product's contents and packaging lines in one transaction. */
-export async function saveProductLines(db: CoreDb, productId: string, lines: ProductLineDraft[]): Promise<void> {
+export async function saveProductLines(
+	db: CoreDb,
+	productId: string,
+	lines: ProductLineDraft[]
+): Promise<void> {
 	const { rows, newItems, errors } = await checkProductLines(db, productId, lines);
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	await withTransaction(db, async (t) => {
@@ -113,13 +117,15 @@ export async function saveProductLines(db: CoreDb, productId: string, lines: Pro
 			let id = created.get(key);
 			if (!id) {
 				const dimension = UNITS[n.unit].dimension;
-				id = (await createItem(t, {
-					name: n.name,
-					kind: 'packaging',
-					dimension,
-					displayUnit: dimension === 'count' ? 'each' : n.unit,
-					category: null
-				})).id;
+				id = (
+					await createItem(t, {
+						name: n.name,
+						kind: 'packaging',
+						dimension,
+						displayUnit: dimension === 'count' ? 'each' : n.unit,
+						category: null
+					})
+				).id;
 				created.set(key, id);
 			}
 			rows[row].itemId = id;
@@ -153,8 +159,9 @@ export async function productLines(db: CoreDb, productId: string): Promise<Produ
 }
 
 async function costLinesOf(db: CoreDb, productId: string): Promise<CostLine[]> {
-	return await mapSeq((await lineRows(db, productId)), async ({ line, item }) => {
-		const cost = line.kind === 'content' ? await madeItemCost(db, item.id) : await itemCost(db, item);
+	return await mapSeq(await lineRows(db, productId), async ({ line, item }) => {
+		const cost =
+			line.kind === 'content' ? await madeItemCost(db, item.id) : await itemCost(db, item);
 		return {
 			key: line.id,
 			kind: line.kind,

@@ -112,12 +112,13 @@ export async function monthEntries(
 	const from = days[0];
 	const to = days[days.length - 1];
 	const out = new Map<string, CalendarEntry[]>(days.map((d) => [d, []]));
-	const live = (await db
-		.select()
-		.from(events)
-		.where(and(isNull(events.archivedAt), gte(events.date, from), lte(events.date, to)))
-		.all())
-		.map(fromEvent);
+	const live = (
+		await db
+			.select()
+			.from(events)
+			.where(and(isNull(events.archivedAt), gte(events.date, from), lte(events.date, to)))
+			.all()
+	).map(fromEvent);
 	const due = (await listOrders(db, { status: 'all', today }))
 		.filter((o) => o.dueDate >= from && o.dueDate <= to)
 		.map(fromOrder);

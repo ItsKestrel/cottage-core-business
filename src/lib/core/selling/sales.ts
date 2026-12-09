@@ -70,7 +70,7 @@ const discountCols = (d: Discount | null) =>
 
 export async function checkEvent(db: CoreDb, eventId: string | null): Promise<void> {
 	if (eventId === null) return;
-	if (!await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
+	if (!(await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get()))
 		throw new ValidationError({ event: 'Event not found' });
 }
 
@@ -154,11 +154,15 @@ export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDeta
 			};
 		});
 
-		const pay = await t.select().from(paymentTypes).where(eq(paymentTypes.id, input.paymentTypeId)).get();
+		const pay = await t
+			.select()
+			.from(paymentTypes)
+			.where(eq(paymentTypes.id, input.paymentTypeId))
+			.get();
 		if (!pay) throw new ValidationError({ paymentType: 'Choose how they paid' });
 		await checkEvent(t, input.eventId);
 
-		const tax = input.tax ?? await taxFor(t, input.eventId);
+		const tax = input.tax ?? (await taxFor(t, input.eventId));
 		const priced = priceSale(prepared, input.saleDiscount, tax);
 
 		let cashReceived: number | null = null;
@@ -178,7 +182,8 @@ export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDeta
 				: { unit: null, cost: 0, missing: true };
 		});
 		const sd = discountCols(input.saleDiscount);
-		await t.insert(sales)
+		await t
+			.insert(sales)
 			.values({
 				id: input.id,
 				occurredAt,
@@ -205,7 +210,8 @@ export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDeta
 			const lineId = crypto.randomUUID();
 			const d = discountCols(l.discount);
 			const pl = priced.lines[i];
-			await t.insert(saleLines)
+			await t
+				.insert(saleLines)
 				.values({
 					id: lineId,
 					saleId: input.id,
@@ -229,7 +235,7 @@ export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDeta
 			await recordSaleStock(t, {
 				productId: l.productId,
 				saleLineId: lineId,
-				...await takeStockAt(t, l.productId, l.qty, occurredAt),
+				...(await takeStockAt(t, l.productId, l.qty, occurredAt)),
 				unitCostCents: costs[i].unit,
 				occurredAt: occurredAt,
 				userId: input.userId
@@ -255,7 +261,10 @@ export type ProductWriteOffInput = {
 };
 
 /** A product write-off at cost (regular price kept as retail value) and its stock row. Runs inside the caller's transaction. */
-export async function insertProductWriteOff(db: CoreDb, input: ProductWriteOffInput): Promise<void> {
+export async function insertProductWriteOff(
+	db: CoreDb,
+	input: ProductWriteOffInput
+): Promise<void> {
 	const p = await db
 		.select({ price: products.priceCents })
 		.from(products)
@@ -263,7 +272,8 @@ export async function insertProductWriteOff(db: CoreDb, input: ProductWriteOffIn
 		.get();
 	if (!p) throw new ValidationError({ product: 'Product not found' });
 	const avg = await productAvgAt(db, input.productId, input.occurredAt);
-	await db.insert(writeOffs)
+	await db
+		.insert(writeOffs)
 		.values({
 			id: input.id,
 			kind: input.kind,
@@ -304,7 +314,7 @@ export type GiveawayInput = {
 /** The write-off ids `<id>:1..n` that exist for a giveaway. */
 export async function giveawayIds(db: CoreDb, id: string): Promise<string[]> {
 	const has = async (wid: string) =>
-		!!await db.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, wid)).get();
+		!!(await db.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, wid)).get());
 	const ids: string[] = [];
 	for (let n = 1; await has(`${id}:${n}`); n++) ids.push(`${id}:${n}`);
 	return ids;
@@ -368,12 +378,9 @@ export async function voidSale(db: CoreDb, id: string, reason: string, now: numb
 		if (!row) throw new ValidationError({ sale: 'Sale not found' });
 		if (row.voidedAt !== null) throw new ValidationError({ sale: 'This sale is already voided' });
 		await t.update(sales).set({ voidedAt: now, voidReason: why }).where(eq(sales.id, id)).run();
-		const lineIds = (await t
-			.select({ id: saleLines.id })
-			.from(saleLines)
-			.where(eq(saleLines.saleId, id))
-			.all())
-			.map((l) => l.id);
+		const lineIds = (
+			await t.select({ id: saleLines.id }).from(saleLines).where(eq(saleLines.saleId, id)).all()
+		).map((l) => l.id);
 		await voidProductMovementsFor(t, 'saleLine', lineIds, why, now);
 	});
 }
@@ -381,7 +388,7 @@ export async function voidSale(db: CoreDb, id: string, reason: string, now: numb
 /** Changes only the event tag; tax and prices stay as recorded. */
 export async function setSaleEvent(db: CoreDb, id: string, eventId: string | null): Promise<void> {
 	await withTransaction(db, async (t) => {
-		if (!await t.select({ id: sales.id }).from(sales).where(eq(sales.id, id)).get())
+		if (!(await t.select({ id: sales.id }).from(sales).where(eq(sales.id, id)).get()))
 			throw new ValidationError({ sale: 'Sale not found' });
 		await checkEvent(t, eventId);
 		await t.update(sales).set({ eventId }).where(eq(sales.id, id)).run();
@@ -423,21 +430,25 @@ export async function listSales(
 const DAY = 86_400_000;
 
 /** Count and total of live sales on the business day that contains `now`. */
-export async function todaySummary(db: CoreDb, now: number): Promise<{ count: number; totalCents: number }> {
+export async function todaySummary(
+	db: CoreDb,
+	now: number
+): Promise<{ count: number; totalCents: number }> {
 	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const today = todayYmd(tz, new Date(now));
 	// Any business day lies within a day and a half of `now`; filter by its date exactly.
-	const rows = (await db
-		.select({ at: sales.occurredAt, total: sales.totalCents })
-		.from(sales)
-		.where(
-			and(
-				gte(sales.occurredAt, now - 2 * DAY),
-				lt(sales.occurredAt, now + 2 * DAY),
-				isNull(sales.voidedAt)
+	const rows = (
+		await db
+			.select({ at: sales.occurredAt, total: sales.totalCents })
+			.from(sales)
+			.where(
+				and(
+					gte(sales.occurredAt, now - 2 * DAY),
+					lt(sales.occurredAt, now + 2 * DAY),
+					isNull(sales.voidedAt)
+				)
 			)
-		)
-		.all())
-		.filter((r) => todayYmd(tz, new Date(r.at)) === today);
+			.all()
+	).filter((r) => todayYmd(tz, new Date(r.at)) === today);
 	return { count: rows.length, totalCents: rows.reduce((s, r) => s + r.total, 0) };
 }

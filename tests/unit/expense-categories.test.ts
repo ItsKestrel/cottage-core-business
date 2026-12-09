@@ -27,9 +27,9 @@ async function byName(db: CoreDb, name: string) {
 
 it('refuses a duplicate category name ignoring case and spacing', async () => {
 	const db = await openTestDb();
-	expect((await fieldsOf(async () => await addExpenseCategory(db, ' Mileage & Travel '))).name).toBe(
-		'A category with this name already exists'
-	);
+	expect(
+		(await fieldsOf(async () => await addExpenseCategory(db, ' Mileage & Travel '))).name
+	).toBe('A category with this name already exists');
 	expect((await fieldsOf(async () => await addExpenseCategory(db, '  '))).name).toBe(
 		'Category name must be 1 to 40 characters'
 	);
@@ -42,16 +42,24 @@ it('renames a category', async () => {
 	const db = await openTestDb();
 	await renameExpenseCategory(db, (await byName(db, 'Other')).id, 'Misc');
 	expect((await listExpenseCategories(db)).map((c) => c.name)).toContain('Misc');
-	expect((await fieldsOf(async () => await renameExpenseCategory(db, (await byName(db, 'Misc')).id, 'marketing'))).name).toBe(
-		'A category with this name already exists'
-	);
+	expect(
+		(
+			await fieldsOf(
+				async () => await renameExpenseCategory(db, (await byName(db, 'Misc')).id, 'marketing')
+			)
+		).name
+	).toBe('A category with this name already exists');
 });
 
 it('will not archive a system category', async () => {
 	const db = await openTestDb();
-	expect((await fieldsOf(async () => await archiveExpenseCategory(db, (await byName(db, 'Ingredients')).id))).category).toBe(
-		"This category is used for stock purchases and can't be archived"
-	);
+	expect(
+		(
+			await fieldsOf(
+				async () => await archiveExpenseCategory(db, (await byName(db, 'Ingredients')).id)
+			)
+		).category
+	).toBe("This category is used for stock purchases and can't be archived");
 });
 
 it('archives and restores a category', async () => {
@@ -79,6 +87,10 @@ it('remembers payees by name key', async () => {
 	expect(b.name).toBe('Costco');
 	await findOrCreatePayee(db, 'Amazon');
 	expect((await listPayees(db)).map((p) => p.name)).toEqual(['Amazon', 'Costco']);
-	expect((await fieldsOf(async () => await findOrCreatePayee(db, ''))).payee).toBe('Enter who was paid');
-	expect((await fieldsOf(async () => await findOrCreatePayee(db, 'x'.repeat(61)))).payee).toBe('Enter who was paid');
+	expect((await fieldsOf(async () => await findOrCreatePayee(db, ''))).payee).toBe(
+		'Enter who was paid'
+	);
+	expect((await fieldsOf(async () => await findOrCreatePayee(db, 'x'.repeat(61)))).payee).toBe(
+		'Enter who was paid'
+	);
 });

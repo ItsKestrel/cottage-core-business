@@ -21,7 +21,11 @@ const expenseCount = async () => (await db.select({ n: count() }).from(expenses)
 
 describe('recordBoothFee', () => {
 	it('makes one booth expense for the event, paid to it, on its date', async () => {
-		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-20', boothFeeCents: 4000 });
+		const ev = await createEvent(db, {
+			name: 'Holiday Market',
+			date: '2026-11-20',
+			boothFeeCents: 4000
+		});
 		expect(await boothFeeExpense(db, ev.id)).toBeNull();
 		const { expenseId } = await recordBoothFee(db, memoryFiles(), ev.id, null, NOW);
 		const e = (await getExpense(db, expenseId))!;
@@ -42,7 +46,9 @@ describe('recordBoothFee', () => {
 	it('returns the same expense on a second call', async () => {
 		const ev = await createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
 		const first = (await recordBoothFee(db, memoryFiles(), ev.id, null, NOW)).expenseId;
-		expect((await recordBoothFee(db, memoryFiles(), ev.id, null, NOW + 1000)).expenseId).toBe(first);
+		expect((await recordBoothFee(db, memoryFiles(), ev.id, null, NOW + 1000)).expenseId).toBe(
+			first
+		);
 		expect(await expenseCount()).toBe(1);
 	});
 
@@ -83,7 +89,8 @@ describe('recordBoothFee', () => {
 		const ev = await createEvent(db, { name: 'Fair', date: '2026-11-20', boothFeeCents: 2500 });
 		const other = (await listExpenseCategories(db)).find((c) => c.id !== 'cat-booth-event-fees')!;
 		await recordExpense(
-			db, memoryFiles(),
+			db,
+			memoryFiles(),
 			{
 				spentOn: '2026-11-20',
 				amountCents: 900,
@@ -103,20 +110,23 @@ describe('recordBoothFee', () => {
 	it('a booth fee dated ahead can be corrected keeping its event date', async () => {
 		const ev = await createEvent(db, { name: 'Winter', date: '2026-12-20', boothFeeCents: 3000 });
 		const { expenseId } = await recordBoothFee(db, memoryFiles(), ev.id, null, NOW);
-		const fixed = (await recordExpense(
-			db, memoryFiles(),
-			{
-				spentOn: '2026-12-20',
-				amountCents: 3500,
-				categoryId: 'cat-booth-event-fees',
-				payee: 'Winter',
-				lines: [],
-				userId: null,
-				eventId: ev.id,
-				replaces: { id: expenseId, reason: 'Fee went up' }
-			},
-			{ timeZone: 'UTC', now: NOW + 1000 }
-		)).id;
+		const fixed = (
+			await recordExpense(
+				db,
+				memoryFiles(),
+				{
+					spentOn: '2026-12-20',
+					amountCents: 3500,
+					categoryId: 'cat-booth-event-fees',
+					payee: 'Winter',
+					lines: [],
+					userId: null,
+					eventId: ev.id,
+					replaces: { id: expenseId, reason: 'Fee went up' }
+				},
+				{ timeZone: 'UTC', now: NOW + 1000 }
+			)
+		).id;
 		expect(await getExpense(db, fixed)).toMatchObject({ spentOn: '2026-12-20', amountCents: 3500 });
 		expect((await getExpense(db, expenseId))!.voided).toBe(true);
 		expect(await boothFeeExpense(db, ev.id)).toBe(fixed);
@@ -125,7 +135,8 @@ describe('recordBoothFee', () => {
 	it('still refuses a future date on an ordinary new expense', async () => {
 		try {
 			await recordExpense(
-				db, memoryFiles(),
+				db,
+				memoryFiles(),
 				{
 					spentOn: '2026-12-20',
 					amountCents: 500,

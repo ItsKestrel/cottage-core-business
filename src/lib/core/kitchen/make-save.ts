@@ -92,7 +92,13 @@ type Acc = { sessionId: string; cost: number; incomplete: boolean; position: num
 
 type LotRow = typeof lots.$inferSelect;
 
-async function addLotUse(ctx: Ctx, acc: Acc, row: LotRow, qtyBase: number, stage: OutlineStage | null) {
+async function addLotUse(
+	ctx: Ctx,
+	acc: Acc,
+	row: LotRow,
+	qtyBase: number,
+	stage: OutlineStage | null
+) {
 	const id = crypto.randomUUID();
 	const unitCost = row.unitCostCents;
 	const cost = unitCost === null ? 0 : qtyBase * unitCost;
@@ -144,13 +150,14 @@ async function addIngredient(
 	}
 	const unitCost = await avgCostAt(t, line.itemId, ctx.occurredAt);
 	const cost = qtyBase === null ? 0 : qtyBase * unitCost;
-	if (qtyBase === null || !await costKnown(t, line.itemId, unitCost)) acc.incomplete = true;
+	if (qtyBase === null || !(await costKnown(t, line.itemId, unitCost))) acc.incomplete = true;
 	const parentName = line.variant
-		? ((await t.select({ name: items.name }).from(items).where(eq(items.id, line.itemId)).get())?.name ??
-			line.itemName)
+		? ((await t.select({ name: items.name }).from(items).where(eq(items.id, line.itemId)).get())
+				?.name ?? line.itemName)
 		: line.itemName;
 	const id = crypto.randomUUID();
-	await t.insert(makeSessionLines)
+	await t
+		.insert(makeSessionLines)
 		.values({
 			id,
 			sessionId: acc.sessionId,
@@ -323,7 +330,8 @@ async function runRecipe(ctx: Ctx, run: Run): Promise<{ sessionId: string; lotId
 
 	const stop = stages[stopIdx];
 	const sessionId = crypto.randomUUID();
-	await t.insert(makeSessions)
+	await t
+		.insert(makeSessions)
 		.values({
 			id: sessionId,
 			recipeId: run.recipeId,
@@ -379,7 +387,14 @@ async function runRecipe(ctx: Ctx, run: Run): Promise<{ sessionId: string; lotId
 			}
 			// From scratch, a first-stage chain is made at exactly the batches needed.
 			const choice = start ? ctx.links[link.lineKey] : undefined;
-			await addLink(ctx, acc, s, link, choice ?? { kind: 'make', batches: link.batches }, run.batches);
+			await addLink(
+				ctx,
+				acc,
+				s,
+				link,
+				choice ?? { kind: 'make', batches: link.batches },
+				run.batches
+			);
 		}
 		for (const c of s.containers) for (const l of c.lines) await addIngredient(ctx, acc, s, l, c);
 		for (const l of s.lines) await addIngredient(ctx, acc, s, l, null);
@@ -404,27 +419,30 @@ async function runRecipe(ctx: Ctx, run: Run): Promise<{ sessionId: string; lotId
 				`Expected about ${shownText(expected, await shownUnit(t, setup.itemId, setup.unitLabel))}`
 			);
 
-	await t.update(makeSessions)
+	await t
+		.update(makeSessions)
 		.set({ costCents: acc.cost, costIncomplete: acc.incomplete })
 		.where(eq(makeSessions.id, sessionId))
 		.run();
 	if (count <= EPSILON) return { sessionId, lotIds: [] };
 	const unitCost = acc.cost / count;
-	const location = run.location ?? await defaultLocation(t, setup.itemId, setup.kit);
-	const lotIds = await mapSeq(pieces(count, setup.basePerBatch, setup.kit && run.separateKits), async (madeBase) =>
-		await createLot(t, {
-			itemId: setup.itemId,
-			sessionId,
-			madeBase,
-			basePerBatch: setup.basePerBatch ?? 0,
-			unitLabel: setup.unitLabel,
-			unitCostCents: unitCost,
-			location,
-			kit: setup.kit,
-			occurredAt: ctx.occurredAt,
-			userId: ctx.userId,
-			orderId: ctx.orderId
-		})
+	const location = run.location ?? (await defaultLocation(t, setup.itemId, setup.kit));
+	const lotIds = await mapSeq(
+		pieces(count, setup.basePerBatch, setup.kit && run.separateKits),
+		async (madeBase) =>
+			await createLot(t, {
+				itemId: setup.itemId,
+				sessionId,
+				madeBase,
+				basePerBatch: setup.basePerBatch ?? 0,
+				unitLabel: setup.unitLabel,
+				unitCostCents: unitCost,
+				location,
+				kit: setup.kit,
+				occurredAt: ctx.occurredAt,
+				userId: ctx.userId,
+				orderId: ctx.orderId
+			})
 	);
 	return { sessionId, lotIds };
 }
@@ -442,7 +460,10 @@ export async function saveSession(db: CoreDb, input: SaveInput): Promise<SaveRes
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	const orderId = input.orderId || null;
 	return await withTransaction(db, async (t) => {
-		if (orderId && !await t.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+		if (
+			orderId &&
+			!(await t.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+		)
 			throw new ValidationError({ order: 'Order not found' });
 		const { batches, start } = await resolveStart(t, input);
 		const order = chainOrder((await recipeOutline(t, input.recipeId, batches))!.blocks);
@@ -493,6 +514,6 @@ export async function saveSession(db: CoreDb, input: SaveInput): Promise<SaveRes
 		});
 		for (const itemId of ctx.touched) await recomputeItem(t, itemId);
 		if (orderId) await refreshOrderStatus(t, orderId, input.occurredAt);
-		return { ...r, warnings: [...ctx.warnings, ...await belowZeroWarnings(t, ctx.touched)] };
+		return { ...r, warnings: [...ctx.warnings, ...(await belowZeroWarnings(t, ctx.touched))] };
 	});
 }

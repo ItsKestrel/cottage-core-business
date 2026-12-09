@@ -29,7 +29,7 @@ import {
 } from '../../src/routes/make/[recipeId]/session/+page.server';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
-type Fn = (e: unknown) => any;
+type Fn = (e: unknown) => Promise<any>;
 const MONEY = /cents|cost|price|margin/i;
 
 function cookieJar(init: Record<string, string> = {}) {
@@ -112,16 +112,18 @@ const stageId = async (id: string, name: string) =>
 
 /** One and a half batches of bulk dough, stored from scratch. */
 async function bulkLot(id: string, batches = 1.5): Promise<string> {
-	return (await saveSession(db, {
-		recipeId: id,
-		from: { kind: 'scratch', batches },
-		stopStageId: await stageId(id, 'Bulk dough'),
-		count: batches,
-		location: 'fridge',
-		links: {},
-		occurredAt: Date.UTC(2026, 10, 22, 12),
-		userId: null
-	})).lotIds[0];
+	return (
+		await saveSession(db, {
+			recipeId: id,
+			from: { kind: 'scratch', batches },
+			stopStageId: await stageId(id, 'Bulk dough'),
+			count: batches,
+			location: 'fridge',
+			links: {},
+			occurredAt: Date.UTC(2026, 10, 22, 12),
+			userId: null
+		})
+	).lotIds[0];
 }
 
 const start = (id: string, query = '', cookies = cookieJar()) =>
@@ -152,7 +154,7 @@ describe('Make pages', () => {
 	it('starting screen data has no money', async () => {
 		const id = await cookies();
 		const lotId = await bulkLot(id);
-		const data = start(id);
+		const data = await start(id);
 		expect(JSON.stringify(data)).not.toMatch(MONEY);
 		expect(data.recipe).toEqual({
 			id,
@@ -184,14 +186,14 @@ describe('Make pages', () => {
 
 		// The picker and the layout carry no money either.
 		await archiveRecipe(db, await cookies('Old cookies'));
-		const picker = (pickerLoad as unknown as Fn)({});
+		const picker = await (pickerLoad as unknown as Fn)({});
 		expect(JSON.stringify(picker)).not.toMatch(MONEY);
 		expect(picker.recipes).toEqual([{ id, name: 'Chocolate chip' }]);
-		const layout = (layoutLoad as unknown as Fn)({ locals: {} });
+		const layout = await (layoutLoad as unknown as Fn)({ locals: {} });
 		expect(layout).toMatchObject({ lockMinutes: 60, displayName: '', openOrders: 0 });
 		expect(JSON.stringify(layout)).not.toMatch(MONEY);
 		await db.update(settings).set({ bakingLockMinutes: 0 }).run();
-		expect((layoutLoad as unknown as Fn)({ locals: {} })).toMatchObject({ lockMinutes: 0 });
+		expect(await (layoutLoad as unknown as Fn)({ locals: {} })).toMatchObject({ lockMinutes: 0 });
 		expect(await status(() => start('nope'))).toBe(404);
 	});
 
@@ -199,13 +201,13 @@ describe('Make pages', () => {
 		const id = await cookies();
 		const lotId = await bulkLot(id);
 		const jar = cookieJar({ 'make-warnings': JSON.stringify(['Expected about 1.5']) });
-		const data = start(id, `?made=${lotId}`, jar);
+		const data = await start(id, `?made=${lotId}`, jar);
 		expect(data.stored).toEqual({
 			message: 'Stored 1 1/2 batches Chocolate chip - Bulk dough',
 			warnings: ['Expected about 1.5']
 		});
 		expect(jar.jar.has('make-warnings')).toBe(false);
-		expect(start(id).stored).toBeNull();
+		expect((await start(id)).stored).toBeNull();
 	});
 
 	it("session loader parses from= and lot= and rejects a lot of another recipe's stage with 400", async () => {
@@ -213,7 +215,7 @@ describe('Make pages', () => {
 		const lotId = await bulkLot(id);
 		const bulk = await stageId(id, 'Bulk dough');
 
-		const scratch = session(id, '?from=scratch&batches=1%201%2F2');
+		const scratch = await session(id, '?from=scratch&batches=1%201%2F2');
 		expect(JSON.stringify(scratch)).not.toMatch(MONEY);
 		expect(scratch.batches).toBe(1.5);
 		expect(scratch.metaText).toBe('From scratch - 1 1/2 batches');
@@ -231,7 +233,7 @@ describe('Make pages', () => {
 			'Finish - store Chocolate chip'
 		]);
 
-		const fromLot = session(id, `?from=${bulk}&lot=${lotId}:1`);
+		const fromLot = await session(id, `?from=${bulk}&lot=${lotId}:1`);
 		expect(JSON.stringify(fromLot)).not.toMatch(MONEY);
 		expect(fromLot.batches).toBe(1);
 		expect(fromLot.metaText).toBe('Using 1 batch bulk dough (Sun Nov 22, fridge)');
@@ -253,7 +255,9 @@ describe('Make pages', () => {
 		const other = await cookies('Other cookies');
 		const otherLot = await bulkLot(other);
 		expect(
-			await status(async () => session(id, `?from=${await stageId(other, 'Bulk dough')}&lot=${otherLot}:1`))
+			await status(async () =>
+				session(id, `?from=${await stageId(other, 'Bulk dough')}&lot=${otherLot}:1`)
+			)
 		).toBe(400);
 		expect(await status(() => session(id, `?from=${bulk}&lot=${otherLot}:1`))).toBe(400);
 		expect(await status(() => session(id, `?from=${bulk}&lot=${lotId}:abc`))).toBe(400);
@@ -293,11 +297,7 @@ describe('Make pages', () => {
 			.where(eq(lots.itemId, (await getLot(db, lotId))!.itemId))
 			.all();
 		expect(made).toHaveLength(1);
-		const balls = (await db
-			.select()
-			.from(lots)
-			.all())
-			.find((l) => l.unitLabel === 'cookie')!;
+		const balls = (await db.select().from(lots).all()).find((l) => l.unitLabel === 'cookie')!;
 		expect(balls).toMatchObject({ remainingBase: 30, location: 'freezer', createdBy: ownerId });
 		expect(location).toBe(`/make/${id}?made=${balls.id}`);
 		expect((await getLot(db, lotId))!.remainingBase).toBe(0.5);
@@ -319,15 +319,15 @@ describe('Make pages', () => {
 	it('session loader warns of shortages and conversions for the stages left, with no money', async () => {
 		const id = await cookies();
 		// 30 batches need 15000 g of flour (10000 on hand) and 7500 g of butter (enough).
-		const big = session(id, '?from=scratch&batches=30');
+		const big = await session(id, '?from=scratch&batches=30');
 		expect(big.warnings).toEqual(['Short on Flour: need 15000 g, have 10000 g']);
 		expect(JSON.stringify(big.warnings)).not.toMatch(MONEY);
-		expect(session(id, '?from=scratch&batches=1').warnings).toEqual([]);
+		expect((await session(id, '?from=scratch&batches=1')).warnings).toEqual([]);
 
 		// From bulk dough on hand, the flour is already in it: only later stages count.
 		const lotId = await bulkLot(id);
 		const bulk = await stageId(id, 'Bulk dough');
-		expect(session(id, `?from=${bulk}&lot=${lotId}:1`).warnings).toEqual([]);
+		expect((await session(id, `?from=${bulk}&lot=${lotId}:1`)).warnings).toEqual([]);
 
 		// A line whose unit can't convert says so.
 		const odd = await saveRecipe(
@@ -338,7 +338,7 @@ describe('Make pages', () => {
 				lines: [ingDraft(butter, { amount: '2', unit: 'cup', stage: 'make' })]
 			})
 		);
-		const warnings = session(odd, '?from=scratch&batches=1').warnings;
+		const warnings = (await session(odd, '?from=scratch&batches=1')).warnings;
 		expect(warnings).toEqual([expect.stringMatching(/^Butter: Add how much 1 cup weighs/)]);
 	});
 
@@ -368,7 +368,7 @@ describe('Make pages', () => {
 	it('save action backdates a session to noon of the day chosen', async () => {
 		const id = await cookies();
 		const query = '?from=scratch&batches=1';
-		expect(session(id, query).today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect((await session(id, query)).today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		const post = async (date: string) => {
 			const fd = new FormData();
 			fd.set('stop', await stageId(id, 'Bulk dough'));
@@ -421,16 +421,18 @@ describe('Make pages', () => {
 			})
 		);
 		const dough = await stageId(id, 'Dough');
-		const lotId = (await saveSession(db, {
-			recipeId: id,
-			from: { kind: 'scratch', batches: 1 },
-			stopStageId: dough,
-			count: 1675,
-			location: 'fridge',
-			links: {},
-			occurredAt: Date.UTC(2026, 10, 22, 12),
-			userId: null
-		})).lotIds[0];
+		const lotId = (
+			await saveSession(db, {
+				recipeId: id,
+				from: { kind: 'scratch', batches: 1 },
+				stopStageId: dough,
+				count: 1675,
+				location: 'fridge',
+				links: {},
+				occurredAt: Date.UTC(2026, 10, 22, 12),
+				userId: null
+			})
+		).lotIds[0];
 		const post = async (name: string, fields: Record<string, string>, query = '') => {
 			const fd = new FormData();
 			for (const [k, v] of Object.entries(fields)) fd.set(k, v);
@@ -456,7 +458,7 @@ describe('Make pages', () => {
 
 		// Using "1.68" kg of it is all of it, and the stop's count typed back as shown is exact.
 		const query = `?from=${dough}&lot=${lotId}:1680`;
-		const plan = session(id, query);
+		const plan = await session(id, query);
 		const bakeId = await stageId(id, 'Bake');
 		const bake = plan.stops.find((s: { stageId: string }) => s.stageId === bakeId);
 		expect(bake.expectedBase).toBeCloseTo((1675 / 1500) * 7, 9);
@@ -468,11 +470,7 @@ describe('Make pages', () => {
 			)
 		).toBeNull();
 		expect(await getLot(db, lotId)).toMatchObject({ remainingBase: 0, status: 'closed' });
-		const bars = (await db
-			.select()
-			.from(lots)
-			.all())
-			.find((l) => l.unitLabel === 'bar')!;
+		const bars = (await db.select().from(lots).all()).find((l) => l.unitLabel === 'bar')!;
 		expect(bars.madeBase).toBe(bake.expectedBase);
 	});
 
@@ -483,7 +481,7 @@ describe('Make pages', () => {
 			const fd = new FormData();
 			for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 			const url = new URL(`http://localhost/make/${id}`);
-			return (startActions[name] as unknown as Fn)({
+			return await (startActions[name] as unknown as Fn)({
 				params: { recipeId: id },
 				url,
 				request: new Request(url, { method: 'POST', body: fd }),
@@ -519,10 +517,10 @@ describe('Make pages', () => {
 			Date.now()
 		);
 		const q = `?from=scratch&batches=1&order=${o.id}`;
-		expect(session(id, q).order).toEqual({ id: o.id, title: `#${o.number} Jane Order` });
+		expect((await session(id, q)).order).toEqual({ id: o.id, title: `#${o.number} Jane Order` });
 		// Without Orders there is no order; an unknown or closed order is ignored, with no banner.
-		expect(session(id, q, ['kitchen']).order).toBeNull();
-		expect(session(id, '?from=scratch&batches=1&order=nope').order).toBeNull();
+		expect((await session(id, q, ['kitchen'])).order).toBeNull();
+		expect((await session(id, '?from=scratch&batches=1&order=nope')).order).toBeNull();
 
 		const url = new URL(`http://localhost/make/${id}/session${q}`);
 		const fd = new FormData();
@@ -552,9 +550,11 @@ describe('Make pages', () => {
 		expect((thrown as { location: string }).location).toBe(
 			`/orders/${o.id}?tab=kitchen&made=${made.map((l) => l.id).join(',')}`
 		);
-		expect((await db.select().from(orders).where(eq(orders.id, o.id)).get())!.status).toBe('prepping');
+		expect((await db.select().from(orders).where(eq(orders.id, o.id)).get())!.status).toBe(
+			'prepping'
+		);
 
 		await db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
-		expect(session(id, q).order).toBeNull();
+		expect((await session(id, q)).order).toBeNull();
 	});
 });

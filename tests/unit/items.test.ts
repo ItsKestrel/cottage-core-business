@@ -47,24 +47,38 @@ it('creates an item with normalized name and base minimum', async () => {
 it('rejects a duplicate name regardless of case', async () => {
 	const d = await openTestDb();
 	await createItem(d, flour);
-	const f = await fieldsOf(async () => await createItem(d, { ...flour, name: 'all-purpose flour' }));
+	const f = await fieldsOf(
+		async () => await createItem(d, { ...flour, name: 'all-purpose flour' })
+	);
 	expect(f.name).toBe('An item with this name already exists');
 });
 
 it('validates name length, kind, dimension, density, minimum and costWindow', async () => {
 	const d = await openTestDb();
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, name: '  ' }))).toHaveProperty('name');
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, kind: 'x' as never }))).toHaveProperty('kind');
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, dimension: 'x' as never }))).toHaveProperty(
-		'dimension'
+	expect(await fieldsOf(async () => await createItem(d, { ...flour, name: '  ' }))).toHaveProperty(
+		'name'
 	);
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, gramsPerMl: 0 }))).toHaveProperty('gramsPerMl');
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, gramsPerEach: -1 }))).toHaveProperty(
-		'gramsPerEach'
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, kind: 'x' as never }))
+	).toHaveProperty('kind');
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, dimension: 'x' as never }))
+	).toHaveProperty('dimension');
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, gramsPerMl: 0 }))
+	).toHaveProperty('gramsPerMl');
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, gramsPerEach: -1 }))
+	).toHaveProperty('gramsPerEach');
+	expect(await fieldsOf(async () => await createItem(d, { ...flour, minimum: -1 }))).toHaveProperty(
+		'minimum'
 	);
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, minimum: -1 }))).toHaveProperty('minimum');
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, costWindow: 0 }))).toHaveProperty('costWindow');
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, costWindow: 11 }))).toHaveProperty('costWindow');
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, costWindow: 0 }))
+	).toHaveProperty('costWindow');
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, costWindow: 11 }))
+	).toHaveProperty('costWindow');
 	expect((await createItem(d, { ...flour, costWindow: 5 })).id).toBeTruthy();
 });
 
@@ -85,7 +99,8 @@ it('locks dimension once a ledger row exists', async () => {
 	const a = await createItem(d, flour);
 	const updated = await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' });
 	expect(updated.dimension).toBe('count');
-	await d.insert(stockMovements)
+	await d
+		.insert(stockMovements)
 		.values({
 			id: crypto.randomUUID(),
 			itemId: a.id,
@@ -98,23 +113,27 @@ it('locks dimension once a ledger row exists', async () => {
 		.run();
 	const f = await fieldsOf(async () => await updateItem(d, a.id, flour));
 	expect(f.dimension).toBe('Use Change measure to switch how this item is measured.');
-	expect((await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })).id).toBe(a.id);
+	expect(
+		(await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })).id
+	).toBe(a.id);
 });
 
 it('locks dimension once the item has a package, even an archived one', async () => {
 	const d = await openTestDb();
 	const a = await createItem(d, flour);
 	const p = await addPackage(d, a.id, { size: 5, unit: 'lb' });
-	const f = await fieldsOf(async () =>
-		await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })
+	const f = await fieldsOf(
+		async () => await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })
 	);
 	expect(f.dimension).toBe('Use Change measure to switch how this item is measured.');
 	await archivePackage(d, p.id);
-	const f2 = await fieldsOf(async () =>
-		await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })
+	const f2 = await fieldsOf(
+		async () => await updateItem(d, a.id, { ...flour, dimension: 'count', displayUnit: 'each' })
 	);
 	expect(f2.dimension).toBeTruthy();
-	expect((await listPackages(d, a.id, { includeArchived: true }))[0].sizeBase).toBeCloseTo(2267.96185);
+	expect((await listPackages(d, a.id, { includeArchived: true }))[0].sizeBase).toBeCloseTo(
+		2267.96185
+	);
 });
 
 it('allows renaming an item to its own name', async () => {
@@ -131,8 +150,12 @@ it('adds packages with default labels and validates them', async () => {
 	const p = await addPackage(d, a.id, { size: 5, unit: 'lb' });
 	expect(p.label).toBe('5 lb');
 	expect(p.sizeBase).toBeCloseTo(2267.96185, 4);
-	expect(await fieldsOf(async () => await addPackage(d, a.id, { size: 0, unit: 'lb' }))).toHaveProperty('size');
-	expect(await fieldsOf(async () => await addPackage(d, a.id, { size: 1, unit: 'cup' }))).toHaveProperty('unit');
+	expect(
+		await fieldsOf(async () => await addPackage(d, a.id, { size: 0, unit: 'lb' }))
+	).toHaveProperty('size');
+	expect(
+		await fieldsOf(async () => await addPackage(d, a.id, { size: 1, unit: 'cup' }))
+	).toHaveProperty('unit');
 	await addPackage(d, a.id, { size: 1, unit: 'lb', label: 'Small bag' });
 	expect((await listPackages(d, a.id)).map((x) => x.label)).toEqual(['Small bag', '5 lb']);
 	await archivePackage(d, p.id);
@@ -174,24 +197,28 @@ describe('settings costWindow', () => {
 	it('rejects out-of-range values', async () => {
 		const d = await openTestDb();
 		await updateSettings(d, base);
-		expect(await fieldsOf(async () => await updateSettings(d, { costWindow: 0 }))).toHaveProperty('costWindow');
-		expect(await fieldsOf(async () => await updateSettings(d, { costWindow: 11 }))).toHaveProperty('costWindow');
+		expect(await fieldsOf(async () => await updateSettings(d, { costWindow: 0 }))).toHaveProperty(
+			'costWindow'
+		);
+		expect(await fieldsOf(async () => await updateSettings(d, { costWindow: 11 }))).toHaveProperty(
+			'costWindow'
+		);
 	});
 });
 
 it('rejects an unknown display unit without throwing a TypeError', async () => {
 	const d = await openTestDb();
-	expect(await fieldsOf(async () => await createItem(d, { ...flour, displayUnit: 'bogus' as never }))).toHaveProperty(
-		'displayUnit'
-	);
+	expect(
+		await fieldsOf(async () => await createItem(d, { ...flour, displayUnit: 'bogus' as never }))
+	).toHaveProperty('displayUnit');
 });
 
 it('rejects an unknown package unit', async () => {
 	const d = await openTestDb();
 	const a = await createItem(d, flour);
-	expect(await fieldsOf(async () => await addPackage(d, a.id, { size: 1, unit: 'bogus' as never }))).toHaveProperty(
-		'unit'
-	);
+	expect(
+		await fieldsOf(async () => await addPackage(d, a.id, { size: 1, unit: 'bogus' as never }))
+	).toHaveProperty('unit');
 });
 
 it('refuses a package on a made item', async () => {
@@ -202,9 +229,11 @@ it('refuses a package on a made item', async () => {
 		dimension: 'batch',
 		displayUnit: 'batch'
 	});
-	expect(await fieldsOf(async () => await addPackage(d, m.id, { size: 1, unit: 'batch' }))).toEqual({
-		item: 'Made items have no packages'
-	});
+	expect(await fieldsOf(async () => await addPackage(d, m.id, { size: 1, unit: 'batch' }))).toEqual(
+		{
+			item: 'Made items have no packages'
+		}
+	);
 });
 
 describe('switches', () => {

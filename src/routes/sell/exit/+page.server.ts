@@ -11,35 +11,37 @@ import { isSellingOnly } from '../../../lib/areas';
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ locals }) => runExclusive(async () => {
-	// Selling-only users stay in Selling mode; there is nothing for them to exit to.
-	if (!locals.user || isSellingOnly(locals.user.areas)) redirect(303, '/sell');
-	return { displayName: locals.user.displayName };
-});
+export const load: PageServerLoad = ({ locals }) =>
+	runExclusive(async () => {
+		// Selling-only users stay in Selling mode; there is nothing for them to exit to.
+		if (!locals.user || isSellingOnly(locals.user.areas)) redirect(303, '/sell');
+		return { displayName: locals.user.displayName };
+	});
 
 export const actions: Actions = {
-	default: ({ request, locals, cookies, url }) => runExclusive(async () => {
-		if (!locals.session || !locals.user) redirect(303, '/login');
-		if (isSellingOnly(locals.user.areas)) error(403, 'Not allowed for this account');
-		const pin = (await request.formData()).get('pin');
-		const db = getDb();
-		// The same counter as /unlock: five wrong PINs sign the device out.
-		const result = await unlockWithPin(
-			db,
-			locals.session.id,
-			typeof pin === 'string' ? pin : '',
-			Date.now()
-		);
-		if (result === 'signed_out') {
-			clearSessionCookie(cookies);
-			redirect(303, '/login?reason=pin');
-		}
-		if (result === 'wrong')
-			return fail(400, {
-				message: 'Wrong PIN',
-				remaining: pinAttemptsRemaining(db, locals.session.id)
-			});
-		leaveSelling(db, locals.session.id);
-		redirect(303, safeExitTarget(url.searchParams.get('to')) ?? '/');
-	})
+	default: ({ request, locals, cookies, url }) =>
+		runExclusive(async () => {
+			if (!locals.session || !locals.user) redirect(303, '/login');
+			if (isSellingOnly(locals.user.areas)) error(403, 'Not allowed for this account');
+			const pin = (await request.formData()).get('pin');
+			const db = getDb();
+			// The same counter as /unlock: five wrong PINs sign the device out.
+			const result = await unlockWithPin(
+				db,
+				locals.session.id,
+				typeof pin === 'string' ? pin : '',
+				Date.now()
+			);
+			if (result === 'signed_out') {
+				clearSessionCookie(cookies);
+				redirect(303, '/login?reason=pin');
+			}
+			if (result === 'wrong')
+				return fail(400, {
+					message: 'Wrong PIN',
+					remaining: pinAttemptsRemaining(db, locals.session.id)
+				});
+			leaveSelling(db, locals.session.id);
+			redirect(303, safeExitTarget(url.searchParams.get('to')) ?? '/');
+		})
 };

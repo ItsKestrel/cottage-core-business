@@ -65,13 +65,14 @@ export async function pickupPreview(db: CoreDb, orderId: string): Promise<{ shor
 
 /** The item a recipe's last stage stores, or null when it stores nothing. */
 async function lastStageItem(db: CoreDb, recipeId: string): Promise<string | null> {
-	const last = (await db
-		.select({ itemId: recipeStages.outputItemId })
-		.from(recipeStages)
-		.where(eq(recipeStages.recipeId, recipeId))
-		.orderBy(asc(recipeStages.position))
-		.all())
-		.at(-1);
+	const last = (
+		await db
+			.select({ itemId: recipeStages.outputItemId })
+			.from(recipeStages)
+			.where(eq(recipeStages.recipeId, recipeId))
+			.orderBy(asc(recipeStages.position))
+			.all()
+	).at(-1);
 	return last?.itemId ?? null;
 }
 
@@ -158,7 +159,12 @@ async function takeLots(
  * set-aside custom line may also use finished lots not made for an open order; custom lines
  * without a recipe cost their rough cost, or nothing without one. The order's cost is incomplete when any line has no unit cost.
  */
-export async function pickUpOrder(db: CoreDb, orderId: string, userId: string | null, now: number): Promise<void> {
+export async function pickUpOrder(
+	db: CoreDb,
+	orderId: string,
+	userId: string | null,
+	now: number
+): Promise<void> {
 	await withTransaction(db, async (t) => {
 		const o = await orderRow(t, orderId);
 		if (o.status === 'picked_up') throw new ValidationError({ status: 'Already picked up' });
@@ -177,7 +183,7 @@ export async function pickUpOrder(db: CoreDb, orderId: string, userId: string | 
 				await recordOrderStock(t, {
 					productId: line.productId,
 					orderLineId: line.id,
-					...await takeStockAt(t, line.productId, line.qty, now),
+					...(await takeStockAt(t, line.productId, line.qty, now)),
 					unitCostCents: unit,
 					occurredAt: now,
 					userId
@@ -195,7 +201,8 @@ export async function pickUpOrder(db: CoreDb, orderId: string, userId: string | 
 			}
 			if (unit === null) incomplete = true;
 			total += cost;
-			await t.update(orderLines)
+			await t
+				.update(orderLines)
 				.set({ unitCostCents: unit, costCents: cost })
 				.where(eq(orderLines.id, line.id))
 				.run();
@@ -205,7 +212,8 @@ export async function pickUpOrder(db: CoreDb, orderId: string, userId: string | 
 		total += extras.costCents;
 		if (!extras.complete) incomplete = true;
 		for (const itemId of touchedItems) await recomputeItem(t, itemId);
-		await t.update(orders)
+		await t
+			.update(orders)
 			.set({
 				status: 'picked_up',
 				statusAuto: false,
@@ -222,7 +230,12 @@ export async function pickUpOrder(db: CoreDb, orderId: string, userId: string | 
  * Moves a picked-up order back to Ready: voids its stock rows (the products recompute), restores
  * the lots it used, and clears the line costs. The rows stay, voided with the reason.
  */
-export async function undoPickup(db: CoreDb, orderId: string, reason: string, now: number): Promise<void> {
+export async function undoPickup(
+	db: CoreDb,
+	orderId: string,
+	reason: string,
+	now: number
+): Promise<void> {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Give a reason' });
 	await withTransaction(db, async (t) => {
@@ -256,11 +269,13 @@ export async function undoPickup(db: CoreDb, orderId: string, reason: string, no
 			for (const itemId of new Set(rows.map((r) => r.itemId))) await recomputeItem(t, itemId);
 		}
 		await returnExtras(t, orderId, why, now);
-		await t.update(orderLines)
+		await t
+			.update(orderLines)
 			.set({ unitCostCents: null, costCents: 0 })
 			.where(eq(orderLines.orderId, orderId))
 			.run();
-		await t.update(orders)
+		await t
+			.update(orders)
 			.set({
 				status: 'ready',
 				statusAuto: false,

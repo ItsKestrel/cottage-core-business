@@ -34,7 +34,8 @@ let ownerId: string;
 let dataDir: string;
 let flour: { id: string; pkg: string };
 
-const cat = async (name: string) => (await listExpenseCategories(db)).find((c) => c.name === name)!.id;
+const cat = async (name: string) =>
+	(await listExpenseCategories(db)).find((c) => c.name === name)!.id;
 
 function today(): string {
 	const d = businessDate(new Date(), 'UTC');
@@ -154,7 +155,12 @@ describe('add expense action', () => {
 					count: '2',
 					price: '1.75'
 				},
-				{ kind: 'other', description: 'Paper towels', categoryId: await cat('Supplies'), amount: '.5' }
+				{
+					kind: 'other',
+					description: 'Paper towels',
+					categoryId: await cat('Supplies'),
+					amount: '.5'
+				}
 			])
 		});
 		const e = (await getExpense(db, idFrom(location)))!;
@@ -210,7 +216,10 @@ describe('add expense action', () => {
 		const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.jpg', {
 			type: 'image/jpeg'
 		});
-		const r = await post({ amount: '12.50', categoryId: await cat('Equipment'), payee: 'Target' }, big);
+		const r = await post(
+			{ amount: '12.50', categoryId: await cat('Equipment'), payee: 'Target' },
+			big
+		);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.receipt).toBe('Photo must be 10 MB or less');
 		expect(await getExpenseCount()).toBe(0);
@@ -241,21 +250,30 @@ describe('add expense action', () => {
 
 describe('correcting an expense', () => {
 	async function original(receipt = false) {
-		return (await recordExpense(
-			db, serverFiles(dataDir),
-			{
-				spentOn: '2026-01-05',
-				amountCents: 2000,
-				categoryId: null,
-				payee: 'Costco',
-				lines: [
-					{ kind: 'stock', itemId: flour.id, packageId: flour.pkg, count: 2, priceEachCents: 1000 }
-				],
-				receipt: receipt ? JPEG : null,
-				userId: null
-			},
-			{ timeZone: 'UTC' }
-		)).id;
+		return (
+			await recordExpense(
+				db,
+				serverFiles(dataDir),
+				{
+					spentOn: '2026-01-05',
+					amountCents: 2000,
+					categoryId: null,
+					payee: 'Costco',
+					lines: [
+						{
+							kind: 'stock',
+							itemId: flour.id,
+							packageId: flour.pkg,
+							count: 2,
+							priceEachCents: 1000
+						}
+					],
+					receipt: receipt ? JPEG : null,
+					userId: null
+				},
+				{ timeZone: 'UTC' }
+			)
+		).id;
 	}
 
 	const correction = (id: string, replaceReason: string) => ({
@@ -351,7 +369,8 @@ describe('add expense load', () => {
 
 	it('remembers payees, payment methods and prices', async () => {
 		await recordExpense(
-			db, serverFiles(dataDir),
+			db,
+			serverFiles(dataDir),
 			{
 				spentOn: '',
 				amountCents: 1249,
@@ -386,7 +405,8 @@ describe('add expense load', () => {
 
 	it('prefills from an earlier, voided expense keeping its date', async () => {
 		const { id } = await recordExpense(
-			db, serverFiles(dataDir),
+			db,
+			serverFiles(dataDir),
 			{
 				spentOn: '2026-01-05',
 				amountCents: 2000,
@@ -403,7 +423,12 @@ describe('add expense load', () => {
 						count: 2,
 						priceEachCents: 499
 					},
-					{ kind: 'other', description: 'Foil', categoryId: await cat('Supplies'), amountCents: 305 }
+					{
+						kind: 'other',
+						description: 'Foil',
+						categoryId: await cat('Supplies'),
+						amountCents: 305
+					}
 				],
 				userId: null
 			},
@@ -429,7 +454,8 @@ describe('add expense load', () => {
 
 	it('prefills a simple expense with its category and no lines', async () => {
 		const { id } = await recordExpense(
-			db, serverFiles(dataDir),
+			db,
+			serverFiles(dataDir),
 			{
 				spentOn: '',
 				amountCents: 1250,
@@ -480,7 +506,12 @@ describe('add expense load', () => {
 	});
 
 	it('saves a resale line', async () => {
-		const mug = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mug = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		const location = await saved({
 			amount: '20.00',
 			payee: 'Wholesaler',
@@ -492,14 +523,29 @@ describe('add expense load', () => {
 	});
 
 	it('offers only products with no content lines to resale', async () => {
-		const mug = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mug = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		const data = await page();
 		expect(data.products).toEqual([{ id: mug.id, name: 'Mug' }]);
 	});
 
 	it('a correction still offers the archived product its line bought', async () => {
-		const mug = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
-		const old = await createProduct(db, { name: 'Vase', priceCents: 900, taxable: true, forSale: true });
+		const mug = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
+		const old = await createProduct(db, {
+			name: 'Vase',
+			priceCents: 900,
+			taxable: true,
+			forSale: true
+		});
 		const location = await saved({
 			amount: '20.00',
 			payee: 'Wholesaler',

@@ -61,14 +61,13 @@ export type StartingPoints = {
 export async function startingPoints(db: CoreDb, recipeId: string): Promise<StartingPoints | null> {
 	const outline = await recipeOutline(db, recipeId, 1);
 	if (!outline) return null;
-	const sections = await mapSeq(chainOrder(outline.blocks)
-		.filter(isStartStage), async (n) => ({
-			stageId: n.stage.stageId,
-			recipeId: n.stage.recipeId,
-			recipeName: n.stage.recipeName,
-			stageName: n.stage.name,
-			lots: await openLots(db, { itemIds: [n.stage.output!.itemId] })
-		}));
+	const sections = await mapSeq(chainOrder(outline.blocks).filter(isStartStage), async (n) => ({
+		stageId: n.stage.stageId,
+		recipeId: n.stage.recipeId,
+		recipeName: n.stage.recipeName,
+		stageName: n.stage.name,
+		lots: await openLots(db, { itemIds: [n.stage.output!.itemId] })
+	}));
 	const last = outline.blocks.at(-1);
 	let finished: StartingPoints['finished'] = null;
 	if (last?.output) {
@@ -210,7 +209,12 @@ async function sessionGroup(db: CoreDb, id: string): Promise<string[]> {
  * the lots they stored. Refused while any of those lots has been used outside the group, or
  * returned or written off (parent-first rule).
  */
-export async function voidSession(db: CoreDb, id: string, reason: string, now: number): Promise<void> {
+export async function voidSession(
+	db: CoreDb,
+	id: string,
+	reason: string,
+	now: number
+): Promise<void> {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Give a reason for voiding' });
 	await withTransaction(db, async (t) => {
@@ -222,12 +226,13 @@ export async function voidSession(db: CoreDb, id: string, reason: string, now: n
 			throw new ValidationError({ session: 'Void the session it was made in' });
 		const group = await sessionGroup(t, id);
 		const lineIds = new Set(
-			(await t
-				.select({ id: makeSessionLines.id })
-				.from(makeSessionLines)
-				.where(inArray(makeSessionLines.sessionId, group))
-				.all())
-				.map((l) => l.id)
+			(
+				await t
+					.select({ id: makeSessionLines.id })
+					.from(makeSessionLines)
+					.where(inArray(makeSessionLines.sessionId, group))
+					.all()
+			).map((l) => l.id)
 		);
 		const made = await t
 			.select({ id: lots.id, itemId: lots.itemId })
@@ -320,12 +325,9 @@ export async function voidSession(db: CoreDb, id: string, reason: string, now: n
 		);
 		if (
 			usedLots.length &&
-			(await t
-				.select({ status: lots.status })
-				.from(lots)
-				.where(inArray(lots.id, usedLots))
-				.all())
-				.some((l) => l.status === 'returned' || l.status === 'written_off')
+			(
+				await t.select({ status: lots.status }).from(lots).where(inArray(lots.id, usedLots)).all()
+			).some((l) => l.status === 'returned' || l.status === 'written_off')
 		)
 			throw new ValidationError({ session: 'Undo the return or toss of that lot first' });
 
@@ -333,7 +335,8 @@ export async function voidSession(db: CoreDb, id: string, reason: string, now: n
 		const own = onMade.filter((m) => m.type === 'lot_in' || m.type === 'lot_adjust');
 		const rows = [...used, ...own];
 		if (rows.length)
-			await t.update(stockMovements)
+			await t
+				.update(stockMovements)
 				.set({ voidedAt: now, voidReason: why })
 				.where(
 					inArray(
@@ -343,13 +346,19 @@ export async function voidSession(db: CoreDb, id: string, reason: string, now: n
 				)
 				.run();
 		if (madeIds.length) {
-			await t.update(lots).set({ voidedAt: now, voidReason: why }).where(inArray(lots.id, madeIds)).run();
-			await t.update(lotMoves)
+			await t
+				.update(lots)
+				.set({ voidedAt: now, voidReason: why })
+				.where(inArray(lots.id, madeIds))
+				.run();
+			await t
+				.update(lotMoves)
 				.set({ voidedAt: now })
 				.where(and(inArray(lotMoves.lotId, madeIds), isNull(lotMoves.voidedAt)))
 				.run();
 		}
-		await t.update(makeSessions)
+		await t
+			.update(makeSessions)
 			.set({ voidedAt: now, voidReason: why })
 			.where(inArray(makeSessions.id, group))
 			.run();
@@ -394,18 +403,24 @@ async function detailOf(db: CoreDb, s: typeof makeSessions.$inferSelect): Promis
 		.where(eq(makeSessionLines.sessionId, s.id))
 		.orderBy(makeSessionLines.position)
 		.all();
-	const stored = await mapSeq((await db
-		.select({ id: lots.id, unitCostCents: lots.unitCostCents })
-		.from(lots)
-		.where(eq(lots.sessionId, s.id))
-		.orderBy(lots.createdAt, lots.id)
-		.all()), async (l) => ({ ...(await getLot(db, l.id))!, unitCostCents: l.unitCostCents }));
-	const children = await mapSeq((await db
-		.select()
-		.from(makeSessions)
-		.where(eq(makeSessions.parentSessionId, s.id))
-		.orderBy(makeSessions.createdAt, makeSessions.id)
-		.all()), async (c) => await detailOf(db, c));
+	const stored = await mapSeq(
+		await db
+			.select({ id: lots.id, unitCostCents: lots.unitCostCents })
+			.from(lots)
+			.where(eq(lots.sessionId, s.id))
+			.orderBy(lots.createdAt, lots.id)
+			.all(),
+		async (l) => ({ ...(await getLot(db, l.id))!, unitCostCents: l.unitCostCents })
+	);
+	const children = await mapSeq(
+		await db
+			.select()
+			.from(makeSessions)
+			.where(eq(makeSessions.parentSessionId, s.id))
+			.orderBy(makeSessions.createdAt, makeSessions.id)
+			.all(),
+		async (c) => await detailOf(db, c)
+	);
 	return {
 		id: s.id,
 		recipeId: s.recipeId,
@@ -434,13 +449,19 @@ export async function getSession(db: CoreDb, id: string): Promise<SessionDetail 
 }
 
 /** Top-level sessions, newest first, each with the sessions made inside it. Voided ones too. */
-export async function listSessions(db: CoreDb, opts: { limit?: number } = {}): Promise<SessionDetail[]> {
+export async function listSessions(
+	db: CoreDb,
+	opts: { limit?: number } = {}
+): Promise<SessionDetail[]> {
 	const limit = opts.limit ?? 50;
-	return await mapSeq((await db
-		.select()
-		.from(makeSessions)
-		.where(isNull(makeSessions.parentSessionId))
-		.orderBy(desc(makeSessions.occurredAt), desc(makeSessions.createdAt))
-		.limit(limit)
-		.all()), async (s) => await detailOf(db, s));
+	return await mapSeq(
+		await db
+			.select()
+			.from(makeSessions)
+			.where(isNull(makeSessions.parentSessionId))
+			.orderBy(desc(makeSessions.occurredAt), desc(makeSessions.createdAt))
+			.limit(limit)
+			.all(),
+		async (s) => await detailOf(db, s)
+	);
 }

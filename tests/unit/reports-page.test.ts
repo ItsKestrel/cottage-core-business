@@ -49,7 +49,9 @@ beforeEach(async () => {
 	dir = mkdtempSync(join(tmpdir(), 'reports-page-'));
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })
+	).id;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -116,7 +118,8 @@ it('a day period has rows, not bars', async () => {
 it('category links carry the period', async () => {
 	const ingredients = (await listExpenseCategories(db)).find((c) => c.name === 'Ingredients')!.id;
 	await recordExpense(
-		db, memoryFiles(),
+		db,
+		memoryFiles(),
 		{
 			spentOn: todayYmd('UTC'),
 			amountCents: 1000,

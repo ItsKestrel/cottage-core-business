@@ -144,7 +144,9 @@ describe('recipeOutline', () => {
 	it('has no cost fields', async () => {
 		const outline = (await recipeOutline(db, await cutouts(), 2))!;
 		expect(JSON.stringify(outline)).not.toMatch(/cents|cost|price/i);
-		expect(JSON.stringify(await recipeOutline(db, await decorate(), 1))).not.toMatch(/cents|cost|price/i);
+		expect(JSON.stringify(await recipeOutline(db, await decorate(), 1))).not.toMatch(
+			/cents|cost|price/i
+		);
 	});
 
 	it('does not number a link inside a later stage', async () => {

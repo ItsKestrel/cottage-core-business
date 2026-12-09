@@ -38,12 +38,14 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	itemId = (await createItem(db, {
-		name: 'Sugar',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'lb'
-	})).id;
+	itemId = (
+		await createItem(db, {
+			name: 'Sugar',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		})
+	).id;
 });
 
 /** A stand-in for the request's cookies: what an action sets, the next load reads. */
@@ -240,12 +242,14 @@ describe('change measure', () => {
 	let vanilla: string;
 	beforeEach(async () => {
 		jar.clear();
-		vanilla = (await createItem(db, {
-			name: 'Vanilla',
-			kind: 'ingredient',
-			dimension: 'volume',
-			displayUnit: 'ml'
-		})).id;
+		vanilla = (
+			await createItem(db, {
+				name: 'Vanilla',
+				kind: 'ingredient',
+				dimension: 'volume',
+				displayUnit: 'ml'
+			})
+		).id;
 	});
 	const stock = () =>
 		(actionsItemPage.opening as unknown as Fn)({
@@ -301,12 +305,14 @@ describe('change measure', () => {
 	});
 
 	it('refuses made items', async () => {
-		const made = (await createItem(db, {
-			name: 'Dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const made = (
+			await createItem(db, {
+				name: 'Dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		const r = await act(
 			'changeMeasure',
 			{ dimension: 'mass', gramsPerCup: '', gramsPerEach: '' },

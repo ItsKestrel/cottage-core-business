@@ -47,18 +47,22 @@ let sessionId: string;
 
 beforeEach(async () => {
 	db = await openTestDb();
-	dough = (await createItem(db, {
-		name: 'Sugar cookie dough',
-		kind: 'made',
-		dimension: 'batch',
-		displayUnit: 'batch'
-	})).id;
-	flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	dough = (
+		await createItem(db, {
+			name: 'Sugar cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		})
+	).id;
+	flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 1000,
@@ -98,12 +102,14 @@ async function fieldsOf(fn: () => unknown): Promise<Record<string, string>> {
 
 /** A kit lot of 1 batch made from 100 g flour at 0.4c/g, in the session's stop stage. */
 async function kitLot(): Promise<{ id: string; lineId: string }> {
-	await db.update(makeSessions)
+	await db
+		.update(makeSessions)
 		.set({ stopStageId: 'stage-prep' })
 		.where(eq(makeSessions.id, sessionId))
 		.run();
 	const lineId = crypto.randomUUID();
-	await db.insert(makeSessionLines)
+	await db
+		.insert(makeSessionLines)
 		.values({
 			id: lineId,
 			sessionId,
@@ -177,8 +183,12 @@ describe('lots', () => {
 		expect((await getLot(db, id))!.status).toBe('closed');
 		expect(await openLots(db)).toEqual([]);
 		expect(
-			(await fieldsOf(async () => await useLot(db, { lotId: id, qtyBase: 0.1, occurredAt: T0 + DAY, userId: null })))
-				.lot
+			(
+				await fieldsOf(
+					async () =>
+						await useLot(db, { lotId: id, qtyBase: 0.1, occurredAt: T0 + DAY, userId: null })
+				)
+			).lot
 		).toBe('This lot is no longer available');
 	});
 
@@ -186,7 +196,12 @@ describe('lots', () => {
 		const id = await lot();
 		await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + DAY, userId: null });
 		expect(
-			(await fieldsOf(async () => await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + DAY, userId: null }))).lot
+			(
+				await fieldsOf(
+					async () =>
+						await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + DAY, userId: null })
+				)
+			).lot
 		).toBe('Only 1/2 batch left in this lot');
 	});
 
@@ -266,16 +281,24 @@ describe('lots', () => {
 
 	it('refuses to return a lot that is not a kit', async () => {
 		const id = await lot();
-		expect((await fieldsOf(async () => await returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null }))).lot).toBe(
-			'Only a prep kit can be returned'
-		);
+		expect(
+			(
+				await fieldsOf(
+					async () => await returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null })
+				)
+			).lot
+		).toBe('Only a prep kit can be returned');
 	});
 
 	it('refuses to return a kit with no prep record', async () => {
 		const id = await lot({ kit: true, sessionId: null });
-		expect((await fieldsOf(async () => await returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null }))).lot).toBe(
-			'This kit has no prep record to return'
-		);
+		expect(
+			(
+				await fieldsOf(
+					async () => await returnKitLot(db, id, { occurredAt: T0 + DAY, userId: null })
+				)
+			).lot
+		).toBe('This kit has no prep record to return');
 	});
 
 	it('undo re-opens a returned kit and takes its ingredients back out', async () => {
@@ -299,7 +322,8 @@ describe('lots', () => {
 
 	it('a lot with no live rows closes with a real date', async () => {
 		const id = await lot();
-		await db.update(stockMovements)
+		await db
+			.update(stockMovements)
 			.set({ voidedAt: T0 + DAY, voidReason: 'session voided' })
 			.where(eq(stockMovements.lotId, id))
 			.run();
@@ -311,7 +335,12 @@ describe('lots', () => {
 
 	it('undo re-opens a tossed lot', async () => {
 		const id = await lot();
-		await writeOffLot(db, id, { kind: 'tossed', reason: 'Oops', occurredAt: T0 + DAY, userId: null });
+		await writeOffLot(db, id, {
+			kind: 'tossed',
+			reason: 'Oops',
+			occurredAt: T0 + DAY,
+			userId: null
+		});
 		await undoLotClose(db, id, 'Mis-tap', T0 + 2 * DAY);
 		const view = (await getLot(db, id))!;
 		expect(view.status).toBe('open');
@@ -319,9 +348,9 @@ describe('lots', () => {
 		expect((await getItem(db, dough))!.onHandBase).toBeCloseTo(1.5);
 		const wo = (await db.select().from(writeOffs).where(eq(writeOffs.lotId, id)).get())!;
 		expect(wo.voidedAt).not.toBeNull();
-		expect((await fieldsOf(async () => await undoLotClose(db, id, 'Again', T0 + 2 * DAY))).lot).toBe(
-			'Only a returned or tossed lot can be undone'
-		);
+		expect(
+			(await fieldsOf(async () => await undoLotClose(db, id, 'Again', T0 + 2 * DAY))).lot
+		).toBe('Only a returned or tossed lot can be undone');
 	});
 
 	it('refuses dates before the lot was made', async () => {
@@ -329,25 +358,46 @@ describe('lots', () => {
 		const msg = "Can't be before the day it was made";
 		const before = T0 - DAY;
 		expect(
-			(await fieldsOf(async () => await useLot(db, { lotId: id, qtyBase: 1, occurredAt: before, userId: null })))
-				.occurredAt
+			(
+				await fieldsOf(
+					async () => await useLot(db, { lotId: id, qtyBase: 1, occurredAt: before, userId: null })
+				)
+			).occurredAt
 		).toBe(msg);
 		expect(
-			(await fieldsOf(async () => await moveLot(db, id, { to: 'freezer', occurredAt: before, userId: null })))
-				.occurredAt
+			(
+				await fieldsOf(
+					async () => await moveLot(db, id, { to: 'freezer', occurredAt: before, userId: null })
+				)
+			).occurredAt
 		).toBe(msg);
 		expect(
-			(await fieldsOf(async () => await countLot(db, id, { remainingBase: 1, occurredAt: before, userId: null })))
-				.occurredAt
+			(
+				await fieldsOf(
+					async () => await countLot(db, id, { remainingBase: 1, occurredAt: before, userId: null })
+				)
+			).occurredAt
 		).toBe(msg);
 		expect(
-			(await fieldsOf(async () =>
-				await writeOffLot(db, id, { kind: 'tossed', reason: 'x', occurredAt: before, userId: null })
-			)).occurredAt
+			(
+				await fieldsOf(
+					async () =>
+						await writeOffLot(db, id, {
+							kind: 'tossed',
+							reason: 'x',
+							occurredAt: before,
+							userId: null
+						})
+				)
+			).occurredAt
 		).toBe(msg);
 		const kit = (await kitLot()).id;
 		expect(
-			(await fieldsOf(async () => await returnKitLot(db, kit, { occurredAt: before, userId: null }))).occurredAt
+			(
+				await fieldsOf(
+					async () => await returnKitLot(db, kit, { occurredAt: before, userId: null })
+				)
+			).occurredAt
 		).toBe(msg);
 	});
 
@@ -357,7 +407,8 @@ describe('lots', () => {
 		await useLot(db, { lotId: a, qtyBase: 1, occurredAt: T0 + DAY, userId: null });
 		await useLot(db, { lotId: b, qtyBase: 1, occurredAt: T0 + DAY, userId: null });
 		expect((await getItem(db, dough))!.avgCostCentsPerBase).toBeCloseTo(480);
-		await db.update(items)
+		await db
+			.update(items)
 			.set({ dimension: 'count', displayUnit: 'each', basePerBatch: 48, countLabel: 'cookie' })
 			.where(eq(items.id, dough))
 			.run();
@@ -369,7 +420,8 @@ describe('lots', () => {
 	});
 
 	it('a made item with no batch factor keeps its lot costs as recorded', async () => {
-		await db.update(items)
+		await db
+			.update(items)
 			.set({ dimension: 'count', displayUnit: 'each', basePerBatch: null, countLabel: 'cookie' })
 			.where(eq(items.id, dough))
 			.run();
@@ -380,15 +432,18 @@ describe('lots', () => {
 
 describe('addStartingLot', () => {
 	const cookies = async (basePerBatch: number | null = 24) =>
-		(await createItem(db, {
-			name: 'Shortbread',
-			kind: 'made',
-			dimension: 'count',
-			displayUnit: 'each',
-			basePerBatch,
-			countLabel: 'cookie'
-		})).id;
-	const lotRows = async (itemId: string) => await db.select().from(lots).where(eq(lots.itemId, itemId)).all();
+		(
+			await createItem(db, {
+				name: 'Shortbread',
+				kind: 'made',
+				dimension: 'count',
+				displayUnit: 'each',
+				basePerBatch,
+				countLabel: 'cookie'
+			})
+		).id;
+	const lotRows = async (itemId: string) =>
+		await db.select().from(lots).where(eq(lots.itemId, itemId)).all();
 
 	it('a starting lot is an open lot with no session', async () => {
 		const id = await cookies();
@@ -412,7 +467,11 @@ describe('addStartingLot', () => {
 			basePerBatch: 24
 		});
 		expect((await getItem(db, id))!.onHandBase).toBe(12);
-		const moves = await db.select().from(stockMovements).where(eq(stockMovements.lotId, lotId)).all();
+		const moves = await db
+			.select()
+			.from(stockMovements)
+			.where(eq(stockMovements.lotId, lotId))
+			.all();
 		expect(moves.map((m) => [m.type, m.qtyBase, m.unitCostCents])).toEqual([['lot_in', 12, 50]]);
 	});
 
@@ -425,12 +484,15 @@ describe('addStartingLot', () => {
 			costCents: null,
 			userId: null
 		});
-		expect((await db.select().from(lots).where(eq(lots.id, lotId)).get())!.unitCostCents).toBeNull();
+		expect(
+			(await db.select().from(lots).where(eq(lots.id, lotId)).get())!.unitCostCents
+		).toBeNull();
 	});
 
 	it("a made item with no batch size can't take a starting lot", async () => {
 		const id = await cookies(null);
-		await expect(addStartingLot(db, {
+		await expect(
+			addStartingLot(db, {
 				itemId: id,
 				amountBase: 6,
 				location: 'fridge',
@@ -443,7 +505,8 @@ describe('addStartingLot', () => {
 	});
 
 	it("a bought item can't take a starting lot", async () => {
-		await expect(addStartingLot(db, {
+		await expect(
+			addStartingLot(db, {
 				itemId: flour,
 				amountBase: 6,
 				location: 'fridge',

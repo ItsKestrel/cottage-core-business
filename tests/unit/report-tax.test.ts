@@ -67,7 +67,12 @@ const pay = async (orderId: string, kind: 'deposit' | 'refund', cents: number, o
 
 async function eventSale() {
 	const ev = await createEvent(db, { name: 'Market', date: '2026-11-24', boothFeeCents: null });
-	const p = await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: true, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 500,
+		taxable: true,
+		forSale: true
+	});
 	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON('2026-11-24'),

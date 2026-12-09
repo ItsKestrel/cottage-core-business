@@ -24,8 +24,9 @@ async function lineOn(db: CoreDb, orderId: string, lineId: string) {
 }
 
 async function statusOf(db: CoreDb, orderId: string) {
-	return (await db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get())
-		?.status;
+	return (
+		await db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get()
+	)?.status;
 }
 
 /** Holds `qty` of a line (0 clears it). */
@@ -59,7 +60,8 @@ export async function addSetAside(
 	if (!line || !status || !isOpen(status) || !Number.isInteger(add) || add < 1) return { added: 0 };
 	const added = Math.min(add, line.qty - line.setAsideQty);
 	if (added <= 0) return { added: 0 };
-	await db.update(orderLines)
+	await db
+		.update(orderLines)
 		.set({ setAsideQty: line.setAsideQty + added })
 		.where(eq(orderLines.id, lineId))
 		.run();
@@ -164,14 +166,18 @@ export async function lineStock(db: CoreDb, orderId: string): Promise<Map<string
 }
 
 /** The finished items on hand of a recipe whose last stage stores a count; null otherwise. */
-async function finishedOf(db: CoreDb, recipeId: string): Promise<{ count: number; label: string } | null> {
-	const last = (await db
-		.select()
-		.from(recipeStages)
-		.where(eq(recipeStages.recipeId, recipeId))
-		.orderBy(asc(recipeStages.position))
-		.all())
-		.at(-1);
+async function finishedOf(
+	db: CoreDb,
+	recipeId: string
+): Promise<{ count: number; label: string } | null> {
+	const last = (
+		await db
+			.select()
+			.from(recipeStages)
+			.where(eq(recipeStages.recipeId, recipeId))
+			.orderBy(asc(recipeStages.position))
+			.all()
+	).at(-1);
 	if (!last?.outputItemId || last.unitKind !== 'count') return null;
 	const item = await getItem(db, last.outputItemId);
 	if (!item) return null;

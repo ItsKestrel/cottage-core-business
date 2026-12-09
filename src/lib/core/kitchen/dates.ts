@@ -21,7 +21,12 @@ export function dayText(ms: number, timeZone: string) {
  * same day it is kept just after the source (a backdated day is noon, the source may be later),
  * so the ledger always reads the source, then what followed.
  */
-export async function notBeforeDay(db: CoreDb, sourceAt: number, at: number, message: string): Promise<number> {
+export async function notBeforeDay(
+	db: CoreDb,
+	sourceAt: number,
+	at: number,
+	message: string
+): Promise<number> {
 	const timeZone = (await getSettings(db))?.timezone ?? 'UTC';
 	const day = (ms: number) => {
 		const d = businessDate(new Date(ms), timeZone);

@@ -41,15 +41,16 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 		return d >= r.from && d <= r.to;
 	};
 
-	const offs = (await db
-		.select()
-		.from(writeOffs)
-		.where(
-			and(gte(writeOffs.occurredAt, lo), lt(writeOffs.occurredAt, hi), isNull(writeOffs.voidedAt))
-		)
-		.orderBy(asc(writeOffs.occurredAt))
-		.all())
-		.filter((w) => inRange(w.occurredAt));
+	const offs = (
+		await db
+			.select()
+			.from(writeOffs)
+			.where(
+				and(gte(writeOffs.occurredAt, lo), lt(writeOffs.occurredAt, hi), isNull(writeOffs.voidedAt))
+			)
+			.orderBy(asc(writeOffs.occurredAt))
+			.all()
+	).filter((w) => inRange(w.occurredAt));
 
 	const givenAway = { costCents: 0, retailCents: 0, qty: 0 };
 	const tossed = { costCents: 0, retailCents: 0, qty: 0 };
@@ -61,12 +62,13 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 	const names = new Map(
 		productIds.length === 0
 			? []
-			: (await db
-					.select({ id: products.id, name: products.name })
-					.from(products)
-					.where(inArray(products.id, productIds))
-					.all())
-					.map((p) => [p.id, p.name])
+			: (
+					await db
+						.select({ id: products.id, name: products.name })
+						.from(products)
+						.where(inArray(products.id, productIds))
+						.all()
+				).map((p) => [p.id, p.name])
 	);
 
 	for (const w of offs) {
@@ -105,12 +107,13 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 	const eventNames = new Map(
 		eventIds.length === 0
 			? []
-			: (await db
-					.select({ id: events.id, name: events.name })
-					.from(events)
-					.where(inArray(events.id, eventIds))
-					.all())
-					.map((e) => [e.id, e.name])
+			: (
+					await db
+						.select({ id: events.id, name: events.name })
+						.from(events)
+						.where(inArray(events.id, eventIds))
+						.all()
+				).map((e) => [e.id, e.name])
 	);
 	const byEvent = [...eventMap]
 		.map(([eventId, v]) => ({
@@ -129,12 +132,13 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 	const lotNames = new Map(
 		lotIds.length === 0
 			? []
-			: (await db
-					.select({ id: lots.id, name: lots.itemName })
-					.from(lots)
-					.where(inArray(lots.id, lotIds))
-					.all())
-					.map((l) => [l.id, l.name])
+			: (
+					await db
+						.select({ id: lots.id, name: lots.itemName })
+						.from(lots)
+						.where(inArray(lots.id, lotIds))
+						.all()
+				).map((l) => [l.id, l.name])
 	);
 	const lotsTossed = lotRows
 		.filter(({ w }) => w.lotId)
@@ -149,38 +153,41 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 	// A count's change in stock, valued at the average cost then.
 	let adjustCost = 0;
 	let adjustRows = 0;
-	const adjusts = (await db
-		.select()
-		.from(stockMovements)
-		.where(
-			and(
-				eq(stockMovements.type, 'adjustment'),
-				gte(stockMovements.occurredAt, lo),
-				lt(stockMovements.occurredAt, hi),
-				isNull(stockMovements.voidedAt)
+	const adjusts = (
+		await db
+			.select()
+			.from(stockMovements)
+			.where(
+				and(
+					eq(stockMovements.type, 'adjustment'),
+					gte(stockMovements.occurredAt, lo),
+					lt(stockMovements.occurredAt, hi),
+					isNull(stockMovements.voidedAt)
+				)
 			)
-		)
-		.all())
-		.filter((m) => inRange(m.occurredAt));
+			.all()
+	).filter((m) => inRange(m.occurredAt));
 	for (const m of adjusts) {
-		adjustCost += m.qtyBase * await avgCostAt(db, m.itemId, m.occurredAt);
+		adjustCost += m.qtyBase * (await avgCostAt(db, m.itemId, m.occurredAt));
 		adjustRows++;
 	}
-	const counts = (await db
-		.select()
-		.from(productMovements)
-		.where(
-			and(
-				eq(productMovements.type, 'count'),
-				gte(productMovements.occurredAt, lo),
-				lt(productMovements.occurredAt, hi),
-				isNull(productMovements.voidedAt)
+	const counts = (
+		await db
+			.select()
+			.from(productMovements)
+			.where(
+				and(
+					eq(productMovements.type, 'count'),
+					gte(productMovements.occurredAt, lo),
+					lt(productMovements.occurredAt, hi),
+					isNull(productMovements.voidedAt)
+				)
 			)
-		)
-		.all())
-		.filter((m) => inRange(m.occurredAt));
+			.all()
+	).filter((m) => inRange(m.occurredAt));
 	for (const m of counts) {
-		adjustCost += (m.freshDelta + m.frozenDelta) * await productAvgAt(db, m.productId, m.occurredAt);
+		adjustCost +=
+			(m.freshDelta + m.frozenDelta) * (await productAvgAt(db, m.productId, m.occurredAt));
 		adjustRows++;
 	}
 

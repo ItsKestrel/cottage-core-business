@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AREAS, type Area } from '../../src/lib/areas';
-import type { CoreDb } from '../../src/lib/core/db/types';
 import { products, users } from '../../src/lib/core/db/schema';
 import { writeState } from '../../src/lib/server/backup/state';
 import { updateSettings } from '../../src/lib/core/settings';
@@ -24,7 +23,7 @@ import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
 
-let db: CoreDb;
+let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -42,8 +41,8 @@ vi.mock('../../src/lib/core/orders/set-aside', async (orig) => {
 import { load } from '../../src/routes/(app)/+page.server';
 import { stockByProduct } from '../../src/lib/core/products/stock';
 import { heldByProduct } from '../../src/lib/core/orders/set-aside';
-import { openTestDb } from './helpers/db';
 import { memoryFiles } from './helpers/memory-files';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const runAs = async (areas: readonly Area[]) =>
 	(await (load as unknown as (e: unknown) => unknown)({
@@ -66,7 +65,7 @@ beforeEach(async () => {
 	dataDir = mkdtempSync(join(tmpdir(), 'home-backup-'));
 	process.env.DATA_DIR = dataDir;
 	delete process.env.BACKUP_COPY_DIR;
-	db = await openTestDb();
+	db = openDb(':memory:');
 	await updateSettings(db, {
 		businessName: 'Sam Bakes',
 		currency: 'USD',
@@ -116,7 +115,8 @@ it("counts this month's business expenses and leaves out last month", async () =
 	const dir = mkdtempSync(join(tmpdir(), 'home-'));
 	const spend = async (spentOn: string, amountCents: number) =>
 		await recordExpense(
-			db, memoryFiles(),
+			db,
+			memoryFiles(),
 			{ spentOn, amountCents, categoryId, payee: 'Target', lines: [], userId: null },
 			{ timeZone: 'UTC' }
 		);
@@ -147,7 +147,8 @@ describe('business time zone near a month boundary', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'home-tz-'));
 		const spend = async (spentOn: string, amountCents: number) =>
 			await recordExpense(
-				db, memoryFiles(),
+				db,
+				memoryFiles(),
 				{ spentOn, amountCents, categoryId, payee: 'Target', lines: [], userId: null },
 				{ timeZone: 'America/Los_Angeles' }
 			);
@@ -161,8 +162,18 @@ describe('business time zone near a month boundary', () => {
 });
 
 it('lists products with stock under ready to sell', async () => {
-	const a = await createProduct(db, { name: 'Brownie', priceCents: 100, taxable: true, forSale: true });
-	const b = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+	const a = await createProduct(db, {
+		name: 'Brownie',
+		priceCents: 100,
+		taxable: true,
+		forSale: true
+	});
+	const b = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 100,
+		taxable: true,
+		forSale: true
+	});
 	await createProduct(db, { name: 'Empty', priceCents: 100, taxable: true, forSale: true });
 	expect((await run()).readyToSell).toEqual([]);
 	await addStockByHand(db, {
@@ -189,8 +200,18 @@ it('lists products with stock under ready to sell', async () => {
 });
 
 it('ready to sell marks a product that needs a count', async () => {
-	const a = await createProduct(db, { name: 'Brownie', priceCents: 100, taxable: true, forSale: true });
-	const b = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+	const a = await createProduct(db, {
+		name: 'Brownie',
+		priceCents: 100,
+		taxable: true,
+		forSale: true
+	});
+	const b = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 100,
+		taxable: true,
+		forSale: true
+	});
 	for (const p of [a, b])
 		await addStockByHand(db, {
 			productId: p.id,
@@ -221,7 +242,8 @@ describe('kitchen cards', () => {
 	const T0 = Date.UTC(2026, 10, 20, 12);
 	let recipe: string;
 
-	const stageOf = async (name: string) => (await getRecipe(db, recipe))!.stages.find((s) => s.name === name)!;
+	const stageOf = async (name: string) =>
+		(await getRecipe(db, recipe))!.stages.find((s) => s.name === name)!;
 	const make = async (stage: string, count: number, location: 'fridge' | 'pantry', at = T0) =>
 		await saveSession(db, {
 			recipeId: recipe,
@@ -235,12 +257,14 @@ describe('kitchen cards', () => {
 		} as SaveInput);
 
 	beforeEach(async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		// Bulk dough (in batches), then Bake (Finished, 24 cookies a batch).
 		recipe = await saveRecipe(
 			db,
@@ -333,12 +357,14 @@ describe('kitchen cards', () => {
 	it('a dough a product packs is ready to package and still in progress', async () => {
 		await make('Bulk dough', 1, 'fridge');
 		const dough = (await stageOf('Bulk dough')).outputItem!.id;
-		const tub = (await createProduct(db, {
-			name: 'Dough tub',
-			priceCents: 900,
-			taxable: false,
-			forSale: true
-		})).id;
+		const tub = (
+			await createProduct(db, {
+				name: 'Dough tub',
+				priceCents: 900,
+				taxable: false,
+				forSale: true
+			})
+		).id;
 		await saveProductLines(db, tub, [
 			{ key: 'k1', kind: 'content', itemId: dough, amount: '1', unit: 'batch' }
 		]);
@@ -431,7 +457,12 @@ describe('kitchen cards', () => {
 });
 
 it("this month's sales exclude tax and voided sales", async () => {
-	const p = await createProduct(db, { name: 'Cookie', priceCents: 1000, taxable: true, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 1000,
+		taxable: true,
+		forSale: true
+	});
 	const card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 	const sell = async (occurredAt: number) =>
 		await recordSale(db, {
@@ -466,7 +497,12 @@ it("this month's sales exclude tax and voided sales", async () => {
 });
 
 it('rounds a fractional cost before formatting Gross profit (a pack of 12 for $10)', async () => {
-	const p = await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 300,
+		taxable: false,
+		forSale: true
+	});
 	await addStockByHand(db, {
 		productId: p.id,
 		qty: 12,
@@ -634,7 +670,12 @@ describe('orders due and upcoming events', () => {
 			})
 		);
 		const made = (await getRecipe(db, r))!.stages.find((s) => s.outputItem)!.outputItem!.id;
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 300,
+			taxable: false,
+			forSale: true
+		});
 		await saveProductLines(db, p.id, [
 			{ key: 'k', kind: 'content', itemId: made, amount: '1', unit: 'each' }
 		]);

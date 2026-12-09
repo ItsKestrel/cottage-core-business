@@ -18,18 +18,22 @@ let bag: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
-	bag = (await createItem(db, {
-		name: 'Bag',
-		kind: 'packaging',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
+	bag = (
+		await createItem(db, {
+			name: 'Bag',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 });
 
 /** "Cookie": one cookie from a recipe making 6 a batch with 100 g flour, packed in one bag. */
@@ -44,7 +48,12 @@ async function cookieProduct(): Promise<string> {
 		})
 	);
 	const cookie = (await getRecipe(db, r))!.stages.find((s) => s.outputItem)!.outputItem!.id;
-	const p = await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 300,
+		taxable: false,
+		forSale: true
+	});
 	await saveProductLines(db, p.id, [
 		{ key: 'c', kind: 'content', itemId: cookie, amount: '1', unit: 'each' },
 		{ key: 'p', kind: 'packaging', itemId: bag, amount: '1', unit: 'each' }
@@ -73,7 +82,12 @@ describe('eventNeeds', () => {
 			})
 		);
 		const dough = (await getRecipe(db, r))!.stages.find((s) => s.outputItem)!.outputItem!.id;
-		const p = await createProduct(db, { name: 'Dough', priceCents: 300, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Dough',
+			priceCents: 300,
+			taxable: false,
+			forSale: true
+		});
 		await saveProductLines(db, p.id, [
 			{ key: 'c', kind: 'content', itemId: dough, amount: '100', unit: 'g' }
 		]);

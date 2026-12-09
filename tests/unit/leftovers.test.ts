@@ -61,7 +61,8 @@ describe('recordLeftovers', () => {
 
 	it('a blank leftovers id is refused', async () => {
 		for (const id of ['', '   ']) {
-			await expect(recordLeftovers(db, { id, eventId: null, occurredAt: NOW, userId: null, entries: [] })
+			await expect(
+				recordLeftovers(db, { id, eventId: null, occurredAt: NOW, userId: null, entries: [] })
 			).rejects.toThrow(expect.objectContaining({ fields: { leftovers: expect.any(String) } }));
 		}
 	});
@@ -120,7 +121,7 @@ describe('recordLeftovers', () => {
 		expect(offs()).toHaveLength(0);
 	});
 
-	it('tossed needs a reason', () => {
+	it('tossed needs a reason', async () => {
 		const run = (reason?: string) => () =>
 			recordLeftovers(db, {
 				id: crypto.randomUUID(),
@@ -132,13 +133,14 @@ describe('recordLeftovers', () => {
 					{ productId: b, qty: 1, outcome: 'tossed', reason }
 				]
 			});
-		expect(run()).toThrow('Choose why it was tossed');
-		expect(run('   ')).toThrow('Choose why it was tossed');
+		await expect(run()()).rejects.toThrow('Choose why it was tossed');
+		await expect(run('   ')()).rejects.toThrow('Choose why it was tossed');
 		expect(stock(a)).toEqual({ f: 10, z: 0 });
 	});
 
 	it('rejects a bad quantity', async () => {
-		await expect(recordLeftovers(db, {
+		await expect(
+			recordLeftovers(db, {
 				id: crypto.randomUUID(),
 				eventId: null,
 				occurredAt: NOW,

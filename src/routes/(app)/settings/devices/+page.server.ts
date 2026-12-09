@@ -6,30 +6,32 @@ import { getDb } from '../../../../lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ locals }) => runExclusive(async () => {
-	const now = Date.now();
-	return {
-		sessions: listSessions(getDb()).map((s) => ({
-			id: s.id,
-			deviceLabel: s.deviceLabel,
-			displayName: s.displayName,
-			username: s.username,
-			lastActive: relativeTime(s.lastSeenAt, now),
-			current: s.id === locals.session?.id
-		}))
-	};
-});
+export const load: PageServerLoad = ({ locals }) =>
+	runExclusive(async () => {
+		const now = Date.now();
+		return {
+			sessions: listSessions(getDb()).map((s) => ({
+				id: s.id,
+				deviceLabel: s.deviceLabel,
+				displayName: s.displayName,
+				username: s.username,
+				lastActive: relativeTime(s.lastSeenAt, now),
+				current: s.id === locals.session?.id
+			}))
+		};
+	});
 
 export const actions: Actions = {
-	signOut: ({ request, locals, cookies }) => runExclusive(async () => {
-		const data = await request.formData();
-		const id = data.get('sessionId');
-		if (typeof id !== 'string' || id === '') return { success: false };
-		invalidateSession(getDb(), id);
-		if (id === locals.session?.id) {
-			clearSessionCookie(cookies);
-			redirect(303, '/login');
-		}
-		return { success: true };
-	})
+	signOut: ({ request, locals, cookies }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			const id = data.get('sessionId');
+			if (typeof id !== 'string' || id === '') return { success: false };
+			invalidateSession(getDb(), id);
+			if (id === locals.session?.id) {
+				clearSessionCookie(cookies);
+				redirect(303, '/login');
+			}
+			return { success: true };
+		})
 };

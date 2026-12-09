@@ -246,7 +246,8 @@ export async function findItemByName(db: CoreDb, name: string): Promise<Item | n
 export async function createItem(db: CoreDb, input: ItemInput): Promise<Item> {
 	const values = await prepare(db, input, null);
 	const id = crypto.randomUUID();
-	await db.insert(items)
+	await db
+		.insert(items)
 		.values({ id, ...values, createdAt: Date.now() })
 		.run();
 	return (await getItem(db, id))!;
@@ -296,13 +297,17 @@ export async function updateItem(db: CoreDb, id: string, input: ItemInput): Prom
 		id
 	);
 	// Also guards a stale form from another tab undoing a switch made since it loaded.
-	if (values.dimension !== current.dimension && await hasStockOrPackages(db, id))
+	if (values.dimension !== current.dimension && (await hasStockOrPackages(db, id)))
 		throw new ValidationError({ dimension: USE_CHANGE_MEASURE });
 	await withTransaction(db, async (tx) => {
 		await tx.update(items).set(values).where(eq(items.id, id)).run();
 		// A yield is per base unit of the item, which a new measure changes: ask for it again.
 		if (values.dimension !== current.dimension)
-			await tx.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, id)).run();
+			await tx
+				.update(itemVariants)
+				.set({ needsYield: true })
+				.where(eq(itemVariants.itemId, id))
+				.run();
 		if (values.costWindow !== current.costWindow || values.noCost !== current.noCost)
 			await recomputeItem(tx, id);
 		// No cost applies to every cost, past ones too: re-cost what used the item from the start.
@@ -330,12 +335,13 @@ export async function listItems(
 	if (opts.archivedOnly) conds.push(isNotNull(items.archivedAt));
 	else if (!opts.includeArchived) conds.push(isNull(items.archivedAt));
 	const producing = await producingStages(db);
-	let list = (await db
-		.select()
-		.from(items)
-		.where(conds.length ? and(...conds) : undefined)
-		.all())
-		.map((r) => toItem(r, producing));
+	let list = (
+		await db
+			.select()
+			.from(items)
+			.where(conds.length ? and(...conds) : undefined)
+			.all()
+	).map((r) => toItem(r, producing));
 	const q = opts.search?.trim().toLowerCase();
 	if (q) {
 		list = list.filter(
@@ -356,15 +362,18 @@ export async function listCategories(db: CoreDb): Promise<string[]> {
 /** Archives the item and its variants, marked with the same moment so a restore finds them. */
 export async function archiveItem(db: CoreDb, id: string): Promise<void> {
 	// Later than any variant archived on its own, so a restore can tell those apart.
-	const last = (await db
-		.select({ at: sql<number | null>`max(${itemVariants.archivedAt})` })
-		.from(itemVariants)
-		.where(eq(itemVariants.itemId, id))
-		.get())?.at;
+	const last = (
+		await db
+			.select({ at: sql<number | null>`max(${itemVariants.archivedAt})` })
+			.from(itemVariants)
+			.where(eq(itemVariants.itemId, id))
+			.get()
+	)?.at;
 	const at = Math.max(Date.now(), (last ?? 0) + 1);
 	await withTransaction(db, async (tx) => {
 		await tx.update(items).set({ archivedAt: at }).where(eq(items.id, id)).run();
-		await tx.update(itemVariants)
+		await tx
+			.update(itemVariants)
 			.set({ archivedAt: at })
 			.where(and(eq(itemVariants.itemId, id), isNull(itemVariants.archivedAt)))
 			.run();
@@ -377,7 +386,8 @@ export async function restoreItem(db: CoreDb, id: string): Promise<void> {
 	await withTransaction(db, async (tx) => {
 		await tx.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
 		if (row?.at != null)
-			await tx.update(itemVariants)
+			await tx
+				.update(itemVariants)
 				.set({ archivedAt: null })
 				.where(and(eq(itemVariants.itemId, id), eq(itemVariants.archivedAt, row.at)))
 				.run();
@@ -426,7 +436,8 @@ export async function setPackageSize(
 	const label = isAutoLabel(pkg.label)
 		? `${formatQty(input.size)} ${UNITS[input.unit].label}`
 		: pkg.label;
-	await db.update(packages)
+	await db
+		.update(packages)
 		.set({ sizeBase, label, needsSize: false })
 		.where(eq(packages.id, packageId))
 		.run();
@@ -468,13 +479,9 @@ export async function listPackages(
 	const where = opts.includeArchived
 		? eq(packages.itemId, itemId)
 		: and(eq(packages.itemId, itemId), isNull(packages.archivedAt));
-	return (await db
-		.select()
-		.from(packages)
-		.where(where)
-		.orderBy(asc(packages.sizeBase))
-		.all())
-		.map(toPackage);
+	return (await db.select().from(packages).where(where).orderBy(asc(packages.sizeBase)).all()).map(
+		toPackage
+	);
 }
 
 export async function archivePackage(db: CoreDb, id: string): Promise<void> {

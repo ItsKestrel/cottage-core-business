@@ -22,18 +22,22 @@ beforeEach(async () => {
 	const types = await listPaymentTypes(db);
 	card = types.find((t) => t.label === 'Card')!.id;
 	cash = types.find((t) => t.label === 'Cash')!.id;
-	cookie = (await createProduct(db, {
-		name: 'Choc. chip cookie',
-		priceCents: 300,
-		taxable: true,
-		forSale: true
-	})).id;
-	brownie = (await createProduct(db, {
-		name: 'Brownie',
-		priceCents: 400,
-		taxable: true,
-		forSale: true
-	})).id;
+	cookie = (
+		await createProduct(db, {
+			name: 'Choc. chip cookie',
+			priceCents: 300,
+			taxable: true,
+			forSale: true
+		})
+	).id;
+	brownie = (
+		await createProduct(db, {
+			name: 'Brownie',
+			priceCents: 400,
+			taxable: true,
+			forSale: true
+		})
+	).id;
 });
 
 const sell = async (
@@ -159,7 +163,9 @@ it('voided sales are listed but not counted', async () => {
 		[gone.id, true],
 		[live.id, false]
 	]);
-	expect((await boothTrends(db, week)).byPayment).toEqual([{ label: 'Card', salesCents: 300, count: 1 }]);
+	expect((await boothTrends(db, week)).byPayment).toEqual([
+		{ label: 'Card', salesCents: 300, count: 1 }
+	]);
 });
 
 it('limit truncates newest first', async () => {

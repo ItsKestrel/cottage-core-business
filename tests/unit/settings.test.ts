@@ -125,7 +125,8 @@ it.each([-1, 101, 2.5])('refuses marginWarningPercent %s', async (n) => {
 
 it('refuses a tax rate over 25%', async () => {
 	const d = await db();
-	await expect(updateSettings(d, {
+	await expect(
+		updateSettings(d, {
 			businessName: 'B',
 			currency: 'USD',
 			timezone: 'UTC',

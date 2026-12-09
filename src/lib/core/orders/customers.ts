@@ -68,12 +68,13 @@ export async function searchCustomers(db: CoreDb, q: string, limit = 8): Promise
 		.all();
 	if (starts.length >= limit) return starts;
 	const seen = new Set(starts.map((c) => c.id));
-	const contains = (await db
-		.select()
-		.from(customers)
-		.where(pattern(`%${esc}%`))
-		.orderBy(...order)
-		.all())
-		.filter((c) => !seen.has(c.id));
+	const contains = (
+		await db
+			.select()
+			.from(customers)
+			.where(pattern(`%${esc}%`))
+			.orderBy(...order)
+			.all()
+	).filter((c) => !seen.has(c.id));
 	return [...starts, ...contains].slice(0, limit);
 }

@@ -57,79 +57,88 @@ function spentText(ymd: string, thisYear: string): string {
 	return ymd.slice(0, 4) === thisYear ? day : `${day}, ${ymd.slice(0, 4)}`;
 }
 
-export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
-	const db = getDb();
-	const e = await getExpense(db, params.id);
-	if (!e) error(404, 'Expense not found');
-	const settings = await getSettings(db);
-	const currency = settings?.currency ?? 'USD';
-	const thisYear = todayYmd(settings?.timezone ?? 'UTC').slice(0, 4);
-	const money = (c: number) => formatMoney(c, currency, LOCALE);
-	const byName = creatorName((await creatorNames(db)).names, e.createdBy);
-	return {
-		id: e.id,
-		saved: url.searchParams.get('saved') === '1',
-		recosted: cascadeMessage({
-			sessions: count(url, 'sessions'),
-			packs: count(url, 'packs'),
-			sales: count(url, 'sales'),
-			orders: count(url, 'orders')
-		}),
-		// "Fri Nov 28 · Visa", with the year when it isn't this year: "Fri Nov 28, 2025 · Visa"
-		subtitle: [
-			spentText(e.spentOn, thisYear),
-			e.paymentMethod,
-			byName ? `Added by ${byName}` : null
-		]
-			.filter(Boolean)
-			.join(' · '),
-		byName,
-		payeeName: e.payee.name,
-		note: e.note,
-		totalText: money(e.businessCents),
-		// What the receipt says, shown only when it isn't the total.
-		receiptTotalText: e.amountCents === e.businessCents ? null : money(e.amountCents),
-		itemCount: e.lines.length,
-		adjustmentText: e.adjustmentCents === 0 ? null : money(e.adjustmentCents),
-		voided: e.voided,
-		voidReason: e.voidReason,
-		tag: await tagOf(db, e.eventId, e.orderId),
-		receipt:
-			e.receiptFile === null
-				? null
-				: { inline: INLINE_IMAGES.includes(e.receiptMime ?? ''), src: `/expenses/${e.id}/receipt` },
-		lines: e.lines.map((l) => ({
-			id: l.id,
-			kind: l.kind,
-			itemId: l.itemId,
-			itemName: l.itemName,
-			productId: l.productId,
-			productName: l.productName,
-			packageLabel: l.packageLabel,
-			description: l.description,
-			categoryName: l.categoryName,
-			qtyText:
-				(l.kind === 'stock' || l.kind === 'resale') && l.count !== null && l.priceEachCents !== null
-					? `${l.count} x ${money(l.priceEachCents)} each`
-					: null,
-			amountText: money(l.lineCents)
-		}))
-	};
-});
+export const load: PageServerLoad = ({ params, url }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const e = await getExpense(db, params.id);
+		if (!e) error(404, 'Expense not found');
+		const settings = await getSettings(db);
+		const currency = settings?.currency ?? 'USD';
+		const thisYear = todayYmd(settings?.timezone ?? 'UTC').slice(0, 4);
+		const money = (c: number) => formatMoney(c, currency, LOCALE);
+		const byName = creatorName((await creatorNames(db)).names, e.createdBy);
+		return {
+			id: e.id,
+			saved: url.searchParams.get('saved') === '1',
+			recosted: cascadeMessage({
+				sessions: count(url, 'sessions'),
+				packs: count(url, 'packs'),
+				sales: count(url, 'sales'),
+				orders: count(url, 'orders')
+			}),
+			// "Fri Nov 28 · Visa", with the year when it isn't this year: "Fri Nov 28, 2025 · Visa"
+			subtitle: [
+				spentText(e.spentOn, thisYear),
+				e.paymentMethod,
+				byName ? `Added by ${byName}` : null
+			]
+				.filter(Boolean)
+				.join(' · '),
+			byName,
+			payeeName: e.payee.name,
+			note: e.note,
+			totalText: money(e.businessCents),
+			// What the receipt says, shown only when it isn't the total.
+			receiptTotalText: e.amountCents === e.businessCents ? null : money(e.amountCents),
+			itemCount: e.lines.length,
+			adjustmentText: e.adjustmentCents === 0 ? null : money(e.adjustmentCents),
+			voided: e.voided,
+			voidReason: e.voidReason,
+			tag: await tagOf(db, e.eventId, e.orderId),
+			receipt:
+				e.receiptFile === null
+					? null
+					: {
+							inline: INLINE_IMAGES.includes(e.receiptMime ?? ''),
+							src: `/expenses/${e.id}/receipt`
+						},
+			lines: e.lines.map((l) => ({
+				id: l.id,
+				kind: l.kind,
+				itemId: l.itemId,
+				itemName: l.itemName,
+				productId: l.productId,
+				productName: l.productName,
+				packageLabel: l.packageLabel,
+				description: l.description,
+				categoryName: l.categoryName,
+				qtyText:
+					(l.kind === 'stock' || l.kind === 'resale') &&
+					l.count !== null &&
+					l.priceEachCents !== null
+						? `${l.count} x ${money(l.priceEachCents)} each`
+						: null,
+				amountText: money(l.lineCents)
+			}))
+		};
+	});
 
 export const actions: Actions = {
-	void: ({ request, params }) => runExclusive(async () => {
-		const data = await request.formData();
-		if (!await getExpense(getDb(), params.id)) error(404, 'Expense not found');
-		const reason = str(data, 'reason');
-		let recosted: string | null;
-		try {
-			recosted = cascadeMessage((await voidExpense(getDb(), params.id, reason, Date.now())).cascade);
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { action: 'void', fields: e.fields, values: { reason } });
-			throw e;
-		}
-		return { action: 'void', ok: true, recosted };
-	})
+	void: ({ request, params }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			if (!(await getExpense(getDb(), params.id))) error(404, 'Expense not found');
+			const reason = str(data, 'reason');
+			let recosted: string | null;
+			try {
+				recosted = cascadeMessage(
+					(await voidExpense(getDb(), params.id, reason, Date.now())).cascade
+				);
+			} catch (e) {
+				if (e instanceof ValidationError)
+					return fail(400, { action: 'void', fields: e.fields, values: { reason } });
+				throw e;
+			}
+			return { action: 'void', ok: true, recosted };
+		})
 };

@@ -122,7 +122,8 @@ describe('changeMeasure', () => {
 		const pkg = await addPackage(db, milk, { size: 250, unit: 'ml' });
 		// A purchase through an expense: 250 ml for $7.50, 3 cents a ml.
 		await recordExpense(
-			db, memoryFiles(),
+			db,
+			memoryFiles(),
 			{
 				spentOn: '',
 				amountCents: 750,
@@ -155,14 +156,17 @@ describe('changeMeasure', () => {
 			userId: null
 		} as SaveInput);
 		// A pack line using 25 ml, written as packing writes it.
-		const productId = (await createProduct(db, {
-			name: 'Custard cup',
-			priceCents: 500,
-			taxable: false,
-			forSale: true
-		})).id;
+		const productId = (
+			await createProduct(db, {
+				name: 'Custard cup',
+				priceCents: 500,
+				taxable: false,
+				forSale: true
+			})
+		).id;
 		const packId = crypto.randomUUID();
-		await db.insert(packs)
+		await db
+			.insert(packs)
 			.values({
 				id: packId,
 				productId,
@@ -177,7 +181,8 @@ describe('changeMeasure', () => {
 			.run();
 		const packUnit = await avgCostAt(db, milk, T0 - DAY);
 		const packLineId = crypto.randomUUID();
-		await db.insert(packLines)
+		await db
+			.insert(packLines)
 			.values({
 				id: packLineId,
 				packId,
@@ -213,7 +218,9 @@ describe('changeMeasure', () => {
 		const makeBefore = lineOf(
 			await db.select().from(makeSessionLines).where(eq(makeSessionLines.itemId, milk)).all()
 		);
-		const packBefore = lineOf(await db.select().from(packLines).where(eq(packLines.itemId, milk)).all());
+		const packBefore = lineOf(
+			await db.select().from(packLines).where(eq(packLines.itemId, milk)).all()
+		);
 		expect(expBefore.size).toBe(1);
 		expect(makeBefore.size).toBe(1);
 		expect(packBefore.size).toBe(1);
@@ -229,10 +236,9 @@ describe('changeMeasure', () => {
 		expect(after.displayUnit).toBe('g');
 		expect(after.gramsPerMl).toBe(0.88);
 		expect(after.needsCountAt).toBeNull();
-		expect((await db.select().from(packages).where(eq(packages.id, pkg.id)).get())!.sizeBase).toBeCloseTo(
-			220,
-			9
-		);
+		expect(
+			(await db.select().from(packages).where(eq(packages.id, pkg.id)).get())!.sizeBase
+		).toBeCloseTo(220, 9);
 
 		const rowsAfter = await movements(milk);
 		expect(rowsAfter).toHaveLength(rowsBefore.size);
@@ -283,7 +289,10 @@ describe('changeMeasure', () => {
 		});
 		expect(await latestUnconvertedChange(db, milk)).toBeNull();
 		// Converted rows read in today's unit.
-		expect(await unitForRowAt(db, milk, T0 - 10 * DAY)).toEqual({ dimension: 'mass', displayUnit: 'g' });
+		expect(await unitForRowAt(db, milk, T0 - 10 * DAY)).toEqual({
+			dimension: 'mass',
+			displayUnit: 'g'
+		});
 	});
 
 	it('switch without a factor zeroes stock, starts the cost over and flags a recount', async () => {
@@ -408,7 +417,12 @@ describe('changeMeasure', () => {
 					userId: null
 				}),
 			override: async () =>
-				await overrideAverageCost(db, { itemId: milk, unitCostCents: 3, occurredAt: d, userId: null }),
+				await overrideAverageCost(db, {
+					itemId: milk,
+					unitCostCents: 3,
+					occurredAt: d,
+					userId: null
+				}),
 			derived: async () =>
 				await recordDerivedMovement(db, {
 					itemId: milk,
@@ -426,7 +440,7 @@ describe('changeMeasure', () => {
 		expect(await movements(milk)).toHaveLength(2);
 		const late = at(T0 + 1);
 		for (const write of [late.opening, late.purchase, late.override, late.count, late.derived])
-			expect(write).not.toThrow();
+			await write();
 	});
 
 	it('a converted switch leaves past make costs alone after the cost window changed', async () => {
@@ -462,7 +476,11 @@ describe('changeMeasure', () => {
 		const session = async () =>
 			(await db.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get())!;
 		const lines = async () =>
-			await db.select().from(makeSessionLines).where(eq(makeSessionLines.sessionId, sessionId)).all();
+			await db
+				.select()
+				.from(makeSessionLines)
+				.where(eq(makeSessionLines.sessionId, sessionId))
+				.all();
 		const sessionBefore = await session();
 		const linesBefore = await lines();
 		expect(sessionBefore.costCents).toBeGreaterThan(0);
@@ -470,9 +488,9 @@ describe('changeMeasure', () => {
 		// A narrower window would now cost that past session differently.
 		await updateItem(db, milk, { ...milkInput, costWindow: 1 });
 		const milkLine = linesBefore.find((l) => l.itemId === milk)!;
-		expect(Math.abs(await avgCostAt(db, milk, T0 - 2 * DAY) - milkLine.unitCostCents!)).toBeGreaterThan(
-			1e-6
-		);
+		expect(
+			Math.abs((await avgCostAt(db, milk, T0 - 2 * DAY)) - milkLine.unitCostCents!)
+		).toBeGreaterThan(1e-6);
 
 		await changeMeasure(db, milk, { dimension: 'mass', gramsPerMl: 0.88 }, null, T0);
 		expect((await session()).costCents).toBe(sessionBefore.costCents);
@@ -489,16 +507,18 @@ describe('changeMeasure', () => {
 			occurredAt: T0 + 3 * DAY,
 			userId: null
 		});
-		expect(await fieldsOf(async () => await changeMeasure(db, milk, { dimension: 'mass' }, null, T0))).toEqual({
+		expect(
+			await fieldsOf(async () => await changeMeasure(db, milk, { dimension: 'mass' }, null, T0))
+		).toEqual({
 			dimension:
 				'Milk has stock dated Nov 23, 2026. Enter the weight to convert it, or switch after that date.'
 		});
 		expect(await changes(milk)).toHaveLength(0);
 		expect(await movements(milk)).toHaveLength(1);
 		expect((await item(milk)).dimension).toBe('volume');
-		expect((await changeMeasure(db, milk, { dimension: 'mass', gramsPerMl: 1 }, null, T0)).converted).toBe(
-			true
-		);
+		expect(
+			(await changeMeasure(db, milk, { dimension: 'mass', gramsPerMl: 1 }, null, T0)).converted
+		).toBe(true);
 	});
 
 	it('a converted switch after an unconverted one converts only rows on or after it', async () => {
@@ -516,7 +536,13 @@ describe('changeMeasure', () => {
 		const zeroId = (await movements(milk)).find((m) => m.occurredAt === T0)!.id;
 		const purchaseId = (await movements(milk)).find((m) => m.type === 'purchase')!.id;
 
-		const r = await changeMeasure(db, milk, { dimension: 'mass', gramsPerEach: 50 }, null, T0 + 2 * DAY);
+		const r = await changeMeasure(
+			db,
+			milk,
+			{ dimension: 'mass', gramsPerEach: 50 },
+			null,
+			T0 + 2 * DAY
+		);
 		expect(r.converted).toBe(true);
 
 		const rows = new Map((await movements(milk)).map((m) => [m.id, m]));
@@ -543,15 +569,18 @@ describe('changeMeasure', () => {
 		// The first switch still guards against backdating into the old unit.
 		expect(await latestUnconvertedChange(db, milk)).toEqual({ at: T0, toDimension: 'count' });
 		expect(
-			(await fieldsOf(async () =>
-				await recordOpening(db, {
-					itemId: milk,
-					qtyBase: 5,
-					unitCostCents: 3,
-					occurredAt: T0 - 1,
-					userId: null
-				})
-			)).occurredAt
+			(
+				await fieldsOf(
+					async () =>
+						await recordOpening(db, {
+							itemId: milk,
+							qtyBase: 5,
+							unitCostCents: 3,
+							occurredAt: T0 - 1,
+							userId: null
+						})
+				)
+			).occurredAt
 		).toBe('Milk was switched to count on Nov 20, 2026. Use a later date.');
 	});
 
@@ -571,7 +600,8 @@ describe('changeMeasure', () => {
 		expect(canChangeMeasure(made)).toBe(false);
 		expect(canChangeMeasure(batch)).toBe(false);
 		expect(canChangeMeasure((await getItem(db, await milkWithOpening()))!)).toBe(true);
-		await expect(changeMeasure(db, made.id, { dimension: 'mass', gramsPerEach: 30 }, null, T0)
+		await expect(
+			changeMeasure(db, made.id, { dimension: 'mass', gramsPerEach: 30 }, null, T0)
 		).rejects.toThrow(ValidationError);
 		await expect(changeMeasure(db, batch.id, { dimension: 'mass' }, null, T0)).rejects.toThrow(
 			ValidationError
@@ -592,7 +622,10 @@ describe('updateItem rejects a dimension change', () => {
 	it('once the item has stock or packages, even from a stale form after a switch', async () => {
 		const milk = await milkWithOpening();
 		expect(
-			await fieldsOf(async () => await updateItem(db, milk, { ...milkInput, dimension: 'mass', displayUnit: 'g' }))
+			await fieldsOf(
+				async () =>
+					await updateItem(db, milk, { ...milkInput, dimension: 'mass', displayUnit: 'g' })
+			)
 		).toEqual({ dimension: 'Use Change measure to switch how this item is measured.' });
 		await changeMeasure(db, milk, { dimension: 'mass', gramsPerMl: 0.88 }, null, T0);
 		// The other tab still says volume.
@@ -605,8 +638,14 @@ describe('updateItem rejects a dimension change', () => {
 	it('still switches through Save with no stock or packages', async () => {
 		const id = (await createItem(db, { ...milkInput, name: 'Cream' })).id;
 		expect(
-			(await updateItem(db, id, { ...milkInput, name: 'Cream', dimension: 'mass', displayUnit: 'g' }))
-				.dimension
+			(
+				await updateItem(db, id, {
+					...milkInput,
+					name: 'Cream',
+					dimension: 'mass',
+					displayUnit: 'g'
+				})
+			).dimension
 		).toBe('mass');
 	});
 });

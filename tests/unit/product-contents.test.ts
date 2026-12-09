@@ -19,7 +19,8 @@ let pid: string;
 let choc: string, sugar: string, oat: string, box: string, flour: string;
 
 const made = async (name: string, cents: number) => {
-	const id = (await createItem(db, { name, kind: 'made', dimension: 'count', displayUnit: 'each' })).id;
+	const id = (await createItem(db, { name, kind: 'made', dimension: 'count', displayUnit: 'each' }))
+		.id;
 	await db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
 	return id;
 };
@@ -32,28 +33,34 @@ const line = (
 
 beforeEach(async () => {
 	db = await openTestDb();
-	pid = (await createProduct(db, {
-		name: 'Assorted dozen',
-		priceCents: 1800,
-		taxable: true,
-		forSale: true
-	})).id;
+	pid = (
+		await createProduct(db, {
+			name: 'Assorted dozen',
+			priceCents: 1800,
+			taxable: true,
+			forSale: true
+		})
+	).id;
 	choc = await made('Chocolate chip', 10);
 	sugar = await made('Sugar', 12);
 	oat = await made('Oatmeal', 8);
-	box = (await createItem(db, {
-		name: 'Kraft box',
-		kind: 'packaging',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	box = (
+		await createItem(db, {
+			name: 'Kraft box',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await db.update(items).set({ avgCostCentsPerBase: 50 }).where(eq(items.id, box)).run();
-	flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 });
 
 const newPack = (name: string, amount = '1', unit = 'each'): ProductLineDraft => ({
@@ -101,9 +108,12 @@ describe('a new packaging item typed on a line', () => {
 	});
 
 	it('does not create a made item from a content line', async () => {
-		await expect(saveProductLines(db, pid, [{ ...newPack('Mystery cookie'), kind: 'content' }])
+		await expect(
+			saveProductLines(db, pid, [{ ...newPack('Mystery cookie'), kind: 'content' }])
 		).rejects.toThrow(ValidationError);
-		expect(await db.select().from(items).where(eq(items.name, 'Mystery cookie')).get()).toBeUndefined();
+		expect(
+			await db.select().from(items).where(eq(items.name, 'Mystery cookie')).get()
+		).toBeUndefined();
 	});
 });
 
@@ -137,7 +147,9 @@ describe('product contents', () => {
 		await expect(saveProductLines(db, pid, [line('packaging', choc, '1')])).rejects.toThrow(
 			ValidationError
 		);
-		await expect(saveProductLines(db, pid, [line('content', choc, '0')])).rejects.toThrow(ValidationError);
+		await expect(saveProductLines(db, pid, [line('content', choc, '0')])).rejects.toThrow(
+			ValidationError
+		);
 	});
 
 	it('costs a pack from contents and packaging', async () => {
@@ -162,13 +174,15 @@ describe('product contents', () => {
 	});
 
 	it('converts a content line in batch or grams through the made item', async () => {
-		const dough = (await createItem(db, {
-			name: 'Dough',
-			kind: 'made',
-			dimension: 'mass',
-			displayUnit: 'g',
-			basePerBatch: 600
-		})).id;
+		const dough = (
+			await createItem(db, {
+				name: 'Dough',
+				kind: 'made',
+				dimension: 'mass',
+				displayUnit: 'g',
+				basePerBatch: 600
+			})
+		).id;
 		await db.update(items).set({ avgCostCentsPerBase: 0.5 }).where(eq(items.id, dough)).run();
 		await saveProductLines(db, pid, [line('content', dough, '1/2', 'batch')]);
 		expect(await productCost(db, pid)).toEqual({ centsPerPack: 150, incomplete: false });

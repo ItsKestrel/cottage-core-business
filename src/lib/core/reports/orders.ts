@@ -24,12 +24,13 @@ export type OrderProfit = {
 
 /** Live expenses tagged to this order. */
 async function expensesOf(db: CoreDb, orderId: string): Promise<number> {
-	return (await db
-		.select({ cents: expenses.businessCents })
-		.from(expenses)
-		.where(and(eq(expenses.orderId, orderId), isNull(expenses.voidedAt)))
-		.all())
-		.reduce((a, e) => a + e.cents, 0);
+	return (
+		await db
+			.select({ cents: expenses.businessCents })
+			.from(expenses)
+			.where(and(eq(expenses.orderId, orderId), isNull(expenses.voidedAt)))
+			.all()
+	).reduce((a, e) => a + e.cents, 0);
 }
 
 /** Refunds paid on or after the pickup date, each as negative sales (tax removed). */
@@ -53,7 +54,10 @@ async function refundsOf(db: CoreDb, o: typeof orders.$inferSelect): Promise<num
  * packaged (or a 0 average) it uses its cost from its contents, as the product page shows. A
  * custom line uses its recipe's cost, or with no recipe the owner's rough cost. Lines with no cost are named in `missing`.
  */
-async function estimatedCost(db: CoreDb, orderId: string): Promise<{ cents: number; missing: string[] }> {
+async function estimatedCost(
+	db: CoreDb,
+	orderId: string
+): Promise<{ cents: number; missing: string[] }> {
 	const stock = await stockByProduct(db);
 	let cents = 0;
 	const missing: string[] = [];
@@ -134,7 +138,7 @@ export async function ordersInRange(
 	awaiting: { id: string; number: number; customer: string; dueDate: string; paidCents: number }[];
 }> {
 	const tz = (await getSettings(db))?.timezone ?? 'UTC';
-	const pickedUp = await mapSeq((await pickedUpOrdersIn(db, r)), async (o) => ({
+	const pickedUp = await mapSeq(await pickedUpOrdersIn(db, r), async (o) => ({
 		...(await profitOf(db, o))!,
 		id: o.id,
 		number: o.number,
@@ -143,11 +147,7 @@ export async function ordersInRange(
 	}));
 	// Deposits and payments taken in the period; a refund alone doesn't make an order awaiting pickup.
 	const ids = [
-		...new Set(
-			(await paymentsIn(db, r))
-				.filter((p) => p.kind !== 'refund')
-				.map((p) => p.orderId)
-		)
+		...new Set((await paymentsIn(db, r)).filter((p) => p.kind !== 'refund').map((p) => p.orderId))
 	];
 	if (ids.length === 0) return { pickedUp, awaiting: [] };
 	const open = await db

@@ -37,7 +37,9 @@ describe('sniffReceipt', () => {
 	});
 	it('rejects text and empty files', async () => {
 		const msg = 'Choose a photo (JPEG, PNG, WebP or HEIC)';
-		expect((await rejection(() => sniffReceipt(new TextEncoder().encode('hello')))).receipt).toBe(msg);
+		expect((await rejection(() => sniffReceipt(new TextEncoder().encode('hello')))).receipt).toBe(
+			msg
+		);
 		expect((await rejection(() => sniffReceipt(new Uint8Array()))).receipt).toBe(msg);
 		expect((await rejection(() => sniffReceipt(heic('avif')))).receipt).toBe(msg);
 	});

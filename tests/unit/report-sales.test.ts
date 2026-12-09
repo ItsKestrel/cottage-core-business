@@ -21,18 +21,27 @@ let card: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })
+	).id;
 	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });
 
-const sell = async (occurredAt: number, priceCents?: number, eventId: string | null = null, qty = 1) => {
+const sell = async (
+	occurredAt: number,
+	priceCents?: number,
+	eventId: string | null = null,
+	qty = 1
+) => {
 	const p = priceCents
-		? (await createProduct(db, {
-				name: `P${priceCents}${Math.random()}`,
-				priceCents,
-				taxable: true,
-				forSale: true
-			})).id
+		? (
+				await createProduct(db, {
+					name: `P${priceCents}${Math.random()}`,
+					priceCents,
+					taxable: true,
+					forSale: true
+				})
+			).id
 		: cookie;
 	return await recordSale(db, {
 		id: crypto.randomUUID(),

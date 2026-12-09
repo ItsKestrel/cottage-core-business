@@ -41,7 +41,8 @@ describe('backLabel', () => {
 	});
 
 	it('names a recipe', async () => {
-		await db.insert(recipes)
+		await db
+			.insert(recipes)
 			.values({
 				id: 'r1',
 				name: 'Sugar cookies',

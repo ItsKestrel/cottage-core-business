@@ -12,24 +12,27 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
-	const all = (await listSavedDiscounts(getDb(), { includeArchived: true })).map((d) => ({
-		id: d.id,
-		name: d.label,
-		detail: discountText(
-			d.kind === 'percent' ? { kind: 'percent', bps: d.value } : { kind: 'amount', cents: d.value }
-		),
-		archived: d.archived
-	}));
-	const items = all.filter((d) => !d.archived);
-	const want = url.searchParams.get('item');
-	return {
-		items,
-		archived: all.filter((d) => d.archived),
-		selected: items.find((d) => d.id === want)?.id ?? null,
-		adding: url.searchParams.get('add') === '1'
-	};
-});
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => {
+		const all = (await listSavedDiscounts(getDb(), { includeArchived: true })).map((d) => ({
+			id: d.id,
+			name: d.label,
+			detail: discountText(
+				d.kind === 'percent'
+					? { kind: 'percent', bps: d.value }
+					: { kind: 'amount', cents: d.value }
+			),
+			archived: d.archived
+		}));
+		const items = all.filter((d) => !d.archived);
+		const want = url.searchParams.get('item');
+		return {
+			items,
+			archived: all.filter((d) => d.archived),
+			selected: items.find((d) => d.id === want)?.id ?? null,
+			adding: url.searchParams.get('add') === '1'
+		};
+	});
 
 function discountInput(data: FormData) {
 	const parsed = parseDiscountText(str(data, 'amount'));

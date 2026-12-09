@@ -19,10 +19,18 @@ export async function backLabel(db: CoreDb, path: string): Promise<string> {
 	const m = /^\/(recipes|orders|events)\/([^/]+)$/.exec(clean);
 	if (m) {
 		if (m[1] === 'events') {
-			const e = await db.select({ name: events.name }).from(events).where(eq(events.id, m[2])).get();
+			const e = await db
+				.select({ name: events.name })
+				.from(events)
+				.where(eq(events.id, m[2]))
+				.get();
 			if (e) return e.name;
 		} else if (m[1] === 'recipes') {
-			const r = await db.select({ name: recipes.name }).from(recipes).where(eq(recipes.id, m[2])).get();
+			const r = await db
+				.select({ name: recipes.name })
+				.from(recipes)
+				.where(eq(recipes.id, m[2]))
+				.get();
 			if (r) return r.name;
 		} else {
 			const o = await db.select().from(orders).where(eq(orders.id, m[2])).get();

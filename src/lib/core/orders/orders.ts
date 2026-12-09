@@ -100,7 +100,11 @@ type ResolvedLine = {
 	discount: Discount | null;
 };
 
-async function resolveLines(db: CoreDb, input: OrderInput, stored: OrderLineRow[] = []): Promise<ResolvedLine[]> {
+async function resolveLines(
+	db: CoreDb,
+	input: OrderInput,
+	stored: OrderLineRow[] = []
+): Promise<ResolvedLine[]> {
 	const byId = new Map(stored.map((l) => [l.id, l]));
 	const errors: Record<string, string> = {};
 	const out: ResolvedLine[] = [];
@@ -223,7 +227,8 @@ async function insertLines(
 ) {
 	for (const [i, l] of lines.entries()) {
 		const p = priced.lines[i];
-		await tx.insert(orderLines)
+		await tx
+			.insert(orderLines)
 			.values({
 				id: crypto.randomUUID(),
 				orderId,
@@ -271,10 +276,12 @@ export async function createOrder(
 		const customer = await findOrCreateCustomer(tx, input.customer, now);
 		await tx.update(customers).set({ lastOrderAt: now }).where(eq(customers.id, customer.id)).run();
 		const top =
-			(await tx
-				.select({ n: max(orders.number) })
-				.from(orders)
-				.get())?.n ?? 0;
+			(
+				await tx
+					.select({ n: max(orders.number) })
+					.from(orders)
+					.get()
+			)?.n ?? 0;
 		const row = await tx
 			.insert(orders)
 			.values({
@@ -330,7 +337,12 @@ function sameLines(stored: OrderLineRow[], input: OrderLineInput[]): boolean {
  * saved, and so does the rate unless the tax override changes. A picked-up order's items and
  * pricing are locked; the rest (customer, due date, notes) can still change.
  */
-export async function updateOrder(db: CoreDb, id: string, input: OrderInput, now: number): Promise<OrderRow> {
+export async function updateOrder(
+	db: CoreDb,
+	id: string,
+	input: OrderInput,
+	now: number
+): Promise<OrderRow> {
 	const cur = await db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
 	if (cur.status === 'cancelled')
@@ -387,7 +399,7 @@ export async function updateOrder(db: CoreDb, id: string, input: OrderInput, now
 	});
 	// New items can change what is covered.
 	await refreshOrderStatus(db, id, now);
-	return await db.select().from(orders).where(eq(orders.id, id)).get() ?? row;
+	return (await db.select().from(orders).where(eq(orders.id, id)).get()) ?? row;
 }
 
 function paidFor(payments: OrderPaymentRow[]): number {
@@ -493,7 +505,11 @@ export async function setOrderBatches(
 	recipeId: string,
 	batches: number | null
 ): Promise<void> {
-	const o = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get();
+	const o = await db
+		.select({ status: orders.status })
+		.from(orders)
+		.where(eq(orders.id, orderId))
+		.get();
 	if (!o) throw new ValidationError({ order: 'Order not found' });
 	if (!isOpen(o.status)) throw new ValidationError({ batches: 'This order is closed' });
 	const key = and(eq(orderBatches.orderId, orderId), eq(orderBatches.recipeId, recipeId));
@@ -510,9 +526,10 @@ export async function setOrderBatches(
 		Math.abs(hundredths - Math.round(hundredths)) > 1e-6
 	)
 		throw new ValidationError({ batches: 'Batches must be more than 0, like 2 or 1.5' });
-	if (!await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId)).get())
+	if (!(await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, recipeId)).get()))
 		throw new ValidationError({ batches: 'Recipe not found' });
-	await db.insert(orderBatches)
+	await db
+		.insert(orderBatches)
 		.values({ orderId, recipeId, batches })
 		.onConflictDoUpdate({ target: [orderBatches.orderId, orderBatches.recipeId], set: { batches } })
 		.run();

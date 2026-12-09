@@ -30,14 +30,18 @@ const byValueThenName = (a: ValueRow, b: ValueRow) =>
 	b.valueCents - a.valueCents || a.name.localeCompare(b.name, 'en');
 
 /** What is on the shelf right now, at cost. Not period based. */
-export async function inventoryValue(db: CoreDb): Promise<{ totalCents: number; groups: ValueGroup[] }> {
-	const stock: ValueRow[] = (await db
-		.select()
-		.from(items)
-		// Archived items still on the shelf count, as archived products do.
-		.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0), eq(items.untracked, false)))
-		.orderBy(asc(items.name))
-		.all())
+export async function inventoryValue(
+	db: CoreDb
+): Promise<{ totalCents: number; groups: ValueGroup[] }> {
+	const stock: ValueRow[] = (
+		await db
+			.select()
+			.from(items)
+			// Archived items still on the shelf count, as archived products do.
+			.where(and(ne(items.kind, 'made'), gt(items.onHandBase, 0), eq(items.untracked, false)))
+			.orderBy(asc(items.name))
+			.all()
+	)
 		.map((i) => {
 			const unit = i.displayUnit as UnitId;
 			return {
@@ -51,20 +55,22 @@ export async function inventoryValue(db: CoreDb): Promise<{ totalCents: number; 
 		})
 		.sort(byValueThenName);
 
-	const waiting: ValueRow[] = (await db
-		.select()
-		.from(lots)
-		.innerJoin(items, eq(items.id, lots.itemId))
-		.where(
-			and(
-				eq(lots.status, 'open'),
-				isNull(lots.voidedAt),
-				gt(lots.remainingBase, 0),
-				eq(items.untracked, false)
+	const waiting: ValueRow[] = (
+		await db
+			.select()
+			.from(lots)
+			.innerJoin(items, eq(items.id, lots.itemId))
+			.where(
+				and(
+					eq(lots.status, 'open'),
+					isNull(lots.voidedAt),
+					gt(lots.remainingBase, 0),
+					eq(items.untracked, false)
+				)
 			)
-		)
-		.orderBy(asc(lots.itemName), asc(lots.occurredAt))
-		.all())
+			.orderBy(asc(lots.itemName), asc(lots.occurredAt))
+			.all()
+	)
 		.map(({ lots: l }) => ({
 			id: l.id,
 			name: l.itemName,

@@ -121,140 +121,141 @@ function wholeNumber(raw: FormDataEntryValue | null): number {
 	return /^-?\d+$/.test(t) ? Number(t) : NaN;
 }
 
-export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
-	const db = getDb();
-	const e = await getEvent(db, params.id);
-	if (!e || e.archivedAt !== null) error(404, 'Event not found');
-	const s = await getSettings(db);
-	const currency = s?.currency ?? 'USD';
-	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
-	const today = todayYmd(s?.timezone ?? 'UTC');
-	// From the event's day on, its supplies are out of stock.
-	if (e.date <= today) await takeDueSupplies(db, today, Date.now());
-	const sum = (await eventSummary(db, e.id))!;
+export const load: PageServerLoad = ({ params, url }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const e = await getEvent(db, params.id);
+		if (!e || e.archivedAt !== null) error(404, 'Event not found');
+		const s = await getSettings(db);
+		const currency = s?.currency ?? 'USD';
+		const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
+		const today = todayYmd(s?.timezone ?? 'UTC');
+		// From the event's day on, its supplies are out of stock.
+		if (e.date <= today) await takeDueSupplies(db, today, Date.now());
+		const sum = (await eventSummary(db, e.id))!;
 
-	const tab = url.searchParams.get('tab') === 'plan' ? ('plan' as const) : ('overview' as const);
-	const phase = e.date > today ? 'before' : e.date === today ? 'day' : 'after';
-	const backHref = safeBack(url.searchParams.get('back')) ?? '/calendar';
+		const tab = url.searchParams.get('tab') === 'plan' ? ('plan' as const) : ('overview' as const);
+		const phase = e.date > today ? 'before' : e.date === today ? 'day' : 'after';
+		const backHref = safeBack(url.searchParams.get('back')) ?? '/calendar';
 
-	const subText = [
-		fmt(e.date, { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', ''),
-		hours(e.startTime, e.endTime),
-		e.location,
-		soon(e.date, today)
-	]
-		.filter(Boolean)
-		.join(' · ');
+		const subText = [
+			fmt(e.date, { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', ''),
+			hours(e.startTime, e.endTime),
+			e.location,
+			soon(e.date, today)
+		]
+			.filter(Boolean)
+			.join(' · ');
 
-	// An upcoming event plans against what the events before it take; a past one, against stock.
-	const plan =
-		e.date >= today && !e.archivedAt
-			? (await planUpcoming(db, today, { until: e.id })).at(-1)!.plan
-			: await eventPlan(db, e.id);
-	const planCard = plan.productCount
-		? {
-				productCount: plan.productCount,
-				itemCount: plan.itemCount,
-				readyCount: plan.readyCount,
-				toMakeCount: plan.toMake.length + plan.suppliesToMake.length
-			}
-		: null;
-
-	const fee = sum.boothFee;
-	const boothFee = fee.recorded
-		? { text: money(fee.cents), recorded: true, href: `/expenses/${fee.expenseId}` }
-		: fee.cents !== null
-			? { text: money(fee.cents), recorded: false, href: null }
-			: null;
-
-	const last = await lastSameName(db, e.id, { withSales: false });
-	const lastSum = last ? (await eventSummary(db, last.id))! : null;
-	const lastTime =
-		last && lastSum
+		// An upcoming event plans against what the events before it take; a past one, against stock.
+		const plan =
+			e.date >= today && !e.archivedAt
+				? (await planUpcoming(db, today, { until: e.id })).at(-1)!.plan
+				: await eventPlan(db, e.id);
+		const planCard = plan.productCount
 			? {
-					date: last.date,
-					dateText: shortDay(last.date),
-					href: `/events/${last.id}`,
-					salesText: money(lastSum.salesCents),
-					profitText: money(lastSum.profitCents),
-					bestSeller: await bestSeller(db, last.id)
+					productCount: plan.productCount,
+					itemCount: plan.itemCount,
+					readyCount: plan.readyCount,
+					toMakeCount: plan.toMake.length + plan.suppliesToMake.length
 				}
 			: null;
 
-	const grossCents = sum.salesCents - sum.cogsCents;
-	const tiles =
-		phase === 'before'
-			? null
-			: {
-					salesText: money(sum.salesCents),
-					changeText:
-						last && lastSum
-							? changeText(sum.salesCents, lastSum.salesCents, shortDay(last.date))
-							: null,
-					grossText: money(grossCents),
-					grossPctText:
-						sum.salesCents > 0
-							? `${Math.round((100 * grossCents) / sum.salesCents)}% of sales`
-							: 'No sales yet',
-					profitText: money(sum.profitCents)
-				};
+		const fee = sum.boothFee;
+		const boothFee = fee.recorded
+			? { text: money(fee.cents), recorded: true, href: `/expenses/${fee.expenseId}` }
+			: fee.cents !== null
+				? { text: money(fee.cents), recorded: false, href: null }
+				: null;
 
-	const count = await eventSaleCount(db, e.id);
-	const howItWent = {
-		salesText: money(sum.salesCents),
-		discountText: sum.discountCents > 0 ? money(sum.discountCents) : null,
-		cogsText: money(sum.cogsCents),
-		writeOffText: money(sum.giveawayCostCents + sum.tossedCostCents),
-		suppliesText: sum.suppliesTaken ? money(sum.suppliesCostCents) : null,
-		boothFee: fee.recorded
-			? { recorded: true, text: money(fee.cents), href: `/expenses/${fee.expenseId}` }
-			: { recorded: false, text: fee.cents === null ? null : money(fee.cents), href: null },
-		otherText: money(sum.otherExpensesCents),
-		profitText: money(sum.profitCents),
-		taxText: money(sum.taxCents),
-		saleCountText: `${count} ${count === 1 ? 'sale' : 'sales'}`,
-		salesHref: `/reports/sales/booth?p=day&d=${e.date}&event=${e.id}`,
-		costsMissing: sum.costsMissing
-	};
+		const last = await lastSameName(db, e.id, { withSales: false });
+		const lastSum = last ? (await eventSummary(db, last.id))! : null;
+		const lastTime =
+			last && lastSum
+				? {
+						date: last.date,
+						dateText: shortDay(last.date),
+						href: `/events/${last.id}`,
+						salesText: money(lastSum.salesCents),
+						profitText: money(lastSum.profitCents),
+						bestSeller: await bestSeller(db, last.id)
+					}
+				: null;
 
-	return {
-		id: e.id,
-		tab,
-		header: {
-			name: e.name,
-			subText,
-			editHref: `/events/${e.id}/edit`,
-			backHref,
-			backLabel: await backLabel(db, backHref)
-		},
-		editValues: rowValues(e),
-		phase,
-		plan,
-		addable: await addableProducts(db, e.id),
-		supplies: await listSupplies(db, e.id),
-		supplyChoices: await supplyChoices(db),
-		/** Supply lines are taken as they are added from the event's day on. */
-		suppliesDue: e.date <= today,
-		checkoutHref: phase === 'day' ? '/sell' : null,
-		planCard,
-		boothFee,
-		lastTime,
-		tiles,
-		howItWent,
-		// The cash box: shown from the event's day on, or earlier once a till has been started.
-		till:
-			phase !== 'before' ||
-			db.select({ id: tills.id }).from(tills).where(eq(tills.eventId, e.id)).get()
-				? await tillView(db, e.id, e.date, money)
-				: null,
-		details: {
-			taxText:
-				e.taxRateBps === null ? 'Default rate' : `${bpsToPercent(e.taxRateBps)}% (this event)`,
-			boothFeeText: e.boothFeeCents === null ? null : money(e.boothFeeCents),
-			notes: e.notes ?? null
-		}
-	};
-});
+		const grossCents = sum.salesCents - sum.cogsCents;
+		const tiles =
+			phase === 'before'
+				? null
+				: {
+						salesText: money(sum.salesCents),
+						changeText:
+							last && lastSum
+								? changeText(sum.salesCents, lastSum.salesCents, shortDay(last.date))
+								: null,
+						grossText: money(grossCents),
+						grossPctText:
+							sum.salesCents > 0
+								? `${Math.round((100 * grossCents) / sum.salesCents)}% of sales`
+								: 'No sales yet',
+						profitText: money(sum.profitCents)
+					};
+
+		const count = await eventSaleCount(db, e.id);
+		const howItWent = {
+			salesText: money(sum.salesCents),
+			discountText: sum.discountCents > 0 ? money(sum.discountCents) : null,
+			cogsText: money(sum.cogsCents),
+			writeOffText: money(sum.giveawayCostCents + sum.tossedCostCents),
+			suppliesText: sum.suppliesTaken ? money(sum.suppliesCostCents) : null,
+			boothFee: fee.recorded
+				? { recorded: true, text: money(fee.cents), href: `/expenses/${fee.expenseId}` }
+				: { recorded: false, text: fee.cents === null ? null : money(fee.cents), href: null },
+			otherText: money(sum.otherExpensesCents),
+			profitText: money(sum.profitCents),
+			taxText: money(sum.taxCents),
+			saleCountText: `${count} ${count === 1 ? 'sale' : 'sales'}`,
+			salesHref: `/reports/sales/booth?p=day&d=${e.date}&event=${e.id}`,
+			costsMissing: sum.costsMissing
+		};
+
+		return {
+			id: e.id,
+			tab,
+			header: {
+				name: e.name,
+				subText,
+				editHref: `/events/${e.id}/edit`,
+				backHref,
+				backLabel: await backLabel(db, backHref)
+			},
+			editValues: rowValues(e),
+			phase,
+			plan,
+			addable: await addableProducts(db, e.id),
+			supplies: await listSupplies(db, e.id),
+			supplyChoices: await supplyChoices(db),
+			/** Supply lines are taken as they are added from the event's day on. */
+			suppliesDue: e.date <= today,
+			checkoutHref: phase === 'day' ? '/sell' : null,
+			planCard,
+			boothFee,
+			lastTime,
+			tiles,
+			howItWent,
+			// The cash box: shown from the event's day on, or earlier once a till has been started.
+			till:
+				phase !== 'before' ||
+				db.select({ id: tills.id }).from(tills).where(eq(tills.eventId, e.id)).get()
+					? await tillView(db, e.id, e.date, money)
+					: null,
+			details: {
+				taxText:
+					e.taxRateBps === null ? 'Default rate' : `${bpsToPercent(e.taxRateBps)}% (this event)`,
+				boothFeeText: e.boothFeeCents === null ? null : money(e.boothFeeCents),
+				notes: e.notes ?? null
+			}
+		};
+	});
 
 /** The event being changed, or a 404. */
 async function liveEvent(id: string) {
@@ -290,39 +291,40 @@ type SupplyEvent = {
 /** A supply action: validation errors become fail(400, { action, fields, values }). */
 function supplyAction(
 	action: string,
-	fn: (
-		e: { id: string; today: string },
-		data: FormData,
-		userId: string | null
-	) => unknown
+	fn: (e: { id: string; today: string }, data: FormData, userId: string | null) => unknown
 ) {
 	return ({ params, request, locals }: SupplyEvent) =>
 		runExclusive(async () => {
-		const e = await liveEvent(params.id);
-		const data = await request.formData();
-		const values = Object.fromEntries(
-			[...data.entries()].filter((v): v is [string, string] => typeof v[1] === 'string')
-		);
-		const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
-		try {
-			await fn({ id: e.id, today }, data, locals?.user?.id ?? null);
-			return { action, ok: true };
-		} catch (err) {
-			if (err instanceof ValidationError) return fail(400, { action, fields: err.fields, values });
-			throw err;
-		}
-	});
+			const e = await liveEvent(params.id);
+			const data = await request.formData();
+			const values = Object.fromEntries(
+				[...data.entries()].filter((v): v is [string, string] => typeof v[1] === 'string')
+			);
+			const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
+			try {
+				await fn({ id: e.id, today }, data, locals?.user?.id ?? null);
+				return { action, ok: true };
+			} catch (err) {
+				if (err instanceof ValidationError)
+					return fail(400, { action, fields: err.fields, values });
+				throw err;
+			}
+		});
 }
 
 export const actions: Actions = {
-	addSupply: supplyAction('addSupply', async (e, data, userId) =>
-		await addSupply(getDb(), e.id, supplyInput(data), { today: e.today, userId, now: Date.now() })
+	addSupply: supplyAction(
+		'addSupply',
+		async (e, data, userId) =>
+			await addSupply(getDb(), e.id, supplyInput(data), { today: e.today, userId, now: Date.now() })
 	),
-	editSupply: supplyAction('editSupply', async (e, data) =>
-		await updateSupply(getDb(), ownSupply(e.id, data), supplyInput(data))
+	editSupply: supplyAction(
+		'editSupply',
+		async (e, data) => await updateSupply(getDb(), ownSupply(e.id, data), supplyInput(data))
 	),
-	removeSupply: supplyAction('removeSupply', async (e, data) =>
-		await removeSupply(getDb(), ownSupply(e.id, data), Date.now())
+	removeSupply: supplyAction(
+		'removeSupply',
+		async (e, data) => await removeSupply(getDb(), ownSupply(e.id, data), Date.now())
 	),
 	takeSupplies: supplyAction('takeSupplies', async (e, _data, userId) => {
 		await takeSupplies(getDb(), e.id, userId, Date.now());
@@ -333,61 +335,66 @@ export const actions: Actions = {
 		for (let i = 0; data.has(`q${i}`); i++) quarters.push(wholeNumber(data.get(`q${i}`)));
 		await setCameBack(getDb(), id, quarters, userId, Date.now());
 	}),
-	boothFee: ({ params, locals }) => runExclusive(async () => {
-		const db = getDb();
-		const e = await getEvent(db, params.id);
-		if (!e || e.archivedAt !== null) error(404, 'Event not found');
-		try {
-			await recordBoothFee(db, serverFiles(), e.id, locals.user?.id ?? null, Date.now());
-		} catch (err) {
-			if (err instanceof ValidationError) return fail(400, { boothFeeError: err.message });
-			throw err;
-		}
-		return { boothFeeRecorded: true };
-	}),
-	setQty: ({ params, request }) => runExclusive(async () => {
-		const db = getDb();
-		const e = await getEvent(db, params.id);
-		if (!e || e.archivedAt !== null) error(404, 'Event not found');
-		const fd = await request.formData();
-		const product = String(fd.get('product') ?? '');
-		try {
-			await setMenuQty(db, e.id, product, wholeNumber(fd.get('qty')));
-		} catch (err) {
-			if (err instanceof ValidationError) return fail(400, { planError: err.message, product });
-			throw err;
-		}
-		return { planSaved: true };
-	}),
-	copyLast: ({ params }) => runExclusive(async () => {
-		const db = getDb();
-		const e = await getEvent(db, params.id);
-		if (!e || e.archivedAt !== null) error(404, 'Event not found');
-		return { copied: await copyLastTime(db, e.id) };
-	}),
-	till: ({ params, request, locals }) => runExclusive(async () => {
-		const db = getDb();
-		const e = await getEvent(db, params.id);
-		if (!e || e.archivedAt !== null) error(404, 'Event not found');
-		const amounts = tillAmounts(await request.formData());
-		if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
-		try {
-			await correctTill(db, {
-				eventId: e.id,
-				day: e.date,
-				...amounts,
-				userId: locals.user?.id ?? null,
-				now: Date.now()
-			});
-		} catch (err) {
-			if (err instanceof ValidationError)
-				return fail(400, { tillError: Object.values(err.fields)[0] ?? AMOUNT_ERROR });
-			throw err;
-		}
-		return { tillSaved: true };
-	}),
-	archive: ({ params }) => runExclusive(async () => {
-		await archiveEvent(getDb(), params.id);
-		redirect(303, '/calendar');
-	})
+	boothFee: ({ params, locals }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			const e = await getEvent(db, params.id);
+			if (!e || e.archivedAt !== null) error(404, 'Event not found');
+			try {
+				await recordBoothFee(db, serverFiles(), e.id, locals.user?.id ?? null, Date.now());
+			} catch (err) {
+				if (err instanceof ValidationError) return fail(400, { boothFeeError: err.message });
+				throw err;
+			}
+			return { boothFeeRecorded: true };
+		}),
+	setQty: ({ params, request }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			const e = await getEvent(db, params.id);
+			if (!e || e.archivedAt !== null) error(404, 'Event not found');
+			const fd = await request.formData();
+			const product = String(fd.get('product') ?? '');
+			try {
+				await setMenuQty(db, e.id, product, wholeNumber(fd.get('qty')));
+			} catch (err) {
+				if (err instanceof ValidationError) return fail(400, { planError: err.message, product });
+				throw err;
+			}
+			return { planSaved: true };
+		}),
+	copyLast: ({ params }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			const e = await getEvent(db, params.id);
+			if (!e || e.archivedAt !== null) error(404, 'Event not found');
+			return { copied: await copyLastTime(db, e.id) };
+		}),
+	till: ({ params, request, locals }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			const e = await getEvent(db, params.id);
+			if (!e || e.archivedAt !== null) error(404, 'Event not found');
+			const amounts = tillAmounts(await request.formData());
+			if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
+			try {
+				await correctTill(db, {
+					eventId: e.id,
+					day: e.date,
+					...amounts,
+					userId: locals.user?.id ?? null,
+					now: Date.now()
+				});
+			} catch (err) {
+				if (err instanceof ValidationError)
+					return fail(400, { tillError: Object.values(err.fields)[0] ?? AMOUNT_ERROR });
+				throw err;
+			}
+			return { tillSaved: true };
+		}),
+	archive: ({ params }) =>
+		runExclusive(async () => {
+			await archiveEvent(getDb(), params.id);
+			redirect(303, '/calendar');
+		})
 };

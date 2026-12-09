@@ -105,8 +105,12 @@ export async function productAvgAt(db: CoreDb, productId: string, at: number): P
 }
 
 export async function recomputeProduct(db: CoreDb, productId: string): Promise<ProductState> {
-	const state = replayProduct((await liveRows(db, productId)).map(toMovement), await costWindow(db));
-	await db.update(products)
+	const state = replayProduct(
+		(await liveRows(db, productId)).map(toMovement),
+		await costWindow(db)
+	);
+	await db
+		.update(products)
 		.set({ freshQty: state.fresh, frozenQty: state.frozen, avgCostCents: state.avgCostCents })
 		.where(eq(products.id, productId))
 		.run();
@@ -136,18 +140,27 @@ async function insertRow(
 		note?: string | null;
 	}
 ): Promise<void> {
-	if (!await db.select({ id: products.id }).from(products).where(eq(products.id, row.productId)).get())
+	if (
+		!(await db
+			.select({ id: products.id })
+			.from(products)
+			.where(eq(products.id, row.productId))
+			.get())
+	)
 		throw new ValidationError({ product: 'Product not found' });
 	if (!isNum(row.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
-	const latest = (await db
-		.select({ v: max(productMovements.createdAt) })
-		.from(productMovements)
-		.where(eq(productMovements.productId, row.productId))
-		.get())?.v;
+	const latest = (
+		await db
+			.select({ v: max(productMovements.createdAt) })
+			.from(productMovements)
+			.where(eq(productMovements.productId, row.productId))
+			.get()
+	)?.v;
 	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
 	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
 	const { userId, note, packId, saleLineId, orderLineId, writeOffId, expenseLineId, ...rest } = row;
-	await db.insert(productMovements)
+	await db
+		.insert(productMovements)
 		.values({
 			id: crypto.randomUUID(),
 			...rest,
@@ -181,17 +194,19 @@ export async function addStockByHand(
 	if (!(isNum(input.unitCostCents) && input.unitCostCents >= 0))
 		errors.unitCost = 'Cost must be 0 or more';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	await withTransaction(db, async (tx) =>
-		await insertRow(tx, {
-			productId: input.productId,
-			type: 'opening',
-			freshDelta: input.frozen ? 0 : input.qty,
-			frozenDelta: input.frozen ? input.qty : 0,
-			unitCostCents: input.unitCostCents,
-			occurredAt: input.occurredAt,
-			userId: input.userId,
-			note: input.note
-		})
+	await withTransaction(
+		db,
+		async (tx) =>
+			await insertRow(tx, {
+				productId: input.productId,
+				type: 'opening',
+				freshDelta: input.frozen ? 0 : input.qty,
+				frozenDelta: input.frozen ? input.qty : 0,
+				unitCostCents: input.unitCostCents,
+				occurredAt: input.occurredAt,
+				userId: input.userId,
+				note: input.note
+			})
 	);
 }
 
@@ -248,7 +263,11 @@ export async function recordCount(
 				occurredAt: input.occurredAt,
 				userId: input.userId
 			});
-		await t.update(products).set({ needsCountAt: null }).where(eq(products.id, input.productId)).run();
+		await t
+			.update(products)
+			.set({ needsCountAt: null })
+			.where(eq(products.id, input.productId))
+			.run();
 	});
 }
 
@@ -256,22 +275,26 @@ type MoveInput = { productId: string; qty: number; occurredAt: number; userId: s
 
 async function move(db: CoreDb, input: MoveInput, sign: 1 | -1): Promise<void> {
 	if (!isCount(input.qty, 1)) throw new ValidationError({ qty: QTY_ERROR });
-	await withTransaction(db, async (tx) =>
-		await insertRow(tx, {
-			productId: input.productId,
-			type: sign === 1 ? 'freeze' : 'thaw',
-			freshDelta: -sign * input.qty,
-			frozenDelta: sign * input.qty,
-			unitCostCents: null,
-			occurredAt: input.occurredAt,
-			userId: input.userId
-		})
+	await withTransaction(
+		db,
+		async (tx) =>
+			await insertRow(tx, {
+				productId: input.productId,
+				type: sign === 1 ? 'freeze' : 'thaw',
+				freshDelta: -sign * input.qty,
+				frozenDelta: sign * input.qty,
+				unitCostCents: null,
+				occurredAt: input.occurredAt,
+				userId: input.userId
+			})
 	);
 }
 
 /** Never blocks for low stock: fresh may go below zero. */
-export const freeze = async (db: CoreDb, input: MoveInput): Promise<void> => await move(db, input, 1);
-export const thaw = async (db: CoreDb, input: MoveInput): Promise<void> => await move(db, input, -1);
+export const freeze = async (db: CoreDb, input: MoveInput): Promise<void> =>
+	await move(db, input, 1);
+export const thaw = async (db: CoreDb, input: MoveInput): Promise<void> =>
+	await move(db, input, -1);
 
 /** The row a saved pack writes. Runs inside the caller's transaction. */
 export async function recordPackStock(
@@ -345,7 +368,7 @@ export async function takeStockAt(
 		)
 		.get();
 	if (counted) return { freshDelta: 0, frozenDelta: 0, note: 'Counted after this' };
-	return { ...await takeStock(db, productId, qty), note: null };
+	return { ...(await takeStock(db, productId, qty)), note: null };
 }
 
 type TakeInput = {
@@ -359,17 +382,26 @@ type TakeInput = {
 };
 
 /** The row a sale line writes. Runs inside the caller's transaction. */
-export async function recordSaleStock(db: CoreDb, input: TakeInput & { saleLineId: string }): Promise<void> {
+export async function recordSaleStock(
+	db: CoreDb,
+	input: TakeInput & { saleLineId: string }
+): Promise<void> {
 	await insertRow(db, { ...input, type: 'sale' });
 }
 
 /** The row a picked-up order line writes. Runs inside the caller's transaction. */
-export async function recordOrderStock(db: CoreDb, input: TakeInput & { orderLineId: string }): Promise<void> {
+export async function recordOrderStock(
+	db: CoreDb,
+	input: TakeInput & { orderLineId: string }
+): Promise<void> {
 	await insertRow(db, { ...input, type: 'order' });
 }
 
 /** The row a product write-off writes. Runs inside the caller's transaction. */
-export async function recordWriteOffStock(db: CoreDb, input: TakeInput & { writeOffId: string }): Promise<void> {
+export async function recordWriteOffStock(
+	db: CoreDb,
+	input: TakeInput & { writeOffId: string }
+): Promise<void> {
 	await insertRow(db, { ...input, type: 'write_off' });
 }
 
@@ -462,7 +494,8 @@ export async function voidProductMovement(
 		if (row.writeOffId !== null || row.expenseLineId !== null)
 			throw new ValidationError({ movement: 'This entry is voided through its record' });
 		if (row.voidedAt !== null) return;
-		await t.update(productMovements)
+		await t
+			.update(productMovements)
 			.set({ voidedAt: now, voidReason: reason.trim() })
 			.where(eq(productMovements.id, id))
 			.run();
@@ -471,19 +504,24 @@ export async function voidProductMovement(
 }
 
 /** Live rows, newest first. */
-export async function listProductMovements(db: CoreDb, productId: string, limit = 50): Promise<ProductMovement[]> {
-	return (await db
-		.select()
-		.from(productMovements)
-		.where(and(eq(productMovements.productId, productId), isNull(productMovements.voidedAt)))
-		.orderBy(
-			desc(productMovements.occurredAt),
-			desc(productMovements.createdAt),
-			desc(productMovements.id)
-		)
-		.limit(limit)
-		.all())
-		.map(toMovement);
+export async function listProductMovements(
+	db: CoreDb,
+	productId: string,
+	limit = 50
+): Promise<ProductMovement[]> {
+	return (
+		await db
+			.select()
+			.from(productMovements)
+			.where(and(eq(productMovements.productId, productId), isNull(productMovements.voidedAt)))
+			.orderBy(
+				desc(productMovements.occurredAt),
+				desc(productMovements.createdAt),
+				desc(productMovements.id)
+			)
+			.limit(limit)
+			.all()
+	).map(toMovement);
 }
 
 export type ProductStock = { fresh: number; frozen: number; avgCostCents: number };

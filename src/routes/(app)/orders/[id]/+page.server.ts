@@ -98,329 +98,339 @@ function profitView(p: Awaited<ReturnType<typeof orderProfit>>, money: (c: numbe
 	};
 }
 
-export const load: PageServerLoad = ({ params, url, cookies }) => runExclusive(async () => {
-	const db = getDb();
-	const s = await getSettings(db);
-	const today = todayYmd(s?.timezone ?? 'UTC');
-	const o = await getOrder(db, params.id, today);
-	if (!o) error(404, 'Order not found');
-	const money = (c: number) => formatMoney(c, s?.currency ?? 'USD', 'en-US');
-	const c = db.select().from(customers).where(eq(customers.id, o.customerId)).get();
-	// This is the customer's nth order.
-	const nth =
-		db
-			.select({ n: count() })
-			.from(orders)
-			.where(and(eq(orders.customerId, o.customerId), lte(orders.number, o.number)))
-			.get()?.n ?? 1;
-	const tab = TABS.find((t) => t === url.searchParams.get('tab')) ?? 'overview';
-	const discount =
-		o.discountKind && o.discountValue !== null
-			? discountText(
-					o.discountKind === 'percent'
-						? { kind: 'percent', bps: o.discountValue }
-						: { kind: 'amount', cents: o.discountValue }
-				)
-			: null;
-	const needs = await orderNeeds(db, o.id);
-	const stock = await lineStock(db, o.id);
-	const made = await orderProgress(db, o.id, needs.recipes);
-	// What is still to use: the batches still to make; nothing once it is picked up or cancelled.
-	const closed = o.status === 'picked_up' || o.status === 'cancelled';
-	const toUse = closed ? [] : (await orderNeeds(db, o.id, { made })).ingredients;
-	const timeZone = s?.timezone ?? 'UTC';
-	const byName = creatorName((await creatorNames(db)).names, o.createdBy);
-	const live = o.payments.filter((p) => !p.voidedAt);
-	const payTypes = (await listPaymentTypes(db)).map((t) => ({ id: t.id, label: t.label }));
-	const KIND_TEXT = { deposit: 'Deposit', payment: 'Payment', refund: 'Refund' } as const;
-	// Back from a Make session for this order: what it stored, and its warnings.
-	const warned = cookies.get(WARNINGS_COOKIE);
-	const stored = await storedToast(db, url.searchParams.get('made'), warned);
-	if (warned !== undefined) cookies.delete(WARNINGS_COOKIE, { path: '/orders' });
-	return {
-		tab,
-		stored,
-		/** Back from packing for this order: what it packed and set aside, once. */
-		packed: takeOrderFlash(cookies),
-		pay: {
-			today,
-			totalText: money(o.totalCents),
-			paidText: money(o.paidCents),
-			balanceLabel: o.balanceCents < 0 ? 'Overpaid' : 'Balance due',
-			balanceText: money(Math.abs(o.balanceCents)),
-			balanceCents: o.balanceCents,
-			// What the form starts with: the balance, and Deposit while nothing is paid.
-			amount: o.balanceCents > 0 ? moneyInput(o.balanceCents) : '',
-			kind: (o.paidCents === 0 ? 'deposit' : 'payment') as PaymentKind,
-			types: payTypes,
-			defaultTypeId:
-				payTypes.find((t) => t.id === live.at(-1)?.paymentTypeId)?.id ?? payTypes[0]?.id ?? '',
-			// The cancel sheet offers the net paid back, to the last payment's type.
-			refundAmount: o.paidCents > 0 ? moneyInput(o.paidCents) : '',
-			refundText: money(o.paidCents),
-			rows: o.payments.map((p) => ({
-				id: p.id,
-				text: `${ymdText(p.paidOn).replace(/, \d{4}$/, '')} · ${KIND_TEXT[p.kind]} · ${p.paymentLabel}`,
-				amountText: money(p.amountCents),
-				voided: !!p.voidedAt,
-				voidReason: p.voidReason
-			}))
-		},
-		// The Picked up sheet: short stock warns, never blocks.
-		pickup: {
-			shortages:
-				o.status === 'picked_up' || o.status === 'cancelled'
-					? []
-					: (await pickupPreview(db, o.id)).shortages,
-			doneText: o.fulfilment === 'delivery' ? 'Delivered' : 'Picked up'
-		},
-		kitchen: {
-			recipes: needs.recipes.map((r) => ({
-				recipeId: r.recipeId,
-				recipeName: r.recipeName,
-				text: r.text,
-				// A recipe with no batch size has no default: the box starts empty.
-				batches: r.batches > 0 ? String(r.batches) : '',
-				unknownSize: r.basePerBatch === null,
-				...madeText(made.get(r.recipeId) ?? 0, r.batches),
-				// Make opens the recipe for this order at the batches still to make.
-				makeHref:
-					r.batches > 0
-						? withBack(
-								`/make/${r.recipeId}/session?from=scratch&batches=${batchesLeft(r.batches, made.get(r.recipeId) ?? 0)}&order=${o.id}`,
-								`/orders/${o.id}`
-							)
-						: withBack(`/make/${r.recipeId}`, `/orders/${o.id}`)
-			})),
-			made: (await madeForOrder(db, o.id)).map((m) => ({
-				id: m.id,
-				text: `${dayText(m.occurredAt, timeZone)} · ${m.recipeName} × ${formatQty(m.batches)} · ${
-					m.finished ? 'Finished' : (m.stopStageName ?? 'Stopped')
-				}`,
-				voided: m.voided
-			})),
-			ingredients: toUse.map((i) => ({
-				itemId: i.itemId,
-				itemName: i.itemName,
-				amountText: i.amountText,
-				onHandText: i.onHandText,
-				shortText: i.shortText
-			})),
-			warnings: needs.warnings,
-			allSetAside: needs.allSetAside,
-			extras: await listExtras(db, o.id),
-			extraChoices: closed ? [] : await supplyChoices(db),
-			shortCount: toUse.filter((i) => i.shortBase > 0).length
-		},
-		order: {
-			id: o.id,
-			title: orderTitle(o),
-			byName,
-			takenText: byName
-				? `Taken by ${byName} on ${new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(new Date(o.createdAt))}`
-				: null,
-			status: o.status,
-			statusText: STATUS_TEXT[o.status],
-			open: isOpen(o.status),
-			dueText: dueText(o),
-			daysAway: daysAway(o.dueDate, today),
-			overdue: o.overdue,
-			dueNote: o.dueNote,
-			notes: o.notes,
-			balanceText: balanceText(o.balanceCents, money),
-			paidCents: o.paidCents,
-			totalText: money(o.totalCents),
-			lines: o.lines.map((l) => {
-				const st = stock.get(l.id) ?? { free: null, stockText: null, packUpTo: 0 };
-				return {
-					id: l.id,
-					text: `${l.qty} × ${l.description}`,
-					description: l.description,
-					custom: l.kind === 'custom',
-					amountText: money(l.qty * l.listPriceCents),
-					qty: l.qty,
-					setAsideQty: l.setAsideQty,
-					stockText: st.stockText,
-					packUpTo: st.packUpTo,
-					// Warn, don't block: more than the free stock can be set aside.
-					warnText:
-						!closed && st.free !== null && l.setAsideQty > st.free
-							? `Only ${st.free} free in stock`
-							: null,
-					packHref:
-						!closed && l.productId && st.packUpTo > 0 && l.setAsideQty < l.qty
-							? `/package/${l.productId}?order=${o.id}&line=${l.id}`
-							: null
-				};
-			}),
-			// Line and order discounts together, as the order total takes them.
-			discountText: o.discountCents > 0 ? `−${money(o.discountCents)}` : null,
-			discountLabel: discount ? `Discount ${discount}` : 'Discount',
-			taxText:
-				o.taxMode === 'off'
-					? null
-					: o.taxMode === 'added'
-						? { label: `Tax ${bpsToPercent(o.taxRateBps)}%`, amount: money(o.taxCents) }
-						: {
-								label: `Includes ${bpsToPercent(o.taxRateBps)}% tax`,
-								amount: money(o.taxCents)
-							}
-		},
-		customer: {
-			name: c?.name ?? o.customerName,
-			phone: c?.phone ?? null,
-			email: c?.email ?? null,
-			about: [`${ordinal(nth)} order`, c?.notes].filter(Boolean).join(' · ')
-		},
-		profit: profitView(await orderProfit(db, o.id), money),
-		statuses: HAND_STATUSES.map((v) => ({ value: v, text: STATUS_TEXT[v] }))
-	};
-});
+export const load: PageServerLoad = ({ params, url, cookies }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const s = await getSettings(db);
+		const today = todayYmd(s?.timezone ?? 'UTC');
+		const o = await getOrder(db, params.id, today);
+		if (!o) error(404, 'Order not found');
+		const money = (c: number) => formatMoney(c, s?.currency ?? 'USD', 'en-US');
+		const c = db.select().from(customers).where(eq(customers.id, o.customerId)).get();
+		// This is the customer's nth order.
+		const nth =
+			db
+				.select({ n: count() })
+				.from(orders)
+				.where(and(eq(orders.customerId, o.customerId), lte(orders.number, o.number)))
+				.get()?.n ?? 1;
+		const tab = TABS.find((t) => t === url.searchParams.get('tab')) ?? 'overview';
+		const discount =
+			o.discountKind && o.discountValue !== null
+				? discountText(
+						o.discountKind === 'percent'
+							? { kind: 'percent', bps: o.discountValue }
+							: { kind: 'amount', cents: o.discountValue }
+					)
+				: null;
+		const needs = await orderNeeds(db, o.id);
+		const stock = await lineStock(db, o.id);
+		const made = await orderProgress(db, o.id, needs.recipes);
+		// What is still to use: the batches still to make; nothing once it is picked up or cancelled.
+		const closed = o.status === 'picked_up' || o.status === 'cancelled';
+		const toUse = closed ? [] : (await orderNeeds(db, o.id, { made })).ingredients;
+		const timeZone = s?.timezone ?? 'UTC';
+		const byName = creatorName((await creatorNames(db)).names, o.createdBy);
+		const live = o.payments.filter((p) => !p.voidedAt);
+		const payTypes = (await listPaymentTypes(db)).map((t) => ({ id: t.id, label: t.label }));
+		const KIND_TEXT = { deposit: 'Deposit', payment: 'Payment', refund: 'Refund' } as const;
+		// Back from a Make session for this order: what it stored, and its warnings.
+		const warned = cookies.get(WARNINGS_COOKIE);
+		const stored = await storedToast(db, url.searchParams.get('made'), warned);
+		if (warned !== undefined) cookies.delete(WARNINGS_COOKIE, { path: '/orders' });
+		return {
+			tab,
+			stored,
+			/** Back from packing for this order: what it packed and set aside, once. */
+			packed: takeOrderFlash(cookies),
+			pay: {
+				today,
+				totalText: money(o.totalCents),
+				paidText: money(o.paidCents),
+				balanceLabel: o.balanceCents < 0 ? 'Overpaid' : 'Balance due',
+				balanceText: money(Math.abs(o.balanceCents)),
+				balanceCents: o.balanceCents,
+				// What the form starts with: the balance, and Deposit while nothing is paid.
+				amount: o.balanceCents > 0 ? moneyInput(o.balanceCents) : '',
+				kind: (o.paidCents === 0 ? 'deposit' : 'payment') as PaymentKind,
+				types: payTypes,
+				defaultTypeId:
+					payTypes.find((t) => t.id === live.at(-1)?.paymentTypeId)?.id ?? payTypes[0]?.id ?? '',
+				// The cancel sheet offers the net paid back, to the last payment's type.
+				refundAmount: o.paidCents > 0 ? moneyInput(o.paidCents) : '',
+				refundText: money(o.paidCents),
+				rows: o.payments.map((p) => ({
+					id: p.id,
+					text: `${ymdText(p.paidOn).replace(/, \d{4}$/, '')} · ${KIND_TEXT[p.kind]} · ${p.paymentLabel}`,
+					amountText: money(p.amountCents),
+					voided: !!p.voidedAt,
+					voidReason: p.voidReason
+				}))
+			},
+			// The Picked up sheet: short stock warns, never blocks.
+			pickup: {
+				shortages:
+					o.status === 'picked_up' || o.status === 'cancelled'
+						? []
+						: (await pickupPreview(db, o.id)).shortages,
+				doneText: o.fulfilment === 'delivery' ? 'Delivered' : 'Picked up'
+			},
+			kitchen: {
+				recipes: needs.recipes.map((r) => ({
+					recipeId: r.recipeId,
+					recipeName: r.recipeName,
+					text: r.text,
+					// A recipe with no batch size has no default: the box starts empty.
+					batches: r.batches > 0 ? String(r.batches) : '',
+					unknownSize: r.basePerBatch === null,
+					...madeText(made.get(r.recipeId) ?? 0, r.batches),
+					// Make opens the recipe for this order at the batches still to make.
+					makeHref:
+						r.batches > 0
+							? withBack(
+									`/make/${r.recipeId}/session?from=scratch&batches=${batchesLeft(r.batches, made.get(r.recipeId) ?? 0)}&order=${o.id}`,
+									`/orders/${o.id}`
+								)
+							: withBack(`/make/${r.recipeId}`, `/orders/${o.id}`)
+				})),
+				made: (await madeForOrder(db, o.id)).map((m) => ({
+					id: m.id,
+					text: `${dayText(m.occurredAt, timeZone)} · ${m.recipeName} × ${formatQty(m.batches)} · ${
+						m.finished ? 'Finished' : (m.stopStageName ?? 'Stopped')
+					}`,
+					voided: m.voided
+				})),
+				ingredients: toUse.map((i) => ({
+					itemId: i.itemId,
+					itemName: i.itemName,
+					amountText: i.amountText,
+					onHandText: i.onHandText,
+					shortText: i.shortText
+				})),
+				warnings: needs.warnings,
+				allSetAside: needs.allSetAside,
+				extras: await listExtras(db, o.id),
+				extraChoices: closed ? [] : await supplyChoices(db),
+				shortCount: toUse.filter((i) => i.shortBase > 0).length
+			},
+			order: {
+				id: o.id,
+				title: orderTitle(o),
+				byName,
+				takenText: byName
+					? `Taken by ${byName} on ${new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(new Date(o.createdAt))}`
+					: null,
+				status: o.status,
+				statusText: STATUS_TEXT[o.status],
+				open: isOpen(o.status),
+				dueText: dueText(o),
+				daysAway: daysAway(o.dueDate, today),
+				overdue: o.overdue,
+				dueNote: o.dueNote,
+				notes: o.notes,
+				balanceText: balanceText(o.balanceCents, money),
+				paidCents: o.paidCents,
+				totalText: money(o.totalCents),
+				lines: o.lines.map((l) => {
+					const st = stock.get(l.id) ?? { free: null, stockText: null, packUpTo: 0 };
+					return {
+						id: l.id,
+						text: `${l.qty} × ${l.description}`,
+						description: l.description,
+						custom: l.kind === 'custom',
+						amountText: money(l.qty * l.listPriceCents),
+						qty: l.qty,
+						setAsideQty: l.setAsideQty,
+						stockText: st.stockText,
+						packUpTo: st.packUpTo,
+						// Warn, don't block: more than the free stock can be set aside.
+						warnText:
+							!closed && st.free !== null && l.setAsideQty > st.free
+								? `Only ${st.free} free in stock`
+								: null,
+						packHref:
+							!closed && l.productId && st.packUpTo > 0 && l.setAsideQty < l.qty
+								? `/package/${l.productId}?order=${o.id}&line=${l.id}`
+								: null
+					};
+				}),
+				// Line and order discounts together, as the order total takes them.
+				discountText: o.discountCents > 0 ? `−${money(o.discountCents)}` : null,
+				discountLabel: discount ? `Discount ${discount}` : 'Discount',
+				taxText:
+					o.taxMode === 'off'
+						? null
+						: o.taxMode === 'added'
+							? { label: `Tax ${bpsToPercent(o.taxRateBps)}%`, amount: money(o.taxCents) }
+							: {
+									label: `Includes ${bpsToPercent(o.taxRateBps)}% tax`,
+									amount: money(o.taxCents)
+								}
+			},
+			customer: {
+				name: c?.name ?? o.customerName,
+				phone: c?.phone ?? null,
+				email: c?.email ?? null,
+				about: [`${ordinal(nth)} order`, c?.notes].filter(Boolean).join(' · ')
+			},
+			profit: profitView(await orderProfit(db, o.id), money),
+			statuses: HAND_STATUSES.map((v) => ({ value: v, text: STATUS_TEXT[v] }))
+		};
+	});
 
 export const actions: Actions = {
-	addExtra: ({ request, params }) => runExclusive(async () => {
-		const fd = await request.formData();
-		const values = formValues(fd);
-		try {
-			await addExtra(getDb(), params.id, {
-				itemId: values.itemId ?? '',
-				qty: parseAmount(values.qty ?? '') ?? NaN,
-				unit: (values.unit ?? '') as UnitId
-			});
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { action: 'addExtra', fields: e.fields, values });
-			throw e;
-		}
-		return { action: 'addExtra', ok: true };
-	}),
-	removeExtra: ({ request, params }) => runExclusive(async () => {
-		const fd = await request.formData();
-		const values = formValues(fd);
-		try {
-			const row = getDb()
-				.select()
-				.from(orderExtras)
-				.where(eq(orderExtras.id, values.extraId ?? ''))
-				.get();
-			if (!row || row.orderId !== params.id)
-				throw new ValidationError({ extra: 'Extra not found' });
-			await removeExtra(getDb(), row.id);
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { action: 'removeExtra', fields: e.fields, values });
-			throw e;
-		}
-		return { action: 'removeExtra', ok: true };
-	}),
-	status: ({ request, params }) => runExclusive(async () => {
-		const status = String((await request.formData()).get('status') ?? '') as HandStatus;
-		try {
-			await setStatusByHand(getDb(), params.id, status);
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
-			throw e;
-		}
-		return { success: true };
-	}),
+	addExtra: ({ request, params }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			const values = formValues(fd);
+			try {
+				await addExtra(getDb(), params.id, {
+					itemId: values.itemId ?? '',
+					qty: parseAmount(values.qty ?? '') ?? NaN,
+					unit: (values.unit ?? '') as UnitId
+				});
+			} catch (e) {
+				if (e instanceof ValidationError)
+					return fail(400, { action: 'addExtra', fields: e.fields, values });
+				throw e;
+			}
+			return { action: 'addExtra', ok: true };
+		}),
+	removeExtra: ({ request, params }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			const values = formValues(fd);
+			try {
+				const row = getDb()
+					.select()
+					.from(orderExtras)
+					.where(eq(orderExtras.id, values.extraId ?? ''))
+					.get();
+				if (!row || row.orderId !== params.id)
+					throw new ValidationError({ extra: 'Extra not found' });
+				await removeExtra(getDb(), row.id);
+			} catch (e) {
+				if (e instanceof ValidationError)
+					return fail(400, { action: 'removeExtra', fields: e.fields, values });
+				throw e;
+			}
+			return { action: 'removeExtra', ok: true };
+		}),
+	status: ({ request, params }) =>
+		runExclusive(async () => {
+			const status = String((await request.formData()).get('status') ?? '') as HandStatus;
+			try {
+				await setStatusByHand(getDb(), params.id, status);
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+				throw e;
+			}
+			return { success: true };
+		}),
 	/** Sets aside `qty` of one line from stock (0 clears it). */
-	setAside: ({ request, params }) => runExclusive(async () => {
-		const fd = await request.formData();
-		try {
-			await setAside(
-				getDb(),
-				params.id,
-				String(fd.get('lineId') ?? ''),
-				// A missing qty is refused, not read as 0.
-				Number(String(fd.get('qty') ?? '').trim() || NaN),
-				Date.now()
-			);
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { message: Object.values(e.fields)[0] ?? e.message });
-			throw e;
-		}
-		return { success: true };
-	}),
+	setAside: ({ request, params }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			try {
+				await setAside(
+					getDb(),
+					params.id,
+					String(fd.get('lineId') ?? ''),
+					// A missing qty is refused, not read as 0.
+					Number(String(fd.get('qty') ?? '').trim() || NaN),
+					Date.now()
+				);
+			} catch (e) {
+				if (e instanceof ValidationError)
+					return fail(400, { message: Object.values(e.fields)[0] ?? e.message });
+				throw e;
+			}
+			return { success: true };
+		}),
 	/** The owner's batches for one recipe; a blank box goes back to the rounded-up default. */
-	batches: ({ request, params }) => runExclusive(async () => {
-		const fd = await request.formData();
-		const recipeId = String(fd.get('recipeId') ?? '');
-		const typed = String(fd.get('batches') ?? '').trim();
-		const batches = typed === '' ? null : parseAmount(typed);
-		try {
-			if (typed !== '' && batches === null)
-				throw new ValidationError({ batches: 'Batches must be more than 0, like 2 or 1.5' });
-			await setOrderBatches(getDb(), params.id, recipeId, batches);
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
-			throw e;
-		}
-		return { success: true };
-	}),
+	batches: ({ request, params }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			const recipeId = String(fd.get('recipeId') ?? '');
+			const typed = String(fd.get('batches') ?? '').trim();
+			const batches = typed === '' ? null : parseAmount(typed);
+			try {
+				if (typed !== '' && batches === null)
+					throw new ValidationError({ batches: 'Batches must be more than 0, like 2 or 1.5' });
+				await setOrderBatches(getDb(), params.id, recipeId, batches);
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+				throw e;
+			}
+			return { success: true };
+		}),
 	/** Records a deposit, payment or refund. */
-	pay: ({ request, params, locals }) => runExclusive(async () => {
-		const fd = await request.formData();
-		const kind = String(fd.get('kind') ?? '') as PaymentKind;
-		try {
-			const amountCents = typedCents(String(fd.get('amount') ?? ''));
-			if (!PAYMENT_KINDS.includes(kind))
-				throw new ValidationError({ kind: 'Choose Deposit, Payment or Refund' });
-			await recordPayment(getDb(), {
-				orderId: params.id,
-				kind,
-				amountCents,
-				paymentTypeId: String(fd.get('paymentTypeId') ?? ''),
-				paidOn: String(fd.get('paidOn') ?? '') || null,
-				userId: locals.user?.id ?? null,
-				now: Date.now()
-			});
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
-			throw e;
-		}
-		return { success: true };
-	}),
-	voidPayment: ({ request, params }) => runExclusive(async () => {
-		const fd = await request.formData();
-		const id = String(fd.get('id') ?? '');
-		try {
-			const row = getDb().select().from(orderPayments).where(eq(orderPayments.id, id)).get();
-			if (!row || row.orderId !== params.id)
-				throw new ValidationError({ payment: 'Payment not found' });
-			await voidPayment(getDb(), id, String(fd.get('reason') ?? ''), Date.now());
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
-			throw e;
-		}
-		return { success: true };
-	}),
+	pay: ({ request, params, locals }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			const kind = String(fd.get('kind') ?? '') as PaymentKind;
+			try {
+				const amountCents = typedCents(String(fd.get('amount') ?? ''));
+				if (!PAYMENT_KINDS.includes(kind))
+					throw new ValidationError({ kind: 'Choose Deposit, Payment or Refund' });
+				await recordPayment(getDb(), {
+					orderId: params.id,
+					kind,
+					amountCents,
+					paymentTypeId: String(fd.get('paymentTypeId') ?? ''),
+					paidOn: String(fd.get('paidOn') ?? '') || null,
+					userId: locals.user?.id ?? null,
+					now: Date.now()
+				});
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+				throw e;
+			}
+			return { success: true };
+		}),
+	voidPayment: ({ request, params }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			const id = String(fd.get('id') ?? '');
+			try {
+				const row = getDb().select().from(orderPayments).where(eq(orderPayments.id, id)).get();
+				if (!row || row.orderId !== params.id)
+					throw new ValidationError({ payment: 'Payment not found' });
+				await voidPayment(getDb(), id, String(fd.get('reason') ?? ''), Date.now());
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+				throw e;
+			}
+			return { success: true };
+		}),
 	/** Marks it picked up (or delivered): its items come out of stock, even when short. */
-	pickup: ({ params, locals }) => runExclusive(async () => {
-		try {
-			await pickUpOrder(getDb(), params.id, locals.user?.id ?? null, Date.now());
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
-			throw e;
-		}
-		return { success: true };
-	}),
+	pickup: ({ params, locals }) =>
+		runExclusive(async () => {
+			try {
+				await pickUpOrder(getDb(), params.id, locals.user?.id ?? null, Date.now());
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+				throw e;
+			}
+			return { success: true };
+		}),
 	/** Cancels the order; `refund=yes` also records the typed refund. */
-	cancel: ({ request, params, locals }) => runExclusive(async () => {
-		const fd = await request.formData();
-		try {
-			const refund =
-				fd.get('refund') === 'yes'
-					? {
-							amountCents: typedCents(String(fd.get('amount') ?? '')),
-							paymentTypeId: String(fd.get('paymentTypeId') ?? '')
-						}
-					: null;
-			await cancelOrder(getDb(), params.id, refund, locals.user?.id ?? null, Date.now());
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
-			throw e;
-		}
-		return { success: true };
-	})
+	cancel: ({ request, params, locals }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			try {
+				const refund =
+					fd.get('refund') === 'yes'
+						? {
+								amountCents: typedCents(String(fd.get('amount') ?? '')),
+								paymentTypeId: String(fd.get('paymentTypeId') ?? '')
+							}
+						: null;
+				await cancelOrder(getDb(), params.id, refund, locals.user?.id ?? null, Date.now());
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields });
+				throw e;
+			}
+			return { success: true };
+		})
 };

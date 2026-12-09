@@ -102,7 +102,10 @@ export async function itemAmountErrors(
 }
 
 /** Checks the input and works out one container in the item's base unit. */
-async function checked(db: CoreDb, input: SupplyInput): Promise<{ item: ItemRow; qtyEachBase: number }> {
+async function checked(
+	db: CoreDb,
+	input: SupplyInput
+): Promise<{ item: ItemRow; qtyEachBase: number }> {
 	const errors: Record<string, string> = {};
 	if (!Number.isInteger(input.containers) || input.containers < 1 || input.containers > 99)
 		errors.containers = 'Enter 1 to 99';
@@ -116,7 +119,13 @@ async function checked(db: CoreDb, input: SupplyInput): Promise<{ item: ItemRow;
 }
 
 /** Takes one line out of stock now. Runs inside the caller's transaction. */
-async function takeLine(t: CoreDb, row: SupplyRow, eventName: string, userId: string | null, now: number) {
+async function takeLine(
+	t: CoreDb,
+	row: SupplyRow,
+	eventName: string,
+	userId: string | null,
+	now: number
+) {
 	await takeStock(t, {
 		itemId: row.itemId,
 		qtyBase: wantBase(row),
@@ -129,13 +138,15 @@ async function takeLine(t: CoreDb, row: SupplyRow, eventName: string, userId: st
 }
 
 export async function listSupplies(db: CoreDb, eventId: string): Promise<SupplyView[]> {
-	return await mapSeq((await db
-		.select({ s: eventSupplies, item: items })
-		.from(eventSupplies)
-		.innerJoin(items, eq(items.id, eventSupplies.itemId))
-		.where(eq(eventSupplies.eventId, eventId))
-		.orderBy(asc(eventSupplies.position))
-		.all()), async ({ s, item }) => {
+	return await mapSeq(
+		await db
+			.select({ s: eventSupplies, item: items })
+			.from(eventSupplies)
+			.innerJoin(items, eq(items.id, eventSupplies.itemId))
+			.where(eq(eventSupplies.eventId, eventId))
+			.orderBy(asc(eventSupplies.position))
+			.all(),
+		async ({ s, item }) => {
 			const unit = s.unit as UnitId;
 			const units = unitsOf(item);
 			const taken = s.takenAt !== null;
@@ -162,7 +173,8 @@ export async function listSupplies(db: CoreDb, eventId: string): Promise<SupplyV
 						: null,
 				costKnown: !used || (used.costKnown && !short)
 			};
-		});
+		}
+	);
 }
 
 /** Adds a line; from the event's day on it is taken at once. */
@@ -176,13 +188,16 @@ export async function addSupply(
 		const ev = await eventRow(t, eventId);
 		const { qtyEachBase } = await checked(t, input);
 		const last =
-			(await t
-				.select({ m: max(eventSupplies.position) })
-				.from(eventSupplies)
-				.where(eq(eventSupplies.eventId, eventId))
-				.get())?.m ?? 0;
+			(
+				await t
+					.select({ m: max(eventSupplies.position) })
+					.from(eventSupplies)
+					.where(eq(eventSupplies.eventId, eventId))
+					.get()
+			)?.m ?? 0;
 		const id = crypto.randomUUID();
-		await t.insert(eventSupplies)
+		await t
+			.insert(eventSupplies)
 			.values({
 				id,
 				eventId,
@@ -196,7 +211,8 @@ export async function addSupply(
 				createdBy: opts.userId
 			})
 			.run();
-		if (ev.date <= opts.today) await takeLine(t, await supplyRow(t, id), ev.name, opts.userId, opts.now);
+		if (ev.date <= opts.today)
+			await takeLine(t, await supplyRow(t, id), ev.name, opts.userId, opts.now);
 	});
 }
 
@@ -207,7 +223,8 @@ export async function updateSupply(db: CoreDb, id: string, input: SupplyInput): 
 		if (row.takenAt !== null)
 			throw new ValidationError({ supply: 'Taken supplies can only be removed' });
 		const { qtyEachBase } = await checked(t, input);
-		await t.update(eventSupplies)
+		await t
+			.update(eventSupplies)
 			.set({
 				itemId: input.itemId,
 				containers: input.containers,
@@ -291,7 +308,8 @@ export async function setCameBack(
 		const share = want > 0 ? Math.min(1, (await usedCost(t, link(id))).takenBase / want) : 0;
 		const back = (quarters.reduce((a, q) => a + q, 0) / 4) * row.qtyEachBase * share;
 		await bringBack(t, link(id), back, now, userId);
-		await t.update(eventSupplies)
+		await t
+			.update(eventSupplies)
 			.set({ cameBack: JSON.stringify(quarters) })
 			.where(eq(eventSupplies.id, id))
 			.run();
@@ -320,29 +338,29 @@ export async function eventSuppliesCost(
 }
 
 /** The lines still only planned, as amounts of their items. */
-export async function plannedSupplies(db: CoreDb, eventId: string): Promise<{ itemId: string; qtyBase: number }[]> {
-	return (await db
-		.select()
-		.from(eventSupplies)
-		.where(and(eq(eventSupplies.eventId, eventId), isNull(eventSupplies.takenAt)))
-		.orderBy(asc(eventSupplies.position))
-		.all())
-		.map((r) => ({ itemId: r.itemId, qtyBase: wantBase(r) }));
+export async function plannedSupplies(
+	db: CoreDb,
+	eventId: string
+): Promise<{ itemId: string; qtyBase: number }[]> {
+	return (
+		await db
+			.select()
+			.from(eventSupplies)
+			.where(and(eq(eventSupplies.eventId, eventId), isNull(eventSupplies.takenAt)))
+			.orderBy(asc(eventSupplies.position))
+			.all()
+	).map((r) => ({ itemId: r.itemId, qtyBase: wantBase(r) }));
 }
 
 /** Every live item, by name, with the units it can be entered in. */
 export async function supplyChoices(db: CoreDb): Promise<SupplyChoice[]> {
-	return (await db
-		.select()
-		.from(items)
-		.where(isNull(items.archivedAt))
-		.orderBy(asc(items.name))
-		.all())
-		.map((i) => ({
-			id: i.id,
-			name: i.name,
-			kind: i.kind,
-			displayUnit: i.displayUnit as UnitId,
-			unitOptions: unitsFor(unitsOf(i)).map((u) => ({ id: u, label: UNITS[u].label }))
-		}));
+	return (
+		await db.select().from(items).where(isNull(items.archivedAt)).orderBy(asc(items.name)).all()
+	).map((i) => ({
+		id: i.id,
+		name: i.name,
+		kind: i.kind,
+		displayUnit: i.displayUnit as UnitId,
+		unitOptions: unitsFor(unitsOf(i)).map((u) => ({ id: u, label: UNITS[u].label }))
+	}));
 }

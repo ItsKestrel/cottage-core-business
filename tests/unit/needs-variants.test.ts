@@ -43,19 +43,21 @@ describe('needs', () => {
 	it('an order’s yolks and whites need the eggs once', async () => {
 		const k = await variantKit();
 		const p = await meringue(k);
-		const o = (await createOrder(
-			k.db,
-			{
-				customer: { name: 'Jane Doe' },
-				dueDate: '2026-12-13',
-				fulfilment: 'pickup',
-				discount: null,
-				taxRateOverrideBps: null,
-				lines: [{ kind: 'product', productId: p, qty: 12, discount: null }]
-			},
-			null,
-			Date.UTC(2026, 11, 7, 12)
-		)).id;
+		const o = (
+			await createOrder(
+				k.db,
+				{
+					customer: { name: 'Jane Doe' },
+					dueDate: '2026-12-13',
+					fulfilment: 'pickup',
+					discount: null,
+					taxRateOverrideBps: null,
+					lines: [{ kind: 'product', productId: p, qty: 12, discount: null }]
+				},
+				null,
+				Date.UTC(2026, 11, 7, 12)
+			)
+		).id;
 		const needs = await orderNeeds(k.db, o);
 		expect(needs.ingredients.map((i) => [i.itemName, i.neededBase])).toEqual([['Egg', 6]]);
 		expect(needs.warnings).toEqual([]);
@@ -64,7 +66,7 @@ describe('needs', () => {
 	it('an event’s make shares the parent', async () => {
 		const k = await variantKit();
 		const ev = await event12(k.db, await meringue(k));
-		expect([...await eventNeeds(k.db, ev)]).toEqual([[k.egg, 6]]);
+		expect([...(await eventNeeds(k.db, ev))]).toEqual([[k.egg, 6]]);
 	});
 
 	it('the shopping list buys eggs, not yolks', async () => {
@@ -80,19 +82,21 @@ describe('needs', () => {
 		const k = await variantKit();
 		const p = await meringue(k);
 		await k.db.run(`update item_variants set needs_yield = 1 where id = '${k.yolk}'`);
-		const o = (await createOrder(
-			k.db,
-			{
-				customer: { name: 'Jane Doe' },
-				dueDate: '2026-12-13',
-				fulfilment: 'pickup',
-				discount: null,
-				taxRateOverrideBps: null,
-				lines: [{ kind: 'product', productId: p, qty: 12, discount: null }]
-			},
-			null,
-			Date.UTC(2026, 11, 7, 12)
-		)).id;
+		const o = (
+			await createOrder(
+				k.db,
+				{
+					customer: { name: 'Jane Doe' },
+					dueDate: '2026-12-13',
+					fulfilment: 'pickup',
+					discount: null,
+					taxRateOverrideBps: null,
+					lines: [{ kind: 'product', productId: p, qty: 12, discount: null }]
+				},
+				null,
+				Date.UTC(2026, 11, 7, 12)
+			)
+		).id;
 		const needs = await orderNeeds(k.db, o);
 		expect(needs.warnings).toEqual(["Egg yolk: amount can't be worked out yet"]);
 		expect(needs.ingredients.map((i) => [i.itemName, i.neededBase])).toEqual([['Egg', 6]]);

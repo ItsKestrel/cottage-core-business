@@ -94,7 +94,11 @@ export type EventPlanOpts = {
 	suppliesTaken?: Map<string, number>;
 };
 
-export async function eventPlan(db: CoreDb, eventId: string, opts: EventPlanOpts = {}): Promise<EventPlan> {
+export async function eventPlan(
+	db: CoreDb,
+	eventId: string,
+	opts: EventPlanOpts = {}
+): Promise<EventPlan> {
 	const ev = await db.select().from(events).where(eq(events.id, eventId)).get();
 	if (!ev) return empty();
 	const lines = (await menuLines(db, eventId)).filter((l) => l.qty > 0);

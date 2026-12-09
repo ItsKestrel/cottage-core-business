@@ -77,7 +77,8 @@ export async function savePaymentType(
 	if (clash) throw new ValidationError({ label: 'A payment type already has this name' });
 	if (input.id) {
 		await getPay(db, input.id);
-		await db.update(paymentTypes)
+		await db
+			.update(paymentTypes)
 			.set({ label, isCash: !!input.isCash })
 			.where(eq(paymentTypes.id, input.id))
 			.run();
@@ -91,7 +92,11 @@ export async function savePaymentType(
 
 export async function archivePaymentType(db: CoreDb, id: string): Promise<void> {
 	await getPay(db, id);
-	await db.update(paymentTypes).set({ archivedAt: Date.now() }).where(eq(paymentTypes.id, id)).run();
+	await db
+		.update(paymentTypes)
+		.set({ archivedAt: Date.now() })
+		.where(eq(paymentTypes.id, id))
+		.run();
 }
 
 export async function restorePaymentType(db: CoreDb, id: string): Promise<void> {
@@ -105,8 +110,12 @@ export async function restorePaymentType(db: CoreDb, id: string): Promise<void> 
 
 export async function movePaymentType(db: CoreDb, id: string, dir: -1 | 1): Promise<void> {
 	await withTransaction(db, async (t) => {
-		await movePosition(await payRows(t), id, dir, async (rowId, position) =>
-			await t.update(paymentTypes).set({ position }).where(eq(paymentTypes.id, rowId)).run()
+		await movePosition(
+			await payRows(t),
+			id,
+			dir,
+			async (rowId, position) =>
+				await t.update(paymentTypes).set({ position }).where(eq(paymentTypes.id, rowId)).run()
 		);
 	});
 }
@@ -167,7 +176,8 @@ export async function saveSavedDiscount(
 	if (clash) throw new ValidationError({ label: 'A saved discount already has this name' });
 	if (input.id) {
 		await getDisc(db, input.id);
-		await db.update(savedDiscounts)
+		await db
+			.update(savedDiscounts)
 			.set({ label, kind, value })
 			.where(eq(savedDiscounts.id, input.id))
 			.run();
@@ -181,7 +191,11 @@ export async function saveSavedDiscount(
 
 export async function archiveSavedDiscount(db: CoreDb, id: string): Promise<void> {
 	await getDisc(db, id);
-	await db.update(savedDiscounts).set({ archivedAt: Date.now() }).where(eq(savedDiscounts.id, id)).run();
+	await db
+		.update(savedDiscounts)
+		.set({ archivedAt: Date.now() })
+		.where(eq(savedDiscounts.id, id))
+		.run();
 }
 
 export async function restoreSavedDiscount(db: CoreDb, id: string): Promise<void> {
@@ -195,8 +209,12 @@ export async function restoreSavedDiscount(db: CoreDb, id: string): Promise<void
 
 export async function moveSavedDiscount(db: CoreDb, id: string, dir: -1 | 1): Promise<void> {
 	await withTransaction(db, async (t) => {
-		await movePosition(await discRows(t), id, dir, async (rowId, position) =>
-			await t.update(savedDiscounts).set({ position }).where(eq(savedDiscounts.id, rowId)).run()
+		await movePosition(
+			await discRows(t),
+			id,
+			dir,
+			async (rowId, position) =>
+				await t.update(savedDiscounts).set({ position }).where(eq(savedDiscounts.id, rowId)).run()
 		);
 	});
 }

@@ -69,7 +69,11 @@ export type CategoryDetail = {
 };
 
 /** Where one category's spending went in the range, or null for an unknown category. */
-export async function categoryDetail(db: CoreDb, r: Range, categoryId: string): Promise<CategoryDetail | null> {
+export async function categoryDetail(
+	db: CoreDb,
+	r: Range,
+	categoryId: string
+): Promise<CategoryDetail | null> {
 	const category = await db
 		.select()
 		.from(expenseCategories)
@@ -102,20 +106,8 @@ export async function categoryDetail(db: CoreDb, r: Range, categoryId: string): 
 		.orderBy(asc(expenses.spentOn), asc(expenses.createdAt), asc(expenseLines.position))
 		.all();
 
-	const itemRows = new Map(
-		(await db
-			.select()
-			.from(items)
-			.all())
-			.map((i) => [i.id, i])
-	);
-	const productNames = new Map(
-		(await db
-			.select()
-			.from(products)
-			.all())
-			.map((p) => [p.id, p.name])
-	);
+	const itemRows = new Map((await db.select().from(items).all()).map((i) => [i.id, i]));
+	const productNames = new Map((await db.select().from(products).all()).map((p) => [p.id, p.name]));
 
 	const grouped = new Map<
 		string,

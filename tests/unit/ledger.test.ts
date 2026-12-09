@@ -157,9 +157,10 @@ describe('ledger writes', () => {
 	it('validates opening input', async () => {
 		const bad = (qtyBase: number, unitCostCents: number) => () =>
 			recordOpening(db, { itemId: flourId, qtyBase, unitCostCents, occurredAt: T, userId: null });
-		expect(bad(0, 1)).toThrow(ValidationError);
-		expect(bad(1, -1)).toThrow(ValidationError);
-		await expect(recordOpening(db, {
+		await expect(bad(0, 1)()).rejects.toThrow(ValidationError);
+		await expect(bad(1, -1)()).rejects.toThrow(ValidationError);
+		await expect(
+			recordOpening(db, {
 				itemId: 'nope',
 				qtyBase: 1,
 				unitCostCents: 1,
@@ -294,7 +295,9 @@ describe('ledger writes', () => {
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 900, reason: 'backdated' }]
 			});
-			expect((await listMovements(db, flourId)).find((m) => m.type === 'adjustment')!.qtyBase).toBe(-100);
+			expect((await listMovements(db, flourId)).find((m) => m.type === 'adjustment')!.qtyBase).toBe(
+				-100
+			);
 			expect((await getItem(db, flourId))!.onHandBase).toBe(1400);
 		});
 
@@ -305,7 +308,10 @@ describe('ledger writes', () => {
 				userId: null,
 				counts: [{ itemId: flourId, actualBase: 200, reason: 'count' }]
 			});
-			expect((await listMovements(db, flourId))[0]).toMatchObject({ qtyBase: -400, countedBase: 200 });
+			expect((await listMovements(db, flourId))[0]).toMatchObject({
+				qtyBase: -400,
+				countedBase: 200
+			});
 		});
 
 		it('voiding a typo opening before a count keeps the counted amount', async () => {
@@ -366,7 +372,8 @@ describe('ledger writes', () => {
 
 		it('is atomic and requires a reason when adjusting', async () => {
 			await seed(100);
-			await expect(recordCount(db, {
+			await expect(
+				recordCount(db, {
 					occurredAt: T + day,
 					userId: null,
 					counts: [
@@ -396,7 +403,12 @@ describe('ledger writes', () => {
 			userId: null
 		});
 		// written later but dated earlier: must not be the newest purchase
-		await overrideAverageCost(db, { itemId: flourId, unitCostCents: 90, occurredAt: T, userId: null });
+		await overrideAverageCost(db, {
+			itemId: flourId,
+			unitCostCents: 90,
+			occurredAt: T,
+			userId: null
+		});
 		const item = (await getItem(db, flourId))!;
 		expect(item.avgCostCentsPerBase).toBe(20);
 		expect(item.onHandBase).toBe(100);
@@ -488,7 +500,8 @@ describe('ledger writes', () => {
 
 describe('window', () => {
 	const seedThree = async (id: string) => {
-		for (const [i, c] of [0.2, 0.5, 0.9].entries()) await recordOpening(db, {
+		for (const [i, c] of [0.2, 0.5, 0.9].entries())
+			await recordOpening(db, {
 				itemId: id,
 				qtyBase: 10,
 				unitCostCents: c,
@@ -569,10 +582,15 @@ describe('purchases', () => {
 		await buy(sugarId, 300, 300, 'line-3');
 		await expect(voidPurchases(db, ['line-2', 'line-3'], ' ', T)).rejects.toThrow(ValidationError);
 		await voidPurchases(db, ['line-2', 'line-3'], 'wrong store', T + 2 * day);
-		expect(await getItem(db, flourId)).toMatchObject({ onHandBase: 1000, avgCostCentsPerBase: 0.2 });
+		expect(await getItem(db, flourId)).toMatchObject({
+			onHandBase: 1000,
+			avgCostCentsPerBase: 0.2
+		});
 		expect(await getItem(db, sugarId)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
 		expect(
-			(await listMovements(db, flourId, { includeVoided: true })).find((m) => m.expenseLineId === 'line-2')
+			(await listMovements(db, flourId, { includeVoided: true })).find(
+				(m) => m.expenseLineId === 'line-2'
+			)
 		).toMatchObject({ voided: true, voidReason: 'wrong store' });
 		await voidPurchases(db, [], 'nothing', T);
 	});
@@ -640,7 +658,8 @@ describe('cost basis excludes derived rows', () => {
 		expect(m.makeLineId).toBe('ml1');
 		expect(m.lotId).toBe('lot1');
 		expect((await getItem(db, flourId))!.onHandBase).toBe(50);
-		await expect(recordDerivedMovement(db, {
+		await expect(
+			recordDerivedMovement(db, {
 				itemId: flourId,
 				type: 'purchase' as never,
 				qtyBase: 1,
@@ -651,7 +670,7 @@ describe('cost basis excludes derived rows', () => {
 		).rejects.toThrow();
 	});
 
-	it('recordDerivedMovement enforces the sign each type needs', () => {
+	it('recordDerivedMovement enforces the sign each type needs', async () => {
 		const row =
 			(
 				type: 'make' | 'lot_in' | 'lot_use' | 'lot_adjust' | 'lot_out' | 'kit_return' | 'pack',
@@ -667,18 +686,18 @@ describe('cost basis excludes derived rows', () => {
 					createdBy: null
 				});
 		for (const t of ['make', 'lot_use', 'lot_out', 'pack'] as const) {
-			expect(row(t, 10)).toThrow();
-			expect(row(t, 0)).toThrow();
-			expect(row(t, -10)).not.toThrow();
+			await expect(row(t, 10)()).rejects.toThrow();
+			await expect(row(t, 0)()).rejects.toThrow();
+			await row(t, -10)();
 		}
 		for (const t of ['lot_in', 'kit_return'] as const) {
-			expect(row(t, -10)).toThrow();
-			expect(row(t, 0)).toThrow();
-			expect(row(t, 10)).not.toThrow();
+			await expect(row(t, -10)()).rejects.toThrow();
+			await expect(row(t, 0)()).rejects.toThrow();
+			await row(t, 10)();
 		}
-		expect(row('lot_adjust', 0)).toThrow();
-		expect(row('lot_adjust', 3)).not.toThrow();
-		expect(row('lot_adjust', -3)).not.toThrow();
+		await expect(row('lot_adjust', 0)()).rejects.toThrow();
+		await row('lot_adjust', 3)();
+		await row('lot_adjust', -3)();
 	});
 
 	it('voidMovement refuses rows that came from a make session, a pack or a lot', async () => {
@@ -707,7 +726,9 @@ describe('cost basis excludes derived rows', () => {
 		const makeRow = await derived({ type: 'make', qtyBase: -10, makeLineId: 'ml1' });
 		const packRow = await derived({ type: 'pack', qtyBase: -10, packLineId: 'pl1' });
 		const lotRow = await derived({ type: 'lot_in', qtyBase: 5, lotId: 'lot1' });
-		expect(await fieldOf(makeRow.id)).toBe('This came from a make session - void the session instead');
+		expect(await fieldOf(makeRow.id)).toBe(
+			'This came from a make session - void the session instead'
+		);
 		expect(await fieldOf(packRow.id)).toBe('This came from a pack - void the pack instead');
 		expect(await fieldOf(lotRow.id)).toBe('This came from a lot - void the session or lot instead');
 		expect((await getItem(db, flourId))!.onHandBase).toBe(-15);

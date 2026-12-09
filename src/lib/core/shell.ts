@@ -17,7 +17,11 @@ export async function openOrderCount(db: CoreDb): Promise<number> {
 	return row?.n ?? 0;
 }
 
-export async function shellData(db: CoreDb, displayName: string, areas: readonly Area[]): Promise<ShellData> {
+export async function shellData(
+	db: CoreDb,
+	displayName: string,
+	areas: readonly Area[]
+): Promise<ShellData> {
 	const s = await getSettings(db);
 	return {
 		businessName: s?.businessName ?? 'My Business',

@@ -38,43 +38,45 @@ async function readCsv(data: FormData): Promise<{ csv: string; error?: string }>
 }
 
 export const actions: Actions = {
-	preview: ({ request }) => runExclusive(async () => {
-		const { csv, error } = await readCsv(await request.formData());
-		if (error) return fail(400, { action: 'preview', fields: { file: error } });
-		const { lines, headerError } = await previewImport(getDb(), csv);
-		const totals = {
-			new: lines.filter((l) => l.status === 'new').length,
-			update: lines.filter((l) => l.status === 'update').length,
-			error: lines.filter((l) => l.status === 'error').length
-		};
-		const currency = (await getSettings(getDb()))?.currency ?? 'USD';
-		const rows = lines.map((l) => ({
-			...l,
-			packageText:
-				l.packageSize !== null && l.unit
-					? `${formatQty(l.packageSize)} ${UNITS[l.unit].label}`
-					: '',
-			costText: l.costCents === null ? '' : formatUnitPrice(l.costCents, currency),
-			onHandText: l.onHand === null ? '' : formatQty(l.onHand),
-			minimumText: l.minimum === null ? '' : formatQty(l.minimum)
-		}));
-		return { action: 'preview', csv, lines: rows, headerError, totals };
-	}),
+	preview: ({ request }) =>
+		runExclusive(async () => {
+			const { csv, error } = await readCsv(await request.formData());
+			if (error) return fail(400, { action: 'preview', fields: { file: error } });
+			const { lines, headerError } = await previewImport(getDb(), csv);
+			const totals = {
+				new: lines.filter((l) => l.status === 'new').length,
+				update: lines.filter((l) => l.status === 'update').length,
+				error: lines.filter((l) => l.status === 'error').length
+			};
+			const currency = (await getSettings(getDb()))?.currency ?? 'USD';
+			const rows = lines.map((l) => ({
+				...l,
+				packageText:
+					l.packageSize !== null && l.unit
+						? `${formatQty(l.packageSize)} ${UNITS[l.unit].label}`
+						: '',
+				costText: l.costCents === null ? '' : formatUnitPrice(l.costCents, currency),
+				onHandText: l.onHand === null ? '' : formatQty(l.onHand),
+				minimumText: l.minimum === null ? '' : formatQty(l.minimum)
+			}));
+			return { action: 'preview', csv, lines: rows, headerError, totals };
+		}),
 
-	confirm: ({ request, locals }) => runExclusive(async () => {
-		const data = await request.formData();
-		const raw = data.get('csv');
-		const csv = typeof raw === 'string' ? raw : '';
-		if (csv.trim() === '') return fail(400, { action: 'preview', fields: { file: EMPTY_ERROR } });
-		if (new TextEncoder().encode(csv).length > MAX_CSV_BYTES)
-			return fail(400, { action: 'preview', fields: { file: SIZE_ERROR } });
-		let result;
-		try {
-			result = await applyImport(getDb(), csv, locals.user?.id ?? null, Date.now());
-		} catch (e) {
-			if (!(e instanceof ValidationError)) throw e;
-			return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });
-		}
-		redirect(303, `/inventory?imported=${result.created},${result.updated}`);
-	})
+	confirm: ({ request, locals }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			const raw = data.get('csv');
+			const csv = typeof raw === 'string' ? raw : '';
+			if (csv.trim() === '') return fail(400, { action: 'preview', fields: { file: EMPTY_ERROR } });
+			if (new TextEncoder().encode(csv).length > MAX_CSV_BYTES)
+				return fail(400, { action: 'preview', fields: { file: SIZE_ERROR } });
+			let result;
+			try {
+				result = await applyImport(getDb(), csv, locals.user?.id ?? null, Date.now());
+			} catch (e) {
+				if (!(e instanceof ValidationError)) throw e;
+				return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });
+			}
+			redirect(303, `/inventory?imported=${result.created},${result.updated}`);
+		})
 };

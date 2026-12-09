@@ -67,7 +67,8 @@ beforeEach(async () => {
 });
 
 const stagesOf = async (id: string) => (await getRecipe(db, id))!.stages;
-const stageId = async (id: string, name: string) => (await stagesOf(id)).find((s) => s.name === name)!.id;
+const stageId = async (id: string, name: string) =>
+	(await stagesOf(id)).find((s) => s.name === name)!.id;
 const outputOf = async (id: string, name: string) =>
 	(await stagesOf(id)).find((s) => s.name === name)!.outputItem!.id;
 const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
@@ -181,13 +182,14 @@ const lotRows = (ids: string[]) =>
 	mapSeq(ids, async (id) => (await db.select().from(lots).where(eq(lots.id, id)).get())!);
 
 const sessionMakeItems = async (sessionId: string) =>
-	(await db
-		.select({ itemId: stockMovements.itemId })
-		.from(stockMovements)
-		.innerJoin(makeSessionLines, eq(makeSessionLines.id, stockMovements.makeLineId))
-		.where(and(eq(makeSessionLines.sessionId, sessionId), eq(stockMovements.type, 'make')))
-		.all())
-		.map((r) => r.itemId);
+	(
+		await db
+			.select({ itemId: stockMovements.itemId })
+			.from(stockMovements)
+			.innerJoin(makeSessionLines, eq(makeSessionLines.id, stockMovements.makeLineId))
+			.where(and(eq(makeSessionLines.sessionId, sessionId), eq(stockMovements.type, 'make')))
+			.all()
+	).map((r) => r.itemId);
 
 async function message(fn: () => unknown): Promise<string> {
 	try {
@@ -261,7 +263,11 @@ describe('planSession', () => {
 
 	it('carries the actual count forward', async () => {
 		const id = await chocolateChip();
-		const balls = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 46 });
+		const balls = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Dough balls'),
+			count: 46
+		});
 		expect((await lotRows(balls.lotIds))[0]).toMatchObject({ madeBase: 46, basePerBatch: 48 });
 		const plan = await planSession(db, {
 			recipeId: id,
@@ -278,7 +284,11 @@ describe('planSession', () => {
 
 	it("scales from the lot's own factor after the recipe changed", async () => {
 		const id = await chocolateChip();
-		const balls = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 48 });
+		const balls = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Dough balls'),
+			count: 48
+		});
 		const draft = toDraft((await getRecipe(db, id))!);
 		await saveRecipe(db, { ...draft, yieldCount: '40' }, id);
 		const plan = await planSession(db, {
@@ -444,7 +454,11 @@ describe('saveSession', () => {
 			ingDraft(salt, { amount: '1', unit: 'cup', stage: await stageId(id, 'Dough balls') })
 		);
 		await saveRecipe(db, draft, id);
-		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 48 });
+		const r = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Dough balls'),
+			count: 48
+		});
 		expect((await getSession(db, r.sessionId))!.costIncomplete).toBe(true);
 		expect(await onHand(salt)).toBe(9995);
 	});
@@ -461,11 +475,16 @@ describe('saveSession', () => {
 
 	it('warns when the count is far from expected, but saves', async () => {
 		const id = await chocolateChip();
-		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 30 });
+		const r = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Dough balls'),
+			count: 30
+		});
 		expect(r.warnings).toEqual(['Expected about 48 dough balls']);
 		expect(r.lotIds).toHaveLength(1);
 		expect(
-			(await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 40 })).warnings
+			(await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 40 }))
+				.warnings
 		).toEqual([]);
 		// A weighed dough reads in the unit it's shown in, not grams.
 		const dough = await saveRecipe(
@@ -476,7 +495,8 @@ describe('saveSession', () => {
 			})
 		);
 		expect(
-			(await save({ recipeId: dough, stopStageId: await stageId(dough, 'Make'), count: 900 })).warnings
+			(await save({ recipeId: dough, stopStageId: await stageId(dough, 'Make'), count: 900 }))
+				.warnings
 		).toEqual(['Expected about 1.5 kg']);
 	});
 
@@ -532,7 +552,10 @@ describe('saveSession', () => {
 		// No choice sent: make it now, one whole batch for the 1/3 batch needed.
 		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Decorate'), count: 24 });
 		expect((await icingOf(r.sessionId)).batches).toBe(1);
-		expect((await icingOf(r.sessionId)).lots[0]).toMatchObject({ madeBase: 600, remainingBase: 400 });
+		expect((await icingOf(r.sessionId)).lots[0]).toMatchObject({
+			madeBase: 600,
+			remainingBase: 400
+		});
 		expect(r.warnings).toEqual([]);
 		// Three batches of Cutouts need 600 g: still one batch, nothing left.
 		const three = await save({
@@ -541,7 +564,10 @@ describe('saveSession', () => {
 			from: { kind: 'scratch', batches: 3 },
 			count: 72
 		});
-		expect((await icingOf(three.sessionId)).lots[0]).toMatchObject({ madeBase: 600, remainingBase: 0 });
+		expect((await icingOf(three.sessionId)).lots[0]).toMatchObject({
+			madeBase: 600,
+			remainingBase: 0
+		});
 		// Asking for less than needed saves with a warning and uses what was made.
 		const key = await linkKey(id, 'Royal icing');
 		const less = await save({
@@ -551,7 +577,9 @@ describe('saveSession', () => {
 			links: { [key]: { kind: 'make', batches: 0.25 } }
 		});
 		expect(less.warnings).toEqual(['Made less Royal icing than needed']);
-		const used = (await getSession(db, less.sessionId))!.lines.find((l) => l.itemName === 'Royal icing')!;
+		const used = (await getSession(db, less.sessionId))!.lines.find(
+			(l) => l.itemName === 'Royal icing'
+		)!;
 		expect(used.qtyBase).toBe(150);
 	});
 
@@ -589,7 +617,11 @@ describe('saveSession', () => {
 				yieldCount: '12',
 				stages: [stageDraft({ key: 'asm', name: 'Assemble', countLabel: 'cookie' })],
 				lines: [
-					ingDraft(await outputOf(dough, 'Mix dough'), { amount: '1', unit: 'batch', stage: 'asm' }),
+					ingDraft(await outputOf(dough, 'Mix dough'), {
+						amount: '1',
+						unit: 'batch',
+						stage: 'asm'
+					}),
 					ingDraft(await outputOf(icing, 'Make'), { amount: '300', unit: 'g', stage: 'asm' })
 				]
 			})
@@ -604,9 +636,11 @@ describe('saveSession', () => {
 		expect(plan.stops.map((s) => s.label)).toEqual(['Finish - store Sandwich cookies']);
 		// The icing chain comes after the dough chain, so it's a choice.
 		expect(plan.linkChoices.map((c) => [c.itemName, c.neededBase])).toEqual([['Royal icing', 300]]);
-		expect(await message(async () => save({ recipeId: id, stopStageId: await stageId(icing, 'Make'), from }))).toBe(
-			'Choose a stage after where you started'
-		);
+		expect(
+			await message(async () =>
+				save({ recipeId: id, stopStageId: await stageId(icing, 'Make'), from })
+			)
+		).toBe('Choose a stage after where you started');
 		// From scratch both chains are made inline, at exactly what's needed.
 		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Assemble'), count: 12 });
 		const kids = (await getSession(db, r.sessionId))!.children;
@@ -618,7 +652,8 @@ describe('saveSession', () => {
 
 	it('marks the cost incomplete for an extra with no cost', async () => {
 		const id = await chocolateChip();
-		await db.update(recipeLines)
+		await db
+			.update(recipeLines)
 			.set({ costCents: null })
 			.where(eq(recipeLines.description, 'Oven gas'))
 			.run();
@@ -628,7 +663,11 @@ describe('saveSession', () => {
 
 	it('uses linked lots on hand when chosen', async () => {
 		const { id, icing } = await cutouts();
-		const icingLot = await save({ recipeId: icing, stopStageId: await stageId(icing, 'Make'), count: 600 });
+		const icingLot = await save({
+			recipeId: icing,
+			stopStageId: await stageId(icing, 'Make'),
+			count: 600
+		});
 		const key = await linkKey(id, 'Royal icing');
 		const r = await save({
 			recipeId: id,
@@ -713,12 +752,23 @@ describe('saveSession', () => {
 				yieldCount: '24',
 				stages: [stageDraft({ key: 'roll', name: 'Roll & cut', countLabel: 'cookie' })],
 				lines: [
-					ingDraft(await outputOf(dough, 'Mix dough'), { amount: '2', unit: 'batch', stage: 'roll' })
+					ingDraft(await outputOf(dough, 'Mix dough'), {
+						amount: '2',
+						unit: 'batch',
+						stage: 'roll'
+					})
 				]
 			})
 		);
-		const kit = await save({ recipeId: dough, stopStageId: await stageId(dough, 'Prep'), count: 1 });
-		expect((await startingPoints(db, id))!.sections.map((s) => s.stageName)).toEqual(['Prep', 'Mix dough']);
+		const kit = await save({
+			recipeId: dough,
+			stopStageId: await stageId(dough, 'Prep'),
+			count: 1
+		});
+		expect((await startingPoints(db, id))!.sections.map((s) => s.stageName)).toEqual([
+			'Prep',
+			'Mix dough'
+		]);
 		const from = {
 			kind: 'lots' as const,
 			stageId: await stageId(dough, 'Prep'),
@@ -728,7 +778,12 @@ describe('saveSession', () => {
 		expect(plan.batches).toBeCloseTo(0.5, 9);
 		expect(plan.blocks[0].done).toBe(false);
 		expect(plan.blocks[0].links[0].stages.map((s) => s.done)).toEqual([true, false]);
-		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Roll & cut'), from, count: 12 });
+		const r = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Roll & cut'),
+			from,
+			count: 12
+		});
 		const s = (await getSession(db, r.sessionId))!;
 		expect(s.children).toHaveLength(1);
 		expect(s.children[0]).toMatchObject({
@@ -756,7 +811,10 @@ describe('saveSession', () => {
 		expect(stale.warnings).toEqual([
 			'Chocolate chip - Dough balls is still stored under its old setup - new lots use it too'
 		]);
-		expect((await lotRows(stale.lotIds))[0]).toMatchObject({ basePerBatch: 48, unitLabel: 'dough ball' });
+		expect((await lotRows(stale.lotIds))[0]).toMatchObject({
+			basePerBatch: 48,
+			unitLabel: 'dough ball'
+		});
 		// Once the old lots are gone, storing re-syncs the item from the stage.
 		await countLot(db, first.lotIds[0], { remainingBase: 0, occurredAt: T0 + 1, userId: null });
 		await countLot(db, stale.lotIds[0], { remainingBase: 0, occurredAt: T0 + 1, userId: null });
@@ -774,12 +832,16 @@ describe('saveSession', () => {
 			stageId: await stageId(id, 'Bulk dough'),
 			lots: [{ lotId: bulk.lotIds[0], qtyBase: 1 }]
 		};
-		expect(await message(async () => save({ recipeId: id, stopStageId: await stageId(id, 'Prep'), from }))).toBe(
-			'Choose a stage after where you started'
-		);
-		expect(await message(async () => save({ recipeId: id, stopStageId: await stageId(id, 'Bake'), count: -1 }))).toBe(
-			'Enter how many you made'
-		);
+		expect(
+			await message(async () =>
+				save({ recipeId: id, stopStageId: await stageId(id, 'Prep'), from })
+			)
+		).toBe('Choose a stage after where you started');
+		expect(
+			await message(async () =>
+				save({ recipeId: id, stopStageId: await stageId(id, 'Bake'), count: -1 })
+			)
+		).toBe('Enter how many you made');
 		expect(
 			await message(async () =>
 				save({
@@ -829,14 +891,23 @@ describe('saveSession', () => {
 	it('keeps a backdated session just after a same-day lot it used, and refuses an earlier day', async () => {
 		const id = await chocolateChip();
 		const later = T0 + 3 * 3_600_000;
-		const bulk = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough'), occurredAt: later });
+		const bulk = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Bulk dough'),
+			occurredAt: later
+		});
 		const from = {
 			kind: 'lots' as const,
 			stageId: await stageId(id, 'Bulk dough'),
 			lots: [{ lotId: bulk.lotIds[0], qtyBase: 1 }]
 		};
 		// Backdated to the same day (noon), before the dough was stored that afternoon.
-		const balls = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), from, count: 48 });
+		const balls = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Dough balls'),
+			from,
+			count: 48
+		});
 		expect((await getSession(db, balls.sessionId))!.occurredAt).toBe(later + 1);
 		expect((await lotRows(balls.lotIds))[0].occurredAt).toBe(later + 1);
 		const moves = await db
@@ -847,7 +918,11 @@ describe('saveSession', () => {
 			.all();
 		expect(moves.every((m) => m.stock_movements.occurredAt === later + 1)).toBe(true);
 		// The day before the lot was made is refused.
-		const dough = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough'), occurredAt: later });
+		const dough = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Bulk dough'),
+			occurredAt: later
+		});
 		expect(
 			await message(async () =>
 				save({
@@ -885,19 +960,24 @@ describe('voidSession', () => {
 		expect(await onHand(flour)).toBe(10000);
 		expect(await onHand(await outputOf(icing, 'Make'))).toBe(0);
 		expect(await onHand(await outputOf(id, 'Decorate'))).toBe(0);
-		const live = (await db
-			.select()
-			.from(stockMovements)
-			.where(inArray(stockMovements.type, ['make', 'lot_in', 'lot_use']))
-			.all())
-			.filter((m) => m.voidedAt === null);
+		const live = (
+			await db
+				.select()
+				.from(stockMovements)
+				.where(inArray(stockMovements.type, ['make', 'lot_in', 'lot_use']))
+				.all()
+		).filter((m) => m.voidedAt === null);
 		expect(live).toEqual([]);
 		expect((await getSession(db, r.sessionId))!.voided).toBe(true);
 	});
 
 	it('refuses to void a session whose lot was used by another session', async () => {
 		const id = await chocolateChip();
-		const bulk = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough'), count: 1 });
+		const bulk = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Bulk dough'),
+			count: 1
+		});
 		const fin = await save({
 			recipeId: id,
 			stopStageId: await stageId(id, 'Bake'),
@@ -961,7 +1041,11 @@ describe('voidSession', () => {
 
 	it('refuses to put stock back into a lot that was since tossed', async () => {
 		const id = await chocolateChip();
-		const bulk = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough'), count: 1.5 });
+		const bulk = await save({
+			recipeId: id,
+			stopStageId: await stageId(id, 'Bulk dough'),
+			count: 1.5
+		});
 		const lotId = bulk.lotIds[0];
 		const balls = await save({
 			recipeId: id,
@@ -973,7 +1057,12 @@ describe('voidSession', () => {
 			},
 			count: 48
 		});
-		await writeOffLot(db, lotId, { kind: 'tossed', reason: 'Dry', occurredAt: T0 + 1, userId: null });
+		await writeOffLot(db, lotId, {
+			kind: 'tossed',
+			reason: 'Dry',
+			occurredAt: T0 + 1,
+			userId: null
+		});
 		expect(await message(() => voidSession(db, balls.sessionId, 'Oops', T0 + 2))).toBe(
 			'Undo the return or toss of that lot first'
 		);

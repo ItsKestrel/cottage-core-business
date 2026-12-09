@@ -10,27 +10,29 @@ import { todayYmd } from '../../../../lib/dates';
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
-	const db = getDb();
-	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC');
-	return {
-		today,
-		pastEvents: await pastEventChoices(db, today),
-		cancelHref: safeBack(url.searchParams.get('back')) ?? '/calendar'
-	};
-});
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC');
+		return {
+			today,
+			pastEvents: await pastEventChoices(db, today),
+			cancelHref: safeBack(url.searchParams.get('back')) ?? '/calendar'
+		};
+	});
 
 export const actions: Actions = {
-	default: ({ request }) => runExclusive(async () => {
-		const data = await request.formData();
-		let id: string;
-		try {
-			id = (await createEvent(getDb(), eventInputFrom(data))).id;
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { fields: e.fields, values: formValues(data) });
-			throw e;
-		}
-		redirect(303, `/events/${id}?tab=plan`);
-	})
+	default: ({ request }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			let id: string;
+			try {
+				id = (await createEvent(getDb(), eventInputFrom(data))).id;
+			} catch (e) {
+				if (e instanceof ValidationError)
+					return fail(400, { fields: e.fields, values: formValues(data) });
+				throw e;
+			}
+			redirect(303, `/events/${id}?tab=plan`);
+		})
 };

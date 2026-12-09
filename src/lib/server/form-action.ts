@@ -6,19 +6,19 @@ import { runExclusive } from '../core/db/lock';
 export function handler(action: string, fn: (data: FormData) => void | Promise<void>) {
 	return ({ request }: { request: Request }) =>
 		runExclusive(async () => {
-		const data = await request.formData();
-		const values = Object.fromEntries(
-			[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
-		);
-		try {
-			await fn(data);
-			return { action, ok: true };
-		} catch (e) {
-			if (e instanceof ValidationError)
-				return fail(400, { action, id: values.id ?? null, fields: e.fields, values });
-			throw e;
-		}
-	});
+			const data = await request.formData();
+			const values = Object.fromEntries(
+				[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
+			);
+			try {
+				await fn(data);
+				return { action, ok: true };
+			} catch (e) {
+				if (e instanceof ValidationError)
+					return fail(400, { action, id: values.id ?? null, fields: e.fields, values });
+				throw e;
+			}
+		});
 }
 
 /** A text field's value, or '' when missing. */

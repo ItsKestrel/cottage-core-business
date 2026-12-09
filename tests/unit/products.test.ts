@@ -75,7 +75,9 @@ describe('products', () => {
 
 	it('refuses a duplicate name, with archived copy for an archived one', async () => {
 		const p = await createProduct(db, input());
-		expect(await fieldsOf(async () => await createProduct(db, input({ name: '  cookie ' })))).toEqual({
+		expect(
+			await fieldsOf(async () => await createProduct(db, input({ name: '  cookie ' })))
+		).toEqual({
 			name: 'A product already has this name'
 		});
 		await updateProduct(db, p.id, input({ name: 'COOKIE' }));
@@ -103,8 +105,12 @@ describe('products', () => {
 	});
 
 	it('only accepts a lowercase hex color or null', async () => {
-		expect(await fieldsOf(async () => await createProduct(db, input({ color: 'red' })))).toHaveProperty('color');
-		expect(await fieldsOf(async () => await createProduct(db, input({ color: '#ABCDEF' })))).toHaveProperty('color');
+		expect(
+			await fieldsOf(async () => await createProduct(db, input({ color: 'red' })))
+		).toHaveProperty('color');
+		expect(
+			await fieldsOf(async () => await createProduct(db, input({ color: '#ABCDEF' })))
+		).toHaveProperty('color');
 		expect((await createProduct(db, input({ color: '#abcdef' }))).color).toBe('#abcdef');
 		expect(PRODUCT_COLORS).toHaveLength(8);
 		for (const c of PRODUCT_COLORS) expect(c.hex).toMatch(/^#[0-9a-f]{6}$/);

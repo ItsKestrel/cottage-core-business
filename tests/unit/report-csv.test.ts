@@ -67,7 +67,12 @@ const lines = (body: string) => body.split('\r\n').filter(Boolean);
 const cookie = async () =>
 	await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
 
-const sell = async (id: string, productId: string, eventId: string | null = null, at = '2026-11-24') =>
+const sell = async (
+	id: string,
+	productId: string,
+	eventId: string | null = null,
+	at = '2026-11-24'
+) =>
 	await recordSale(db, {
 		id,
 		occurredAt: new Date(`${at}T14:30:00Z`).getTime(),
@@ -104,7 +109,12 @@ const order = async (cents: number, taxable = true) =>
 		NOON('2026-11-18')
 	);
 
-const pay = async (orderId: string, kind: 'deposit' | 'payment' | 'refund', cents: number, on: string) =>
+const pay = async (
+	orderId: string,
+	kind: 'deposit' | 'payment' | 'refund',
+	cents: number,
+	on: string
+) =>
 	await recordPayment(db, {
 		orderId,
 		kind,
@@ -120,7 +130,8 @@ const cat = async (name: string) =>
 
 const spend = async (input: Partial<ExpenseInput>) =>
 	await recordExpense(
-		db, memoryFiles(),
+		db,
+		memoryFiles(),
 		{
 			spentOn: '2026-11-25',
 			amountCents: 1000,
@@ -144,7 +155,11 @@ describe('csvFor headers and names', () => {
 describe('sales csv', () => {
 	it('has one row per line and keeps a voided sale marked yes', async () => {
 		const p = await cookie();
-		const ev = await createEvent(db, { name: 'Market, Sat', date: '2026-11-24', boothFeeCents: null });
+		const ev = await createEvent(db, {
+			name: 'Market, Sat',
+			date: '2026-11-24',
+			boothFeeCents: null
+		});
 		await sell('s1', p.id, ev.id);
 		await sell('s2', p.id);
 		await voidSale(db, 's2', 'Oops', NOON('2026-11-25'));
@@ -159,7 +174,11 @@ describe('sales csv', () => {
 describe('all-sales csv', () => {
 	it('adds up to the Sales report', async () => {
 		const p = await cookie();
-		const ev = await createEvent(db, { name: 'Market, Sat', date: '2026-11-24', boothFeeCents: null });
+		const ev = await createEvent(db, {
+			name: 'Market, Sat',
+			date: '2026-11-24',
+			boothFeeCents: null
+		});
 		await sell('s1', p.id, ev.id);
 		await sell('s2', p.id);
 		await voidSale(db, 's2', 'Oops', NOON('2026-11-25'));
@@ -197,7 +216,12 @@ describe('sales csv charged', () => {
 			taxMode: 'included',
 			taxRateBps: 700
 		});
-		const p = await createProduct(db, { name: 'Pie', priceCents: 535, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Pie',
+			priceCents: 535,
+			taxable: true,
+			forSale: true
+		});
 		await sell('s1', p.id);
 		// 2 x $5.35 = $10.70 paid, of which $0.70 is tax: charged before tax is $10.00.
 		expect(lines((await csvFor(db, 'sales', week)).body).slice(1)).toEqual([
@@ -206,7 +230,12 @@ describe('sales csv charged', () => {
 	});
 
 	it('is the charged amount when tax is added on top', async () => {
-		const p = await createProduct(db, { name: 'Pie', priceCents: 500, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Pie',
+			priceCents: 500,
+			taxable: true,
+			forSale: true
+		});
 		await sell('s1', p.id);
 		expect(lines((await csvFor(db, 'sales', week)).body).slice(1)).toEqual([
 			'2026-11-24,14:30,s1,,Card,Pie,2,5.00,0.00,10.00,0.70,0.00,'
@@ -224,7 +253,11 @@ describe('quoting', () => {
 			lines: [{ productId: p.id, qty: 1 }],
 			userId: null
 		});
-		await db.update(writeOffs).set({ reason: 'Stale, old\nbatch' }).where(eq(writeOffs.id, id)).run();
+		await db
+			.update(writeOffs)
+			.set({ reason: 'Stale, old\nbatch' })
+			.where(eq(writeOffs.id, id))
+			.run();
 		expect((await csvFor(db, 'waste', week)).body).toContain(',"Stale, old\nbatch",');
 	});
 });
@@ -252,7 +285,12 @@ describe('orders, tax and waste csv', () => {
 	});
 
 	it('gives tax per day per source', async () => {
-		const p = await createProduct(db, { name: 'Taxed', priceCents: 1000, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Taxed',
+			priceCents: 1000,
+			taxable: true,
+			forSale: true
+		});
 		await recordSale(db, {
 			id: 't1',
 			occurredAt: NOON('2026-11-24'),
@@ -284,12 +322,14 @@ describe('orders, tax and waste csv', () => {
 
 describe('waste csv lot amounts', () => {
 	it('writes a lot write-off amount with its unit', async () => {
-		const dough = (await createItem(db, {
-			name: 'Cookie dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const dough = (
+			await createItem(db, {
+				name: 'Cookie dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		const lotId = await createLot(db, {
 			itemId: dough,
 			sessionId: null,
@@ -341,7 +381,12 @@ describe('purchases and expenses csv', () => {
 			eventId: ev.id,
 			amountCents: 500,
 			lines: [
-				{ kind: 'other', description: 'Table', categoryId: await cat('Ingredients'), amountCents: 500 }
+				{
+					kind: 'other',
+					description: 'Table',
+					categoryId: await cat('Ingredients'),
+					amountCents: 500
+				}
 			]
 		});
 		expect(lines((await csvFor(db, 'expenses', week)).body)[1]).toContain(',event: Fair,');

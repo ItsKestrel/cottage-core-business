@@ -37,7 +37,11 @@ beforeEach(async () => {
 	const recipeId = await saveRecipe(db, recipeDraft());
 	parent = await insertSession(db, recipeId);
 	child = await insertSession(db, recipeId);
-	await db.update(makeSessions).set({ parentSessionId: parent }).where(eq(makeSessions.id, child)).run();
+	await db
+		.update(makeSessions)
+		.set({ parentSessionId: parent })
+		.where(eq(makeSessions.id, child))
+		.run();
 });
 
 const post = (id: string, values: Record<string, string>) => {
@@ -70,7 +74,7 @@ describe('sessions pages', () => {
 		const d = await (listLoad as unknown as Fn)({});
 		expect(d.entries).toHaveLength(1);
 		expect(d.entries[0].children).toHaveLength(1);
-		expect(() => (load as unknown as Fn)({ params: { id: 'nope' } })).toThrow(
+		await expect((load as unknown as Fn)({ params: { id: 'nope' } })).rejects.toThrow(
 			expect.objectContaining({
 				status: 404
 			})

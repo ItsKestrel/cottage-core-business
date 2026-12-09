@@ -38,13 +38,17 @@ let brownie: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })).id;
-	brownie = (await createProduct(db, {
-		name: 'Brownie',
-		priceCents: 400,
-		taxable: false,
-		forSale: true
-	})).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })
+	).id;
+	brownie = (
+		await createProduct(db, {
+			name: 'Brownie',
+			priceCents: 400,
+			taxable: false,
+			forSale: true
+		})
+	).id;
 });
 
 const product = (productId: string, qty: number, id?: string): OrderLineInput => ({
@@ -77,12 +81,14 @@ const errorOf = async (fn: () => unknown) => {
 };
 
 async function makeRecipe(): Promise<string> {
-	const flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	const flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	return await saveRecipe(
 		db,
 		recipeDraft({ name: 'Cookies', yieldCount: '30', lines: [ingDraft(flour)] })
@@ -117,7 +123,9 @@ describe('set aside', () => {
 		expect(await errorOf(() => setAside(db, o.id, lineId, 1.5, NOW))).toEqual({
 			setAside: 'Set aside 0 to 4'
 		});
-		expect(await errorOf(() => setAside(db, o.id, 'nope', 1, NOW))).toEqual({ line: 'Line not found' });
+		expect(await errorOf(() => setAside(db, o.id, 'nope', 1, NOW))).toEqual({
+			line: 'Line not found'
+		});
 		await cancelOrder(db, o.id, null, null, NOW);
 		expect(await errorOf(() => setAside(db, o.id, lineId, 1, NOW))).toEqual({
 			setAside: 'This order is closed'
@@ -197,12 +205,14 @@ describe('lineStock', () => {
 
 	/** A recipe whose Finished stage stores cookies, with `count` of them baked. */
 	async function bakedCookies(count: number): Promise<{ recipeId: string; itemId: string }> {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 10000,

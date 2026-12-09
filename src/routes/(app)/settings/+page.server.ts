@@ -45,124 +45,130 @@ function readableBackupStatus(db: AppDb, tz: string) {
 	}
 }
 
-export const load: PageServerLoad = () => runExclusive(async () => {
-	const db = getDb();
-	const s = await getSettings(db);
-	const tz = s?.timezone ?? 'UTC';
-	const tax =
-		s?.taxMode === 'added' || s?.taxMode === 'included'
-			? `${TAX_WORD[s.taxMode]} · ${bpsToPercent(s.taxRateBps ?? 0)}%`
-			: 'Off';
-	const discounts = (await listSavedDiscounts(db)).length;
-	const users = (await listUsers(db)).filter((u) => !u.disabled);
-	const backup = readableBackupStatus(db, tz);
-	const backupRow: HomeRow =
-		backup === null
-			? {
-					label: 'Last backup',
-					value: "Can't read backup status",
-					href: '/settings/backup',
-					state: 'failed'
-				}
-			: backup.state === 'ok'
-				? { label: 'Last backup', value: `✓ ${backup.text}`, href: '/settings/backup', state: 'ok' }
-				: backup.state === 'failed'
+export const load: PageServerLoad = () =>
+	runExclusive(async () => {
+		const db = getDb();
+		const s = await getSettings(db);
+		const tz = s?.timezone ?? 'UTC';
+		const tax =
+			s?.taxMode === 'added' || s?.taxMode === 'included'
+				? `${TAX_WORD[s.taxMode]} · ${bpsToPercent(s.taxRateBps ?? 0)}%`
+				: 'Off';
+		const discounts = (await listSavedDiscounts(db)).length;
+		const users = (await listUsers(db)).filter((u) => !u.disabled);
+		const backup = readableBackupStatus(db, tz);
+		const backupRow: HomeRow =
+			backup === null
+				? {
+						label: 'Last backup',
+						value: "Can't read backup status",
+						href: '/settings/backup',
+						state: 'failed'
+					}
+				: backup.state === 'ok'
 					? {
 							label: 'Last backup',
-							value: `✕ Failed ${backup.text}`,
+							value: `✓ ${backup.text}`,
 							href: '/settings/backup',
-							state: 'failed'
+							state: 'ok'
 						}
-					: { label: 'Last backup', value: 'Never', href: '/settings/backup' };
-	const groups: { title: string; rows: HomeRow[] }[] = [
-		{
-			title: 'Business',
-			rows: [
-				{
-					label: 'Name, currency, time zone',
-					value: `${s?.businessName ?? ''} · ${s?.currency ?? ''} · ${s?.timezone ?? ''}`,
-					href: '/settings/business'
-				}
-			]
-		},
-		{
-			title: 'Money',
-			rows: [
-				{ label: 'Sales tax', value: tax, href: '/settings/money' },
-				{
-					label: 'Cost and margin',
-					value: `Last ${s?.costWindow ?? 3} purchases · warn under ${s?.marginWarningPercent ?? 30}%`,
-					href: '/settings/money'
-				}
-			]
-		},
-		{
-			title: 'Kitchen',
-			rows: [
-				{
-					label: 'Recipe categories',
-					value: categoriesText((await listRecipeCategories(db)).length),
-					href: '/settings/recipe-categories'
-				}
-			]
-		},
-		{
-			title: 'Selling',
-			rows: [
-				{
-					label: 'Payment types',
-					value: paymentsText((await listPaymentTypes(db)).map((p) => p.label)),
-					href: '/settings/payment-types'
-				},
-				{
-					label: 'Saved discounts',
-					value: discounts === 0 ? 'None' : String(discounts),
-					href: '/settings/discounts'
-				}
-			]
-		},
-		{
-			title: 'Expenses',
-			rows: [
-				{
-					label: 'Expense categories',
-					value: String((await listExpenseCategories(db)).length),
-					href: '/settings/categories'
-				},
-				{
-					label: 'Barcode name lookup',
-					value: s?.barcodeLookup ? 'On' : 'Off',
-					href: '/settings/expenses'
-				}
-			]
-		},
-		{
-			title: 'People and security',
-			rows: [
-				{ label: 'Users', value: usersText(users), href: '/settings/users' },
-				{
-					label: 'Auto-lock',
-					value: `${s?.autoLockMinutes ?? 5} min · baking view ${
-						s?.bakingLockMinutes ? `${s.bakingLockMinutes} min` : 'never'
-					}`,
-					href: '/settings/security'
-				},
-				{
-					label: 'Devices',
-					value: `${listSessions(db).length} signed in`,
-					href: '/settings/devices'
-				},
-				{ label: 'Change my PIN', value: '', href: '/account/pin' },
-				{ label: 'Change my password', value: '', href: '/account/password' }
-			]
-		},
-		{ title: 'Backup', rows: [backupRow] },
-		{
-			title: 'About',
-			rows: [{ label: 'Source code', value: `Version ${APP_VERSION}`, href: SOURCE_URL }]
-		}
-	];
-	return { groups };
-});
+					: backup.state === 'failed'
+						? {
+								label: 'Last backup',
+								value: `✕ Failed ${backup.text}`,
+								href: '/settings/backup',
+								state: 'failed'
+							}
+						: { label: 'Last backup', value: 'Never', href: '/settings/backup' };
+		const groups: { title: string; rows: HomeRow[] }[] = [
+			{
+				title: 'Business',
+				rows: [
+					{
+						label: 'Name, currency, time zone',
+						value: `${s?.businessName ?? ''} · ${s?.currency ?? ''} · ${s?.timezone ?? ''}`,
+						href: '/settings/business'
+					}
+				]
+			},
+			{
+				title: 'Money',
+				rows: [
+					{ label: 'Sales tax', value: tax, href: '/settings/money' },
+					{
+						label: 'Cost and margin',
+						value: `Last ${s?.costWindow ?? 3} purchases · warn under ${s?.marginWarningPercent ?? 30}%`,
+						href: '/settings/money'
+					}
+				]
+			},
+			{
+				title: 'Kitchen',
+				rows: [
+					{
+						label: 'Recipe categories',
+						value: categoriesText((await listRecipeCategories(db)).length),
+						href: '/settings/recipe-categories'
+					}
+				]
+			},
+			{
+				title: 'Selling',
+				rows: [
+					{
+						label: 'Payment types',
+						value: paymentsText((await listPaymentTypes(db)).map((p) => p.label)),
+						href: '/settings/payment-types'
+					},
+					{
+						label: 'Saved discounts',
+						value: discounts === 0 ? 'None' : String(discounts),
+						href: '/settings/discounts'
+					}
+				]
+			},
+			{
+				title: 'Expenses',
+				rows: [
+					{
+						label: 'Expense categories',
+						value: String((await listExpenseCategories(db)).length),
+						href: '/settings/categories'
+					},
+					{
+						label: 'Barcode name lookup',
+						value: s?.barcodeLookup ? 'On' : 'Off',
+						href: '/settings/expenses'
+					}
+				]
+			},
+			{
+				title: 'People and security',
+				rows: [
+					{ label: 'Users', value: usersText(users), href: '/settings/users' },
+					{
+						label: 'Auto-lock',
+						value: `${s?.autoLockMinutes ?? 5} min · baking view ${
+							s?.bakingLockMinutes ? `${s.bakingLockMinutes} min` : 'never'
+						}`,
+						href: '/settings/security'
+					},
+					{
+						label: 'Devices',
+						value: `${listSessions(db).length} signed in`,
+						href: '/settings/devices'
+					},
+					{ label: 'Change my PIN', value: '', href: '/account/pin' },
+					{ label: 'Change my password', value: '', href: '/account/password' }
+				]
+			},
+			{ title: 'Backup', rows: [backupRow] },
+			{
+				title: 'About',
+				rows: [{ label: 'Source code', value: `Version ${APP_VERSION}`, href: SOURCE_URL }]
+			}
+		];
+		return { groups };
+	});
 
 export const actions = {};

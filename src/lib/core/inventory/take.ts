@@ -47,7 +47,8 @@ async function liveRows(db: CoreDb, link: TakeLink, types: readonly Row['type'][
 /** Voids rows and re-derives the lots and items they touched. */
 async function voidRows(t: CoreDb, rows: Row[], reason: string, now: number): Promise<void> {
 	if (!rows.length) return;
-	await t.update(stockMovements)
+	await t
+		.update(stockMovements)
 		.set({ voidedAt: now, voidReason: reason })
 		.where(
 			inArray(
@@ -131,7 +132,7 @@ export async function takeStock(
 		taken += take;
 		left = tidy(left - take);
 		cost += take * (lot.unitCostCents ?? 0);
-		if (!await costKnown(t, item.id, lot.unitCostCents)) known = false;
+		if (!(await costKnown(t, item.id, lot.unitCostCents))) known = false;
 	}
 	if (left > EPSILON) known = false;
 	return { takenBase: tidy(taken), costCents: cost, costKnown: known };
@@ -175,7 +176,12 @@ export async function bringBack(
 }
 
 /** Voids everything the link took out and brought back, as if it never happened. */
-export async function voidTaken(t: CoreDb, link: TakeLink, reason: string, now: number): Promise<void> {
+export async function voidTaken(
+	t: CoreDb,
+	link: TakeLink,
+	reason: string,
+	now: number
+): Promise<void> {
 	await voidRows(t, await liveRows(t, link, [...TAKE_TYPES, ...BACK_TYPES]), reason, now);
 }
 
@@ -193,7 +199,7 @@ export async function usedCost(
 		costCents -= r.qtyBase * (r.unitCostCents ?? 0);
 		if (r.qtyBase < 0) {
 			takenBase -= r.qtyBase;
-			if (!await costKnown(db, r.itemId, r.unitCostCents)) known = false;
+			if (!(await costKnown(db, r.itemId, r.unitCostCents))) known = false;
 		}
 	}
 	return {

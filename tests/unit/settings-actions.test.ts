@@ -89,7 +89,10 @@ describe('settings', () => {
 		const locks = await saveLocks({ bakingLockMinutes: '90' });
 		expect(cost.result).toMatchObject({ saved: true });
 		expect(locks.result).toMatchObject({ saved: true });
-		expect(await getSettings(db)).toMatchObject({ marginWarningPercent: 25, bakingLockMinutes: 90 });
+		expect(await getSettings(db)).toMatchObject({
+			marginWarningPercent: 25,
+			bakingLockMinutes: 90
+		});
 	});
 	it('rejects blank margin warning and baking lock', async () => {
 		const cost = await saveCost({ marginWarningPercent: '' });
@@ -103,7 +106,10 @@ describe('settings', () => {
 		expect(locks.result.data.fields.bakingLockMinutes).toBe(
 			'Baking view auto-lock must be a whole number of minutes from 0 to 240'
 		);
-		expect(await getSettings(db)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
+		expect(await getSettings(db)).toMatchObject({
+			marginWarningPercent: 30,
+			bakingLockMinutes: 60
+		});
 	});
 	it('rejects 0 with fields.autoLockMinutes', async () => {
 		const { result } = await saveLocks({ autoLockMinutes: '0' });
@@ -191,7 +197,10 @@ describe('users', () => {
 	});
 	it('keeps the ticked areas, in order', async () => {
 		await create({ areas: ['money', 'bogus', 'kitchen'] });
-		expect((await listUsers(db)).find((u) => u.username === 'sam')!.areas).toEqual(['kitchen', 'money']);
+		expect((await listUsers(db)).find((u) => u.username === 'sam')!.areas).toEqual([
+			'kitchen',
+			'money'
+		]);
 	});
 	it('needs at least one area, and keeps what was typed', async () => {
 		const { result } = await create({ areas: ['bogus'] });
@@ -357,7 +366,8 @@ describe('settings cost window recompute', () => {
 			dimension: 'mass',
 			displayUnit: 'g'
 		});
-		for (const [i, c] of [0.2, 0.9].entries()) await recordOpening(db, {
+		for (const [i, c] of [0.2, 0.9].entries())
+			await recordOpening(db, {
 				itemId: item.id,
 				qtyBase: 10,
 				unitCostCents: c,

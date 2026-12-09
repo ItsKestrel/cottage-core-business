@@ -206,7 +206,11 @@ it('renewing a near-expiry session re-sets the cookie with the new expiry', asyn
 		userAgent: '',
 		now: Date.now() - 20 * DAY
 	});
-	await db.update(sessions).set({ lastSeenAt: Date.now() }).where(eq(sessions.id, session.id)).run();
+	await db
+		.update(sessions)
+		.set({ lastSeenAt: Date.now() })
+		.where(eq(sessions.id, session.id))
+		.run();
 	const before = Date.now();
 	const { res, jar, opts } = call('/', token);
 	await res;
@@ -227,7 +231,8 @@ it('a fresh session does not get its cookie re-sent', async () => {
 
 describe('keepalive', () => {
 	const MIN = 60_000;
-	const seen = async (id: string) => (await db.select().from(sessions).where(eq(sessions.id, id)).get())!;
+	const seen = async (id: string) =>
+		(await db.select().from(sessions).where(eq(sessions.id, id)).get())!;
 
 	it('returns 204 and refreshes lastSeenAt through the hook', async () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
@@ -308,13 +313,15 @@ it('a locked session whose user has no PIN is signed out and sent to /login', as
 
 describe('baking area', () => {
 	const MIN = 60_000;
-	const row = async (id: string) => (await db.select().from(sessions).where(eq(sessions.id, id)).get())!;
+	const row = async (id: string) =>
+		(await db.select().from(sessions).where(eq(sessions.id, id)).get())!;
 
 	// App activity 10 minutes ago: past the main 5-minute lock, inside the 60-minute baking lock.
 	async function idleOwner() {
 		const now = Date.now();
 		const s = createSession(db, ownerId, { userAgent: '', now });
-		await db.update(sessions)
+		await db
+			.update(sessions)
 			.set({ lastSeenAt: now - 10 * MIN })
 			.where(eq(sessions.id, s.session.id))
 			.run();
@@ -356,7 +363,8 @@ describe('baking area', () => {
 	it('/make/keepalive refreshes bakingSeenAt only', async () => {
 		const { token, session } = await idleOwner();
 		const before = (await row(session.id)).lastSeenAt;
-		await db.update(sessions)
+		await db
+			.update(sessions)
 			.set({ bakingSeenAt: Date.now() - 30_000 })
 			.where(eq(sessions.id, session.id))
 			.run();

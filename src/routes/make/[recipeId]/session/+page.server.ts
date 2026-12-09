@@ -104,88 +104,93 @@ function requireRecipe(db: AppDb, id: string) {
 }
 
 // No money, ever: every field is built here, never spread from the plan or a lot.
-export const load: PageServerLoad = ({ params, url, locals }) => runExclusive(async () => {
-	const db = getDb();
-	const recipe = requireRecipe(db, params.recipeId);
-	let start, plan;
-	try {
-		start = startOf(params.recipeId, url);
-		plan = await planSession(db, start);
-	} catch (e) {
-		if (e instanceof ValidationError) error(400, firstMessage(e));
-		throw e;
-	}
-	const timeZone = await timeZoneOf(db);
+export const load: PageServerLoad = ({ params, url, locals }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const recipe = requireRecipe(db, params.recipeId);
+		let start, plan;
+		try {
+			start = startOf(params.recipeId, url);
+			plan = await planSession(db, start);
+		} catch (e) {
+			if (e instanceof ValidationError) error(400, firstMessage(e));
+			throw e;
+		}
+		const timeZone = await timeZoneOf(db);
 
-	// What the session starts from: the lots it uses, what's taken and what stays.
-	const startStage = plan.startStageId ? findStage(plan.blocks, plan.startStageId) : null;
-	const stageWord = (startStage?.name ?? '').toLowerCase();
-	const startLots = start.from.kind === 'lots' ? start.from.lots : [];
-	const using = await mapSeq(startLots, async (p) => {
-		const lot = (await getLot(db, p.lotId))!;
-		return { lot, view: await makeLot(db, lot, timeZone), qtyBase: p.qtyBase };
-	});
-	const used = using.map(({ lot, view, qtyBase }) => {
-		const left = lot.remainingBase - qtyBase;
-		const all = left <= EPSILON;
+		// What the session starts from: the lots it uses, what's taken and what stays.
+		const startStage = plan.startStageId ? findStage(plan.blocks, plan.startStageId) : null;
+		const stageWord = (startStage?.name ?? '').toLowerCase();
+		const startLots = start.from.kind === 'lots' ? start.from.lots : [];
+		const using = await mapSeq(startLots, async (p) => {
+			const lot = (await getLot(db, p.lotId))!;
+			return { lot, view: await makeLot(db, lot, timeZone), qtyBase: p.qtyBase };
+		});
+		const used = using.map(({ lot, view, qtyBase }) => {
+			const left = lot.remainingBase - qtyBase;
+			const all = left <= EPSILON;
+			return {
+				text: all
+					? `${shownText(qtyBase, view.shown)} ${stageWord}`
+					: `${amountNumber(qtyBase / view.shown.factor, view.shown.label)} of ${shownText(lot.remainingBase, view.shown)} ${stageWord}`,
+				stays: all ? null : `${shownText(left, view.shown)} stays in the ${lot.location}`
+			};
+		});
+		const metaText = using.length
+			? `Using ${using
+					.map(
+						({ view, qtyBase }) =>
+							`${shownText(qtyBase, view.shown)} ${stageWord} (${view.dayText}, ${view.location})`
+					)
+					.join(' and ')}`
+			: `From scratch - ${lotAmountText(plan.batches, 'batch')}`;
+		const startUnit = using[0]?.lot.unitLabel ?? 'batch';
+
 		return {
-			text: all
-				? `${shownText(qtyBase, view.shown)} ${stageWord}`
-				: `${amountNumber(qtyBase / view.shown.factor, view.shown.label)} of ${shownText(lot.remainingBase, view.shown)} ${stageWord}`,
-			stays: all ? null : `${shownText(left, view.shown)} stays in the ${lot.location}`
+			recipe: { id: recipe.id, name: recipe.name, photo: recipe.photo !== null },
+			batches: plan.batches,
+			/** The order it is made for: "For order #12 Jane Doe", linking back. */
+			order: orderFor(db, url, locals.user),
+			/** The latest day the stop sheet can be dated, in the business time zone. */
+			today: todayYmd(timeZone),
+			metaText,
+			used,
+			stages: plan.blocks.map(makeStage),
+			/** "Check before making": short ingredients and lines that can't be used. No money. */
+			warnings: await sessionWarnings(db, plan),
+			stops: await mapSeq(plan.stops, async (s) => {
+				const setup = await storeSetup(db, s.stageId);
+				return {
+					stageId: s.stageId,
+					label: s.label,
+					outputName: s.outputName,
+					expectedBase: s.expectedBase,
+					shown: setup
+						? await shownUnit(db, setup.itemId, s.unitLabel)
+						: { label: s.unitLabel, factor: 1 },
+					/** The count is in another unit from here on (dough in batches, balls in cookies). */
+					unitChanges: s.unitLabel !== startUnit,
+					kit: s.kit,
+					defaultLocation: s.defaultLocation
+				};
+			}),
+			linkChoices: await mapSeq(plan.linkChoices, async (c) => ({
+				lineKey: c.lineKey,
+				itemName: c.itemName,
+				neededBase: c.neededBase,
+				lots: await mapSeq(c.lots, async (l) => await makeLot(db, l, timeZone))
+			}))
 		};
 	});
-	const metaText = using.length
-		? `Using ${using
-				.map(
-					({ view, qtyBase }) =>
-						`${shownText(qtyBase, view.shown)} ${stageWord} (${view.dayText}, ${view.location})`
-				)
-				.join(' and ')}`
-		: `From scratch - ${lotAmountText(plan.batches, 'batch')}`;
-	const startUnit = using[0]?.lot.unitLabel ?? 'batch';
-
-	return {
-		recipe: { id: recipe.id, name: recipe.name, photo: recipe.photo !== null },
-		batches: plan.batches,
-		/** The order it is made for: "For order #12 Jane Doe", linking back. */
-		order: orderFor(db, url, locals.user),
-		/** The latest day the stop sheet can be dated, in the business time zone. */
-		today: todayYmd(timeZone),
-		metaText,
-		used,
-		stages: plan.blocks.map(makeStage),
-		/** "Check before making": short ingredients and lines that can't be used. No money. */
-		warnings: await sessionWarnings(db, plan),
-		stops: await mapSeq(plan.stops, async (s) => {
-			const setup = await storeSetup(db, s.stageId);
-			return {
-				stageId: s.stageId,
-				label: s.label,
-				outputName: s.outputName,
-				expectedBase: s.expectedBase,
-				shown: setup ? await shownUnit(db, setup.itemId, s.unitLabel) : { label: s.unitLabel, factor: 1 },
-				/** The count is in another unit from here on (dough in batches, balls in cookies). */
-				unitChanges: s.unitLabel !== startUnit,
-				kit: s.kit,
-				defaultLocation: s.defaultLocation
-			};
-		}),
-		linkChoices: await mapSeq(plan.linkChoices, async (c) => ({
-			lineKey: c.lineKey,
-			itemName: c.itemName,
-			neededBase: c.neededBase,
-			lots: await mapSeq(c.lots, async (l) => await makeLot(db, l, timeZone))
-		}))
-	};
-});
 
 const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 
 /** What the plan expects at a stop, when it can say; a start it can't plan saves to a refusal. */
 async function expectedAt(db: AppDb, start: SessionStart, stopStageId: string): Promise<number[]> {
 	try {
-		const e = (await planSession(db, start)).stops.find((s) => s.stageId === stopStageId)?.expectedBase;
+		const e = (await planSession(db, start)).stops.find(
+			(s) => s.stageId === stopStageId
+		)?.expectedBase;
 		return e === null || e === undefined ? [] : [e];
 	} catch (e) {
 		if (e instanceof ValidationError) return [];
@@ -206,63 +211,69 @@ function linksOf(raw: FormDataEntryValue | null): Record<string, LinkChoice> | n
 }
 
 export const actions: Actions = {
-	save: ({ params, url, request, locals, cookies }) => runExclusive(async () => {
-		const db = getDb();
-		requireRecipe(db, params.recipeId);
-		const fd = await request.formData();
-		const stopStageId = String(fd.get('stop') ?? '');
-		const countText = String(fd.get('count') ?? '');
-		if (parseAmount(countText) === null) return fail(400, { message: 'Enter how many you made' });
-		const location = String(fd.get('location') ?? '') as LotLocation;
-		if (!LOCATIONS.includes(location))
-			return fail(400, { message: 'Choose pantry, fridge or freezer' });
-		const links = linksOf(fd.get('links'));
-		if (!links) return fail(400, { message: 'Choose how to get each linked item' });
-		// The count is typed in the unit it's shown in (kg for a dough set up in kg); the expected
-		// amount typed back as shown (rounded) is exactly what's expected.
-		const setup = await storeSetup(db, stopStageId);
-		const shown = setup ? await shownUnit(db, setup.itemId, setup.unitLabel) : { label: '', factor: 1 };
-		const count = typedBase(
-			countText,
-			shown,
-			await expectedAt(db, startOf(params.recipeId, url), stopStageId)
-		)!;
+	save: ({ params, url, request, locals, cookies }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			requireRecipe(db, params.recipeId);
+			const fd = await request.formData();
+			const stopStageId = String(fd.get('stop') ?? '');
+			const countText = String(fd.get('count') ?? '');
+			if (parseAmount(countText) === null) return fail(400, { message: 'Enter how many you made' });
+			const location = String(fd.get('location') ?? '') as LotLocation;
+			if (!LOCATIONS.includes(location))
+				return fail(400, { message: 'Choose pantry, fridge or freezer' });
+			const links = linksOf(fd.get('links'));
+			if (!links) return fail(400, { message: 'Choose how to get each linked item' });
+			// The count is typed in the unit it's shown in (kg for a dough set up in kg); the expected
+			// amount typed back as shown (rounded) is exactly what's expected.
+			const setup = await storeSetup(db, stopStageId);
+			const shown = setup
+				? await shownUnit(db, setup.itemId, setup.unitLabel)
+				: { label: '', factor: 1 };
+			const count = typedBase(
+				countText,
+				shown,
+				await expectedAt(db, startOf(params.recipeId, url), stopStageId)
+			)!;
 
-		let result;
-		try {
-			// A backdated day is stored at noon; blank or today is now.
-			const occurredAt = parseOccurredAt(String(fd.get('date') ?? '').trim(), await timeZoneOf(db));
-			result = await saveSession(db, {
-				...startOf(params.recipeId, url),
-				stopStageId,
-				count,
-				location,
-				separateKits: fd.get('separateKits') === '1',
-				links,
-				occurredAt,
-				userId: locals.user?.id ?? null,
-				orderId: orderFor(db, url, locals.user)?.id ?? null
-			});
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { message: firstMessage(e) });
-			throw e;
-		}
-		// Made for an order: back to the order's Kitchen tab, which shows the same toast.
-		const orderId = orderFor(db, url, locals.user)?.id ?? null;
-		if (result.warnings.length)
-			setFlashCookie(
-				cookies,
-				url,
-				WARNINGS_COOKIE,
-				JSON.stringify(result.warnings),
-				orderId ? '/orders' : '/make'
+			let result;
+			try {
+				// A backdated day is stored at noon; blank or today is now.
+				const occurredAt = parseOccurredAt(
+					String(fd.get('date') ?? '').trim(),
+					await timeZoneOf(db)
+				);
+				result = await saveSession(db, {
+					...startOf(params.recipeId, url),
+					stopStageId,
+					count,
+					location,
+					separateKits: fd.get('separateKits') === '1',
+					links,
+					occurredAt,
+					userId: locals.user?.id ?? null,
+					orderId: orderFor(db, url, locals.user)?.id ?? null
+				});
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { message: firstMessage(e) });
+				throw e;
+			}
+			// Made for an order: back to the order's Kitchen tab, which shows the same toast.
+			const orderId = orderFor(db, url, locals.user)?.id ?? null;
+			if (result.warnings.length)
+				setFlashCookie(
+					cookies,
+					url,
+					WARNINGS_COOKIE,
+					JSON.stringify(result.warnings),
+					orderId ? '/orders' : '/make'
+				);
+			const made = result.lotIds.join(',');
+			redirect(
+				303,
+				orderId
+					? `/orders/${orderId}?tab=kitchen&made=${made}`
+					: withBackOf(`/make/${params.recipeId}?made=${made}`, url)
 			);
-		const made = result.lotIds.join(',');
-		redirect(
-			303,
-			orderId
-				? `/orders/${orderId}?tab=kitchen&made=${made}`
-				: withBackOf(`/make/${params.recipeId}?made=${made}`, url)
-		);
-	})
+		})
 };

@@ -34,12 +34,14 @@ let eventId: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	napkins = (await createItem(db, {
-		name: 'Napkins',
-		kind: 'supply',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	napkins = (
+		await createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: napkins,
 		qtyBase: 100,
@@ -47,13 +49,15 @@ beforeEach(async () => {
 		occurredAt: T0 - 3 * DAY,
 		userId: null
 	});
-	drizzle = (await createItem(db, {
-		name: 'Chocolate drizzle',
-		kind: 'made',
-		dimension: 'volume',
-		displayUnit: 'ml',
-		basePerBatch: 480
-	})).id;
+	drizzle = (
+		await createItem(db, {
+			name: 'Chocolate drizzle',
+			kind: 'made',
+			dimension: 'volume',
+			displayUnit: 'ml',
+			basePerBatch: 480
+		})
+	).id;
 	const lot = async (at: number, cost: number | null) =>
 		await createLot(db, {
 			itemId: drizzle,
@@ -75,7 +79,8 @@ beforeEach(async () => {
 /** A bare supply line to link the rows to. */
 async function supply(itemId: string): Promise<{ eventSupplyId: string }> {
 	const id = crypto.randomUUID();
-	await db.insert(eventSupplies)
+	await db
+		.insert(eventSupplies)
 		.values({
 			id,
 			eventId,
@@ -91,7 +96,8 @@ async function supply(itemId: string): Promise<{ eventSupplyId: string }> {
 	return { eventSupplyId: id };
 }
 
-const remaining = async (id: string) => (await db.select().from(lots).where(eq(lots.id, id)).get())!;
+const remaining = async (id: string) =>
+	(await db.select().from(lots).where(eq(lots.id, id)).get())!;
 const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
 const take = async (itemId: string, qtyBase: number, given?: { eventSupplyId: string }) => {
 	const link = given ?? (await supply(itemId));
@@ -117,7 +123,11 @@ describe('takeStock', () => {
 		const { r } = await take(napkins, 30);
 		expect(await onHand(napkins)).toBe(70);
 		expect(r).toEqual({ takenBase: 30, costCents: 60, costKnown: true });
-		const row = (await db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get())!;
+		const row = (await db
+			.select()
+			.from(stockMovements)
+			.where(eq(stockMovements.type, 'take_out'))
+			.get())!;
 		expect(row).toMatchObject({ qtyBase: -30, unitCostCents: 2, note: 'Taken to Saturday Market' });
 	});
 
@@ -197,19 +207,25 @@ describe('voidTaken', () => {
 describe('undoing what a supply touched', () => {
 	it("a supply's rows can't be voided from the item page", async () => {
 		await take(napkins, 30);
-		const row = (await db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get())!;
+		const row = (await db
+			.select()
+			.from(stockMovements)
+			.where(eq(stockMovements.type, 'take_out'))
+			.get())!;
 		await expect(voidMovement(db, row.id, 'oops', T0 + 1000)).rejects.toThrow(
 			"This came from an event's supplies - change it on the event"
 		);
 	});
 
 	it('a session whose lot a supply used names the event', async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 10000,

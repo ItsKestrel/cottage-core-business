@@ -83,7 +83,9 @@ describe('a make', () => {
 		);
 		const r = await make(k.db, id);
 		expect(await onHand(k.db, k.egg)).toBe(6);
-		const yolks = (await sessionLines(k.db, r.sessionId)).find((l) => l.variantName === 'Egg yolk')!;
+		const yolks = (await sessionLines(k.db, r.sessionId)).find(
+			(l) => l.variantName === 'Egg yolk'
+		)!;
 		expect(yolks).toMatchObject({ qty: 3, qtyBase: 0, costCents: 0 });
 	});
 
@@ -117,12 +119,14 @@ describe('a make', () => {
 
 	it('a mass parent is not rounded', async () => {
 		const k = await variantKit();
-		const butter = (await createItem(k.db, {
-			name: 'Butter',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const butter = (
+			await createItem(k.db, {
+				name: 'Butter',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(k.db, {
 			itemId: butter,
 			qtyBase: 1000,
@@ -216,6 +220,8 @@ describe('make warnings', () => {
 		const id = await saveRecipe(k.db, recipeDraft({ lines: [variantLine(k.yolk, '3', 'each')] }));
 		await changeMeasure(k.db, k.egg, { dimension: 'mass' }, null, T0 + 1000);
 		const plan = await planSession(k.db, { recipeId: id, from: { kind: 'scratch', batches: 1 } });
-		expect(await sessionWarnings(k.db, plan)).toEqual(['Egg yolk: enter how much one Egg gives again']);
+		expect(await sessionWarnings(k.db, plan)).toEqual([
+			'Egg yolk: enter how much one Egg gives again'
+		]);
 	});
 });

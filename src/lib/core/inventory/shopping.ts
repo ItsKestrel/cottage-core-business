@@ -58,11 +58,13 @@ export async function lowStock(db: CoreDb): Promise<LowLine[]> {
 		const neededBase = item.minimumBase - item.onHandBase;
 		if (item.kind === 'made') {
 			const recipeId = item.producingStageId
-				? ((await db
-						.select({ recipeId: recipeStages.recipeId })
-						.from(recipeStages)
-						.where(eq(recipeStages.id, item.producingStageId))
-						.get())?.recipeId ?? null)
+				? ((
+						await db
+							.select({ recipeId: recipeStages.recipeId })
+							.from(recipeStages)
+							.where(eq(recipeStages.id, item.producingStageId))
+							.get()
+					)?.recipeId ?? null)
 				: null;
 			lines.push({ item, neededBase, action: 'make', recipeId, suggestion: null });
 			continue;
@@ -117,21 +119,21 @@ export async function plannedShortfalls(db: CoreDb, today: string): Promise<Plan
 		.orderBy(asc(orders.number))
 		.all();
 	const confirmed = await filterSeq(
-			open,
-			async (o) =>
-				o.status === 'confirmed' ||
-				!await db
-					.select({ id: makeSessions.id })
-					.from(makeSessions)
-					.where(
-						and(
-							eq(makeSessions.orderId, o.id),
-							isNull(makeSessions.parentSessionId),
-							isNull(makeSessions.voidedAt)
-						)
+		open,
+		async (o) =>
+			o.status === 'confirmed' ||
+			!(await db
+				.select({ id: makeSessions.id })
+				.from(makeSessions)
+				.where(
+					and(
+						eq(makeSessions.orderId, o.id),
+						isNull(makeSessions.parentSessionId),
+						isNull(makeSessions.voidedAt)
 					)
-					.get()
-		);
+				)
+				.get())
+	);
 	for (const o of confirmed) {
 		for (const n of (await orderNeeds(db, o.id)).ingredients) {
 			const e = entry(n.itemId);

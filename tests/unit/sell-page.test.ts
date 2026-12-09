@@ -38,7 +38,9 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })
+	).id;
 	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
@@ -50,7 +52,10 @@ beforeEach(async () => {
 	card = (await listPaymentTypes(db)).find((p) => p.label === 'Card')!.id;
 });
 
-const locals = async () => ({ user: await getUser(db, ownerId), session: { id: 's', selling: true } });
+const locals = async () => ({
+	user: await getUser(db, ownerId),
+	session: { id: 's', selling: true }
+});
 /** The page load waits on its layout; here the layout has nothing to say. */
 const load = (event: object) =>
 	pageLoad({ parent: async () => ({}), depends: () => {}, ...event } as never);
@@ -135,14 +140,23 @@ describe('/sell page', () => {
 		const date = todayYmd('UTC', new Date());
 		await createEvent(db, { name: 'Morning market', date, boothFeeCents: 0 });
 		await createEvent(db, { name: 'Evening fair', date, boothFeeCents: 0 });
-		const data = (await load({ locals: await locals() } as never)) as { events: { name: string }[] };
+		const data = (await load({ locals: await locals() } as never)) as {
+			events: { name: string }[];
+		};
 		expect(data.events.map((e) => e.name).sort()).toEqual(['Evening fair', 'Morning market']);
 	});
 
 	it("the load says which of today's tills are started", async () => {
 		const date = todayYmd('UTC', new Date());
 		const fair = (await createEvent(db, { name: 'Fair', date, boothFeeCents: 0 })).id;
-		await setTill(db, { eventId: fair, day: date, field: 'start', cents: 10000, at: 1, userId: null });
+		await setTill(db, {
+			eventId: fair,
+			day: date,
+			field: 'start',
+			cents: 10000,
+			at: 1,
+			userId: null
+		});
 		const data = (await load({ locals: await locals() } as never)) as {
 			tills: { key: string; started: boolean }[];
 		};
@@ -158,18 +172,22 @@ describe('/sell page', () => {
 		const date = todayYmd('UTC', new Date());
 		const fair = (await createEvent(db, { name: 'Fair', date, boothFeeCents: 0 })).id;
 		const bare = (await createEvent(db, { name: 'Bare', date, boothFeeCents: 0 })).id;
-		const brownie = (await createProduct(db, {
-			name: 'Brownie',
-			priceCents: 300,
-			taxable: true,
-			forSale: true
-		})).id;
-		const tin = (await createProduct(db, {
-			name: 'Tin',
-			priceCents: 900,
-			taxable: true,
-			forSale: true
-		})).id;
+		const brownie = (
+			await createProduct(db, {
+				name: 'Brownie',
+				priceCents: 300,
+				taxable: true,
+				forSale: true
+			})
+		).id;
+		const tin = (
+			await createProduct(db, {
+				name: 'Tin',
+				priceCents: 900,
+				taxable: true,
+				forSale: true
+			})
+		).id;
 		await setMenuQty(db, fair, brownie, 6);
 		await setMenuQty(db, fair, tin, 2);
 		await setMenuQty(db, fair, cookie, 12);

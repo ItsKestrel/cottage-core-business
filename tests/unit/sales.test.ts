@@ -49,7 +49,9 @@ async function addStock(productId: string, qty: number, cost: number, frozen = f
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })
+	).id;
 	await addStock(cookie, 10, 120);
 	const pays = await listPaymentTypes(db);
 	cash = pays.find((p) => p.isCash)!.id;
@@ -103,7 +105,12 @@ describe('sales', () => {
 		});
 		expect(stock(cookie).f).toBe(8);
 
-		await updateProduct(db, cookie, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
+		await updateProduct(db, cookie, {
+			name: 'Cookie',
+			priceCents: 500,
+			taxable: false,
+			forSale: true
+		});
 		await addStock(cookie, 10, 400);
 		const again = (await getSale(db, s.id))!;
 		expect(again.lines[0]).toMatchObject({
@@ -115,12 +122,14 @@ describe('sales', () => {
 	});
 
 	it('marks cost incomplete when a product has no cost', async () => {
-		const bare = (await createProduct(db, {
-			name: 'Bare',
-			priceCents: 200,
-			taxable: true,
-			forSale: true
-		})).id;
+		const bare = (
+			await createProduct(db, {
+				name: 'Bare',
+				priceCents: 200,
+				taxable: true,
+				forSale: true
+			})
+		).id;
 		const s = await recordSale(
 			db,
 			sale({ lines: [{ kind: 'product', productId: bare, qty: 1, discount: null }] })
@@ -142,12 +151,14 @@ describe('sales', () => {
 	});
 
 	it('takes fresh first, then frozen, then goes below zero and flags a count', async () => {
-		const muffin = (await createProduct(db, {
-			name: 'Muffin',
-			priceCents: 400,
-			taxable: true,
-			forSale: true
-		})).id;
+		const muffin = (
+			await createProduct(db, {
+				name: 'Muffin',
+				priceCents: 400,
+				taxable: true,
+				forSale: true
+			})
+		).id;
 		await addStock(muffin, 3, 100);
 		await addStock(muffin, 2, 100, true);
 		await recordSale(
@@ -227,7 +238,9 @@ describe('sales', () => {
 		expect(movements('sale')).toBe(1);
 		expect(await todaySummary(db, NOW)).toEqual({ count: 1, totalCents: 600 });
 		expect((await listSales(db, { from: 0, to: NOW + 1 })).map((s) => s.id)).toEqual([b.id]);
-		await expect(voidSale(db, a.id, 'Undone', NOW + 6)).rejects.toThrow('This sale is already voided');
+		await expect(voidSale(db, a.id, 'Undone', NOW + 6)).rejects.toThrow(
+			'This sale is already voided'
+		);
 	});
 
 	it('changes only the event tag', async () => {
@@ -271,9 +284,9 @@ describe('sales', () => {
 	});
 
 	it('refuses cash received below the total', async () => {
-		await expect(recordSale(db, sale({ paymentTypeId: cash, cashReceivedCents: 200 }))).rejects.toThrow(
-			'That is less than the total'
-		);
+		await expect(
+			recordSale(db, sale({ paymentTypeId: cash, cashReceivedCents: 200 }))
+		).rejects.toThrow('That is less than the total');
 		const ok = await recordSale(db, sale({ paymentTypeId: cash, cashReceivedCents: 500 }));
 		expect(ok.cashReceivedCents).toBe(500);
 		const other = await recordSale(db, sale({ cashReceivedCents: 100 }));
@@ -282,19 +295,23 @@ describe('sales', () => {
 
 	it('refuses an empty sale, a bad quantity or amount, and an unknown or archived payment type', async () => {
 		await expect(recordSale(db, sale({ lines: [] }))).rejects.toThrow('Add something to the sale');
-		await expect(recordSale(
+		await expect(
+			recordSale(
 				db,
 				sale({ lines: [{ kind: 'product', productId: cookie, qty: 1.5, discount: null }] })
 			)
 		).rejects.toThrow('Quantity must be a whole number of 1 or more');
-		await expect(recordSale(
+		await expect(
+			recordSale(
 				db,
 				sale({
 					lines: [{ kind: 'other', description: '', amountCents: 0, taxable: true, discount: null }]
 				})
 			)
 		).rejects.toThrow('Enter an amount');
-		await expect(recordSale(db, sale({ paymentTypeId: 'nope' }))).rejects.toThrow('Choose how they paid');
+		await expect(recordSale(db, sale({ paymentTypeId: 'nope' }))).rejects.toThrow(
+			'Choose how they paid'
+		);
 		expect(stock(cookie).f).toBe(10);
 	});
 
@@ -338,7 +355,8 @@ describe('sales', () => {
 
 	it('a bad device price is a ValidationError', async () => {
 		for (const bad of [-1, 1.5]) {
-			await expect(recordSale(
+			await expect(
+				recordSale(
 					db,
 					sale({
 						lines: [
@@ -362,14 +380,20 @@ describe('sales', () => {
 			{ mode: 'x', rateBps: 100 },
 			{ mode: 'added', rateBps: 10001 }
 		]) {
-			await expect(recordSale(db, sale({ tax: tax as unknown as SaleInput['tax'] }))).rejects.toThrow(
-				expect.objectContaining({ fields: { tax: 'Check the tax' } })
-			);
+			await expect(
+				recordSale(db, sale({ tax: tax as unknown as SaleInput['tax'] }))
+			).rejects.toThrow(expect.objectContaining({ fields: { tax: 'Check the tax' } }));
 		}
 	});
 
 	it('a sale dated before a later count takes no stock and notes it', async () => {
-		await recordCount(db, { productId: cookie, fresh: 5, frozen: 0, occurredAt: NOW, userId: null });
+		await recordCount(db, {
+			productId: cookie,
+			fresh: 5,
+			frozen: 0,
+			occurredAt: NOW,
+			userId: null
+		});
 		const s = await recordSale(db, sale({ occurredAt: NOW - 3_600_000 }));
 		const row = raw()
 			.prepare('select * from product_movements where sale_line_id = ?')
@@ -379,7 +403,13 @@ describe('sales', () => {
 	});
 
 	it('a giveaway dated before a later count takes no stock', async () => {
-		await recordCount(db, { productId: cookie, fresh: 5, frozen: 0, occurredAt: NOW, userId: null });
+		await recordCount(db, {
+			productId: cookie,
+			fresh: 5,
+			frozen: 0,
+			occurredAt: NOW,
+			userId: null
+		});
 		await recordGiveaway(db, {
 			id: 'g1',
 			occurredAt: NOW - 3_600_000,

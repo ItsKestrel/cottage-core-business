@@ -1,15 +1,14 @@
 import { isRedirect } from '@sveltejs/kit';
-import type { CoreDb } from '../../src/lib/core/db/types';
 import { hasOwner } from '../../src/lib/core/settings';
 
-let db: CoreDb;
+let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { actions } from '../../src/routes/setup/+page.server';
-import { openTestDb } from './helpers/db';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const fill = (over: Record<string, string> = {}) => {
 	const fd = new FormData();
@@ -43,7 +42,7 @@ function run(fd: FormData) {
 }
 
 beforeEach(async () => {
-	db = await openTestDb();
+	db = openDb(':memory:');
 });
 
 it('valid form redirects to / and sets the session cookie', async () => {

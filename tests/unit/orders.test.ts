@@ -23,7 +23,9 @@ let cookie: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { ...BASE, taxMode: 'added', taxRateBps: 700 });
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })
+	).id;
 });
 
 const input = (over: Partial<OrderInput> = {}): OrderInput => ({
@@ -90,7 +92,12 @@ describe('createOrder pricing', () => {
 
 	it('keeps the list price when the product price changes later', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		await updateProduct(db, cookie, { name: 'Cookie', priceCents: 400, taxable: true, forSale: true });
+		await updateProduct(db, cookie, {
+			name: 'Cookie',
+			priceCents: 400,
+			taxable: true,
+			forSale: true
+		});
 		expect((await getOrder(db, o.id, '2026-11-27'))!.lines[0].listPriceCents).toBe(300);
 	});
 
@@ -111,7 +118,9 @@ describe('createOrder pricing', () => {
 		expect(await fields(input({ customer: { name: ' ' } }))).toContain('customer');
 		expect(await fields(input({ dueDate: '2026-02-30' }))).toContain('dueDate');
 		expect(
-			await fields(input({ lines: [{ kind: 'product', productId: cookie, qty: 0, discount: null }] }))
+			await fields(
+				input({ lines: [{ kind: 'product', productId: cookie, qty: 0, discount: null }] })
+			)
 		).toContain('lines');
 		expect(
 			await fields(
@@ -245,7 +254,12 @@ describe('updateOrder keeps what each line was saved with', () => {
 	it('a newly added line takes the current price', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		const d = (await getOrder(db, o.id, '2026-11-27'))!;
-		await updateProduct(db, cookie, { name: 'Cookie', priceCents: 400, taxable: true, forSale: true });
+		await updateProduct(db, cookie, {
+			name: 'Cookie',
+			priceCents: 400,
+			taxable: true,
+			forSale: true
+		});
 		const extra = { kind: 'product', productId: cookie, qty: 1, discount: null } as const;
 		await updateOrder(db, o.id, editInput(d, [extra]), NOW);
 		const lines = (await getOrder(db, o.id, '2026-11-27'))!.lines;
@@ -295,10 +309,14 @@ describe('setStatusByHand', () => {
 
 	it('moves a picked-up order back before setting the status', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		await db.update(orders)
+		await db
+			.update(orders)
 			.set({ status: 'picked_up', pickedUpAt: NOW })
 			.where(eq(orders.id, o.id))
 			.run();
-		expect(await setStatusByHand(db, o.id, 'new')).toMatchObject({ status: 'new', pickedUpAt: null });
+		expect(await setStatusByHand(db, o.id, 'new')).toMatchObject({
+			status: 'new',
+			pickedUpAt: null
+		});
 	});
 });

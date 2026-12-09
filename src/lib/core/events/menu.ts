@@ -15,21 +15,22 @@ export type MenuLine = {
 };
 
 export async function menuLines(db: CoreDb, eventId: string): Promise<MenuLine[]> {
-	return (await db
-		.select({
-			productId: eventMenuLines.productId,
-			name: products.name,
-			qty: eventMenuLines.qty,
-			position: eventMenuLines.position,
-			forSale: products.forSale,
-			archivedAt: products.archivedAt
-		})
-		.from(eventMenuLines)
-		.innerJoin(products, eq(products.id, eventMenuLines.productId))
-		.where(eq(eventMenuLines.eventId, eventId))
-		.orderBy(asc(eventMenuLines.position))
-		.all())
-		.map(({ archivedAt, ...l }) => ({ ...l, archived: archivedAt !== null }));
+	return (
+		await db
+			.select({
+				productId: eventMenuLines.productId,
+				name: products.name,
+				qty: eventMenuLines.qty,
+				position: eventMenuLines.position,
+				forSale: products.forSale,
+				archivedAt: products.archivedAt
+			})
+			.from(eventMenuLines)
+			.innerJoin(products, eq(products.id, eventMenuLines.productId))
+			.where(eq(eventMenuLines.eventId, eventId))
+			.orderBy(asc(eventMenuLines.position))
+			.all()
+	).map(({ archivedAt, ...l }) => ({ ...l, archived: archivedAt !== null }));
 }
 
 /** Position order; only products that can still be sold. */
@@ -39,7 +40,12 @@ export async function menuProductIds(db: CoreDb, eventId: string): Promise<strin
 		.map((l) => l.productId);
 }
 
-export async function setMenuQty(db: CoreDb, eventId: string, productId: string, qty: number): Promise<void> {
+export async function setMenuQty(
+	db: CoreDb,
+	eventId: string,
+	productId: string,
+	qty: number
+): Promise<void> {
 	if (!Number.isInteger(qty) || qty < 0 || qty > 9999)
 		throw new ValidationError({ qty: 'Enter 0 to 9999' });
 	await withTransaction(db, async (t) => {
@@ -59,7 +65,8 @@ export async function setMenuQty(db: CoreDb, eventId: string, productId: string,
 			.from(eventMenuLines)
 			.where(eq(eventMenuLines.eventId, eventId))
 			.get())!.m;
-		await t.insert(eventMenuLines)
+		await t
+			.insert(eventMenuLines)
 			.values({ id: crypto.randomUUID(), eventId, productId, position: max + 1, qty })
 			.run();
 	});
@@ -76,11 +83,13 @@ export async function lastSameName(
 	const self = await db.select().from(events).where(eq(events.id, eventId)).get();
 	if (!self) return null;
 	const key = nameKey(self.name);
-	const candidates = (await db
-		.select()
-		.from(events)
-		.where(and(isNull(events.archivedAt), sql`${events.date} < ${self.date}`))
-		.all())
+	const candidates = (
+		await db
+			.select()
+			.from(events)
+			.where(and(isNull(events.archivedAt), sql`${events.date} < ${self.date}`))
+			.all()
+	)
 		.filter((e) => nameKey(e.name) === key)
 		.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1));
 	for (const e of candidates) {
@@ -114,7 +123,10 @@ export async function soldByProduct(db: CoreDb, eventId: string): Promise<Map<st
 }
 
 /** Sets each product sold last time to its sold count; other lines stay. */
-export async function copyLastTime(db: CoreDb, eventId: string): Promise<{ added: number; updated: number }> {
+export async function copyLastTime(
+	db: CoreDb,
+	eventId: string
+): Promise<{ added: number; updated: number }> {
 	const last = await lastSameName(db, eventId, { withSales: true });
 	if (!last) return { added: 0, updated: 0 };
 	const have = new Set((await menuLines(db, eventId)).map((l) => l.productId));

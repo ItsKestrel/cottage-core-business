@@ -40,10 +40,14 @@ describe('recipe categories', () => {
 
 	it('rejects blank, over 40 characters, and duplicates including archived', async () => {
 		expect((await fieldsOf(async () => await addRecipeCategory(db, ''))).name).toBeTruthy();
-		expect((await fieldsOf(async () => await addRecipeCategory(db, 'x'.repeat(41)))).name).toBeTruthy();
+		expect(
+			(await fieldsOf(async () => await addRecipeCategory(db, 'x'.repeat(41)))).name
+		).toBeTruthy();
 		const pies = await addRecipeCategory(db, 'Pies');
 		await archiveRecipeCategory(db, pies.id);
-		expect((await fieldsOf(async () => await addRecipeCategory(db, 'pies'))).name).toBe(RECIPE_CATEGORY_DUPLICATE);
+		expect((await fieldsOf(async () => await addRecipeCategory(db, 'pies'))).name).toBe(
+			RECIPE_CATEGORY_DUPLICATE
+		);
 		expect(RECIPE_CATEGORY_DUPLICATE).toBe('A category with this name already exists');
 	});
 
@@ -81,10 +85,12 @@ describe('recipe categories', () => {
 	it('counts only active recipes', async () => {
 		const c = await addRecipeCategory(db, 'Cookies');
 		const base = { yieldCount: 1, createdAt: 1, updatedAt: 1, categoryId: c.id };
-		await db.insert(recipes)
+		await db
+			.insert(recipes)
 			.values({ id: 'r1', name: 'A', nameKey: 'a', ...base })
 			.run();
-		await db.insert(recipes)
+		await db
+			.insert(recipes)
 			.values({ id: 'r2', name: 'B', nameKey: 'b', ...base, archivedAt: 2 })
 			.run();
 		expect((await recipeCountsByCategory(db)).get(c.id)).toBe(1);

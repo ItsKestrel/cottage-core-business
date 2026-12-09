@@ -91,7 +91,7 @@ export async function archiveEvent(db: CoreDb, id: string): Promise<void> {
 }
 
 export async function getEvent(db: CoreDb, id: string): Promise<EventRow | null> {
-	return await db.select().from(events).where(eq(events.id, id)).get() ?? null;
+	return (await db.select().from(events).where(eq(events.id, id)).get()) ?? null;
 }
 
 const byStart = (a: EventRow, b: EventRow) =>
@@ -134,7 +134,11 @@ export async function todayEvents(db: CoreDb, now: number) {
 	return {
 		today,
 		timezone: tz,
-		events: await mapSeq((await eventsOn(db, today)), async (e) => ({ id: e.id, name: e.name, tax: await taxFor(db, e.id) }))
+		events: await mapSeq(await eventsOn(db, today), async (e) => ({
+			id: e.id,
+			name: e.name,
+			tax: await taxFor(db, e.id)
+		}))
 	};
 }
 
@@ -144,19 +148,21 @@ export const BOOTH_CATEGORY = 'cat-booth-event-fees';
 /** The id of the event's booth fee expense (not voided, tagged to it, in the booth category), or null. */
 export async function boothFeeExpense(db: CoreDb, eventId: string): Promise<string | null> {
 	return (
-		(await db
-			.selectDistinct({ id: expenses.id })
-			.from(expenses)
-			.innerJoin(expenseLines, eq(expenseLines.expenseId, expenses.id))
-			.where(
-				and(
-					eq(expenses.eventId, eventId),
-					isNull(expenses.voidedAt),
-					eq(expenseLines.categoryId, BOOTH_CATEGORY)
+		(
+			await db
+				.selectDistinct({ id: expenses.id })
+				.from(expenses)
+				.innerJoin(expenseLines, eq(expenseLines.expenseId, expenses.id))
+				.where(
+					and(
+						eq(expenses.eventId, eventId),
+						isNull(expenses.voidedAt),
+						eq(expenseLines.categoryId, BOOTH_CATEGORY)
+					)
 				)
-			)
-			.orderBy(desc(expenses.createdAt))
-			.get())?.id ?? null
+				.orderBy(desc(expenses.createdAt))
+				.get()
+		)?.id ?? null
 	);
 }
 

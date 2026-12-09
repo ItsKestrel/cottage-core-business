@@ -41,12 +41,13 @@ export async function taxSummary(db: CoreDb, r: Range): Promise<TaxSummary> {
 
 	const names = new Map(
 		perEvent.size
-			? (await db
-					.select({ id: events.id, name: events.name })
-					.from(events)
-					.where(inArray(events.id, [...perEvent.keys()]))
-					.all())
-					.map((e) => [e.id, e.name])
+			? (
+					await db
+						.select({ id: events.id, name: events.name })
+						.from(events)
+						.where(inArray(events.id, [...perEvent.keys()]))
+						.all()
+				).map((e) => [e.id, e.name])
 			: []
 	);
 	const bySource: TaxSummary['bySource'] = [...perEvent]

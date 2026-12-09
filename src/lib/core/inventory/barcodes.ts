@@ -25,11 +25,13 @@ const activeHits = (db: CoreDb, code?: string) =>
 
 /** Look up a canonical code. Only codes on an active package of an active item match. */
 export async function findByBarcode(db: CoreDb, code: string): Promise<BarcodeHit | null> {
-	return await activeHits(db, code).get() ?? null;
+	return (await activeHits(db, code).get()) ?? null;
 }
 
 export async function barcodeMap(db: CoreDb): Promise<BarcodeHit[]> {
-	return await activeHits(db).orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code)).all();
+	return await activeHits(db)
+		.orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code))
+		.all();
 }
 
 /** "This barcode is already on <item>, <package>" when another active package owns the code. */
@@ -63,7 +65,11 @@ export async function attachBarcode(db: CoreDb, packageId: string, raw: string):
 		if (pkg.kind === 'made') throw new ValidationError({ barcode: 'Made items have no packages' });
 		const owner = await barcodeOwnerMessage(t, code, packageId);
 		if (owner) throw new ValidationError({ barcode: owner });
-		const existing = await t.select().from(packageBarcodes).where(eq(packageBarcodes.code, code)).get();
+		const existing = await t
+			.select()
+			.from(packageBarcodes)
+			.where(eq(packageBarcodes.code, code))
+			.get();
 		if (existing?.packageId === packageId) return;
 		// Any remaining row belongs to an archived package or item: move it.
 		if (existing) await t.delete(packageBarcodes).where(eq(packageBarcodes.code, code)).run();
@@ -74,12 +80,16 @@ export async function attachBarcode(db: CoreDb, packageId: string, raw: string):
 
 /** Barcodes are lookup keys, not records, so this is a hard delete. */
 export async function detachBarcode(db: CoreDb, packageId: string, code: string): Promise<void> {
-	await db.delete(packageBarcodes)
+	await db
+		.delete(packageBarcodes)
 		.where(and(eq(packageBarcodes.code, code), eq(packageBarcodes.packageId, packageId)))
 		.run();
 }
 
-export async function barcodesFor(db: CoreDb, packageIds: string[]): Promise<Map<string, string[]>> {
+export async function barcodesFor(
+	db: CoreDb,
+	packageIds: string[]
+): Promise<Map<string, string[]>> {
 	const out = new Map<string, string[]>();
 	if (!packageIds.length) return out;
 	const rows = await db

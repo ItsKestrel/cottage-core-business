@@ -161,12 +161,13 @@ function toMovement(r: Row): Movement {
  * (the lot's base per batch) and back down by the item's base per batch today.
  */
 async function liveEntries(db: CoreDb, itemId: string): Promise<LedgerEntry[]> {
-	const rows = (await db
-		.select()
-		.from(stockMovements)
-		.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
-		.all())
-		.map(toEntry);
+	const rows = (
+		await db
+			.select()
+			.from(stockMovements)
+			.where(and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt)))
+			.all()
+	).map(toEntry);
 	const item = await db
 		.select({ kind: items.kind, basePerBatch: items.basePerBatch })
 		.from(items)
@@ -177,12 +178,13 @@ async function liveEntries(db: CoreDb, itemId: string): Promise<LedgerEntry[]> {
 	const lotIds = rows.flatMap((r) => (r.type === 'lot_in' && r.lotId ? [r.lotId] : []));
 	if (lotIds.length === 0) return rows;
 	const perBatch = new Map(
-		(await db
-			.select({ id: lots.id, basePerBatch: lots.basePerBatch })
-			.from(lots)
-			.where(inArray(lots.id, lotIds))
-			.all())
-			.map((l) => [l.id, l.basePerBatch])
+		(
+			await db
+				.select({ id: lots.id, basePerBatch: lots.basePerBatch })
+				.from(lots)
+				.where(inArray(lots.id, lotIds))
+				.all()
+		).map((l) => [l.id, l.basePerBatch])
 	);
 	const itemPerBatch = item.basePerBatch;
 	return rows.map((r) => {
@@ -204,13 +206,13 @@ export async function latestUnconvertedChange(
 	const conds = [eq(itemMeasureChanges.itemId, itemId), isNull(itemMeasureChanges.factor)];
 	if (at !== undefined) conds.push(lte(itemMeasureChanges.at, at));
 	return (
-		await db
+		(await db
 			.select({ at: itemMeasureChanges.at, toDimension: itemMeasureChanges.toDimension })
 			.from(itemMeasureChanges)
 			.where(and(...conds))
 			.orderBy(desc(itemMeasureChanges.at))
 			.limit(1)
-			.get() ?? null
+			.get()) ?? null
 	);
 }
 
@@ -233,15 +235,24 @@ export async function measureDateText(db: CoreDb, at: number): Promise<string> {
 }
 
 /** "Milk was switched to weight on Nov 20, 2026", for a row dated before that change; else null. */
-export async function switchedBefore(db: CoreDb, itemId: string, occurredAt: number): Promise<string | null> {
+export async function switchedBefore(
+	db: CoreDb,
+	itemId: string,
+	occurredAt: number
+): Promise<string | null> {
 	const change = await latestUnconvertedChange(db, itemId);
 	if (!change || occurredAt >= change.at) return null;
-	const name = (await db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get())?.name;
+	const name = (await db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get())
+		?.name;
 	return `${name} was switched to ${DIMENSION_WORDS[change.toDimension]} on ${await measureDateText(db, change.at)}`;
 }
 
 /** A row dated before an unconverted measure change would mix units, so it's refused. */
-export async function assertAfterMeasureChange(db: CoreDb, itemId: string, occurredAt: number): Promise<void> {
+export async function assertAfterMeasureChange(
+	db: CoreDb,
+	itemId: string,
+	occurredAt: number
+): Promise<void> {
 	const switched = await switchedBefore(db, itemId, occurredAt);
 	if (switched) throw new ValidationError({ occurredAt: `${switched}. Use a later date.` });
 }
@@ -258,14 +269,18 @@ export async function costState(db: CoreDb, itemId: string): Promise<StockState>
 /** Whether the item is set to No cost: it costs $0 everywhere, and $0 is a known cost. */
 export async function isNoCost(db: CoreDb, itemId: string): Promise<boolean> {
 	return (
-		(await db.select({ noCost: items.noCost }).from(items).where(eq(items.id, itemId)).get())?.noCost ??
-		false
+		(await db.select({ noCost: items.noCost }).from(items).where(eq(items.id, itemId)).get())
+			?.noCost ?? false
 	);
 }
 
 /** Whether a line of this item at this unit cost has a cost: above 0, or a No cost item. */
-export async function costKnown(db: CoreDb, itemId: string, unitCostCents: number | null): Promise<boolean> {
-	return (unitCostCents ?? 0) > 0 || await isNoCost(db, itemId);
+export async function costKnown(
+	db: CoreDb,
+	itemId: string,
+	unitCostCents: number | null
+): Promise<boolean> {
+	return (unitCostCents ?? 0) > 0 || (await isNoCost(db, itemId));
 }
 
 /** The item's average cost as it stood at a date, from its live rows up to then. */
@@ -282,8 +297,9 @@ export async function avgCostAt(db: CoreDb, itemId: string, at: number): Promise
 export async function recomputeItem(db: CoreDb, itemId: string): Promise<StockState> {
 	const state = await costState(db, itemId);
 	// A No cost item keeps its purchases in the ledger but stores no average from them.
-	const avg = await isNoCost(db, itemId) ? 0 : state.avgCostCentsPerBase;
-	await db.update(items)
+	const avg = (await isNoCost(db, itemId)) ? 0 : state.avgCostCentsPerBase;
+	await db
+		.update(items)
 		.set({ onHandBase: state.onHandBase, avgCostCentsPerBase: avg })
 		.where(eq(items.id, itemId))
 		.run();
@@ -327,21 +343,29 @@ async function insertMovement(
 ): Promise<Movement> {
 	const id = crypto.randomUUID();
 	// Strictly after the item's newest row, so same-millisecond writes keep insertion order.
-	const latest = (await db
-		.select({ v: max(stockMovements.createdAt) })
-		.from(stockMovements)
-		.where(eq(stockMovements.itemId, row.itemId))
-		.get())?.v;
+	const latest = (
+		await db
+			.select({ v: max(stockMovements.createdAt) })
+			.from(stockMovements)
+			.where(eq(stockMovements.itemId, row.itemId))
+			.get()
+	)?.v;
 	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
-	await db.insert(stockMovements)
+	await db
+		.insert(stockMovements)
 		.values({ id, ...row, note: row.note?.trim() || null, createdAt })
 		.run();
 	await recomputeItem(db, row.itemId);
-	return toMovement((await db.select().from(stockMovements).where(eq(stockMovements.id, id)).get())!);
+	return toMovement(
+		(await db.select().from(stockMovements).where(eq(stockMovements.id, id)).get())!
+	);
 }
 
 /** Inserts a purchase-like row and re-costs the sessions and packs dated on or after it. */
-async function withCascade(db: CoreDb, row: Parameters<typeof insertMovement>[1]): Promise<CostedMovement> {
+async function withCascade(
+	db: CoreDb,
+	row: Parameters<typeof insertMovement>[1]
+): Promise<CostedMovement> {
 	const m = await insertMovement(db, row);
 	return { ...m, cascade: await cascadeCosts(db, [m.itemId], m.occurredAt) };
 }
@@ -467,7 +491,7 @@ export async function recordPurchase(
 	return await withTransaction(db, async (t) => {
 		await requireItem(t, input.itemId);
 		await assertAfterMeasureChange(t, input.itemId, input.occurredAt);
-		if (opts.cascade === false) return { ...await insertMovement(t, row), cascade: NO_CHANGE };
+		if (opts.cascade === false) return { ...(await insertMovement(t, row)), cascade: NO_CHANGE };
 		return await withCascade(t, row);
 	});
 }
@@ -519,11 +543,13 @@ export async function recordCount(
 			await assertAfterMeasureChange(t, c.itemId, input.occurredAt);
 			// Counting clears the recount note an unconverted measure change left.
 			await t.update(items).set({ needsCountAt: null }).where(eq(items.id, c.itemId)).run();
-			const asOf = (await t
-				.select()
-				.from(stockMovements)
-				.where(and(eq(stockMovements.itemId, c.itemId), isNull(stockMovements.voidedAt)))
-				.all())
+			const asOf = (
+				await t
+					.select()
+					.from(stockMovements)
+					.where(and(eq(stockMovements.itemId, c.itemId), isNull(stockMovements.voidedAt)))
+					.all()
+			)
 				.filter((r) => r.occurredAt <= input.occurredAt)
 				.map(toEntry);
 			const expected = replayLedger(asOf, 0).onHandBase;
@@ -547,7 +573,12 @@ export async function recordCount(
 }
 
 /** Voids one row; a purchase-like row re-costs the sessions and packs dated on or after it. */
-export async function voidMovement(db: CoreDb, id: string, reason: string, now: number): Promise<CascadeResult> {
+export async function voidMovement(
+	db: CoreDb,
+	id: string,
+	reason: string,
+	now: number
+): Promise<CascadeResult> {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
 	return await withTransaction(db, async (t) => {
 		const row = await t.select().from(stockMovements).where(eq(stockMovements.id, id)).get();
@@ -577,7 +608,8 @@ export async function voidMovement(db: CoreDb, id: string, reason: string, now: 
 				movement: 'This came from a lot - void the session or lot instead'
 			});
 		if (row.voidedAt !== null) return NO_CHANGE;
-		await t.update(stockMovements)
+		await t
+			.update(stockMovements)
 			.set({ voidedAt: now, voidReason: reason.trim() })
 			.where(eq(stockMovements.id, id))
 			.run();
@@ -612,7 +644,11 @@ export async function voidPurchases(
 			.where(live)
 			.all();
 		if (rows.length === 0) return NO_CHANGE;
-		await t.update(stockMovements).set({ voidedAt: now, voidReason: reason.trim() }).where(live).run();
+		await t
+			.update(stockMovements)
+			.set({ voidedAt: now, voidReason: reason.trim() })
+			.where(live)
+			.run();
 		const itemIds = [...new Set(rows.map((r) => r.itemId))];
 		for (const itemId of itemIds) await recomputeItem(t, itemId);
 		if (opts.cascade === false) return NO_CHANGE;
@@ -628,17 +664,18 @@ export async function listMovements(
 	const where = opts.includeVoided
 		? eq(stockMovements.itemId, itemId)
 		: and(eq(stockMovements.itemId, itemId), isNull(stockMovements.voidedAt));
-	return (await db
-		.select()
-		.from(stockMovements)
-		.where(where)
-		.orderBy(
-			desc(stockMovements.occurredAt),
-			desc(stockMovements.createdAt),
-			desc(stockMovements.id)
-		)
-		.all())
-		.map(toMovement);
+	return (
+		await db
+			.select()
+			.from(stockMovements)
+			.where(where)
+			.orderBy(
+				desc(stockMovements.occurredAt),
+				desc(stockMovements.createdAt),
+				desc(stockMovements.id)
+			)
+			.all()
+	).map(toMovement);
 }
 
 /** The make session or pack each derived row came from, by movement id (other rows are left out). */
@@ -651,22 +688,24 @@ export async function derivedSources(
 	const packIds = movements.flatMap((m) => (m.packLineId ? [m.packLineId] : []));
 	const sessionOf = new Map(
 		makeIds.length
-			? (await db
-					.select({ id: makeSessionLines.id, sessionId: makeSessionLines.sessionId })
-					.from(makeSessionLines)
-					.where(inArray(makeSessionLines.id, makeIds))
-					.all())
-					.map((r) => [r.id, r.sessionId])
+			? (
+					await db
+						.select({ id: makeSessionLines.id, sessionId: makeSessionLines.sessionId })
+						.from(makeSessionLines)
+						.where(inArray(makeSessionLines.id, makeIds))
+						.all()
+				).map((r) => [r.id, r.sessionId])
 			: []
 	);
 	const packOf = new Map(
 		packIds.length
-			? (await db
-					.select({ id: packLines.id, packId: packLines.packId })
-					.from(packLines)
-					.where(inArray(packLines.id, packIds))
-					.all())
-					.map((r) => [r.id, r.packId])
+			? (
+					await db
+						.select({ id: packLines.id, packId: packLines.packId })
+						.from(packLines)
+						.where(inArray(packLines.id, packIds))
+						.all()
+				).map((r) => [r.id, r.packId])
 			: []
 	);
 	for (const m of movements) {

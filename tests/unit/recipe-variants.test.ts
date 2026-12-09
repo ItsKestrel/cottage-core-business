@@ -28,9 +28,14 @@ describe('recipe cost', () => {
 	it('yolks and whites share eggs', async () => {
 		const k = await variantKit();
 		const lines = [variantLine(k.yolk, '3', 'each'), variantLine(k.white, '6', 'each')];
-		expect((await getRecipe(k.db, await recipeOf(k.db, lines)))!.cost.batchCents).toBeCloseTo(180, 9);
+		expect((await getRecipe(k.db, await recipeOf(k.db, lines)))!.cost.batchCents).toBeCloseTo(
+			180,
+			9
+		);
 		const withEggs = [...lines, ingDraft(k.egg, { amount: '2', unit: 'each' })];
-		expect((await getRecipe(k.db, await recipeOf(k.db, withEggs, 'Flan')))!.cost.batchCents).toBeCloseTo(240, 9);
+		expect(
+			(await getRecipe(k.db, await recipeOf(k.db, withEggs, 'Flan')))!.cost.batchCents
+		).toBeCloseTo(240, 9);
 	});
 
 	it('a per-item variant line scales before sharing', async () => {

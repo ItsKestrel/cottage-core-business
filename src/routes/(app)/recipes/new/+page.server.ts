@@ -5,10 +5,11 @@ import { parseViewPref, VIEW_COOKIE } from '../../../../lib/view-pref';
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ cookies }) => runExclusive(async () => ({
-	...await editorData(getDb()),
-	view: parseViewPref(cookies.get(VIEW_COOKIE))
-}));
+export const load: PageServerLoad = ({ cookies }) =>
+	runExclusive(async () => ({
+		...(await editorData(getDb())),
+		view: parseViewPref(cookies.get(VIEW_COOKIE))
+	}));
 
 export const actions: Actions = {
 	default: ({ request }) => runExclusive(async () => saveFromForm(getDb(), request))

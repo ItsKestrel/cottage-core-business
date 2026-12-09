@@ -23,33 +23,36 @@ async function requireFreshInstall(user: App.Locals['user']): Promise<void> {
 // manifest with the zone named.
 const ANY = { allInstalls: true, date: { tz: 'UTC', nameZone: true, fromName: true } };
 
-export const load: PageServerLoad = ({ locals }) => runExclusive(async () => {
-	await requireFreshInstall(locals.user);
-	return {
-		rows: listBackups(ANY).map((b) => ({
-			name: b.name,
-			dateText: nameDateText(b.ymd, b.hm),
-			kindLabel: KIND_LABEL[b.kind],
-			businessName: readManifest(b.path)?.businessName ?? '',
-			onNas: b.where === 'nas'
-		})),
-		copyConfigured: copyDir() !== null
-	};
-});
+export const load: PageServerLoad = ({ locals }) =>
+	runExclusive(async () => {
+		await requireFreshInstall(locals.user);
+		return {
+			rows: listBackups(ANY).map((b) => ({
+				name: b.name,
+				dateText: nameDateText(b.ymd, b.hm),
+				kindLabel: KIND_LABEL[b.kind],
+				businessName: readManifest(b.path)?.businessName ?? '',
+				onNas: b.where === 'nas'
+			})),
+			copyConfigured: copyDir() !== null
+		};
+	});
 
 export const actions: Actions = {
-	confirm: ({ request, locals }) => runExclusive(async () => {
-		const data = await request.formData();
-		await requireFreshInstall(locals.user);
-		return confirmAction(data, ANY);
-	}),
+	confirm: ({ request, locals }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			await requireFreshInstall(locals.user);
+			return confirmAction(data, ANY);
+		}),
 
-	restore: ({ request, cookies, locals }) => runExclusive(async () => {
-		const data = await request.formData();
-		await requireFreshInstall(locals.user);
-		// Called straight after the owner check, with nothing awaited before the swap: a
-		// fresh-install restore checks and swaps synchronously, so setup can't make an owner
-		// in between.
-		return restoreAction(data, cookies, { ...ANY, freshInstall: true });
-	})
+	restore: ({ request, cookies, locals }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			await requireFreshInstall(locals.user);
+			// Called straight after the owner check, with nothing awaited before the swap: a
+			// fresh-install restore checks and swaps synchronously, so setup can't make an owner
+			// in between.
+			return restoreAction(data, cookies, { ...ANY, freshInstall: true });
+		})
 };

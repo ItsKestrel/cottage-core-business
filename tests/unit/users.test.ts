@@ -153,7 +153,8 @@ it('disabling a helper blocks login and deletes sessions', async () => {
 		areas: ['selling']
 	});
 	expect(h.hasPin).toBe(false);
-	await d.insert(sessions)
+	await d
+		.insert(sessions)
 		.values({
 			id: 's1',
 			userId: h.id,

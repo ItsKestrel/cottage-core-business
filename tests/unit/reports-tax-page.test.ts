@@ -24,7 +24,12 @@ beforeEach(async () => {
 });
 
 it("shows the period's total discount, even with tax off", async () => {
-	const p = await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 500,
+		taxable: false,
+		forSale: true
+	});
 	const card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 	await recordSale(db, {
 		id: crypto.randomUUID(),

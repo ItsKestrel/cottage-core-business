@@ -63,7 +63,8 @@ export async function recordLeftovers(
 			if (e.outcome === 'tossed') out.tossed += e.qty;
 			else out.givenAway += e.qty;
 		}
-		await t.insert(clientSubmissions)
+		await t
+			.insert(clientSubmissions)
 			.values({ id, kind: 'leftovers', result: JSON.stringify(out), createdAt: Date.now() })
 			.run();
 		return out;
@@ -71,14 +72,23 @@ export async function recordLeftovers(
 }
 
 /** Voids a write-off and its stock row, then recomputes the product. */
-export async function voidWriteOff(db: CoreDb, id: string, reason: string, now: number): Promise<void> {
+export async function voidWriteOff(
+	db: CoreDb,
+	id: string,
+	reason: string,
+	now: number
+): Promise<void> {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Enter a reason' });
 	await withTransaction(db, async (t) => {
 		const row = await t.select().from(writeOffs).where(eq(writeOffs.id, id)).get();
 		if (!row) throw new ValidationError({ writeOff: 'Write-off not found' });
 		if (row.voidedAt !== null) throw new ValidationError({ writeOff: 'This is already voided' });
-		await t.update(writeOffs).set({ voidedAt: now, voidReason: why }).where(eq(writeOffs.id, id)).run();
+		await t
+			.update(writeOffs)
+			.set({ voidedAt: now, voidReason: why })
+			.where(eq(writeOffs.id, id))
+			.run();
 		await voidProductMovementsFor(t, 'writeOff', [id], why, now);
 		if (row.productId) await recomputeProduct(t, row.productId);
 	});

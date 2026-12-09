@@ -1,4 +1,3 @@
-import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -6,7 +5,7 @@ import { createEvent } from '../../src/lib/core/events/events';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { getSale, recordSale } from '../../src/lib/core/selling/sales';
 
-let db: CoreDb;
+let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -15,16 +14,18 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import * as list from '../../src/routes/(app)/sales/+page.server';
 import * as old from '../../src/routes/(app)/sales/[id]/+page.server';
 import * as detail from '../../src/routes/(app)/reports/sales/booth/[id]/+page.server';
-import { openTestDb } from './helpers/db';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any> | any;
 let cookie: string;
 let card: string;
 
 beforeEach(async () => {
-	db = await openTestDb();
+	db = openDb(':memory:');
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })
+	).id;
 	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
@@ -89,7 +90,9 @@ describe('sales pages', () => {
 	});
 
 	it('the old sale page redirects to the new one', async () => {
-		expect(await redirectOf(() => (old.load as unknown as Fn)({ params: { id: 'abc' } }))).toMatchObject({
+		expect(
+			await redirectOf(() => (old.load as unknown as Fn)({ params: { id: 'abc' } }))
+		).toMatchObject({
 			status: 308,
 			location: '/reports/sales/booth/abc'
 		});
@@ -140,13 +143,20 @@ describe('sales pages', () => {
 		});
 		it('adds the year when it is not the current year', async () => {
 			vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 5, 12) });
-			expect((await loadOne((await sellAt(null)).id)).subtitle).toBe('Sat Nov 28, 2026, 10:42 AM · Card');
+			expect((await loadOne((await sellAt(null)).id)).subtitle).toBe(
+				'Sat Nov 28, 2026, 10:42 AM · Card'
+			);
 		});
 	});
 
 	it('shows tiles for a taxed sale', async () => {
 		await updateSettings(db, { taxMode: 'added', taxRateBps: 1000 });
-		const pie = await createProduct(db, { name: 'Pie', priceCents: 1000, taxable: true, forSale: true });
+		const pie = await createProduct(db, {
+			name: 'Pie',
+			priceCents: 1000,
+			taxable: true,
+			forSale: true
+		});
 		await addStockByHand(db, {
 			productId: pie.id,
 			qty: 5,

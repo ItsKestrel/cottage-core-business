@@ -53,15 +53,20 @@ beforeEach(async () => {
 	const types = await listPaymentTypes(db);
 	card = types.find((t) => t.label === 'Card')!.id;
 	cash = types.find((t) => t.label === 'Cash')!.id;
-	cookie = (await createProduct(db, {
-		name: 'Cookie',
-		priceCents: 1000,
-		taxable: true,
-		forSale: true
-	})).id;
+	cookie = (
+		await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 1000,
+			taxable: true,
+			forSale: true
+		})
+	).id;
 });
 
-const sell = async (day: string, opts: { eventId?: string | null; pay?: string; hour?: number } = {}) =>
+const sell = async (
+	day: string,
+	opts: { eventId?: string | null; pay?: string; hour?: number } = {}
+) =>
 	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON(day) + ((opts.hour ?? 12) - 12) * 3_600_000,

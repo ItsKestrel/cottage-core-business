@@ -114,12 +114,15 @@ export async function eventSummary(db: CoreDb, eventId: string): Promise<EventSu
 
 /** Live events dated in the range, by date. */
 export async function eventsInRange(db: CoreDb, r: Range): Promise<EventSummary[]> {
-	return await mapSeq((await db
-		.select()
-		.from(events)
-		.where(and(isNull(events.archivedAt), gte(events.date, r.from), lte(events.date, r.to)))
-		.orderBy(asc(events.date), asc(events.startTime), asc(events.createdAt))
-		.all()), async (e) => await summarize(db, e));
+	return await mapSeq(
+		await db
+			.select()
+			.from(events)
+			.where(and(isNull(events.archivedAt), gte(events.date, r.from), lte(events.date, r.to)))
+			.orderBy(asc(events.date), asc(events.startTime), asc(events.createdAt))
+			.all(),
+		async (e) => await summarize(db, e)
+	);
 }
 
 /** Each event's sales (as `eventSummary` counts them) in one query; an event with none reads 0. */

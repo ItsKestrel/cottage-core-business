@@ -13,27 +13,29 @@ import type { Actions, PageServerLoad } from './$types';
 import { serverFiles } from '../../../../lib/server/files';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = () => runExclusive(async () => ({
-	colors: PRODUCT_COLORS,
-	stockAvgCents: null as number | null,
-	currency: (await getSettings(getDb()))?.currency ?? 'USD',
-	...await lineChoices(getDb())
-}));
+export const load: PageServerLoad = () =>
+	runExclusive(async () => ({
+		colors: PRODUCT_COLORS,
+		stockAvgCents: null as number | null,
+		currency: (await getSettings(getDb()))?.currency ?? 'USD',
+		...(await lineChoices(getDb()))
+	}));
 
 export const actions: Actions = {
-	default: ({ request }) => runExclusive(async () => {
-		const data = await request.formData();
-		const values = readProductForm(data);
-		const db = getDb();
-		let id: string;
-		try {
-			id = await saveProductForm(db, values, null);
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
-			throw e;
-		}
-		// A refused photo never undoes the product: the product page says what happened.
-		const photoOk = await savePhotoFromForm(db, serverFiles(), id, data);
-		redirect(303, `/products/${id}${photoOk ? '' : '?photoError=1'}`);
-	})
+	default: ({ request }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			const values = readProductForm(data);
+			const db = getDb();
+			let id: string;
+			try {
+				id = await saveProductForm(db, values, null);
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { fields: e.fields, values });
+				throw e;
+			}
+			// A refused photo never undoes the product: the product page says what happened.
+			const photoOk = await savePhotoFromForm(db, serverFiles(), id, data);
+			redirect(303, `/products/${id}${photoOk ? '' : '?photoError=1'}`);
+		})
 };

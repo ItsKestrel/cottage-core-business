@@ -95,12 +95,13 @@ export async function productSales(
 	if (byProduct.size === 0) return [];
 
 	const names = new Map(
-		(await db
-			.select({ id: products.id, name: products.name })
-			.from(products)
-			.where(inArray(products.id, [...byProduct.keys()]))
-			.all())
-			.map((p) => [p.id, p.name])
+		(
+			await db
+				.select({ id: products.id, name: products.name })
+				.from(products)
+				.where(inArray(products.id, [...byProduct.keys()]))
+				.all()
+		).map((p) => [p.id, p.name])
 	);
 	const rows = [...byProduct.values()];
 	for (const row of rows) {

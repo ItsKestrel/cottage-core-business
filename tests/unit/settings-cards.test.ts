@@ -53,7 +53,8 @@ describe('settings cards', () => {
 			dimension: 'mass',
 			displayUnit: 'g'
 		});
-		for (const [i, c] of [0.2, 0.9].entries()) await recordOpening(db, {
+		for (const [i, c] of [0.2, 0.9].entries())
+			await recordOpening(db, {
 				itemId: item.id,
 				qtyBase: 10,
 				unitCostCents: c,
@@ -61,17 +62,21 @@ describe('settings cards', () => {
 				userId: null
 			});
 		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBeCloseTo(0.55);
-		const r = await saveSettingsCard(db, 'cost', form({ costWindow: '1', marginWarningPercent: '30' }));
+		const r = await saveSettingsCard(
+			db,
+			'cost',
+			form({ costWindow: '1', marginWarningPercent: '30' })
+		);
 		expect(r).toEqual({ card: 'cost', saved: true });
 		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBe(0.9);
 	});
 
 	it('a bad value fails in its card only', async () => {
-		const r = await saveSettingsCard(
+		const r = (await saveSettingsCard(
 			db,
 			'cost',
 			form({ costWindow: '11', marginWarningPercent: '30' })
-		) as any;
+		)) as any;
 		expect(r.status).toBe(400);
 		expect(r.data.card).toBe('cost');
 		expect(r.data.fields.costWindow).toBeTruthy();
@@ -79,7 +84,11 @@ describe('settings cards', () => {
 	});
 
 	it('a bad tax rate fails in the tax card', async () => {
-		const r = await saveSettingsCard(db, 'tax', form({ taxMode: 'added', taxRatePercent: 'abc' })) as any;
+		const r = (await saveSettingsCard(
+			db,
+			'tax',
+			form({ taxMode: 'added', taxRatePercent: 'abc' })
+		)) as any;
 		expect(r.status).toBe(400);
 		expect(r.data.card).toBe('tax');
 		expect(r.data.fields.taxRateBps).toBeTruthy();
@@ -87,7 +96,11 @@ describe('settings cards', () => {
 	});
 
 	it('an invalid tax mode fails in the tax card', async () => {
-		const r = await saveSettingsCard(db, 'tax', form({ taxMode: 'bogus', taxRatePercent: '5' })) as any;
+		const r = (await saveSettingsCard(
+			db,
+			'tax',
+			form({ taxMode: 'bogus', taxRatePercent: '5' })
+		)) as any;
 		expect(r.status).toBe(400);
 		expect(r.data.card).toBe('tax');
 		expect(r.data.fields.taxMode).toBeTruthy();
@@ -111,11 +124,11 @@ describe('settings cards', () => {
 		);
 		expect(ok).toEqual({ card: 'locks', saved: true });
 		expect((await getSettings(db))!.bakingLockMinutes).toBe(0);
-		const bad = await saveSettingsCard(
+		const bad = (await saveSettingsCard(
 			db,
 			'locks',
 			form({ autoLockMinutes: '0', bakingLockMinutes: '0' })
-		) as any;
+		)) as any;
 		expect(bad.status).toBe(400);
 		expect(bad.data.fields.autoLockMinutes).toBeTruthy();
 	});
@@ -143,11 +156,11 @@ describe('settings cards', () => {
 		expect(Object.keys(moneyActions).sort()).toEqual(['cost', 'tax']);
 	});
 
-	it("load picks ?edit only for this page's cards", () => {
+	it("load picks ?edit only for this page's cards", async () => {
 		const ev = (q: string) => ({ url: new URL('http://x/settings/money' + q) }) as any;
-		expect((moneyLoad as any)(ev('?edit=tax')).edit).toBe('tax');
-		expect((moneyLoad as any)(ev('?edit=locks')).edit).toBeNull();
-		expect((moneyLoad as any)(ev('')).edit).toBeNull();
-		expect((businessLoad as any)(ev('?edit=business')).edit).toBe('business');
+		expect((await (moneyLoad as any)(ev('?edit=tax'))).edit).toBe('tax');
+		expect((await (moneyLoad as any)(ev('?edit=locks'))).edit).toBeNull();
+		expect((await (moneyLoad as any)(ev(''))).edit).toBeNull();
+		expect((await (businessLoad as any)(ev('?edit=business'))).edit).toBe('business');
 	});
 });

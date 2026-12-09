@@ -182,13 +182,14 @@ export async function finishedItemIds(db: CoreDb): Promise<string[]> {
 
 /** Ready to package (finished items and any made item in some product's contents) and what to pack into. */
 export async function packOptions(db: CoreDb): Promise<PackOptions> {
-	const contentIds = (await db
-		.select({ itemId: productLinesTable.itemId })
-		.from(productLinesTable)
-		.where(eq(productLinesTable.kind, 'content'))
-		.all())
-		.map((r) => r.itemId);
-	const readyIds = [...new Set([...await finishedItemIds(db), ...contentIds])];
+	const contentIds = (
+		await db
+			.select({ itemId: productLinesTable.itemId })
+			.from(productLinesTable)
+			.where(eq(productLinesTable.kind, 'content'))
+			.all()
+	).map((r) => r.itemId);
+	const readyIds = [...new Set([...(await finishedItemIds(db)), ...contentIds])];
 	const stock = await onHandByItem(db, readyIds);
 	const ready: PackOptions['ready'] = [];
 	for (const id of readyIds) {
@@ -230,7 +231,11 @@ function requirePacks(packs: number): void {
 }
 
 /** The contents scaled to `packs`, with before and after amounts. No money. */
-export async function packPreview(db: CoreDb, productId: string, packs: number): Promise<PackPreview> {
+export async function packPreview(
+	db: CoreDb,
+	productId: string,
+	packs: number
+): Promise<PackPreview> {
 	requirePacks(packs);
 	const { contents, packaging } = await productPlan(db, productId);
 	const have = await onHandByItem(
@@ -332,7 +337,8 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 
 	const packId = crypto.randomUUID();
 	await withTransaction(db, async (t) => {
-		await t.insert(packsTable)
+		await t
+			.insert(packsTable)
 			.values({
 				id: packId,
 				productId: product.id,
@@ -363,7 +369,8 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 				if (lineCost === null) incomplete = true;
 				else cost += lineCost;
 				const lineId = crypto.randomUUID();
-				await t.insert(packLines)
+				await t
+					.insert(packLines)
 					.values({
 						id: lineId,
 						packId,
@@ -396,10 +403,11 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 			const unitCost = await avgCostAt(t, pk.item.id, occurredAt);
 			const lineCost = qtyBase === null ? null : qtyBase * unitCost;
 			// An unconvertible line isn't deducted (warn, don't block); it marks the cost incomplete.
-			if (lineCost === null || !await costKnown(t, pk.item.id, unitCost)) incomplete = true;
+			if (lineCost === null || !(await costKnown(t, pk.item.id, unitCost))) incomplete = true;
 			if (lineCost !== null) cost += lineCost;
 			const lineId = crypto.randomUUID();
-			await t.insert(packLines)
+			await t
+				.insert(packLines)
 				.values({
 					id: lineId,
 					packId,
@@ -430,7 +438,8 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 		}
 
 		const perPack = cost / input.packs;
-		await t.update(packsTable)
+		await t
+			.update(packsTable)
 			.set({ costCents: cost, perPackCents: perPack, costIncomplete: incomplete })
 			.where(eq(packsTable.id, packId))
 			.run();
@@ -444,14 +453,17 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 			userId: input.userId
 		});
 		for (const id of touched) await recomputeItem(t, id);
-		warnings.push(...await belowZeroWarnings(t, touched));
+		warnings.push(...(await belowZeroWarnings(t, touched)));
 	});
 	return { packId, warnings };
 }
 
 /** LotView carries no money; the lot's fixed unit cost comes straight from its row. */
 async function lotUnitCost(db: CoreDb, lotId: string): Promise<number | null> {
-	return (await db.select({ c: lots.unitCostCents }).from(lots).where(eq(lots.id, lotId)).get())?.c ?? null;
+	return (
+		(await db.select({ c: lots.unitCostCents }).from(lots).where(eq(lots.id, lotId)).get())?.c ??
+		null
+	);
 }
 
 /**
@@ -469,12 +481,9 @@ export async function voidPack(db: CoreDb, id: string, reason: string, now: numb
 		if (!product || product.freshQty + product.frozenQty - pack.packs < 0)
 			throw new ValidationError({ pack: 'Some of these packs have already left stock' });
 
-		const lineIds = (await t
-			.select({ id: packLines.id })
-			.from(packLines)
-			.where(eq(packLines.packId, id))
-			.all())
-			.map((l) => l.id);
+		const lineIds = (
+			await t.select({ id: packLines.id }).from(packLines).where(eq(packLines.packId, id)).all()
+		).map((l) => l.id);
 		const live = lineIds.length
 			? and(inArray(stockMovements.packLineId, lineIds), isNull(stockMovements.voidedAt))
 			: undefined;
@@ -485,8 +494,13 @@ export async function voidPack(db: CoreDb, id: string, reason: string, now: numb
 					.where(live)
 					.all()
 			: [];
-		if (live) await t.update(stockMovements).set({ voidedAt: now, voidReason: why }).where(live).run();
-		await t.update(packsTable).set({ voidedAt: now, voidReason: why }).where(eq(packsTable.id, id)).run();
+		if (live)
+			await t.update(stockMovements).set({ voidedAt: now, voidReason: why }).where(live).run();
+		await t
+			.update(packsTable)
+			.set({ voidedAt: now, voidReason: why })
+			.where(eq(packsTable.id, id))
+			.run();
 		for (const lotId of new Set(rows.flatMap((r) => (r.lotId ? [r.lotId] : []))))
 			await recomputeLot(t, lotId);
 		for (const itemId of new Set(rows.map((r) => r.itemId))) await recomputeItem(t, itemId);
@@ -524,10 +538,13 @@ export async function getPack(db: CoreDb, id: string): Promise<PackDetail | null
 
 /** Packs newest first, voided ones included. */
 export async function listPacks(db: CoreDb, opts: { limit?: number } = {}): Promise<PackDetail[]> {
-	return await mapSeq((await db
-		.select()
-		.from(packsTable)
-		.orderBy(desc(packsTable.occurredAt), desc(packsTable.createdAt))
-		.limit(opts.limit ?? 50)
-		.all()), async (p) => await detailOf(db, p));
+	return await mapSeq(
+		await db
+			.select()
+			.from(packsTable)
+			.orderBy(desc(packsTable.occurredAt), desc(packsTable.createdAt))
+			.limit(opts.limit ?? 50)
+			.all(),
+		async (p) => await detailOf(db, p)
+	);
 }

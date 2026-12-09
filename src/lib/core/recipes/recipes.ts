@@ -229,12 +229,13 @@ async function planStages(
 ): Promise<PlannedStage[]> {
 	const saved = new Set(
 		id
-			? (await db
-					.select({ id: recipeStages.id })
-					.from(recipeStages)
-					.where(eq(recipeStages.recipeId, id))
-					.all())
-					.map((s) => s.id)
+			? (
+					await db
+						.select({ id: recipeStages.id })
+						.from(recipeStages)
+						.where(eq(recipeStages.recipeId, id))
+						.all()
+				).map((s) => s.id)
 			: []
 	);
 	const stages = Array.isArray(draft.stages) ? draft.stages : [];
@@ -342,7 +343,7 @@ async function planOutputs(
 export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): Promise<string> {
 	const errors: Record<string, string> = {};
 
-	if (id && !await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, id)).get())
+	if (id && !(await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, id)).get()))
 		throw new ValidationError({ name: 'Recipe not found' });
 
 	const name = clean(draft.name);
@@ -367,8 +368,8 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 
 	// A missing categoryId (an old draft) is unchanged on edit and none on new.
 	const current = id
-		? ((await db.select({ c: recipes.categoryId }).from(recipes).where(eq(recipes.id, id)).get())?.c ??
-			null)
+		? ((await db.select({ c: recipes.categoryId }).from(recipes).where(eq(recipes.id, id)).get())
+				?.c ?? null)
 		: null;
 	const wanted = typeof draft.categoryId === 'string' ? draft.categoryId : (current ?? '');
 	const newCategory = clean(draft.newCategory);
@@ -387,7 +388,11 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 			}
 		}
 	} else if (wanted !== '') {
-		const row = await db.select().from(recipeCategories).where(eq(recipeCategories.id, wanted)).get();
+		const row = await db
+			.select()
+			.from(recipeCategories)
+			.where(eq(recipeCategories.id, wanted))
+			.get();
 		if (row && (row.archivedAt === null || wanted === current)) categoryId = row.id;
 		else errors.category = 'Choose a category';
 	}
@@ -409,7 +414,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 	});
 
 	const isLoop = async (itemId: string) =>
-		ownItems.has(itemId) || await wouldLoop(db, id ?? '', itemId, ownItems);
+		ownItems.has(itemId) || (await wouldLoop(db, id ?? '', itemId, ownItems));
 
 	const planned: PlannedLine[] = [];
 	const newNames = new Set<string>();
@@ -499,7 +504,9 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 				.from(itemVariants)
 				.where(eq(itemVariants.id, line.itemId.slice(VARIANT_ID.length)))
 				.get();
-			const parent = v ? await db.select().from(items).where(eq(items.id, v.itemId)).get() : undefined;
+			const parent = v
+				? await db.select().from(items).where(eq(items.id, v.itemId)).get()
+				: undefined;
 			if (!v || parent?.kind !== 'ingredient') errors[key('item')] = 'Choose an item';
 			else {
 				itemId = parent.id;
@@ -514,7 +521,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 			if (!item || !allowed.includes(item.kind)) errors[key('item')] = 'Choose an item';
 			else itemId = item.id;
 		}
-		if (itemId && await isLoop(itemId)) errors[key('item')] = LOOP;
+		if (itemId && (await isLoop(itemId))) errors[key('item')] = LOOP;
 
 		let containerKey: string | null = null;
 		if (line.container !== null && line.container !== undefined) {
@@ -575,17 +582,21 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 							: dimension === 'volume'
 								? 'ml'
 								: 'each';
-				itemId = (await rekey(`lines.${p.at}.item`, async () =>
-					await createItem(t, {
-						name: itemName,
-						kind: 'ingredient',
-						dimension,
-						displayUnit,
-						gramsPerMl,
-						gramsPerEach,
-						category: null
-					})
-				)).id;
+				itemId = (
+					await rekey(
+						`lines.${p.at}.item`,
+						async () =>
+							await createItem(t, {
+								name: itemName,
+								kind: 'ingredient',
+								dimension,
+								displayUnit,
+								gramsPerMl,
+								gramsPerEach,
+								category: null
+							})
+					)
+				).id;
 				created.set(k, itemId);
 			}
 			return { ...p, itemId };
@@ -594,7 +605,9 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 		const recipeId = id ?? crypto.randomUUID();
 		if (categoryToRestore) await restoreRecipeCategory(t, categoryToRestore);
 		if (categoryToCreate)
-			categoryId = (await rekey('category', async () => await addRecipeCategory(t, categoryToCreate!))).id;
+			categoryId = (
+				await rekey('category', async () => await addRecipeCategory(t, categoryToCreate!))
+			).id;
 		const values = {
 			categoryId,
 			name,
@@ -609,18 +622,25 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 			await t.delete(recipeContainers).where(eq(recipeContainers.recipeId, id)).run();
 			await t.delete(recipeSteps).where(eq(recipeSteps.recipeId, id)).run();
 			// Outputs are re-linked below; clearing first lets two stages swap items.
-			await t.update(recipeStages).set({ outputItemId: null }).where(eq(recipeStages.recipeId, id)).run();
-			const keep = stages.flatMap((s) => (s.existingId ? [s.existingId] : []));
-			const gone = (await t
-				.select({ id: recipeStages.id })
-				.from(recipeStages)
+			await t
+				.update(recipeStages)
+				.set({ outputItemId: null })
 				.where(eq(recipeStages.recipeId, id))
-				.all())
+				.run();
+			const keep = stages.flatMap((s) => (s.existingId ? [s.existingId] : []));
+			const gone = (
+				await t
+					.select({ id: recipeStages.id })
+					.from(recipeStages)
+					.where(eq(recipeStages.recipeId, id))
+					.all()
+			)
 				.filter((s) => !keep.includes(s.id))
 				.map((s) => s.id);
 			if (gone.length) await t.delete(recipeStages).where(inArray(recipeStages.id, gone)).run();
 		} else {
-			await t.insert(recipes)
+			await t
+				.insert(recipes)
 				.values({ id: recipeId, ...values, createdAt: now })
 				.run();
 		}
@@ -645,7 +665,8 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 				stageIds.set(s.key, s.existingId);
 			} else {
 				const sid = crypto.randomUUID();
-				await t.insert(recipeStages)
+				await t
+					.insert(recipeStages)
 					.values({ id: sid, recipeId, ...row })
 					.run();
 				stageIds.set(s.key, sid);
@@ -656,7 +677,8 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 		for (const [i, c] of draft.containers.entries()) {
 			const cid = crypto.randomUUID();
 			containerIds.set(c.key, cid);
-			await t.insert(recipeContainers)
+			await t
+				.insert(recipeContainers)
 				.values({
 					id: cid,
 					recipeId,
@@ -675,11 +697,13 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 				kind: p.kind
 			};
 			if (p.kind === 'extra')
-				await t.insert(recipeLines)
+				await t
+					.insert(recipeLines)
 					.values({ ...base, description: p.description, costCents: p.costCents, per: p.per })
 					.run();
 			else
-				await t.insert(recipeLines)
+				await t
+					.insert(recipeLines)
 					.values({
 						...base,
 						itemId: p.itemId,
@@ -711,11 +735,13 @@ const openLotsWhere = (itemId: string) =>
 
 async function openLotCount(db: CoreDb, itemId: string): Promise<number> {
 	return (
-		(await db
-			.select({ n: sql<number>`count(*)` })
-			.from(lots)
-			.where(openLotsWhere(itemId))
-			.get())?.n ?? 0
+		(
+			await db
+				.select({ n: sql<number>`count(*)` })
+				.from(lots)
+				.where(openLotsWhere(itemId))
+				.get()
+		)?.n ?? 0
 	);
 }
 
@@ -733,19 +759,24 @@ async function saveOutput(
 	const u = outputUnits(s.unit, yieldCount, s.amountBase, s.amountUnit);
 	const name = s.outputName!;
 	if (!itemId)
-		return (await rekey(`stages.${i}.outputName`, async () =>
-			await createItem(db, {
-				name,
-				kind: 'made',
-				dimension: u.dimension,
-				displayUnit: u.displayUnit,
-				basePerBatch: u.basePerBatch,
-				countLabel: s.countLabel
-			})
-		)).id;
+		return (
+			await rekey(
+				`stages.${i}.outputName`,
+				async () =>
+					await createItem(db, {
+						name,
+						kind: 'made',
+						dimension: u.dimension,
+						displayUnit: u.displayUnit,
+						basePerBatch: u.basePerBatch,
+						countLabel: s.countLabel
+					})
+			)
+		).id;
 	const item = (await db.select().from(items).where(eq(items.id, itemId)).get())!;
-	const keepSetup = item.dimension !== u.dimension && await openLotCount(db, itemId) > 0;
-	await db.update(items)
+	const keepSetup = item.dimension !== u.dimension && (await openLotCount(db, itemId)) > 0;
+	await db
+		.update(items)
 		.set({
 			name,
 			nameKey: nameKey(name),
@@ -861,13 +892,14 @@ async function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): Promise<Rec
 	for (const o of orphaned)
 		warnings.push({ kind: 'lots', itemId: o.itemId, message: lotsText(o.n, o.name) });
 
-	const containers = (await db
-		.select()
-		.from(recipeContainers)
-		.where(eq(recipeContainers.recipeId, r.id))
-		.orderBy(asc(recipeContainers.number))
-		.all())
-		.map((c) => ({ id: c.id, number: c.number, name: c.name, stageId: c.stageId }));
+	const containers = (
+		await db
+			.select()
+			.from(recipeContainers)
+			.where(eq(recipeContainers.recipeId, r.id))
+			.orderBy(asc(recipeContainers.number))
+			.all()
+	).map((c) => ({ id: c.id, number: c.number, name: c.name, stageId: c.stageId }));
 	const rows = await db
 		.select()
 		.from(recipeLines)
@@ -904,11 +936,13 @@ async function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): Promise<Rec
 		const name = v ? v.name : item.name;
 		const producer = item.kind === 'made' ? await producingStage(db, item.id) : null;
 		const producerName = producer
-			? (await db
-					.select({ name: recipes.name })
-					.from(recipes)
-					.where(eq(recipes.id, producer.recipeId))
-					.get())?.name
+			? (
+					await db
+						.select({ name: recipes.name })
+						.from(recipes)
+						.where(eq(recipes.id, producer.recipeId))
+						.get()
+				)?.name
 			: undefined;
 		lines.push({
 			kind: 'ingredient',
@@ -979,14 +1013,18 @@ export async function getRecipe(db: CoreDb, id: string): Promise<RecipeDetail | 
 	return r ? await detailOf(db, r) : null;
 }
 
-export async function listRecipes(db: CoreDb, opts: { includeArchived?: boolean } = {}): Promise<RecipeDetail[]> {
+export async function listRecipes(
+	db: CoreDb,
+	opts: { includeArchived?: boolean } = {}
+): Promise<RecipeDetail[]> {
 	const rows = await db
 		.select()
 		.from(recipes)
 		.where(opts.includeArchived ? undefined : isNull(recipes.archivedAt))
 		.all();
-	return (await mapSeq(rows, async (r) => await detailOf(db, r)))
-		.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
+	return (await mapSeq(rows, async (r) => await detailOf(db, r))).sort((a, b) =>
+		a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en')
+	);
 }
 
 export async function setRecipePhoto(db: CoreDb, id: string, photo: string | null): Promise<void> {

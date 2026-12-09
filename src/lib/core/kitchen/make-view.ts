@@ -192,7 +192,11 @@ export async function sessionWarnings(db: CoreDb, plan: SessionPlan): Promise<st
  * What a save just stored ("Stored 46 cookies ..."), from ?made=, and its warnings, for the
  * toast on the page it redirects to (Make's starting screen, or the order it was made for).
  */
-export async function storedToast(db: CoreDb, made: string | null, rawWarnings: string | undefined) {
+export async function storedToast(
+	db: CoreDb,
+	made: string | null,
+	rawWarnings: string | undefined
+) {
 	let warnings: string[] = [];
 	try {
 		const parsed: unknown = rawWarnings ? JSON.parse(rawWarnings) : [];
@@ -209,7 +213,8 @@ export async function storedToast(db: CoreDb, made: string | null, rawWarnings: 
 		t.base += lot.madeBase;
 		totals.set(lot.itemName, t);
 	}
-	const parts = await mapSeq([...totals], 
+	const parts = await mapSeq(
+		[...totals],
 		async ([name, t]) => `${shownText(t.base, await shownUnit(db, t.itemId, t.unitLabel))} ${name}`
 	);
 	return { message: parts.length ? `Stored ${parts.join(', ')}` : 'Saved', warnings };

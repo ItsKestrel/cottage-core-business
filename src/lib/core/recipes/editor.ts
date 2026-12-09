@@ -46,18 +46,20 @@ async function linkPreview(db: CoreDb, itemId: string): Promise<LinkPreview | nu
 	const outline = p ? await recipeOutline(db, p.recipeId, 1) : null;
 	if (!p || !outline) return null;
 	const upTo = new Set(
-		(await db
-			.select({ id: recipeStages.id })
-			.from(recipeStages)
-			.where(and(eq(recipeStages.recipeId, p.recipeId), lte(recipeStages.position, p.position)))
-			.all())
-			.map((s) => s.id)
+		(
+			await db
+				.select({ id: recipeStages.id })
+				.from(recipeStages)
+				.where(and(eq(recipeStages.recipeId, p.recipeId), lte(recipeStages.position, p.position)))
+				.all()
+		).map((s) => s.id)
 	);
 	return {
 		recipeId: p.recipeId,
 		recipeName: outline.recipeName,
-		ingredientCount: (await linesUpTo(db, p.recipeId, p.position)).filter((l) => l.kind === 'ingredient')
-			.length,
+		ingredientCount: (await linesUpTo(db, p.recipeId, p.position)).filter(
+			(l) => l.kind === 'ingredient'
+		).length,
 		stages: outline.blocks.filter((b) => upTo.has(b.stageId))
 	};
 }
@@ -79,56 +81,52 @@ async function variantItems(db: CoreDb, used: Set<string>): Promise<EditorItem[]
 			.filter((i) => i.kind === 'ingredient')
 			.map((i) => [i.id, i])
 	);
-	return (await db
-		.select()
-		.from(itemVariants)
-		.all())
-		.flatMap((v): EditorItem[] => {
-			const p = parents.get(v.itemId);
-			const id = `${VARIANT_ID}${v.id}`;
-			const archived = v.archivedAt !== null || !!p?.archived;
-			if (!p || (archived && !used.has(id))) return [];
-			const units = variantUnits(v);
-			const unit = v.unit as UnitId;
-			const parentCents = p.noCost ? 0 : p.avgCostCentsPerBase;
-			const hasCost = p.noCost || parentCents > 0;
-			return [
-				{
-					id,
-					name: v.name,
-					kind: 'ingredient',
-					madeIn: null,
-					units,
-					unitOptions: [unit, ...unitsFor(units).filter((u) => u !== unit)].map(unitOption),
-					displayUnit: unit,
-					centsPerBase: v.yieldBase > 0 ? parentCents / v.yieldBase : 0,
+	return (await db.select().from(itemVariants).all()).flatMap((v): EditorItem[] => {
+		const p = parents.get(v.itemId);
+		const id = `${VARIANT_ID}${v.id}`;
+		const archived = v.archivedAt !== null || !!p?.archived;
+		if (!p || (archived && !used.has(id))) return [];
+		const units = variantUnits(v);
+		const unit = v.unit as UnitId;
+		const parentCents = p.noCost ? 0 : p.avgCostCentsPerBase;
+		const hasCost = p.noCost || parentCents > 0;
+		return [
+			{
+				id,
+				name: v.name,
+				kind: 'ingredient',
+				madeIn: null,
+				units,
+				unitOptions: [unit, ...unitsFor(units).filter((u) => u !== unit)].map(unitOption),
+				displayUnit: unit,
+				centsPerBase: v.yieldBase > 0 ? parentCents / v.yieldBase : 0,
+				hasCost,
+				onHandBase: p.onHandBase * v.yieldBase,
+				untracked: p.untracked,
+				archived,
+				from: p.name,
+				variantOf: {
+					dimension: v.dimension,
+					parentId: p.id,
+					parentName: p.name,
+					yieldBase: v.yieldBase,
+					countParent: p.dimension === 'count',
+					needsYield: v.needsYield,
+					units: {
+						dimension: p.dimension,
+						gramsPerMl: p.gramsPerMl,
+						gramsPerEach: p.gramsPerEach,
+						basePerBatch: p.basePerBatch
+					},
+					displayUnit: p.displayUnit,
+					centsPerBase: parentCents,
 					hasCost,
-					onHandBase: p.onHandBase * v.yieldBase,
-					untracked: p.untracked,
-					archived,
-					from: p.name,
-					variantOf: {
-						dimension: v.dimension,
-						parentId: p.id,
-						parentName: p.name,
-						yieldBase: v.yieldBase,
-						countParent: p.dimension === 'count',
-						needsYield: v.needsYield,
-						units: {
-							dimension: p.dimension,
-							gramsPerMl: p.gramsPerMl,
-							gramsPerEach: p.gramsPerEach,
-							basePerBatch: p.basePerBatch
-						},
-						displayUnit: p.displayUnit,
-						centsPerBase: parentCents,
-						hasCost,
-						onHandBase: p.onHandBase,
-						untracked: p.untracked
-					}
+					onHandBase: p.onHandBase,
+					untracked: p.untracked
 				}
-			];
-		});
+			}
+		];
+	});
 }
 
 /**
@@ -139,8 +137,12 @@ async function variantItems(db: CoreDb, used: Set<string>): Promise<EditorItem[]
 export async function editorData(db: CoreDb, draft?: RecipeDraft, recipeId?: string) {
 	const used = new Set((draft?.lines ?? []).flatMap((l) => (l.kind === 'extra' ? [] : [l.itemId])));
 	const producers = await recipeNamesByStage(db);
-	const items: EditorItem[] = await mapSeq(await filterSeq((await listItems(db, { includeArchived: true }))
-		.filter((i) => !i.archived || used.has(i.id)), async (i) => i.kind !== 'made' || !recipeId || !await wouldLoop(db, recipeId, i.id)), async (i): Promise<EditorItem> => {
+	const items: EditorItem[] = await mapSeq(
+		await filterSeq(
+			(await listItems(db, { includeArchived: true })).filter((i) => !i.archived || used.has(i.id)),
+			async (i) => i.kind !== 'made' || !recipeId || !(await wouldLoop(db, recipeId, i.id))
+		),
+		async (i): Promise<EditorItem> => {
 			const units: ItemUnits = {
 				dimension: i.dimension,
 				gramsPerMl: i.gramsPerMl,
@@ -171,8 +173,9 @@ export async function editorData(db: CoreDb, draft?: RecipeDraft, recipeId?: str
 				untracked: i.untracked,
 				archived: i.archived
 			};
-		});
-	items.push(...await variantItems(db, used));
+		}
+	);
+	items.push(...(await variantItems(db, used)));
 	// Each made item from another recipe: that recipe up to the stage that stores it.
 	const links: Record<string, LinkPreview> = {};
 	for (const i of items) {

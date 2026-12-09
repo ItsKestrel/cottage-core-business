@@ -29,7 +29,10 @@ async function sessionsFor(db: CoreDb, orderId: string, opts: { voided: boolean 
 }
 
 /** Each stop stage's position in its recipe, and whether it is the recipe's last stage. */
-async function stopStages(db: CoreDb, sessions: { stopStageId: string | null; recipeId: string }[]) {
+async function stopStages(
+	db: CoreDb,
+	sessions: { stopStageId: string | null; recipeId: string }[]
+) {
 	const ids = [...new Set(sessions.flatMap((s) => (s.stopStageId ? [s.stopStageId] : [])))];
 	const recipeIds = [...new Set(sessions.map((s) => s.recipeId))];
 	const out = new Map<string, { position: number; last: boolean }>();
@@ -88,11 +91,11 @@ export async function refreshOrderStatus(db: CoreDb, orderId: string, now: numbe
 	if (!o || o.status === 'picked_up' || o.status === 'cancelled') return;
 	const cur = o.status as MovingStatus;
 	const hasSessions = (await sessionsFor(db, orderId, { voided: false })).length > 0;
-	const anySetAside = !!await db
+	const anySetAside = !!(await db
 		.select({ id: orderLines.id })
 		.from(orderLines)
 		.where(and(eq(orderLines.orderId, orderId), gt(orderLines.setAsideQty, 0)))
-		.get();
+		.get());
 	let target: MovingStatus | null = null;
 	if (hasSessions || anySetAside) {
 		const needs = await orderNeeds(db, orderId);
@@ -102,7 +105,11 @@ export async function refreshOrderStatus(db: CoreDb, orderId: string, now: numbe
 	} else if (o.statusAuto && RANK[cur] > RANK.confirmed) target = 'confirmed';
 	if (!target || target === cur) return;
 	if (RANK[target] < RANK[cur] && !o.statusAuto) return;
-	await db.update(orders).set({ status: target, statusAuto: true }).where(eq(orders.id, orderId)).run();
+	await db
+		.update(orders)
+		.set({ status: target, statusAuto: true })
+		.where(eq(orders.id, orderId))
+		.run();
 }
 
 export type MadeForOrder = {

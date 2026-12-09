@@ -42,7 +42,8 @@ const linesIncomplete = async (
 	/** No cost as it was before a switch, for items whose switch just flipped. */
 	noCostWas: ReadonlyMap<string, boolean> = new Map()
 ) =>
-	await someSeq(lines, 
+	await someSeq(
+		lines,
 		async (l) =>
 			(l.kind === 'ingredient' &&
 				(l.qtyBase === null ||
@@ -124,7 +125,11 @@ export async function cascadeCosts(
 		const extrasIncomplete = new Map<string, boolean>();
 		const touchSession = async (sessionId: string) => {
 			if (!extrasIncomplete.has(sessionId)) {
-				const s = (await t.select().from(makeSessions).where(eq(makeSessions.id, sessionId)).get())!;
+				const s = (await t
+					.select()
+					.from(makeSessions)
+					.where(eq(makeSessions.id, sessionId))
+					.get())!;
 				const lines = await t
 					.select()
 					.from(makeSessionLines)
@@ -133,7 +138,7 @@ export async function cascadeCosts(
 				extrasIncomplete.set(
 					sessionId,
 					s.costIncomplete &&
-						(!await linesIncomplete(t, lines, noCostFlips) ||
+						(!(await linesIncomplete(t, lines, noCostFlips)) ||
 							lines.some((l) => l.kind === 'extra' && l.unitCostCents === 0))
 				);
 			}
@@ -162,11 +167,13 @@ export async function cascadeCosts(
 				if (noCostFlips.has(itemId)) await touchSession(line.sessionId);
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				await touchSession(line.sessionId);
-				await t.update(makeSessionLines)
+				await t
+					.update(makeSessionLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(makeSessionLines.id, line.id))
 					.run();
-				await t.update(stockMovements)
+				await t
+					.update(stockMovements)
 					.set({ unitCostCents: unit })
 					.where(
 						and(
@@ -196,11 +203,13 @@ export async function cascadeCosts(
 				if (noCostFlips.has(itemId)) pendingPacks.add(line.packId);
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				pendingPacks.add(line.packId);
-				await t.update(packLines)
+				await t
+					.update(packLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(packLines.id, line.id))
 					.run();
-				await t.update(stockMovements)
+				await t
+					.update(stockMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(stockMovements.packLineId, line.id), eq(stockMovements.type, 'pack')))
 					.run();
@@ -210,7 +219,8 @@ export async function cascadeCosts(
 		// 4. A lot's new unit cost: its own rows, write-offs and made item, then what used it.
 		const recostLot = async (lot: typeof lots.$inferSelect, unit: number | null) => {
 			await t.update(lots).set({ unitCostCents: unit }).where(eq(lots.id, lot.id)).run();
-			await t.update(stockMovements)
+			await t
+				.update(stockMovements)
 				.set({ unitCostCents: unit })
 				.where(
 					and(eq(stockMovements.lotId, lot.id), inArray(stockMovements.type, [...LOT_COST_TYPES]))
@@ -222,7 +232,8 @@ export async function cascadeCosts(
 				.from(writeOffs)
 				.where(and(eq(writeOffs.lotId, lot.id), isNull(writeOffs.voidedAt)))
 				.all())
-				await t.update(writeOffs)
+				await t
+					.update(writeOffs)
 					.set({ costCents: w.qty * (unit ?? 0) })
 					.where(eq(writeOffs.id, w.id))
 					.run();
@@ -244,7 +255,8 @@ export async function cascadeCosts(
 				.all();
 			for (const { line } of uses) {
 				await touchSession(line.sessionId);
-				await t.update(makeSessionLines)
+				await t
+					.update(makeSessionLines)
 					.set({ unitCostCents: unit, costCents: unit === null ? 0 : (line.qtyBase ?? 0) * unit })
 					.where(eq(makeSessionLines.id, line.id))
 					.run();
@@ -286,7 +298,8 @@ export async function cascadeCosts(
 				touchedOrders.add(r.orderId);
 			for (const { line } of packed) {
 				pendingPacks.add(line.packId);
-				await t.update(packLines)
+				await t
+					.update(packLines)
 					.set({
 						unitCostCents: unit,
 						costCents: unit === null ? null : (line.qtyBase ?? line.qty) * unit
@@ -305,10 +318,12 @@ export async function cascadeCosts(
 				.where(eq(makeSessionLines.sessionId, sessionId))
 				.all();
 			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
-			const costIncomplete = await linesIncomplete(t, lines) || extrasIncomplete.get(sessionId) === true;
+			const costIncomplete =
+				(await linesIncomplete(t, lines)) || extrasIncomplete.get(sessionId) === true;
 			if (!moved(s.costCents, costCents) && s.costIncomplete === costIncomplete) return;
 			changedSessions.add(sessionId);
-			await t.update(makeSessions)
+			await t
+				.update(makeSessions)
 				.set({ costCents, costIncomplete })
 				.where(eq(makeSessions.id, sessionId))
 				.run();
@@ -316,7 +331,7 @@ export async function cascadeCosts(
 			const output = await t.select().from(lots).where(eq(lots.sessionId, sessionId)).all();
 			const made = output.reduce((sum, l) => sum + l.madeBase, 0);
 			if (!(made > 0)) return;
-			const unit = await isNoCost(t, output[0].itemId) ? 0 : costCents / made;
+			const unit = (await isNoCost(t, output[0].itemId)) ? 0 : costCents / made;
 			for (const lot of output) if (moved(lot.unitCostCents, unit)) await recostLot(lot, unit);
 		};
 
@@ -367,11 +382,13 @@ export async function cascadeCosts(
 				)
 				.all();
 			const yieldCount = line.recipeId
-				? ((await t
-						.select({ y: recipes.yieldCount })
-						.from(recipes)
-						.where(eq(recipes.id, line.recipeId))
-						.get())?.y ?? 0)
+				? ((
+						await t
+							.select({ y: recipes.yieldCount })
+							.from(recipes)
+							.where(eq(recipes.id, line.recipeId))
+							.get()
+					)?.y ?? 0)
 				: 0;
 			const cost = uses.reduce((sum, u) => sum + -u.qty * (u.unit ?? 0), 0);
 			const batches = uses.reduce(
@@ -383,7 +400,8 @@ export async function cascadeCosts(
 			const unit = complete ? cost / line.qty : null;
 			if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 			touchedOrders.add(line.orderId);
-			await t.update(orderLines)
+			await t
+				.update(orderLines)
 				.set({ unitCostCents: unit, costCents: cost })
 				.where(eq(orderLines.id, lineId))
 				.run();
@@ -403,19 +421,22 @@ export async function cascadeCosts(
 			const p = (await t.select().from(packs).where(eq(packs.id, packId)).get())!;
 			const lines = await t.select().from(packLines).where(eq(packLines.packId, packId)).all();
 			const costCents = lines.reduce((sum, l) => sum + (l.costCents ?? 0), 0);
-			const costIncomplete = await someSeq(lines, 
+			const costIncomplete = await someSeq(
+				lines,
 				async (l) =>
 					l.costCents === null ||
-					(l.kind === 'packaging' && !await costKnown(t, l.itemId!, l.unitCostCents))
+					(l.kind === 'packaging' && !(await costKnown(t, l.itemId!, l.unitCostCents)))
 			);
 			if (!moved(p.costCents, costCents) && p.costIncomplete === costIncomplete) continue;
 			changedPacks.add(packId);
 			const perPackCents = costCents / p.packs;
-			await t.update(packs)
+			await t
+				.update(packs)
 				.set({ costCents, perPackCents, costIncomplete })
 				.where(eq(packs.id, packId))
 				.run();
-			await t.update(productMovements)
+			await t
+				.update(productMovements)
 				.set({ unitCostCents: perPackCents })
 				.where(
 					and(
@@ -453,11 +474,13 @@ export async function cascadeCosts(
 				const cost = unit === null ? 0 : line.qty * unit;
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				touchedSales.add(line.saleId);
-				await t.update(saleLines)
+				await t
+					.update(saleLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(saleLines.id, line.id))
 					.run();
-				await t.update(productMovements)
+				await t
+					.update(productMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(productMovements.saleLineId, line.id), isNull(productMovements.voidedAt)))
 					.run();
@@ -482,11 +505,13 @@ export async function cascadeCosts(
 				const cost = unit === null ? 0 : line.qty * unit;
 				if (!moved(line.unitCostCents, unit) && !moved(line.costCents, cost)) continue;
 				touchedOrders.add(line.orderId);
-				await t.update(orderLines)
+				await t
+					.update(orderLines)
 					.set({ unitCostCents: unit, costCents: cost })
 					.where(eq(orderLines.id, line.id))
 					.run();
-				await t.update(productMovements)
+				await t
+					.update(productMovements)
 					.set({ unitCostCents: unit })
 					.where(and(eq(productMovements.orderLineId, line.id), isNull(productMovements.voidedAt)))
 					.run();
@@ -508,7 +533,8 @@ export async function cascadeCosts(
 				const cost = w.qty * avgNow;
 				if (!moved(w.costCents, cost)) continue;
 				await t.update(writeOffs).set({ costCents: cost }).where(eq(writeOffs.id, w.id)).run();
-				await t.update(productMovements)
+				await t
+					.update(productMovements)
 					.set({ unitCostCents: avgNow > 0 ? avgNow : null })
 					.where(and(eq(productMovements.writeOffId, w.id), isNull(productMovements.voidedAt)))
 					.run();

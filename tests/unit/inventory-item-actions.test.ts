@@ -53,12 +53,14 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	itemId = (await createItem(db, {
-		name: 'Sugar',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'lb'
-	})).id;
+	itemId = (
+		await createItem(db, {
+			name: 'Sugar',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'lb'
+		})
+	).id;
 });
 
 /** A stand-in for the request's cookies: what an action sets, the next load reads. */
@@ -101,12 +103,14 @@ const saveValues = (over: Record<string, string> = {}) => ({
 
 describe('made items have no opening or set cost', () => {
 	it('refuses opening stock and a set cost on a made item', async () => {
-		const made = (await createItem(db, {
-			name: 'Cookie dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const made = (
+			await createItem(db, {
+				name: 'Cookie dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		const open = await act('opening', { qty: '2', unit: 'batch', cost: '5' }, made);
 		expect(open.status).toBe(400);
 		expect(open.data.fields.qty).toBe('Made items are counted by lot');
@@ -211,12 +215,14 @@ describe('item detail', () => {
 	});
 
 	it('will not void a movement or archive a package of another item', async () => {
-		const other = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'lb'
-		})).id;
+		const other = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'lb'
+			})
+		).id;
 		await act('opening', { qty: '1', unit: 'lb', cost: '1' }, other);
 		await act('addPackage', { size: '5', unit: 'lb', label: '' }, other);
 		const od = await page('', other);
@@ -235,12 +241,14 @@ describe('item page tabs', () => {
 		expect((await page('?tab=packages')).tab).toBe('packages');
 		expect((await page('?tab=lots')).tab).toBe('overview');
 		expect((await page()).tab).toBe('overview');
-		const made = (await createItem(db, {
-			name: 'Dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const made = (
+			await createItem(db, {
+				name: 'Dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		expect((await page('', made)).tab).toBe('lots');
 	});
 });
@@ -250,7 +258,8 @@ describe('purchases from an expense', () => {
 		const pkg = (await addPackage(db, itemId, { size: 10, unit: 'lb' })).id;
 		const dir = mkdtempSync(join(tmpdir(), 'item-exp-'));
 		const { id: expenseId } = await recordExpense(
-			db, memoryFiles(),
+			db,
+			memoryFiles(),
 			{
 				spentOn: '',
 				amountCents: 800,
@@ -281,7 +290,8 @@ describe('rows from make sessions and packs', () => {
 		const packLineId = crypto.randomUUID();
 		// The rows read here only need ids; skip the recipe and product they would point at.
 		await db.run(sql`pragma foreign_keys = OFF`);
-		await db.insert(makeSessions)
+		await db
+			.insert(makeSessions)
 			.values({
 				id: sessionId,
 				recipeId: 'r',
@@ -293,10 +303,12 @@ describe('rows from make sessions and packs', () => {
 				createdAt: 1
 			})
 			.run();
-		await db.insert(makeSessionLines)
+		await db
+			.insert(makeSessionLines)
 			.values({ id: makeLineId, sessionId, position: 0, kind: 'ingredient' })
 			.run();
-		await db.insert(packs)
+		await db
+			.insert(packs)
 			.values({
 				id: packId,
 				productId: 'p',
@@ -309,7 +321,8 @@ describe('rows from make sessions and packs', () => {
 				createdAt: 1
 			})
 			.run();
-		await db.insert(packLines)
+		await db
+			.insert(packLines)
 			.values({
 				id: packLineId,
 				packId,
@@ -354,7 +367,14 @@ describe('rows from make sessions and packs', () => {
 
 describe('package barcodes', () => {
 	const otherItem = async () =>
-		(await createItem(db, { name: 'Flour', kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' })).id;
+		(
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'lb'
+			})
+		).id;
 
 	it('addBarcode attaches and the page lists it', async () => {
 		const pkg = (await addPackage(db, itemId, { size: 4, unit: 'lb' })).id;
@@ -527,12 +547,14 @@ describe('change measure', () => {
 	let vanilla: string;
 	beforeEach(async () => {
 		jar.clear();
-		vanilla = (await createItem(db, {
-			name: 'Vanilla',
-			kind: 'ingredient',
-			dimension: 'volume',
-			displayUnit: 'ml'
-		})).id;
+		vanilla = (
+			await createItem(db, {
+				name: 'Vanilla',
+				kind: 'ingredient',
+				dimension: 'volume',
+				displayUnit: 'ml'
+			})
+		).id;
 	});
 	const stock = () => act('opening', { qty: '250', unit: 'ml', cost: '0.05' }, vanilla);
 	const redirected = async (values: Record<string, string>, id = vanilla) => {
@@ -596,13 +618,16 @@ describe('change measure', () => {
 
 describe("add what's on hand", () => {
 	const dough = async () =>
-		(await createItem(db, {
-			name: 'Cookie dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
-	const lotsOf = async (id: string) => await db.select().from(lots).where(eq(lots.itemId, id)).all();
+		(
+			await createItem(db, {
+				name: 'Cookie dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
+	const lotsOf = async (id: string) =>
+		await db.select().from(lots).where(eq(lots.itemId, id)).all();
 
 	it('onHand adds a lot in the chosen place', async () => {
 		const id = await dough();
@@ -650,13 +675,15 @@ describe("add what's on hand", () => {
 
 describe('variants', () => {
 	const lemonId = async () =>
-		(await createItem(db, {
-			name: 'Lemon',
-			kind: 'ingredient',
-			dimension: 'count',
-			displayUnit: 'each',
-			countLabel: 'lemon'
-		})).id;
+		(
+			await createItem(db, {
+				name: 'Lemon',
+				kind: 'ingredient',
+				dimension: 'count',
+				displayUnit: 'each',
+				countLabel: 'lemon'
+			})
+		).id;
 
 	it('adds, edits and archives a variant', async () => {
 		const lemon = await lemonId();
@@ -727,12 +754,14 @@ describe('variants', () => {
 	});
 
 	it('made items have no variants', async () => {
-		const made = (await createItem(db, {
-			name: 'Lemon curd',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const made = (
+			await createItem(db, {
+				name: 'Lemon curd',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		expect((await page('', made)).variants).toBeNull();
 	});
 });

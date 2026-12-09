@@ -51,7 +51,8 @@ export async function insertLot(
 ): Promise<string> {
 	const id = crypto.randomUUID();
 	const now = Date.now();
-	await db.insert(lots)
+	await db
+		.insert(lots)
 		.values({
 			id,
 			itemId,
@@ -73,7 +74,8 @@ export async function insertLot(
 export async function insertSession(db: CoreDb, recipeId: string): Promise<string> {
 	const id = crypto.randomUUID();
 	const now = Date.now();
-	await db.insert(makeSessions)
+	await db
+		.insert(makeSessions)
 		.values({
 			id,
 			recipeId,

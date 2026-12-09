@@ -209,7 +209,11 @@ async function planStockLine(
 		const k = nameKey(name);
 		const dupe =
 			name.length > 0 &&
-			await db.select({ archivedAt: items.archivedAt }).from(items).where(eq(items.nameKey, k)).get();
+			(await db
+				.select({ archivedAt: items.archivedAt })
+				.from(items)
+				.where(eq(items.nameKey, k))
+				.get());
 		if (name.length < 1 || name.length > 80)
 			errors[key('item')] = 'Name must be 1 to 80 characters';
 		else if (dupe) errors[key('item')] = dupe.archivedAt !== null ? ARCHIVED_NAME : ITEM_EXISTS;
@@ -286,18 +290,19 @@ async function planStockLine(
 			// A "new" size the item already has (say 80 oz for a 5 lb bag) is that package.
 			const same =
 				line.itemId && sizeBase > 0
-					? (await db
-							.select({ id: packages.id, sizeBase: packages.sizeBase })
-							.from(packages)
-							.where(
-								and(
-									eq(packages.itemId, line.itemId),
-									isNull(packages.archivedAt),
-									eq(packages.needsSize, false)
+					? (
+							await db
+								.select({ id: packages.id, sizeBase: packages.sizeBase })
+								.from(packages)
+								.where(
+									and(
+										eq(packages.itemId, line.itemId),
+										isNull(packages.archivedAt),
+										eq(packages.needsSize, false)
+									)
 								)
-							)
-							.all())
-							.find((p) => Math.abs(p.sizeBase - sizeBase) <= SAME_SIZE)
+								.all()
+						).find((p) => Math.abs(p.sizeBase - sizeBase) <= SAME_SIZE)
 					: undefined;
 			if (same) {
 				packageId = same.id;
@@ -440,11 +445,13 @@ export async function recordExpense(
 	const todayText = `${today.year}-${pad(today.month)}-${pad(today.day)}`;
 	const correctingFuture =
 		!!input.replaces?.id &&
-		((await db
-			.select({ spentOn: expenses.spentOn })
-			.from(expenses)
-			.where(eq(expenses.id, input.replaces.id))
-			.get())?.spentOn ?? '') > todayText;
+		((
+			await db
+				.select({ spentOn: expenses.spentOn })
+				.from(expenses)
+				.where(eq(expenses.id, input.replaces.id))
+				.get()
+		)?.spentOn ?? '') > todayText;
 	try {
 		occurredAt = parseOccurredAt(spentOnInput, opts.timeZone, now, {
 			allowFuture: opts.allowFuture || correctingFuture
@@ -468,9 +475,15 @@ export async function recordExpense(
 
 	const eventId = input.eventId || null;
 	const orderId = input.orderId || null;
-	if (eventId && !await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
+	if (
+		eventId &&
+		!(await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
+	)
 		errors.eventId = 'Event not found';
-	if (orderId && !await db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+	if (
+		orderId &&
+		!(await db.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
+	)
 		errors.orderId = 'Order not found';
 	if (eventId && orderId) errors.eventId = 'Choose an event or an order, not both';
 
@@ -497,12 +510,13 @@ export async function recordExpense(
 		// The resale products the expense being corrected bought.
 		const correcting = new Set(
 			input.replaces?.id
-				? (await db
-						.select({ p: expenseLines.productId })
-						.from(expenseLines)
-						.where(eq(expenseLines.expenseId, input.replaces.id))
-						.all())
-						.flatMap((r) => (r.p ? [r.p] : []))
+				? (
+						await db
+							.select({ p: expenseLines.productId })
+							.from(expenseLines)
+							.where(eq(expenseLines.expenseId, input.replaces.id))
+							.all()
+					).flatMap((r) => (r.p ? [r.p] : []))
 				: []
 		);
 		for (const [i, line] of lines.entries()) {
@@ -594,19 +608,24 @@ export async function recordExpense(
 				itemId = await rekey(
 					`lines.${i}.item`,
 					async () =>
-						(await createItem(t, {
-							name,
-							kind,
-							dimension,
-							displayUnit: dimension === 'count' ? 'each' : unit,
-							category: null
-						})).id
+						(
+							await createItem(t, {
+								name,
+								kind,
+								dimension,
+								displayUnit: dimension === 'count' ? 'each' : unit,
+								category: null
+							})
+						).id
 				);
 			}
 			let packageId = s.packageId;
 			if (s.newPackage) {
 				const pkg = s.newPackage;
-				packageId = await rekey(`lines.${i}.package`, async () => (await addPackage(t, itemId!, pkg)).id);
+				packageId = await rekey(
+					`lines.${i}.package`,
+					async () => (await addPackage(t, itemId!, pkg)).id
+				);
 			} else if (s.resize) {
 				const size = s.resize;
 				await rekey(`lines.${i}.package`, async () => await setPackageSize(t, packageId!, size));
@@ -617,13 +636,16 @@ export async function recordExpense(
 		});
 
 		const id = crypto.randomUUID();
-		const latest = (await t
-			.select({ v: max(expenses.createdAt) })
-			.from(expenses)
-			.get())?.v;
+		const latest = (
+			await t
+				.select({ v: max(expenses.createdAt) })
+				.from(expenses)
+				.get()
+		)?.v;
 		// Strictly after the newest expense, so same-millisecond entries keep their order.
 		const createdAt = Math.max(now, (latest ?? -Infinity) + 1);
-		await t.insert(expenses)
+		await t
+			.insert(expenses)
 			.values({
 				id,
 				spentOn,
@@ -647,7 +669,8 @@ export async function recordExpense(
 			const qtyBase = line.stock ? line.stock.count * line.stock.sizeBase : null;
 			const countValue = line.stock?.count ?? line.resale?.count ?? null;
 			const priceEach = line.stock?.priceEachCents ?? line.resale?.priceEachCents ?? null;
-			await t.insert(expenseLines)
+			await t
+				.insert(expenseLines)
 				.values({
 					id: lineId,
 					expenseId: id,
@@ -703,7 +726,8 @@ export async function recordExpense(
 		// Once for the whole save, so a correction counts only what really changed.
 		const cascade = await cascadeCosts(t, [...costed], costedFrom, resold);
 		// A correction to fewer than were since sold leaves stock short.
-		for (const productId of new Set(resold.map((r) => r.productId))) await flagIfShort(t, productId, now);
+		for (const productId of new Set(resold.map((r) => r.productId)))
+			await flagIfShort(t, productId, now);
 
 		// Last, so a failed write rolls back everything above.
 		let stored: { file: string; mime: string } | null = null;
@@ -714,7 +738,8 @@ export async function recordExpense(
 			if (file) stored = { file, mime: original.receiptMime };
 		}
 		if (stored) {
-			await t.update(expenses)
+			await t
+				.update(expenses)
 				.set({ receiptFile: stored.file, receiptMime: stored.mime })
 				.where(eq(expenses.id, id))
 				.run();
@@ -740,7 +765,8 @@ async function voidIn(
 		.get();
 	if (!row) throw new ValidationError({ expense: 'Expense not found' });
 	if (row.voidedAt !== null) return null;
-	await t.update(expenses)
+	await t
+		.update(expenses)
 		.set({ voidedAt: now, voidReason: reason.trim() })
 		.where(eq(expenses.id, id))
 		.run();

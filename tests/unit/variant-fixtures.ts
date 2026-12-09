@@ -28,25 +28,34 @@ export async function variantKit(
 ): Promise<VariantKit> {
 	const db = opts.db ?? (await openTestDb());
 	const count = async (name: string, countLabel: string) =>
-		(await createItem(db, {
-			name,
-			kind: 'ingredient',
-			dimension: 'count',
-			displayUnit: 'each',
-			countLabel
-		})).id;
+		(
+			await createItem(db, {
+				name,
+				kind: 'ingredient',
+				dimension: 'count',
+				displayUnit: 'each',
+				countLabel
+			})
+		).id;
 	const egg = await count('Egg', '');
 	const lemon = await count('Lemon', 'lemon');
 	const stock = async (itemId: string, qtyBase: number, cents: number) =>
-		await recordOpening(db, { itemId, qtyBase, unitCostCents: cents, occurredAt: T0, userId: null });
+		await recordOpening(db, {
+			itemId,
+			qtyBase,
+			unitCostCents: cents,
+			occurredAt: T0,
+			userId: null
+		});
 	await stock(egg, opts.eggs ?? 12, 30);
 	await stock(lemon, opts.lemons ?? 6, 60);
 	return {
 		db,
 		egg,
 		lemon,
-		yolk: (await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', countLabel: 'yolk', gives: 1 }))
-			.id,
+		yolk: (
+			await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', countLabel: 'yolk', gives: 1 })
+		).id,
 		white: (await createVariant(db, egg, { name: 'Egg white', unit: 'each', gives: 1 })).id,
 		zest: (await createVariant(db, lemon, { name: 'Lemon zest', unit: 'tbsp', gives: 1 })).id,
 		juice: (await createVariant(db, lemon, { name: 'Lemon juice', unit: 'tbsp', gives: 3 })).id
@@ -62,6 +71,10 @@ export const variantLine = (
 ): RecipeLineDraft => ingDraft(`variant:${variantId}`, { amount, unit, ...over });
 
 /** A one-stage recipe of 12 with these lines. */
-export async function recipeOf(db: CoreDb, lines: RecipeLineDraft[], name = 'Tart'): Promise<string> {
+export async function recipeOf(
+	db: CoreDb,
+	lines: RecipeLineDraft[],
+	name = 'Tart'
+): Promise<string> {
 	return await saveRecipe(db, recipeDraft({ name, lines }));
 }

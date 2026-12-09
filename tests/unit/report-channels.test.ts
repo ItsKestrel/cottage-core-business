@@ -30,12 +30,14 @@ beforeEach(async () => {
 });
 
 const sell = async (occurredAt: number, priceCents: number, eventId: string | null = null) => {
-	const p = (await createProduct(db, {
-		name: `P${priceCents}${Math.random()}`,
-		priceCents,
-		taxable: true,
-		forSale: true
-	})).id;
+	const p = (
+		await createProduct(db, {
+			name: `P${priceCents}${Math.random()}`,
+			priceCents,
+			taxable: true,
+			forSale: true
+		})
+	).id;
 	return await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt,
@@ -73,7 +75,12 @@ const order = async (cents: number) =>
 		NOON('2026-11-18')
 	);
 
-const pay = async (orderId: string, kind: 'payment' | 'refund', amountCents: number, paidOn: string) =>
+const pay = async (
+	orderId: string,
+	kind: 'payment' | 'refund',
+	amountCents: number,
+	paidOn: string
+) =>
 	await recordPayment(db, {
 		orderId,
 		kind,

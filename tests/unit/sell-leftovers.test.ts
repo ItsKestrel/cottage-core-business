@@ -38,8 +38,11 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })).id;
-	empty = (await createProduct(db, { name: 'Bar', priceCents: 300, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })
+	).id;
+	empty = (await createProduct(db, { name: 'Bar', priceCents: 300, taxable: true, forSale: true }))
+		.id;
 	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
@@ -50,7 +53,10 @@ beforeEach(async () => {
 	});
 });
 
-const locals = async () => ({ user: await getUser(db, ownerId), session: { id: 's', selling: true } });
+const locals = async () => ({
+	user: await getUser(db, ownerId),
+	session: { id: 's', selling: true }
+});
 const cookies = { get: () => undefined, set: vi.fn(), delete: () => {} };
 
 let saveId = 0;

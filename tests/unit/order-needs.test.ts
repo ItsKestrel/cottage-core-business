@@ -26,12 +26,14 @@ let flour: string;
 let butter: string;
 
 async function ingredient(name: string, onHand: number): Promise<string> {
-	const id = (await createItem(db, {
-		name,
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	const id = (
+		await createItem(db, {
+			name,
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: id,
 		qtyBase: onHand,
@@ -66,19 +68,21 @@ async function product(name: string, itemId: string, amount = '1', unit = 'each'
 }
 
 async function order(lines: OrderLineInput[]): Promise<string> {
-	return (await createOrder(
-		db,
-		{
-			customer: { name: 'Jane Doe' },
-			dueDate: '2026-12-13',
-			fulfilment: 'pickup',
-			discount: null,
-			taxRateOverrideBps: null,
-			lines
-		},
-		null,
-		NOW
-	)).id;
+	return (
+		await createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines
+			},
+			null,
+			NOW
+		)
+	).id;
 }
 
 const productLine = (productId: string, qty: number): OrderLineInput => ({
@@ -140,7 +144,9 @@ describe('orderNeeds batches', () => {
 	it('refuses batches on a picked-up or cancelled order', async () => {
 		const r = await sugarCookies();
 		for (const status of ['picked_up', 'cancelled'] as const) {
-			const o = await order([productLine(await product(`Cookie ${status}`, await outputOf(r)), 44)]);
+			const o = await order([
+				productLine(await product(`Cookie ${status}`, await outputOf(r)), 44)
+			]);
 			await db.update(orders).set({ status }).where(eq(orders.id, o)).run();
 			let err: unknown;
 			try {
@@ -207,7 +213,9 @@ describe('orderNeeds batches', () => {
 				lines: [ingDraft(butter, { amount: '300' })]
 			})
 		);
-		const o = await order([productLine(await product('Icing tub', await outputOf(icing), '100', 'g'), 2)]);
+		const o = await order([
+			productLine(await product('Icing tub', await outputOf(icing), '100', 'g'), 2)
+		]);
 		const needs = await orderNeeds(db, o);
 		expect(needs.recipes[0]).toMatchObject({
 			recipeName: 'Royal icing',

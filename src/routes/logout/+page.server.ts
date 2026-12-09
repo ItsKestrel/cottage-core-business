@@ -6,9 +6,10 @@ import type { Actions } from './$types';
 import { runExclusive } from '../../lib/core/db/lock';
 
 export const actions: Actions = {
-	default: ({ locals, cookies }) => runExclusive(async () => {
-		if (locals.session) invalidateSession(getDb(), locals.session.id);
-		clearSessionCookie(cookies);
-		redirect(303, '/login');
-	})
+	default: ({ locals, cookies }) =>
+		runExclusive(async () => {
+			if (locals.session) invalidateSession(getDb(), locals.session.id);
+			clearSessionCookie(cookies);
+			redirect(303, '/login');
+		})
 };

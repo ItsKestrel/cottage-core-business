@@ -9,7 +9,10 @@ import { expenseTotals } from './expenses';
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The 12 months ending with endMonth (YYYY-MM), oldest first, with each month's business spend. */
-export async function monthlyTotals(db: CoreDb, endMonth: string): Promise<{ month: string; cents: number }[]> {
+export async function monthlyTotals(
+	db: CoreDb,
+	endMonth: string
+): Promise<{ month: string; cents: number }[]> {
 	const [y, m] = endMonth.split('-').map(Number);
 	const months: string[] = [];
 	for (let i = 11; i >= 0; i--) {
@@ -52,7 +55,9 @@ export async function categoryChanges(
 	previous: Range | null
 ): Promise<CategoryChange[]> {
 	const prev = new Map(
-		previous ? (await expenseTotals(db, previous)).byCategory.map((c) => [c.categoryId, c.cents]) : []
+		previous
+			? (await expenseTotals(db, previous)).byCategory.map((c) => [c.categoryId, c.cents])
+			: []
 	);
 	return (await expenseTotals(db, current)).byCategory.map((c) => {
 		const previousCents = prev.get(c.categoryId) ?? 0;

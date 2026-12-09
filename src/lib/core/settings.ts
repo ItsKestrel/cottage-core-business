@@ -47,7 +47,7 @@ export async function getSettings(db: CoreDb): Promise<Settings | null> {
 
 /** Any user exists: setup is done. (The first user, made at setup, has every area.) */
 export async function hasOwner(db: CoreDb): Promise<boolean> {
-	return !!await db.select({ id: users.id }).from(users).get();
+	return !!(await db.select({ id: users.id }).from(users).get());
 }
 
 function validate(merged: Partial<Settings>, patch: Partial<Settings>): Settings {

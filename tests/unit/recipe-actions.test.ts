@@ -41,12 +41,14 @@ beforeEach(async () => {
 		currency: 'USD',
 		timezone: 'UTC'
 	});
-	flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 2267.96,
@@ -198,12 +200,14 @@ describe('recipe page and list', () => {
 	});
 
 	it('the recipe page loads its stages with their containers', async () => {
-		const sugar = (await createItem(db, {
-			name: 'Sugar',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const sugar = (
+			await createItem(db, {
+				name: 'Sugar',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		const id = await saveRecipe(
 			db,
 			draft({

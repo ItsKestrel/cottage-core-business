@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { CoreDb } from '../../src/lib/core/db/types';
 import { sales, writeOffs } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -16,10 +15,10 @@ import { eventSalesByIds, eventsInRange, eventSummary } from '../../src/lib/core
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/supplies';
-import { openTestDb } from './helpers/db';
 import { memoryFiles } from './helpers/memory-files';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
-let db: CoreDb;
+let db: AppDb;
 let dir: string;
 let card: string;
 
@@ -31,7 +30,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 
 beforeEach(async () => {
-	db = await openTestDb();
+	db = openDb(':memory:');
 	dir = mkdtempSync(join(tmpdir(), 'ev-'));
 	await updateSettings(db, {
 		businessName: 'B',
@@ -53,7 +52,12 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 		date: '2026-11-25',
 		boothFeeCents: opts.boothFee === false ? null : 4000
 	});
-	const p = await createProduct(db, { name: 'Cake', priceCents: 10000, taxable: false, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cake',
+		priceCents: 10000,
+		taxable: false,
+		forSale: true
+	});
 	const sale = await recordSale(db, {
 		id: crypto.randomUUID(),
 		// A day after the event: tagged rows count whatever their date.
@@ -84,7 +88,8 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 	if (opts.recordFee !== false && opts.boothFee !== false)
 		await recordBoothFee(db, memoryFiles(), ev.id, null, NOON('2026-11-24'));
 	await recordExpense(
-		db, memoryFiles(),
+		db,
+		memoryFiles(),
 		{
 			spentOn: '2026-11-27',
 			amountCents: 500,
@@ -101,12 +106,14 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 
 /** 100 napkins at 2 cents taken to the event, a quarter of them back: 75 used, $1.50. */
 async function napkinsUsed(eventId: string) {
-	const napkins = (await createItem(db, {
-		name: 'Napkins',
-		kind: 'supply',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	const napkins = (
+		await createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: napkins,
 		qtyBase: 100,
@@ -120,7 +127,13 @@ async function napkinsUsed(eventId: string) {
 		{ itemId: napkins, containers: 1, qtyEach: 100, unit: 'each' },
 		{ today: '2026-11-25', userId: null, now: NOON('2026-11-25') }
 	);
-	await setCameBack(db, (await listSupplies(db, eventId))[0].id, [1], null, NOON('2026-11-25') + 1000);
+	await setCameBack(
+		db,
+		(await listSupplies(db, eventId))[0].id,
+		[1],
+		null,
+		NOON('2026-11-25') + 1000
+	);
 }
 
 describe('supplies used', () => {
@@ -219,7 +232,12 @@ describe('eventSalesByIds', () => {
 		const a = await setup();
 		const b = await createEvent(db, { name: 'Other', date: '2026-11-26' });
 		const none = await createEvent(db, { name: 'Empty', date: '2026-11-27' });
-		const p = await createProduct(db, { name: 'Pie', priceCents: 700, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Pie',
+			priceCents: 700,
+			taxable: false,
+			forSale: true
+		});
 		const sell = async (id: string, eventId: string) =>
 			await recordSale(db, {
 				id,

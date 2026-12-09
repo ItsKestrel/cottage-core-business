@@ -35,12 +35,14 @@ let doughProduct: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	const flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	const flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 10000,
@@ -65,11 +67,16 @@ beforeEach(async () => {
 	doughStage = stages.find((s) => s.name === 'Dough')!.id;
 	bakeStage = stages.find((s) => s.name === 'Bake')!.id;
 	const product = async (name: string, itemId: string, unit: string) => {
-		const id = (await createProduct(db, { name, priceCents: 300, taxable: false, forSale: true })).id;
+		const id = (await createProduct(db, { name, priceCents: 300, taxable: false, forSale: true }))
+			.id;
 		await saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount: '1', unit }]);
 		return id;
 	};
-	cookieProduct = await product('Cookie', stages.find((s) => s.name === 'Bake')!.outputItem!.id, 'each');
+	cookieProduct = await product(
+		'Cookie',
+		stages.find((s) => s.name === 'Bake')!.outputItem!.id,
+		'each'
+	);
 	doughProduct = await product(
 		'Dough tub',
 		stages.find((s) => s.name === 'Dough')!.outputItem!.id,
@@ -195,12 +202,14 @@ describe('refreshOrderStatus', () => {
 				stages: [stageDraft({ unit: 'mass', amountPerBatch: '', amountUnit: 'g' })]
 			})
 		);
-		const tub = (await createProduct(db, {
-			name: 'Icing tub',
-			priceCents: 300,
-			taxable: false,
-			forSale: true
-		})).id;
+		const tub = (
+			await createProduct(db, {
+				name: 'Icing tub',
+				priceCents: 300,
+				taxable: false,
+				forSale: true
+			})
+		).id;
 		const item = (await getRecipe(db, icing))!.stages[0].outputItem!.id;
 		await saveProductLines(db, tub, [
 			{ key: 'k', kind: 'content', itemId: item, amount: '100', unit: 'g' }
@@ -210,19 +219,21 @@ describe('refreshOrderStatus', () => {
 		await make(alone, 2);
 		expect(await statusOf(alone)).toEqual({ status: 'prepping', statusAuto: true });
 		// Icing and cookies: the cookies being covered is enough.
-		const both = (await createOrder(
-			db,
-			{
-				...orderInput(cookieProduct, 44),
-				lines: [
-					{ kind: 'product', productId: cookieProduct, qty: 44, discount: null },
-					{ kind: 'product', productId: tub, qty: 1, discount: null }
-				],
-				status: 'confirmed'
-			},
-			null,
-			NOW
-		)).id;
+		const both = (
+			await createOrder(
+				db,
+				{
+					...orderInput(cookieProduct, 44),
+					lines: [
+						{ kind: 'product', productId: cookieProduct, qty: 44, discount: null },
+						{ kind: 'product', productId: tub, qty: 1, discount: null }
+					],
+					status: 'confirmed'
+				},
+				null,
+				NOW
+			)
+		).id;
 		await make(both, 2);
 		expect(await statusOf(both)).toEqual({ status: 'ready', statusAuto: true });
 	});
@@ -243,7 +254,8 @@ describe('refreshOrderStatus', () => {
 });
 
 describe('refreshOrderStatus with stock set aside', () => {
-	const lineIds = async (o: string) => (await getOrder(db, o, '2026-11-27'))!.lines.map((l) => l.id);
+	const lineIds = async (o: string) =>
+		(await getOrder(db, o, '2026-11-27'))!.lines.map((l) => l.id);
 
 	it('moves a confirmed order to Prepping when something is set aside', async () => {
 		const o = await order();
@@ -284,27 +296,29 @@ describe('refreshOrderStatus with stock set aside', () => {
 	});
 
 	it('does not block Ready on an unticked custom line with no recipe', async () => {
-		const o = (await createOrder(
-			db,
-			{
-				...orderInput(cookieProduct, 44),
-				lines: [
-					{ kind: 'product', productId: cookieProduct, qty: 44, discount: null },
-					{
-						kind: 'custom',
-						description: 'Name piping',
-						qty: 1,
-						priceCents: 500,
-						recipeId: null,
-						taxable: false,
-						discount: null
-					}
-				],
-				status: 'confirmed'
-			},
-			null,
-			NOW
-		)).id;
+		const o = (
+			await createOrder(
+				db,
+				{
+					...orderInput(cookieProduct, 44),
+					lines: [
+						{ kind: 'product', productId: cookieProduct, qty: 44, discount: null },
+						{
+							kind: 'custom',
+							description: 'Name piping',
+							qty: 1,
+							priceCents: 500,
+							recipeId: null,
+							taxable: false,
+							discount: null
+						}
+					],
+					status: 'confirmed'
+				},
+				null,
+				NOW
+			)
+		).id;
 		await make(o, 2);
 		expect(await statusOf(o)).toEqual({ status: 'ready', statusAuto: true });
 	});

@@ -16,17 +16,22 @@ const KINDS = [
 	['waste', 'Giveaways & waste']
 ] as const;
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
-	const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
-	const period = parsePeriod(url.searchParams, today);
-	const q = periodQuery(period);
-	const hrefFor = (p: Period) => `/reports/export?${periodQuery(p)}`;
-	return {
-		period,
-		today,
-		backHref: `/reports?${q}`,
-		prevHref: hrefFor(shiftPeriod(period, -1)),
-		nextHref: hrefFor(shiftPeriod(period, 1)),
-		downloads: KINDS.map(([kind, label]) => ({ kind, label, href: `/reports/export/${kind}?${q}` }))
-	};
-});
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => {
+		const today = todayYmd((await getSettings(getDb()))?.timezone ?? 'UTC');
+		const period = parsePeriod(url.searchParams, today);
+		const q = periodQuery(period);
+		const hrefFor = (p: Period) => `/reports/export?${periodQuery(p)}`;
+		return {
+			period,
+			today,
+			backHref: `/reports?${q}`,
+			prevHref: hrefFor(shiftPeriod(period, -1)),
+			nextHref: hrefFor(shiftPeriod(period, 1)),
+			downloads: KINDS.map(([kind, label]) => ({
+				kind,
+				label,
+				href: `/reports/export/${kind}?${q}`
+			}))
+		};
+	});

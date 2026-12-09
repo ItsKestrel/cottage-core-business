@@ -93,14 +93,19 @@ async function prepare(db: CoreDb, input: ProductInput, existingId: string | nul
 export async function createProduct(db: CoreDb, input: ProductInput): Promise<Product> {
 	const values = await prepare(db, input, null);
 	const id = crypto.randomUUID();
-	await db.insert(products)
+	await db
+		.insert(products)
 		.values({ id, ...values, createdAt: Date.now() })
 		.run();
 	return (await getProduct(db, id))!;
 }
 
 export async function updateProduct(db: CoreDb, id: string, input: ProductInput): Promise<Product> {
-	const current = await db.select({ id: products.id }).from(products).where(eq(products.id, id)).get();
+	const current = await db
+		.select({ id: products.id })
+		.from(products)
+		.where(eq(products.id, id))
+		.get();
 	if (!current) throw new ValidationError({ product: 'Product not found' });
 	const values = await prepare(db, input, id);
 	// Keep the current order when the form doesn't send one.
@@ -121,7 +126,10 @@ export async function setProductPhoto(db: CoreDb, id: string, photo: string | nu
 	await db.update(products).set({ photo }).where(eq(products.id, id)).run();
 }
 
-export async function listProducts(db: CoreDb, opts: { includeArchived?: boolean } = {}): Promise<Product[]> {
+export async function listProducts(
+	db: CoreDb,
+	opts: { includeArchived?: boolean } = {}
+): Promise<Product[]> {
 	const rows = await db
 		.select()
 		.from(products)

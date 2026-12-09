@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import type { CoreDb } from '../../src/lib/core/db/types';
 import { createProduct, updateProduct } from '../../src/lib/core/products/products';
 import { createOrder, getOrder, setStatusByHand } from '../../src/lib/core/orders/orders';
 import { pickUpOrder } from '../../src/lib/core/orders/pickup';
@@ -10,7 +9,7 @@ import { formatMoney } from '../../src/lib/money';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { addStockByHand } from '../../src/lib/core/products/stock';
 
-let db: CoreDb;
+let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -33,7 +32,7 @@ import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { GET as customersGet } from '../../src/routes/(app)/orders/customers/+server';
-import { openTestDb } from './helpers/db';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (fn: unknown, fd: FormData, id?: string) =>
@@ -56,14 +55,16 @@ const NOW = Date.UTC(2026, 10, 27, 12);
 const noCookies = { get: () => undefined, delete: () => {} };
 let cookie: string;
 beforeEach(async () => {
-	db = await openTestDb();
+	db = openDb(':memory:');
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	cookie = (await createProduct(db, {
-		name: 'Cookie',
-		priceCents: 300,
-		taxable: false,
-		forSale: false
-	})).id;
+	cookie = (
+		await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 300,
+			taxable: false,
+			forSale: false
+		})
+	).id;
 });
 
 const header = (fd: FormData, over: Record<string, string> = {}) => {
@@ -82,7 +83,10 @@ describe('order page actions', () => {
 		addLine(fd, { kind: 'product', productId: cookie, qty: '2', price: '3.00', taxable: '0' });
 		const to = await redirected(post(newActions.default, fd));
 		const id = to.split('/').pop()!;
-		expect(await getOrder(db, id, '2026-11-27')).toMatchObject({ status: 'confirmed', totalCents: 600 });
+		expect(await getOrder(db, id, '2026-11-27')).toMatchObject({
+			status: 'confirmed',
+			totalCents: 600
+		});
 
 		const fd2 = header(new FormData());
 		fd2.set('then', 'deposit');
@@ -117,10 +121,10 @@ describe('order page actions', () => {
 			taxable: true,
 			forSale: true
 		});
-		const data = (editLoad as unknown as Fn)({
+		const data = (await (editLoad as unknown as Fn)({
 			params: { id: o.id },
 			url: new URL(`http://localhost/orders/${o.id}/edit?step=items`)
-		}) as unknown as Awaited<ReturnType<Fn>>;
+		})) as unknown as Awaited<ReturnType<Fn>>;
 		expect(data.step).toBe(1);
 		const line = data.values.lines[0];
 		expect(line).toMatchObject({ description: 'Cookie', price: '3.00', qty: '2' });
@@ -171,7 +175,10 @@ describe('order page actions', () => {
 		const back = new FormData();
 		back.set('status', 'ready');
 		expect(await post(orderActions.status, back, o.id)).toEqual({ success: true });
-		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'ready', pickedUpAt: null });
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({
+			status: 'ready',
+			pickedUpAt: null
+		});
 		await setStatusByHand(db, o.id, 'confirmed');
 	});
 
@@ -206,12 +213,14 @@ describe('order page actions', () => {
 	});
 
 	it('the Kitchen tab shows batches and short ingredients, and saves batches typed', async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 600,
@@ -288,11 +297,11 @@ describe('order page actions', () => {
 			extraChoices: expect.any(Array),
 			shortCount: 1
 		});
-		const typed = (v: string) => {
+		const typed = async (v: string) => {
 			const fd = new FormData();
 			fd.set('recipeId', recipe);
 			fd.set('batches', v);
-			return post(orderActions.batches, fd, o.id);
+			return await post(orderActions.batches, fd, o.id);
 		};
 		expect(await typed('1 1/2')).toEqual({ success: true });
 		expect((await kitchen()).recipes[0]).toMatchObject({
@@ -306,12 +315,14 @@ describe('order page actions', () => {
 	});
 
 	it('the Kitchen tab counts what is still to make, and nothing once the order is closed', async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 800,
@@ -434,11 +445,11 @@ describe('order page actions', () => {
 				params: { id: o.id },
 				url: new URL(`http://localhost/orders/${o.id}`)
 			})) as { order: { lines: any[]; status: string }; kitchen: { allSetAside: boolean } };
-		const aside = (qty: string) => {
+		const aside = async (qty: string) => {
 			const fd = new FormData();
 			fd.set('lineId', lineId);
 			fd.set('qty', qty);
-			return post(orderActions.setAside, fd, o.id);
+			return await post(orderActions.setAside, fd, o.id);
 		};
 		expect((await data()).order.lines[0]).toMatchObject({
 			qty: 4,
@@ -546,22 +557,31 @@ describe('order words', () => {
 
 describe('order extras on the Kitchen tab', () => {
 	const extraOrder = async () =>
-		(await createOrder(
-			db,
-			{
-				customer: { name: 'Quinn' },
-				dueDate: '2026-12-13',
-				fulfilment: 'pickup',
-				discount: null,
-				taxRateOverrideBps: null,
-				lines: [{ kind: 'product', productId: cookie, qty: 1, discount: null }],
-				status: 'confirmed'
-			},
-			null,
-			NOW
-		)).id;
+		(
+			await createOrder(
+				db,
+				{
+					customer: { name: 'Quinn' },
+					dueDate: '2026-12-13',
+					fulfilment: 'pickup',
+					discount: null,
+					taxRateOverrideBps: null,
+					lines: [{ kind: 'product', productId: cookie, qty: 1, discount: null }],
+					status: 'confirmed'
+				},
+				null,
+				NOW
+			)
+		).id;
 	const napkinsItem = async () =>
-		(await createItem(db, { name: 'Napkins', kind: 'supply', dimension: 'count', displayUnit: 'each' })).id;
+		(
+			await createItem(db, {
+				name: 'Napkins',
+				kind: 'supply',
+				dimension: 'count',
+				displayUnit: 'each'
+			})
+		).id;
 	const form = (v: Record<string, string>) => {
 		const fd = new FormData();
 		for (const [k, val] of Object.entries(v)) fd.set(k, val);

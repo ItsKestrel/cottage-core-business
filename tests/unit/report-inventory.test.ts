@@ -23,12 +23,14 @@ beforeEach(async () => {
 });
 
 async function dough() {
-	return (await createItem(db, {
-		name: 'Cookie dough',
-		kind: 'made',
-		dimension: 'batch',
-		displayUnit: 'batch'
-	})).id;
+	return (
+		await createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		})
+	).id;
 }
 
 const lot = async (itemId: string, unitCostCents: number | null) =>
@@ -47,12 +49,14 @@ const lot = async (itemId: string, unitCostCents: number | null) =>
 
 describe('inventoryValue', () => {
 	it('values ingredients, open lots and finished goods', async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 1000,
@@ -60,7 +64,12 @@ describe('inventoryValue', () => {
 			occurredAt: NOON('2026-11-01'),
 			userId: null
 		});
-		const p = await createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cake',
+			priceCents: 1000,
+			taxable: false,
+			forSale: true
+		});
 		await addStockByHand(db, {
 			productId: p.id,
 			qty: 3,
@@ -124,12 +133,14 @@ describe('inventoryValue', () => {
 	});
 
 	it('counts an archived item still on hand and flags stock with no cost', async () => {
-		const sugar = (await createItem(db, {
-			name: 'Sugar',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const sugar = (
+			await createItem(db, {
+				name: 'Sugar',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: sugar,
 			qtyBase: 200,
@@ -138,12 +149,14 @@ describe('inventoryValue', () => {
 			userId: null
 		});
 		await archiveItem(db, sugar);
-		const boxes = (await createItem(db, {
-			name: 'Boxes',
-			kind: 'packaging',
-			dimension: 'count',
-			displayUnit: 'each'
-		})).id;
+		const boxes = (
+			await createItem(db, {
+				name: 'Boxes',
+				kind: 'packaging',
+				dimension: 'count',
+				displayUnit: 'each'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: boxes,
 			qtyBase: 10,
@@ -177,21 +190,21 @@ describe('item switches', () => {
 			userId: null
 		});
 		await updateItem(db, id, { ...input, noCost: true });
-		const row = (await inventoryValue(db))
-			.groups.flatMap((g) => g.rows)
-			.find((r) => r.id === id)!;
+		const row = (await inventoryValue(db)).groups.flatMap((g) => g.rows).find((r) => r.id === id)!;
 		expect(row.valueCents).toBe(0);
 		expect(row.unpriced).toBeUndefined();
 	});
 
 	it('an untracked item is left off the value report', async () => {
-		const id = (await createItem(db, {
-			name: 'Napkins',
-			kind: 'supply',
-			dimension: 'count',
-			displayUnit: 'each',
-			untracked: true
-		})).id;
+		const id = (
+			await createItem(db, {
+				name: 'Napkins',
+				kind: 'supply',
+				dimension: 'count',
+				displayUnit: 'each',
+				untracked: true
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: id,
 			qtyBase: 100,

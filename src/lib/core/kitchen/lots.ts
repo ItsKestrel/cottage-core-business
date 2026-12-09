@@ -115,11 +115,12 @@ export async function getLot(db: CoreDb, id: string): Promise<LotView | null> {
 export async function openLots(db: CoreDb, opts: { itemIds?: string[] } = {}): Promise<LotView[]> {
 	if (opts.itemIds && opts.itemIds.length === 0) return [];
 	const live = and(eq(lots.status, 'open'), isNull(lots.voidedAt));
-	return (await viewQuery(db)
-		.where(opts.itemIds ? and(live, inArray(lots.itemId, opts.itemIds)) : live)
-		.orderBy(asc(lots.occurredAt), asc(lots.createdAt), asc(lots.id))
-		.all())
-		.map((r) => toView(r.lot, r.recipeId));
+	return (
+		await viewQuery(db)
+			.where(opts.itemIds ? and(live, inArray(lots.itemId, opts.itemIds)) : live)
+			.orderBy(asc(lots.occurredAt), asc(lots.createdAt), asc(lots.id))
+			.all()
+	).map((r) => toView(r.lot, r.recipeId));
 }
 
 /**
@@ -221,7 +222,8 @@ export async function createLot(
 	// A No cost made item's lots cost 0, whatever went into them.
 	const unitCostCents = item.noCost ? 0 : input.unitCostCents;
 	const id = crypto.randomUUID();
-	await t.insert(lots)
+	await t
+		.insert(lots)
 		.values({
 			id,
 			itemId: input.itemId,
@@ -346,7 +348,8 @@ export async function moveLot(
 		const row = await openLot(t, id);
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		if (row.location === input.to) return;
-		await t.insert(lotMoves)
+		await t
+			.insert(lotMoves)
 			.values({
 				id: crypto.randomUUID(),
 				lotId: id,
@@ -421,7 +424,8 @@ export async function writeOffLot(
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		const qty = row.remainingBase;
 		await closeOut(t, row, at, input.userId);
-		await t.insert(writeOffs)
+		await t
+			.insert(writeOffs)
 			.values({
 				id: crypto.randomUUID(),
 				kind: input.kind,
@@ -454,12 +458,15 @@ export async function returnKitLot(
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		const sessionId = row.sessionId;
 		// Separate kit sets share one session: each returns its part of the session's lines.
-		const setMade = (await t
-			.select({ madeBase: lots.madeBase })
-			.from(lots)
-			.where(and(eq(lots.sessionId, sessionId), eq(lots.itemId, row.itemId), isNull(lots.voidedAt)))
-			.all())
-			.reduce((s, l) => s + l.madeBase, 0);
+		const setMade = (
+			await t
+				.select({ madeBase: lots.madeBase })
+				.from(lots)
+				.where(
+					and(eq(lots.sessionId, sessionId), eq(lots.itemId, row.itemId), isNull(lots.voidedAt))
+				)
+				.all()
+		).reduce((s, l) => s + l.madeBase, 0);
 		const share = setMade > 0 ? row.remainingBase / setMade : 0;
 		const session = await t
 			.select({ stopStageId: makeSessions.stopStageId })
@@ -467,14 +474,15 @@ export async function returnKitLot(
 			.where(eq(makeSessions.id, sessionId))
 			.get();
 		if (!session) throw new ValidationError({ lot: 'This kit has no prep record to return' });
-		const lines = (await t
-			.select()
-			.from(makeSessionLines)
-			.where(
-				and(eq(makeSessionLines.sessionId, sessionId), eq(makeSessionLines.kind, 'ingredient'))
-			)
-			.all())
-			.filter((l) => session.stopStageId === null || l.stageId === session.stopStageId);
+		const lines = (
+			await t
+				.select()
+				.from(makeSessionLines)
+				.where(
+					and(eq(makeSessionLines.sessionId, sessionId), eq(makeSessionLines.kind, 'ingredient'))
+				)
+				.all()
+		).filter((l) => session.stopStageId === null || l.stageId === session.stopStageId);
 		for (const l of lines) {
 			if (!l.itemId || l.qtyBase === null) continue;
 			const qtyBase = l.qtyBase * share;
@@ -497,7 +505,12 @@ export async function returnKitLot(
 }
 
 /** Undoes a mis-tapped Return, Toss or Give away: voids its rows and re-opens the lot. */
-export async function undoLotClose(db: CoreDb, id: string, reason: string, now: number): Promise<void> {
+export async function undoLotClose(
+	db: CoreDb,
+	id: string,
+	reason: string,
+	now: number
+): Promise<void> {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for undoing' });
 	await withTransaction(db, async (t) => {
 		const row = await lotRow(t, id);
@@ -510,8 +523,13 @@ export async function undoLotClose(db: CoreDb, id: string, reason: string, now: 
 		);
 		const touched = t.select({ itemId: stockMovements.itemId }).from(stockMovements).where(closing);
 		const itemIds = [...new Set((await touched.all()).map((r) => r.itemId))];
-		await t.update(stockMovements).set({ voidedAt: now, voidReason: reason.trim() }).where(closing).run();
-		await t.update(writeOffs)
+		await t
+			.update(stockMovements)
+			.set({ voidedAt: now, voidReason: reason.trim() })
+			.where(closing)
+			.run();
+		await t
+			.update(writeOffs)
 			.set({ voidedAt: now, voidReason: reason.trim() })
 			.where(and(eq(writeOffs.lotId, id), isNull(writeOffs.voidedAt)))
 			.run();
@@ -568,15 +586,16 @@ export async function lotHistory(db: CoreDb, id: string): Promise<LotEvent[]> {
 
 /** An item's returned or tossed lots, newest first: the ones a mis-tap can still be undone on. */
 export async function closedLots(db: CoreDb, itemId: string): Promise<LotView[]> {
-	return (await viewQuery(db)
-		.where(
-			and(
-				eq(lots.itemId, itemId),
-				inArray(lots.status, ['returned', 'written_off']),
-				isNull(lots.voidedAt)
+	return (
+		await viewQuery(db)
+			.where(
+				and(
+					eq(lots.itemId, itemId),
+					inArray(lots.status, ['returned', 'written_off']),
+					isNull(lots.voidedAt)
+				)
 			)
-		)
-		.orderBy(desc(lots.closedAt), desc(lots.createdAt))
-		.all())
-		.map((r) => toView(r.lot, r.recipeId));
+			.orderBy(desc(lots.closedAt), desc(lots.createdAt))
+			.all()
+	).map((r) => toView(r.lot, r.recipeId));
 }

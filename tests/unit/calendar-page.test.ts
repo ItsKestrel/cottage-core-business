@@ -22,7 +22,7 @@ import { load } from '../../src/routes/(app)/calendar/+page.server';
 import { load as eventsLoad } from '../../src/routes/(app)/events/+page.server';
 import { openTestDb } from './helpers/db';
 
-type Fn = (e: unknown) => any;
+type Fn = (e: unknown) => Promise<any>;
 const page = (query = '') =>
 	(load as unknown as Fn)({ url: new URL('http://localhost/calendar' + query) });
 
@@ -71,7 +71,7 @@ describe('calendar page', () => {
 		});
 		await order('Ana Ortiz', soon);
 		await order('Sam Lee', addDays(today, -1), 1800);
-		const data = page();
+		const data = await page();
 		expect(data.view).toBeNull();
 		expect(data.list.overdue).toHaveLength(1);
 		expect(data.list.overdue[0]).toMatchObject({
@@ -107,7 +107,7 @@ describe('calendar page', () => {
 		const soon = addDays(today, 2);
 		await pay((await order('Ana', soon)).id, 4000);
 		await pay((await order('Lee', soon)).id, 5500);
-		const rows = page().list.days[0].rows;
+		const rows = (await page()).list.days[0].rows;
 		expect(rows.map((r: { balanceText: string }) => r.balanceText)).toEqual([
 			'Paid',
 			'Overpaid $15.00'
@@ -118,7 +118,7 @@ describe('calendar page', () => {
 		const later = addDays(today, 9);
 		await order('Ana', addDays(today, 3));
 		await order('Lee', addDays(today, 20));
-		const data = page(`?view=month&day=${later}`);
+		const data = await page(`?view=month&day=${later}`);
 		expect(data.view).toBe('list');
 		expect(data.day).toBe(later);
 		expect(data.list.days.map((g: { date: string }) => g.date)).toEqual([
@@ -128,13 +128,13 @@ describe('calendar page', () => {
 		]);
 		expect(data.list.days[1].rows).toEqual([]);
 		const before = addDays(today, -5);
-		const past = page(`?day=${before}`);
+		const past = await page(`?day=${before}`);
 		expect(past.list.past).toEqual([expect.objectContaining({ date: before, empty: true })]);
 	});
 
 	it('builds the month grid, defaulting to this month, with chips', async () => {
 		const o = await order('Jane Doe', today);
-		const data = page('?view=month');
+		const data = await page('?view=month');
 		expect(data.view).toBe('month');
 		expect(data.month.month).toBe(today.slice(0, 7));
 		expect(data.month.grid).toHaveLength(data.month.weeks * 7);
@@ -147,15 +147,15 @@ describe('calendar page', () => {
 		const gone = await order('Gone', today);
 		await cancelOrder(db, gone.id, null, null, Date.now());
 		await order('Late', today);
-		const chips = page('?view=month')
-			.month.grid.find((c: { date: string }) => c.date === today)
+		const chips = (await page('?view=month')).month.grid
+			.find((c: { date: string }) => c.date === today)
 			.chips.map((c: { title: string; cancelled: boolean }) => [c.title, c.cancelled]);
 		expect(chips).toEqual([
 			['#1 Jane Doe', false],
 			['#3 Late', false],
 			['#2 Gone', true]
 		]);
-		const dec = page('?view=month&month=2026-12');
+		const dec = await page('?view=month&month=2026-12');
 		expect(dec.month).toMatchObject({
 			title: 'December 2026',
 			prev: '2026-11',
@@ -163,7 +163,7 @@ describe('calendar page', () => {
 			weeks: 5
 		});
 		expect(dec.month.grid[0]).toMatchObject({ date: '2026-11-29', out: true, day: 29 });
-		expect(page('?view=month&month=2026-13').month.month).toBe(today.slice(0, 7));
+		expect((await page('?view=month&month=2026-13')).month.month).toBe(today.slice(0, 7));
 	});
 
 	it('lists a tapped day older than the past list reaches', async () => {
@@ -171,9 +171,10 @@ describe('calendar page', () => {
 		await createEvent(db, { name: 'Old fair', date: old });
 		await order('Old order', old);
 		// 60 newer past entries fill the capped past list.
-		for (let i = 1; i <= 60; i++) await createEvent(db, { name: `E${i}`, date: addDays(today, -i) });
-		expect(page().list.past.some((r: { date: string }) => r.date === old)).toBe(false);
-		const data = page(`?day=${old}`);
+		for (let i = 1; i <= 60; i++)
+			await createEvent(db, { name: `E${i}`, date: addDays(today, -i) });
+		expect((await page()).list.past.some((r: { date: string }) => r.date === old)).toBe(false);
+		const data = await page(`?day=${old}`);
 		const onDay = data.list.past.filter((r: { date: string }) => r.date === old);
 		expect(onDay.map((r: { title: string; empty: boolean }) => [r.title, r.empty])).toEqual([
 			['Old fair', false]
@@ -197,10 +198,10 @@ describe('calendar filter and event rows', () => {
 		await order('Ana', soon);
 		await order('Old', addDays(today, -3));
 		await createEvent(db, { name: 'Old fair', date: addDays(today, -4) });
-		expect(page().show).toBe('all');
-		expect(page('?show=bogus').show).toBe('all');
-		const only = (q: string) => {
-			const d = page(q);
+		expect((await page()).show).toBe('all');
+		expect((await page('?show=bogus')).show).toBe('all');
+		const only = async (q: string) => {
+			const d = await page(q);
 			const chips = d.month.grid.flatMap((c: { chips: { title: string }[] }) => c.chips);
 			return {
 				d,
@@ -210,50 +211,50 @@ describe('calendar filter and event rows', () => {
 				chips: titles(chips)
 			};
 		};
-		const ev = only(`?show=events&view=month&month=${soon.slice(0, 7)}`);
+		const ev = await only(`?show=events&view=month&month=${soon.slice(0, 7)}`);
 		expect(ev.d.show).toBe('events');
 		expect(ev.days).toEqual(['Market']);
 		expect(ev.overdue).toEqual([]);
 		expect(ev.past).toEqual(['Old fair']);
 		expect(ev.chips).not.toContain('#1 Ana');
-		const or = only(`?show=orders&view=month&month=${soon.slice(0, 7)}`);
+		const or = await only(`?show=orders&view=month&month=${soon.slice(0, 7)}`);
 		expect(or.days).toEqual(['#1 Ana']);
 		expect(or.overdue).toEqual(['#2 Old']);
 		expect(or.past).toEqual([]);
 		expect(or.chips).not.toContain('Market');
 		expect(or.chips).toContain('#1 Ana');
-		expect(page().newEventHref).toBe('/events/new');
+		expect((await page()).newEventHref).toBe('/events/new');
 	});
 
 	it('a filtered calendar sends its own URL as back on event rows and New event', async () => {
 		const soon = addDays(today, 2);
 		const ev = await createEvent(db, { name: 'Market', date: soon });
 		const old = await createEvent(db, { name: 'Old fair', date: addDays(today, -4) });
-		const all = page();
+		const all = await page();
 		expect(all.list.days[0].rows[0].href).toBe(`/events/${ev.id}`);
 		const q = '?show=events&view=list';
 		const back = encodeURIComponent(`/calendar${q}`);
-		const d = page(q);
+		const d = await page(q);
 		expect(d.newEventHref).toBe(`/events/new?back=${back}`);
 		expect(d.list.days[0].rows[0].href).toBe(`/events/${ev.id}?back=${back}`);
 		expect(d.list.past[0].href).toBe(`/events/${old.id}?back=${back}`);
 	});
 
 	it('an empty filtered upcoming list says "No upcoming" when past ones are listed', async () => {
-		expect(page().list.noneText).toBe('Nothing coming up.');
-		expect(page('?show=events').list.noneText).toBe('No events');
-		expect(page('?show=orders').list.noneText).toBe('No orders');
+		expect((await page()).list.noneText).toBe('Nothing coming up.');
+		expect((await page('?show=events')).list.noneText).toBe('No events');
+		expect((await page('?show=orders')).list.noneText).toBe('No orders');
 		await createEvent(db, { name: 'Old fair', date: addDays(today, -4) });
 		const old = await order('Old', addDays(today, -40));
 		await cancelOrder(db, old.id, null, null, Date.now());
-		expect(page('?show=events').list.noneText).toBe('No upcoming events');
-		expect(page('?show=orders').list.noneText).toBe('No upcoming orders');
+		expect((await page('?show=events')).list.noneText).toBe('No upcoming events');
+		expect((await page('?show=orders')).list.noneText).toBe('No upcoming orders');
 	});
 
 	it('offers past events to start a new one from, as /events/new does', async () => {
 		await createEvent(db, { name: 'Holiday Fair', date: addDays(today, -3), location: 'Hall' });
 		await createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
-		const d = page();
+		const d = await page();
 		expect(d.pastEvents.map((p: { values: { name: string } }) => p.values.name)).toEqual([
 			'Holiday Fair'
 		]);
@@ -262,7 +263,12 @@ describe('calendar filter and event rows', () => {
 
 	it('a past event row shows its sales, equal to eventSummary', async () => {
 		const ev = await createEvent(db, { name: 'Past fair', date: addDays(today, -2) });
-		const p = await createProduct(db, { name: 'Cake', priceCents: 1000, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cake',
+			priceCents: 1000,
+			taxable: false,
+			forSale: true
+		});
 		const card = (await listPaymentTypes(db))[0].id;
 		const sell = async (id: string, saleDiscount: unknown) =>
 			await recordSale(db, {
@@ -280,7 +286,7 @@ describe('calendar filter and event rows', () => {
 		await voidSale(db, 's3', 'oops', Date.now());
 		const want = (await eventSummary(db, ev.id))!.salesCents;
 		expect(want).toBeGreaterThan(0);
-		const row = page().list.past.find((r: { title: string }) => r.title === 'Past fair');
+		const row = (await page()).list.past.find((r: { title: string }) => r.title === 'Past fair');
 		expect(row.rightText).toBe(formatMoney(want, 'USD', 'en-US'));
 		expect(row.rightIsSales).toBe(true);
 	});
@@ -288,14 +294,14 @@ describe('calendar filter and event rows', () => {
 	it('an upcoming event with a booth fee reads "Booth $35.00"', async () => {
 		await createEvent(db, { name: 'Paid', date: addDays(today, 3), boothFeeCents: 3500 });
 		await createEvent(db, { name: 'Free', date: addDays(today, 4) });
-		const rows = page().list.days.flatMap((g: { rows: unknown[] }) => g.rows);
+		const rows = (await page()).list.days.flatMap((g: { rows: unknown[] }) => g.rows);
 		expect(rows[0]).toMatchObject({ rightText: 'Booth $35.00', rightIsSales: false });
 		expect(rows[1].rightText).toBeNull();
 	});
 
-	it('/events redirects to /calendar?show=events with 308', () => {
+	it('/events redirects to /calendar?show=events with 308', async () => {
 		try {
-			(eventsLoad as unknown as Fn)({});
+			await (eventsLoad as unknown as Fn)({});
 			expect.unreachable();
 		} catch (e) {
 			expect(isRedirect(e)).toBe(true);

@@ -169,7 +169,12 @@ describe('product loads', () => {
 		});
 
 	it('the list marks lowMargin using the settings threshold', async () => {
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		// Packed at 50c each against a price of 100: a 50% margin.
 		await addStockByHand(db, {
 			productId: p.id,
@@ -204,7 +209,12 @@ describe('product loads', () => {
 	});
 
 	it('the archived list shows only archived products', async () => {
-		const p = await createProduct(db, { name: 'Old', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Old',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		await createProduct(db, { name: 'New', priceCents: 100, taxable: true, forSale: true });
 		await saved(post(editActions.archive, {}, { id: p.id }));
 		expect((await listFor()).products.map((x: any) => x.name)).toEqual(['New']);
@@ -213,7 +223,12 @@ describe('product loads', () => {
 	});
 
 	it('the [id] load shows cost and margin from the average cost of stock', async () => {
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		await addStockByHand(db, {
 			productId: p.id,
 			qty: 10,
@@ -233,7 +248,12 @@ describe('product loads', () => {
 	});
 
 	it('the [id] load without any stock has no cost', async () => {
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		const d = await (idLoad as unknown as Fn)({
 			params: { id: p.id },
 			url: new URL('http://localhost/products/x')
@@ -402,7 +422,12 @@ describe('product stock actions', () => {
 		const bad = await post(idActions.voidMove, { id: row.id, reason: ' ' }, { id: p.id });
 		expect(bad.status).toBe(400);
 		expect(bad.data).toMatchObject({ stock: 'voidMove', fields: { reason: 'Enter a reason' } });
-		const other = await createProduct(db, { name: 'Bar', priceCents: 1, taxable: true, forSale: true });
+		const other = await createProduct(db, {
+			name: 'Bar',
+			priceCents: 1,
+			taxable: true,
+			forSale: true
+		});
 		const wrong = await post(idActions.voidMove, { id: row.id, reason: 'x' }, { id: other.id });
 		expect(wrong.data.fields.movement).toBe('Entry not found');
 		const ok = await post(idActions.voidMove, { id: row.id, reason: 'Typo' }, { id: p.id });
@@ -435,7 +460,12 @@ describe('product contents form', () => {
 			dimension: 'count',
 			displayUnit: 'each'
 		});
-		const p = await createProduct(db, { name: 'Pack', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Pack',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		const lines = [{ key: 'a', kind: 'content', itemId: cookie.id, amount: '4', unit: 'each' }];
 		await saved(
 			post(
@@ -463,7 +493,12 @@ describe('product contents form', () => {
 			dimension: 'count',
 			displayUnit: 'each'
 		});
-		const p = await createProduct(db, { name: 'Pack2', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Pack2',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		const lines = [{ key: 'a', kind: 'content', itemId: cookie.id, amount: '4', unit: 'each' }];
 		await saved(
 			post(
@@ -491,7 +526,12 @@ describe('product page tabs, For sale and contents', () => {
 	const url = (q = '') => new URL(`http://localhost/products/x${q}`);
 
 	it('forSale action saves on and off', async () => {
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		expect(await post(idActions.forSale, {}, { id: p.id })).toEqual({ forSaleSaved: true });
 		expect((await getProduct(db, p.id))!.forSale).toBe(false);
 		await post(idActions.forSale, { forSale: 'on' }, { id: p.id });
@@ -505,7 +545,12 @@ describe('product page tabs, For sale and contents', () => {
 	});
 
 	it('load picks the tab from the url and defaults to overview', async () => {
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 100, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		const tabOf = async (q: string) =>
 			((await (idLoad as unknown as Fn)({ params: { id: p.id }, url: url(q) })) as { tab: string })
 				.tab;
@@ -520,13 +565,20 @@ describe('product page tabs, For sale and contents', () => {
 		const { saveProductLines } = await import('../../src/lib/core/products/contents');
 		const { items } = await import('../../src/lib/core/db/schema');
 		const mk = async (name: string, cents: number) => {
-			const id = (await createItem(db, { name, kind: 'made', dimension: 'count', displayUnit: 'each' })).id;
+			const id = (
+				await createItem(db, { name, kind: 'made', dimension: 'count', displayUnit: 'each' })
+			).id;
 			await db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
 			return id;
 		};
 		const cookie = await mk('Brown butter cookies', 80);
 		const mystery = await mk('Mystery bar', 0);
-		const p = await createProduct(db, { name: 'Box', priceCents: 1800, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Box',
+			priceCents: 1800,
+			taxable: true,
+			forSale: true
+		});
 		const d = (itemId: string, amount: string) => ({
 			key: 'k' + itemId,
 			kind: 'content' as const,
@@ -558,7 +610,12 @@ describe('product page tabs, For sale and contents', () => {
 		};
 		const cookie = await mk('Cookie', 'made', 80);
 		const box = await mk('Kraft box', 'packaging', 120);
-		const p = await createProduct(db, { name: 'Boxed', priceCents: 1800, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Boxed',
+			priceCents: 1800,
+			taxable: true,
+			forSale: true
+		});
 		const line = (key: string, kind: 'content' | 'packaging', itemId: string, amount: string) => ({
 			key,
 			kind,
@@ -581,7 +638,12 @@ describe('product page tabs, For sale and contents', () => {
 		expect(d).not.toHaveProperty('colors');
 		expect(d).not.toHaveProperty('contentChoices');
 		expect(d.stock).not.toHaveProperty('summary');
-		const only = await createProduct(db, { name: 'Only', priceCents: 100, taxable: true, forSale: true });
+		const only = await createProduct(db, {
+			name: 'Only',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		await saveProductLines(db, only.id, [line('c', 'packaging', box, '1')]);
 		const o = await (idLoad as unknown as Fn)({ params: { id: only.id }, url: url() });
 		// With no contents there is no pack cost to share, so the line's share is unknown.
@@ -594,7 +656,12 @@ describe('product page tabs, For sale and contents', () => {
 		expect(
 			(await (idLoad as unknown as Fn)({ params: { id: p.id }, url: url() })).firstContentItemId
 		).toBe(cookie);
-		const q = await createProduct(db, { name: 'Bare', priceCents: 100, taxable: true, forSale: true });
+		const q = await createProduct(db, {
+			name: 'Bare',
+			priceCents: 100,
+			taxable: true,
+			forSale: true
+		});
 		expect(
 			(await (idLoad as unknown as Fn)({ params: { id: q.id }, url: url() })).firstContentItemId
 		).toBeNull();

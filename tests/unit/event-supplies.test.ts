@@ -36,12 +36,14 @@ let drizzle: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	napkins = (await createItem(db, {
-		name: 'Napkins',
-		kind: 'supply',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	napkins = (
+		await createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: napkins,
 		qtyBase: 100,
@@ -49,16 +51,19 @@ beforeEach(async () => {
 		occurredAt: NOW - 3 * DAY,
 		userId: null
 	});
-	drizzle = (await createItem(db, {
-		name: 'Chocolate drizzle',
-		kind: 'made',
-		dimension: 'volume',
-		displayUnit: 'ml',
-		basePerBatch: 480
-	})).id;
+	drizzle = (
+		await createItem(db, {
+			name: 'Chocolate drizzle',
+			kind: 'made',
+			dimension: 'volume',
+			displayUnit: 'ml',
+			basePerBatch: 480
+		})
+	).id;
 });
 
-const event = async (date: string, name = 'Saturday Market') => (await createEvent(db, { name, date })).id;
+const event = async (date: string, name = 'Saturday Market') =>
+	(await createEvent(db, { name, date })).id;
 const opts = (today = TODAY, now = NOW) => ({ today, userId: null, now });
 const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
 const fieldsOf = async (fn: () => unknown) => {
@@ -86,8 +91,9 @@ describe('supply lines', () => {
 	it('refuses a unit of another measure', async () => {
 		const ev = await event('2026-12-13');
 		expect(
-			await fieldsOf(async () =>
-				await addSupply(db, ev, { itemId: napkins, containers: 1, qtyEach: 5, unit: 'g' }, opts())
+			await fieldsOf(
+				async () =>
+					await addSupply(db, ev, { itemId: napkins, containers: 1, qtyEach: 5, unit: 'g' }, opts())
 			)
 		).toEqual({ unit: 'Pick a count unit for Napkins' });
 	});
@@ -95,8 +101,14 @@ describe('supply lines', () => {
 	it('refuses a container count out of range', async () => {
 		const ev = await event('2026-12-13');
 		expect(
-			await fieldsOf(async () =>
-				await addSupply(db, ev, { itemId: napkins, containers: 0, qtyEach: 5, unit: 'each' }, opts())
+			await fieldsOf(
+				async () =>
+					await addSupply(
+						db,
+						ev,
+						{ itemId: napkins, containers: 0, qtyEach: 5, unit: 'each' },
+						opts()
+					)
 			)
 		).toEqual({ containers: 'Enter 1 to 99' });
 	});
@@ -129,7 +141,12 @@ describe('taking supplies', () => {
 		const later = await event('2026-12-20', 'Later');
 		const gone = await event('2026-12-09', 'Gone');
 		for (const ev of [due, later, gone])
-			await addSupply(db, ev, { itemId: napkins, containers: 1, qtyEach: 10, unit: 'each' }, opts());
+			await addSupply(
+				db,
+				ev,
+				{ itemId: napkins, containers: 1, qtyEach: 10, unit: 'each' },
+				opts()
+			);
 		await archiveEvent(db, gone);
 		expect(await takeDueSupplies(db, '2026-12-09', NOW + DAY)).toBe(1);
 		expect((await listSupplies(db, due))[0].taken).toBe(true);
@@ -146,8 +163,15 @@ describe('what came back', () => {
 		expect((await listSupplies(db, ev))[0].usedText).toBeNull();
 		await setCameBack(db, id, [4, 1], null, NOW + 1000);
 		expect(await onHand(napkins)).toBe(25);
-		expect((await listSupplies(db, ev))[0]).toMatchObject({ cameBack: [4, 1], usedText: 'Used 75 each' });
-		expect(await eventSuppliesCost(db, ev)).toEqual({ costCents: 150, missing: false, taken: true });
+		expect((await listSupplies(db, ev))[0]).toMatchObject({
+			cameBack: [4, 1],
+			usedText: 'Used 75 each'
+		});
+		expect(await eventSuppliesCost(db, ev)).toEqual({
+			costCents: 150,
+			missing: false,
+			taken: true
+		});
 	});
 
 	it('choosing came back again replaces the earlier choice', async () => {
@@ -180,8 +204,9 @@ describe('changing taken lines', () => {
 		await addSupply(db, ev, { itemId: napkins, containers: 1, qtyEach: 10, unit: 'each' }, opts());
 		const id = (await listSupplies(db, ev))[0].id;
 		expect(
-			await fieldsOf(async () =>
-				await updateSupply(db, id, { itemId: napkins, containers: 1, qtyEach: 5, unit: 'each' })
+			await fieldsOf(
+				async () =>
+					await updateSupply(db, id, { itemId: napkins, containers: 1, qtyEach: 5, unit: 'each' })
 			)
 		).toEqual({ supply: 'Taken supplies can only be removed' });
 	});
@@ -222,20 +247,22 @@ describe('changing taken lines', () => {
 		await addSupply(db, ev, { itemId: drizzle, containers: 2, qtyEach: 200, unit: 'ml' }, opts());
 		expect((await listSupplies(db, ev))[0].shortText).toBe('only 240 ml was in stock');
 		expect(await eventSuppliesCost(db, ev)).toEqual({ costCents: 240, missing: true, taken: true });
-		expect(await db.select().from(eventSupplies).where(eq(eventSupplies.eventId, ev)).all()).toHaveLength(
-			1
-		);
+		expect(
+			await db.select().from(eventSupplies).where(eq(eventSupplies.eventId, ev)).all()
+		).toHaveLength(1);
 	});
 });
 
 describe('supply costs after a re-cost', () => {
 	it('what came back follows a later change to the lot cost', async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 10000,
@@ -283,11 +310,7 @@ describe('supply costs after a re-cost', () => {
 			occurredAt: NOW - 4 * DAY,
 			userId: null
 		});
-		const lotIn = (await db
-			.select()
-			.from(stockMovements)
-			.all())
-			.find((r) => r.type === 'lot_in')!;
+		const lotIn = (await db.select().from(stockMovements).all()).find((r) => r.type === 'lot_in')!;
 		expect(lotIn.unitCostCents).toBe(30);
 		expect(await eventSuppliesCost(db, ev)).toMatchObject({ costCents: 150, missing: false });
 	});
@@ -309,7 +332,12 @@ describe('a lot tossed after the take', () => {
 		});
 		const ev = await event(TODAY);
 		await addSupply(db, ev, { itemId: drizzle, containers: 1, qtyEach: 100, unit: 'ml' }, opts());
-		await writeOffLot(db, lot, { kind: 'tossed', reason: 'Spoiled', occurredAt: NOW, userId: null });
+		await writeOffLot(db, lot, {
+			kind: 'tossed',
+			reason: 'Spoiled',
+			occurredAt: NOW,
+			userId: null
+		});
 		const id = (await listSupplies(db, ev))[0].id;
 		await setCameBack(db, id, [2], null, NOW + 1000);
 		const row = async () => (await db.select().from(lots).where(eq(lots.id, lot)).get())!;
@@ -371,7 +399,11 @@ describe('came back on a short take, and the automatic take', () => {
 		const b = await event('2026-12-10', 'Fine');
 		await addSupply(db, a, { itemId: napkins, containers: 1, qtyEach: 5, unit: 'each' }, opts());
 		await addSupply(db, b, { itemId: napkins, containers: 1, qtyEach: 10, unit: 'each' }, opts());
-		await db.update(eventSupplies).set({ qtyEachBase: 0 }).where(eq(eventSupplies.eventId, a)).run();
+		await db
+			.update(eventSupplies)
+			.set({ qtyEachBase: 0 })
+			.where(eq(eventSupplies.eventId, a))
+			.run();
 		expect(await takeDueSupplies(db, '2026-12-10', NOW)).toBe(1);
 		expect(await onHand(napkins)).toBe(90);
 		expect((await listSupplies(db, a))[0].taken).toBe(false);

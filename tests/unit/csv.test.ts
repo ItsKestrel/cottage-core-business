@@ -64,7 +64,10 @@ describe('previewImport', () => {
 	});
 
 	it('rejects kind made on import', async () => {
-		const { lines } = await previewImport(db, 'name,package size,unit,cost,kind\nCookies,1,each,1,made');
+		const { lines } = await previewImport(
+			db,
+			'name,package size,unit,cost,kind\nCookies,1,each,1,made'
+		);
 		expect(lines[0].status).toBe('error');
 		expect(lines[0].errors).toContain('Kind must be ingredient, packaging or supply');
 	});
@@ -93,7 +96,10 @@ describe('previewImport number handling', () => {
 		const a = await one('Honey,1,lb,"4,99",,');
 		expect(a.status).toBe('error');
 		expect(a.errors.join()).toMatch(/Use a dot for decimals, e\.g\. 4\.99/);
-		expect(await one('Honey,1,lb,"1,299.00",,')).toMatchObject({ status: 'new', costCents: 129900 });
+		expect(await one('Honey,1,lb,"1,299.00",,')).toMatchObject({
+			status: 'new',
+			costCents: 129900
+		});
 		const b = await one('Honey,"1,5",lb,3,,');
 		expect(b.status).toBe('error');
 		expect(b.errors.join()).toMatch(/Use a dot for decimals/);

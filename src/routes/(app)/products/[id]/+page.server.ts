@@ -52,104 +52,107 @@ const movementText = (fresh: number, frozen: number) =>
 
 const wholeNumber = (text: string) => (/^[0-9]+$/.test(text) ? Number(text) : NaN);
 
-export const load: PageServerLoad = ({ params, url }) => runExclusive(async () => {
-	const db = getDb();
-	const p = await getProduct(db, params.id);
-	if (!p) error(404, 'Product not found');
-	const s = await getSettings(db);
-	const currency = s?.currency ?? 'USD';
-	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
-	const timezone = s?.timezone ?? 'UTC';
-	const st = (await stockByProduct(db)).get(p.id) ?? { fresh: 0, frozen: 0, avgCostCents: 0 };
-	const dateText = (ms: number) =>
-		new Intl.DateTimeFormat('en-US', { timeZone: timezone, month: 'short', day: 'numeric' }).format(
-			new Date(ms)
+export const load: PageServerLoad = ({ params, url }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const p = await getProduct(db, params.id);
+		if (!p) error(404, 'Product not found');
+		const s = await getSettings(db);
+		const currency = s?.currency ?? 'USD';
+		const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
+		const timezone = s?.timezone ?? 'UTC';
+		const st = (await stockByProduct(db)).get(p.id) ?? { fresh: 0, frozen: 0, avgCostCents: 0 };
+		const dateText = (ms: number) =>
+			new Intl.DateTimeFormat('en-US', {
+				timeZone: timezone,
+				month: 'short',
+				day: 'numeric'
+			}).format(new Date(ms));
+		// Cost per pack comes from the contents and packaging; a product with no contents
+		// (resale, hand-stocked) falls back to the average cost of what has been stocked.
+		const pc = await productCost(db, p.id);
+		const packCost = pc ? pc.centsPerPack : st.avgCostCents;
+		// The low-margin flag is checked here rather than with isLowMargin, which stays quiet on an
+		// incomplete cost; a pack whose cost is partly known still flags when it is already too low.
+		const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
+		const lines = await productLines(db, p.id);
+		// Set when a sale or write-off took stock below zero; the Counted button clears it.
+		const needsCount =
+			db.select({ at: products.needsCountAt }).from(products).where(eq(products.id, p.id)).get()
+				?.at != null;
+		const tabParam = url.searchParams.get('tab');
+		const tab = tabParam === 'stock' || tabParam === 'history' ? tabParam : 'overview';
+		const lineCosts = new Map((await productCostLines(db, p.id)).map((c) => [c.lineId, c.cents]));
+		const contentLines = lines.filter((l) => l.kind === 'content');
+		// Contents first, then packaging, each with its share of the cost.
+		const contents = [...contentLines, ...lines.filter((l) => l.kind === 'packaging')].map((l) => {
+			const cents = lineCosts.get(l.id) ?? null;
+			const unit = l.unit === 'each' ? '' : `${UNITS[l.unit].label} `;
+			return {
+				text: `${l.amountText} ${unit}${l.itemName}`,
+				costText: cents === null ? '—' : money(cents)
+			};
+		});
+		const history = await listProductMovements(db, p.id, 20);
+		// A write-off row reads as what happened: "Given away (Sample)", "Tossed (Spoiled)".
+		const offIds = history.flatMap((m) => (m.writeOffId ? [m.writeOffId] : []));
+		const offs = new Map(
+			(offIds.length
+				? db
+						.select({ id: writeOffs.id, kind: writeOffs.kind, reason: writeOffs.reason })
+						.from(writeOffs)
+						.where(inArray(writeOffs.id, offIds))
+						.all()
+				: []
+			).map((w) => [w.id, `${w.kind === 'tossed' ? 'Tossed' : 'Given away'} (${w.reason})`])
 		);
-	// Cost per pack comes from the contents and packaging; a product with no contents
-	// (resale, hand-stocked) falls back to the average cost of what has been stocked.
-	const pc = await productCost(db, p.id);
-	const packCost = pc ? pc.centsPerPack : st.avgCostCents;
-	// The low-margin flag is checked here rather than with isLowMargin, which stays quiet on an
-	// incomplete cost; a pack whose cost is partly known still flags when it is already too low.
-	const margin = packCost > 0 ? marginOf(p.priceCents, packCost) : null;
-	const lines = await productLines(db, p.id);
-	// Set when a sale or write-off took stock below zero; the Counted button clears it.
-	const needsCount =
-		db.select({ at: products.needsCountAt }).from(products).where(eq(products.id, p.id)).get()
-			?.at != null;
-	const tabParam = url.searchParams.get('tab');
-	const tab = tabParam === 'stock' || tabParam === 'history' ? tabParam : 'overview';
-	const lineCosts = new Map((await productCostLines(db, p.id)).map((c) => [c.lineId, c.cents]));
-	const contentLines = lines.filter((l) => l.kind === 'content');
-	// Contents first, then packaging, each with its share of the cost.
-	const contents = [...contentLines, ...lines.filter((l) => l.kind === 'packaging')].map((l) => {
-		const cents = lineCosts.get(l.id) ?? null;
-		const unit = l.unit === 'each' ? '' : `${UNITS[l.unit].label} `;
 		return {
-			text: `${l.amountText} ${unit}${l.itemName}`,
-			costText: cents === null ? '—' : money(cents)
+			tab: tab as 'overview' | 'stock' | 'history',
+			photoError: url.searchParams.get('photoError') === '1',
+			contents,
+			firstContentItemId: contentLines[0]?.itemId ?? null,
+			held: (await heldByProduct(db)).get(p.id) ?? 0,
+			fresh: st.fresh,
+			frozen: st.frozen,
+			priceText: money(p.priceCents),
+			colorName: PRODUCT_COLORS.find((c) => c.hex === p.color)?.label ?? null,
+			needsCount,
+			// The count form starts from what the app thinks is there.
+			count: { fresh: String(st.fresh), frozen: String(st.frozen) },
+			product: {
+				id: p.id,
+				name: p.name,
+				priceInput: moneyInput(p.priceCents),
+				taxable: p.taxable,
+				forSale: p.forSale,
+				sortOrder: String(p.sortOrder),
+				color: p.color ?? '',
+				archived: p.archived,
+				hasPhoto: p.photo !== null
+			},
+			stock: {
+				history: history.map((m) => ({
+					id: m.id,
+					packId: m.packId,
+					// Hand entries and write-offs void here; packs, sales and purchases through their record.
+					voidable: m.type !== 'pack' && m.packId === null && !m.fromRecord,
+					text: `${dateText(m.occurredAt)} - ${(m.writeOffId && offs.get(m.writeOffId)) || MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
+						m.unitCostCents !== null ? ` at ${money(m.unitCostCents)} each` : ''
+					}`
+				}))
+			},
+			hasContents: pc !== null,
+			costIncomplete: pc?.incomplete ?? false,
+			costText: packCost > 0 ? money(packCost) : null,
+			marginText: margin ? money(margin.marginCents) : null,
+			marginPercentText:
+				margin && margin.marginPercent !== null ? `${Math.round(margin.marginPercent)}%` : null,
+			lowMargin:
+				margin !== null &&
+				margin.marginPercent !== null &&
+				margin.marginPercent < (s?.marginWarningPercent ?? 30)
 		};
 	});
-	const history = await listProductMovements(db, p.id, 20);
-	// A write-off row reads as what happened: "Given away (Sample)", "Tossed (Spoiled)".
-	const offIds = history.flatMap((m) => (m.writeOffId ? [m.writeOffId] : []));
-	const offs = new Map(
-		(offIds.length
-			? db
-					.select({ id: writeOffs.id, kind: writeOffs.kind, reason: writeOffs.reason })
-					.from(writeOffs)
-					.where(inArray(writeOffs.id, offIds))
-					.all()
-			: []
-		).map((w) => [w.id, `${w.kind === 'tossed' ? 'Tossed' : 'Given away'} (${w.reason})`])
-	);
-	return {
-		tab: tab as 'overview' | 'stock' | 'history',
-		photoError: url.searchParams.get('photoError') === '1',
-		contents,
-		firstContentItemId: contentLines[0]?.itemId ?? null,
-		held: (await heldByProduct(db)).get(p.id) ?? 0,
-		fresh: st.fresh,
-		frozen: st.frozen,
-		priceText: money(p.priceCents),
-		colorName: PRODUCT_COLORS.find((c) => c.hex === p.color)?.label ?? null,
-		needsCount,
-		// The count form starts from what the app thinks is there.
-		count: { fresh: String(st.fresh), frozen: String(st.frozen) },
-		product: {
-			id: p.id,
-			name: p.name,
-			priceInput: moneyInput(p.priceCents),
-			taxable: p.taxable,
-			forSale: p.forSale,
-			sortOrder: String(p.sortOrder),
-			color: p.color ?? '',
-			archived: p.archived,
-			hasPhoto: p.photo !== null
-		},
-		stock: {
-			history: history.map((m) => ({
-				id: m.id,
-				packId: m.packId,
-				// Hand entries and write-offs void here; packs, sales and purchases through their record.
-				voidable: m.type !== 'pack' && m.packId === null && !m.fromRecord,
-				text: `${dateText(m.occurredAt)} - ${(m.writeOffId && offs.get(m.writeOffId)) || MOVE_LABEL[m.type]}: ${movementText(m.freshDelta, m.frozenDelta)}${
-					m.unitCostCents !== null ? ` at ${money(m.unitCostCents)} each` : ''
-				}`
-			}))
-		},
-		hasContents: pc !== null,
-		costIncomplete: pc?.incomplete ?? false,
-		costText: packCost > 0 ? money(packCost) : null,
-		marginText: margin ? money(margin.marginCents) : null,
-		marginPercentText:
-			margin && margin.marginPercent !== null ? `${Math.round(margin.marginPercent)}%` : null,
-		lowMargin:
-			margin !== null &&
-			margin.marginPercent !== null &&
-			margin.marginPercent < (s?.marginWarningPercent ?? 30)
-	};
-});
 
 type StockAction = 'freeze' | 'thaw' | 'addStock' | 'voidMove' | 'counted';
 
@@ -168,15 +171,15 @@ function stockAction(
 		locals: App.Locals;
 	}) =>
 		runExclusive(async () => {
-		if (!await getProduct(getDb(), params.id)) error(404, 'Product not found');
-		try {
-			await run(await request.formData(), params.id, locals.user?.id ?? null);
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { stock, fields: e.fields });
-			throw e;
-		}
-		return { stock, saved: true };
-	});
+			if (!(await getProduct(getDb(), params.id))) error(404, 'Product not found');
+			try {
+				await run(await request.formData(), params.id, locals.user?.id ?? null);
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { stock, fields: e.fields });
+				throw e;
+			}
+			return { stock, saved: true };
+		});
 }
 
 const text = (data: FormData, key: string) => {
@@ -185,28 +188,33 @@ const text = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	forSale: ({ request, params }) => runExclusive(async () => {
-		const db = getDb();
-		if (!await getProduct(db, params.id)) error(404, 'Product not found');
-		const data = await request.formData();
-		await setProductForSale(db, params.id, data.get('forSale') === 'on');
-		return { forSaleSaved: true };
-	}),
-	freeze: stockAction('freeze', async (data, productId, userId) =>
-		await freeze(getDb(), {
-			productId,
-			qty: wholeNumber(text(data, 'qty')),
-			occurredAt: Date.now(),
-			userId
-		})
+	forSale: ({ request, params }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			if (!(await getProduct(db, params.id))) error(404, 'Product not found');
+			const data = await request.formData();
+			await setProductForSale(db, params.id, data.get('forSale') === 'on');
+			return { forSaleSaved: true };
+		}),
+	freeze: stockAction(
+		'freeze',
+		async (data, productId, userId) =>
+			await freeze(getDb(), {
+				productId,
+				qty: wholeNumber(text(data, 'qty')),
+				occurredAt: Date.now(),
+				userId
+			})
 	),
-	thaw: stockAction('thaw', async (data, productId, userId) =>
-		await thaw(getDb(), {
-			productId,
-			qty: wholeNumber(text(data, 'qty')),
-			occurredAt: Date.now(),
-			userId
-		})
+	thaw: stockAction(
+		'thaw',
+		async (data, productId, userId) =>
+			await thaw(getDb(), {
+				productId,
+				qty: wholeNumber(text(data, 'qty')),
+				occurredAt: Date.now(),
+				userId
+			})
 	),
 	addStock: stockAction('addStock', async (data, productId, userId) => {
 		const errors: Record<string, string> = {};
@@ -223,7 +231,10 @@ export const actions: Actions = {
 		}
 		let occurredAt = Date.now();
 		try {
-			occurredAt = parseOccurredAt(text(data, 'date'), (await getSettings(getDb()))?.timezone ?? 'UTC');
+			occurredAt = parseOccurredAt(
+				text(data, 'date'),
+				(await getSettings(getDb()))?.timezone ?? 'UTC'
+			);
 		} catch (e) {
 			if (!(e instanceof ValidationError)) throw e;
 			Object.assign(errors, e.fields);
@@ -260,13 +271,15 @@ export const actions: Actions = {
 		await voidProductMovement(db, id, text(data, 'reason'), Date.now(), { productId });
 	}),
 	/** A count: stock becomes what was counted, at no cost, and Needs a count clears. */
-	counted: stockAction('counted', async (data, productId, userId) =>
-		await recordCount(getDb(), {
-			productId,
-			fresh: wholeNumber(text(data, 'fresh')),
-			frozen: wholeNumber(text(data, 'frozen')),
-			occurredAt: Date.now(),
-			userId
-		})
+	counted: stockAction(
+		'counted',
+		async (data, productId, userId) =>
+			await recordCount(getDb(), {
+				productId,
+				fresh: wholeNumber(text(data, 'fresh')),
+				frozen: wholeNumber(text(data, 'frozen')),
+				occurredAt: Date.now(),
+				userId
+			})
 	)
 };

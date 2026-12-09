@@ -83,7 +83,11 @@ describe('barcodeAnswer and GET /inventory/barcode', () => {
 			minimum: 0
 		});
 		flourId = flour.id;
-		await attachBarcode(db, (await addPackage(db, flour.id, { size: 5, unit: 'lb' })).id, '0036000291452');
+		await attachBarcode(
+			db,
+			(await addPackage(db, flour.id, { size: 5, unit: 'lb' })).id,
+			'0036000291452'
+		);
 	});
 	const call = async (code: string, fake: ReturnType<typeof vi.fn>) => {
 		const res = await (GET as unknown as (e: unknown) => Promise<Response>)({

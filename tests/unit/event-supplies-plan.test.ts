@@ -28,12 +28,14 @@ let recipeId: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	napkins = (await createItem(db, {
-		name: 'Napkins',
-		kind: 'supply',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	napkins = (
+		await createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: napkins,
 		qtyBase: 50,
@@ -41,12 +43,14 @@ beforeEach(async () => {
 		occurredAt: NOW - 3 * DAY,
 		userId: null
 	});
-	cocoa = (await createItem(db, {
-		name: 'Cocoa',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	cocoa = (
+		await createItem(db, {
+			name: 'Cocoa',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	// One batch of drizzle: 480 ml from 100 g of cocoa.
 	recipeId = await saveRecipe(
 		db,
@@ -67,7 +71,8 @@ beforeEach(async () => {
 	drizzle = (await getRecipe(db, recipeId))!.stages[0].outputItem!.id;
 });
 
-const event = async (date: string, name = 'Saturday Market') => (await createEvent(db, { name, date })).id;
+const event = async (date: string, name = 'Saturday Market') =>
+	(await createEvent(db, { name, date })).id;
 const plan = async (
 	eventId: string,
 	itemId: string,
@@ -155,9 +160,12 @@ describe('planned supplies', () => {
 		await plan(b, drizzle, 1, 240, 'ml');
 		expect((await eventPlan(db, a)).suppliesToMake).toEqual([]);
 		expect(
-			(await eventPlan(db, b, { suppliesTaken: new Map([[drizzle, 240]]) })).suppliesToMake[0].shortBase
+			(await eventPlan(db, b, { suppliesTaken: new Map([[drizzle, 240]]) })).suppliesToMake[0]
+				.shortBase
 		).toBe(180);
-		expect((await plannedShortfalls(db, TODAY)).find((l) => l.itemId === cocoa)?.shortBase).toBe(100);
+		expect((await plannedShortfalls(db, TODAY)).find((l) => l.itemId === cocoa)?.shortBase).toBe(
+			100
+		);
 	});
 });
 
@@ -179,11 +187,14 @@ describe('made items within made items on the shopping list', () => {
 		const ev = await event('2026-12-13');
 		await plan(ev, drizzle, 1, 240, 'ml'); // covered by the 600 on hand on its own
 		await plan(ev, cups, 1, 10, 'each'); // 480 ml more drizzle: 720 needed, 120 short, 1 batch
-		expect((await plannedShortfalls(db, TODAY)).find((l) => l.itemId === cocoa)?.shortBase).toBe(100);
+		expect((await plannedShortfalls(db, TODAY)).find((l) => l.itemId === cocoa)?.shortBase).toBe(
+			100
+		);
 	});
 
 	it("a recipe can't use its own output, so working out made items always ends", async () => {
-		await expect(saveRecipe(
+		await expect(
+			saveRecipe(
 				db,
 				recipeDraft({
 					name: 'Chocolate drizzle',
@@ -223,8 +234,12 @@ describe('planUpcoming', () => {
 
 	it('two events on one day plan in start-time order', async () => {
 		await drizzleLot(300);
-		const late = (await createEvent(db, { name: 'Evening', date: '2026-12-10', startTime: '18:00' })).id;
-		const early = (await createEvent(db, { name: 'Morning', date: '2026-12-10', startTime: '09:00' })).id;
+		const late = (
+			await createEvent(db, { name: 'Evening', date: '2026-12-10', startTime: '18:00' })
+		).id;
+		const early = (
+			await createEvent(db, { name: 'Morning', date: '2026-12-10', startTime: '09:00' })
+		).id;
 		await plan(late, drizzle, 1, 240, 'ml');
 		await plan(early, drizzle, 1, 240, 'ml');
 		const plans = await planUpcoming(db, TODAY);
@@ -241,12 +256,14 @@ describe('makeFor', () => {
 	});
 
 	it('is null for a made item no recipe makes', async () => {
-		const loose = (await createItem(db, {
-			name: 'Loose drizzle',
-			kind: 'made',
-			dimension: 'volume',
-			displayUnit: 'ml'
-		})).id;
+		const loose = (
+			await createItem(db, {
+				name: 'Loose drizzle',
+				kind: 'made',
+				dimension: 'volume',
+				displayUnit: 'ml'
+			})
+		).id;
 		expect(await makeFor(db, loose, 100)).toBeNull();
 	});
 });

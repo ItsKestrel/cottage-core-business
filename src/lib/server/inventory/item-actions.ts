@@ -11,7 +11,7 @@ import { runExclusive } from '../../core/db/lock';
 export { num, str };
 
 export async function settingsOrDefault() {
-	return await getSettings(getDb()) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
+	return (await getSettings(getDb())) ?? { currency: 'USD', timezone: 'UTC', costWindow: 3 };
 }
 
 export type Ctx = {
@@ -33,22 +33,22 @@ export function handler(
 ) {
 	return (ctx: Ctx) =>
 		runExclusive(async () => {
-		const data = await ctx.request.formData();
-		const db = getDb();
-		const item = await getItem(db, ctx.params.id);
-		if (!item) error(404, 'Item not found');
-		const values = Object.fromEntries(
-			[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
-		);
-		try {
-			return (await fn(ctx, data, item)) ?? { action, ok: true };
-		} catch (e) {
-			if (e instanceof ValidationError) return fail(400, { action, fields: e.fields, values });
-			if (e instanceof UnitConversionError)
-				return fail(400, { action, fields: { unit: e.message }, values });
-			throw e;
-		}
-	});
+			const data = await ctx.request.formData();
+			const db = getDb();
+			const item = await getItem(db, ctx.params.id);
+			if (!item) error(404, 'Item not found');
+			const values = Object.fromEntries(
+				[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
+			);
+			try {
+				return (await fn(ctx, data, item)) ?? { action, ok: true };
+			} catch (e) {
+				if (e instanceof ValidationError) return fail(400, { action, fields: e.fields, values });
+				if (e instanceof UnitConversionError)
+					return fail(400, { action, fields: { unit: e.message }, values });
+				throw e;
+			}
+		});
 }
 
 export const parseUnit = (s: string): UnitId =>

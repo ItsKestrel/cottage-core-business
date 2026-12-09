@@ -48,7 +48,13 @@ const flourInput: ItemInput = {
 	minimum: 10
 };
 const stock = async (itemId: string, lb: number) =>
-	await recordOpening(db, { itemId, qtyBase: lb * LB, unitCostCents: 0.1, occurredAt: 1, userId: null });
+	await recordOpening(db, {
+		itemId,
+		qtyBase: lb * LB,
+		unitCostCents: 0.1,
+		occurredAt: 1,
+		userId: null
+	});
 
 it('computes need and picks the package that minimises overbuying', async () => {
 	const f = await createItem(db, flourInput);
@@ -127,7 +133,9 @@ it('does not flag float noise just below zero as negative', async () => {
 	const g = await createItem(db, { ...flourInput, minimum: null });
 	const view = itemView({ ...(await getItem(db, g.id))!, onHandBase: -1e-12 }, 'USD');
 	expect(view.isNegative).toBe(false);
-	expect(itemView({ ...(await getItem(db, g.id))!, onHandBase: -0.5 }, 'USD').isNegative).toBe(true);
+	expect(itemView({ ...(await getItem(db, g.id))!, onHandBase: -0.5 }, 'USD').isNegative).toBe(
+		true
+	);
 });
 
 it('a made item below its minimum is a make line, not a shopping line', async () => {
@@ -152,8 +160,12 @@ it('a make line links the recipe that stores the item', async () => {
 		displayUnit: 'batch',
 		minimum: 1
 	});
-	expect((await getItem(db, item.id))!.producingStageId).toBe((await getRecipe(db, id))!.stages[0].id);
-	expect(await lowStock(db)).toMatchObject([{ item: { id: item.id }, action: 'make', recipeId: id }]);
+	expect((await getItem(db, item.id))!.producingStageId).toBe(
+		(await getRecipe(db, id))!.stages[0].id
+	);
+	expect(await lowStock(db)).toMatchObject([
+		{ item: { id: item.id }, action: 'make', recipeId: id }
+	]);
 });
 
 describe('plannedShortfalls', () => {
@@ -182,7 +194,12 @@ describe('plannedShortfalls', () => {
 			})
 		);
 		const made = (await getRecipe(db, r))!.stages.find((s) => s.outputItem)!.outputItem!.id;
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 300,
+			taxable: false,
+			forSale: true
+		});
 		await saveProductLines(db, p.id, [
 			{ key: 'k', kind: 'content', itemId: made, amount: '1', unit: 'each' }
 		]);
@@ -393,7 +410,9 @@ describe('plannedShortfalls', () => {
 			userId: null,
 			orderId: a.id
 		} as SaveInput);
-		expect((await plannedShortfalls(db, '2026-12-01')).flatMap((s) => s.orders)).toEqual(['#2 Sam Lee']);
+		expect((await plannedShortfalls(db, '2026-12-01')).flatMap((s) => s.orders)).toEqual([
+			'#2 Sam Lee'
+		]);
 	});
 
 	it('keeps the shortfall for what is left to make once part of a line is set aside', async () => {

@@ -348,7 +348,13 @@ export async function applyImport(
 					note
 				});
 			else {
-				await overrideAverageCost(t, { itemId: item.id, unitCostCents, occurredAt: now, userId, note });
+				await overrideAverageCost(t, {
+					itemId: item.id,
+					unitCostCents,
+					occurredAt: now,
+					userId,
+					note
+				});
 				// An existing item's on hand is set to the given value, not added to.
 				if (l.status === 'update' && l.onHand !== null)
 					await recordCount(t, {

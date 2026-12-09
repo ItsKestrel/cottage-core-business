@@ -67,7 +67,12 @@ const order = async (cents: number) =>
 		NOON('2026-11-18')
 	);
 
-const pay = async (orderId: string, kind: 'deposit' | 'payment' | 'refund', cents: number, on: string) =>
+const pay = async (
+	orderId: string,
+	kind: 'deposit' | 'payment' | 'refund',
+	cents: number,
+	on: string
+) =>
 	await recordPayment(db, {
 		orderId,
 		kind,
@@ -79,7 +84,12 @@ const pay = async (orderId: string, kind: 'deposit' | 'payment' | 'refund', cent
 	});
 
 const sellFive = async () => {
-	const p = await createProduct(db, { name: 'Cookie', priceCents: 500, taxable: false, forSale: true });
+	const p = await createProduct(db, {
+		name: 'Cookie',
+		priceCents: 500,
+		taxable: false,
+		forSale: true
+	});
 	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON('2026-11-24'),
@@ -94,7 +104,8 @@ const sellFive = async () => {
 
 const spend = async (input: Partial<ExpenseInput>) =>
 	await recordExpense(
-		db, memoryFiles(),
+		db,
+		memoryFiles(),
 		{
 			spentOn: '2026-11-25',
 			amountCents: 1000,
@@ -108,7 +119,12 @@ const spend = async (input: Partial<ExpenseInput>) =>
 	);
 
 const stocked = async (name: string) => {
-	const item = await createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
+	const item = await createItem(db, {
+		name,
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'lb'
+	});
 	return { id: item.id, pkg: (await addPackage(db, item.id, { size: 1, unit: 'lb' })).id };
 };
 const stockLine = (i: { id: string; pkg: string }, count: number, priceEachCents: number) => ({
@@ -152,7 +168,12 @@ describe('cashFlow', () => {
 		await spend({
 			amountCents: 2000,
 			lines: [
-				{ kind: 'other', description: 'Boxes', categoryId: await cat('Ingredients'), amountCents: 600 }
+				{
+					kind: 'other',
+					description: 'Boxes',
+					categoryId: await cat('Ingredients'),
+					amountCents: 600
+				}
 			]
 		});
 		const c = await cashFlow(db, week);
@@ -188,20 +209,33 @@ describe('categoryDetail', () => {
 	});
 
 	it('groups resale lines by product as product rows', async () => {
-		const p = await createProduct(db, { name: 'Jam jar', priceCents: 900, taxable: true, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Jam jar',
+			priceCents: 900,
+			taxable: true,
+			forSale: true
+		});
 		await spend({
 			categoryId: null,
 			amountCents: 1800,
 			lines: [{ kind: 'resale', productId: p.id, count: 6, priceEachCents: 300 }]
 		});
-		const resaleCat = (await categoryDetail(db, week, (await cashFlow(db, week)).byCategory[0].categoryId))!;
+		const resaleCat = (await categoryDetail(
+			db,
+			week,
+			(await cashFlow(db, week)).byCategory[0].categoryId
+		))!;
 		expect(resaleCat.items).toMatchObject([
 			{ itemId: p.id, kind: 'product', name: 'Jam jar', cents: 1800, purchases: 1 }
 		]);
 	});
 
 	it('lists other lines by payee', async () => {
-		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-25', boothFeeCents: 4000 });
+		const ev = await createEvent(db, {
+			name: 'Holiday Market',
+			date: '2026-11-25',
+			boothFeeCents: 4000
+		});
 		const { expenseId } = await recordBoothFee(db, memoryFiles(), ev.id, null, NOON('2026-11-24'));
 		const booth = (await cashFlow(db, week)).byCategory[0].categoryId;
 		const d = (await categoryDetail(db, week, booth))!;

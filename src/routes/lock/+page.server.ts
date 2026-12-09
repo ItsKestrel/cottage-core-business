@@ -6,9 +6,10 @@ import type { Actions } from './$types';
 import { runExclusive } from '../../lib/core/db/lock';
 
 export const actions: Actions = {
-	default: ({ locals, request }) => runExclusive(async () => {
-		const target = safeMakeReturn((await request.formData()).get('returnTo'));
-		if (locals.session) lockSession(getDb(), locals.session.id, Date.now());
-		redirect(303, unlockUrl(target));
-	})
+	default: ({ locals, request }) =>
+		runExclusive(async () => {
+			const target = safeMakeReturn((await request.formData()).get('returnTo'));
+			if (locals.session) lockSession(getDb(), locals.session.id, Date.now());
+			redirect(303, unlockUrl(target));
+		})
 };

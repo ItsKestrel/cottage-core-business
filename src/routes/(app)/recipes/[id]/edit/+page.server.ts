@@ -7,24 +7,26 @@ import { parseViewPref, VIEW_COOKIE } from '../../../../../lib/view-pref';
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ params, cookies }) => runExclusive(async () => {
-	const db = getDb();
-	const recipe = await getRecipe(db, params.id);
-	if (!recipe) error(404, 'Recipe not found');
-	const draft = toDraft(recipe);
-	return {
-		...await editorData(db, draft, recipe.id),
-		draft,
-		id: recipe.id,
-		name: recipe.name,
-		view: parseViewPref(cookies.get(VIEW_COOKIE))
-	};
-});
+export const load: PageServerLoad = ({ params, cookies }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const recipe = await getRecipe(db, params.id);
+		if (!recipe) error(404, 'Recipe not found');
+		const draft = toDraft(recipe);
+		return {
+			...(await editorData(db, draft, recipe.id)),
+			draft,
+			id: recipe.id,
+			name: recipe.name,
+			view: parseViewPref(cookies.get(VIEW_COOKIE))
+		};
+	});
 
 export const actions: Actions = {
-	default: ({ request, params }) => runExclusive(async () => {
-		const db = getDb();
-		if (!await getRecipe(db, params.id)) error(404, 'Recipe not found');
-		return saveFromForm(db, request, params.id);
-	})
+	default: ({ request, params }) =>
+		runExclusive(async () => {
+			const db = getDb();
+			if (!(await getRecipe(db, params.id))) error(404, 'Recipe not found');
+			return saveFromForm(db, request, params.id);
+		})
 };

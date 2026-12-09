@@ -28,7 +28,8 @@ export function tillKey(eventId: string | null, day: string): string {
 	return eventId ? `event:${eventId}` : `day:${day}`;
 }
 
-const rowOf = async (db: CoreDb, key: string) => await db.select().from(tills).where(eq(tills.key, key)).get();
+const rowOf = async (db: CoreDb, key: string) =>
+	await db.select().from(tills).where(eq(tills.key, key)).get();
 
 /**
  * Sets the starting cash or the counted amount. A value entered before the one already kept
@@ -48,7 +49,7 @@ export async function setTill(
 	const { eventId, day, field, cents, at, userId } = input;
 	if (cents !== null && !(Number.isInteger(cents) && cents >= 0 && cents <= MAX_CENTS))
 		throw new ValidationError({ till: AMOUNT_ERROR });
-	if (eventId !== null && !await getEvent(db, eventId))
+	if (eventId !== null && !(await getEvent(db, eventId)))
 		throw new ValidationError({ till: 'Event not found' });
 	if (eventId === null && !YMD.test(day)) throw new ValidationError({ till: 'Pick a day' });
 	await withTransaction(db, async (t) => {
@@ -62,7 +63,8 @@ export async function setTill(
 				? { startCents: cents, startSetAt: at }
 				: { countedCents: cents, countedSetAt: at };
 		if (!row) {
-			await t.insert(tills)
+			await t
+				.insert(tills)
 				.values({
 					id: crypto.randomUUID(),
 					key,
@@ -76,7 +78,8 @@ export async function setTill(
 			return;
 		}
 		const changed = (current ?? null) !== cents;
-		await t.update(tills)
+		await t
+			.update(tills)
 			.set(changed ? { ...values, updatedAt: at, updatedBy: userId } : values)
 			.where(eq(tills.id, row.id))
 			.run();
@@ -85,35 +88,45 @@ export async function setTill(
 
 /** Live cash sales: the event's (whatever their date), or the day's with no event. */
 async function cashSalesCents(db: CoreDb, eventId: string | null, day: string): Promise<number> {
-	const cashIds = (await db
-		.select({ id: paymentTypes.id })
-		.from(paymentTypes)
-		.where(eq(paymentTypes.isCash, true))
-		.all())
-		.map((p) => p.id);
+	const cashIds = (
+		await db
+			.select({ id: paymentTypes.id })
+			.from(paymentTypes)
+			.where(eq(paymentTypes.isCash, true))
+			.all()
+	).map((p) => p.id);
 	if (cashIds.length === 0) return 0;
 	const live = and(isNull(sales.voidedAt), inArray(sales.paymentTypeId, cashIds));
 	if (eventId) {
-		return (await db
-			.select({ total: sales.totalCents })
-			.from(sales)
-			.where(and(live, eq(sales.eventId, eventId)))
-			.all())
-			.reduce((n, s) => n + s.total, 0);
+		return (
+			await db
+				.select({ total: sales.totalCents })
+				.from(sales)
+				.where(and(live, eq(sales.eventId, eventId)))
+				.all()
+		).reduce((n, s) => n + s.total, 0);
 	}
 	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const { from, to } = rangeWindow({ from: day, to: day });
-	return (await db
-		.select({ total: sales.totalCents, at: sales.occurredAt })
-		.from(sales)
-		.where(and(live, isNull(sales.eventId), gte(sales.occurredAt, from), lt(sales.occurredAt, to)))
-		.all())
+	return (
+		await db
+			.select({ total: sales.totalCents, at: sales.occurredAt })
+			.from(sales)
+			.where(
+				and(live, isNull(sales.eventId), gte(sales.occurredAt, from), lt(sales.occurredAt, to))
+			)
+			.all()
+	)
 		.filter((s) => ymdOf(s.at, tz) === day)
 		.reduce((n, s) => n + s.total, 0);
 }
 
 /** Started with, cash sales, expected, counted and over/short; unknowns are null, never 0. */
-export async function tillFigures(db: CoreDb, eventId: string | null, day: string): Promise<TillFigures> {
+export async function tillFigures(
+	db: CoreDb,
+	eventId: string | null,
+	day: string
+): Promise<TillFigures> {
 	const row = await rowOf(db, tillKey(eventId, day));
 	const startCents = row?.startCents ?? null;
 	const countedCents = row?.countedCents ?? null;
@@ -139,11 +152,13 @@ export async function tillStates(
 ): Promise<{ key: string; started: boolean }[]> {
 	const keys = [...eventIds.map((id) => tillKey(id, day)), tillKey(null, day)];
 	const started = new Set(
-		(await db
-			.select({ key: tills.key, start: tills.startCents })
-			.from(tills)
-			.where(inArray(tills.key, keys))
-			.all())
+		(
+			await db
+				.select({ key: tills.key, start: tills.startCents })
+				.from(tills)
+				.where(inArray(tills.key, keys))
+				.all()
+		)
 			.filter((r) => r.start !== null)
 			.map((r) => r.key)
 	);

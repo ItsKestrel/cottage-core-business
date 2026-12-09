@@ -138,7 +138,7 @@ export async function authenticate(
 }
 
 async function requireUser(db: AppDb, userId: string) {
-	if (!await getUser(db, userId)) throw new ValidationError({ user: 'User not found' });
+	if (!(await getUser(db, userId))) throw new ValidationError({ user: 'User not found' });
 }
 
 export async function setPin(db: AppDb, userId: string, pin: string): Promise<void> {

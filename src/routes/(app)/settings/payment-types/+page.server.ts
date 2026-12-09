@@ -11,23 +11,24 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
-	const all = (await listPaymentTypes(getDb(), { includeArchived: true })).map((p) => ({
-		id: p.id,
-		name: p.label,
-		detail: p.isCash ? 'counts change' : '',
-		isCash: p.isCash,
-		archived: p.archived
-	}));
-	const items = all.filter((p) => !p.archived);
-	const want = url.searchParams.get('item');
-	return {
-		items,
-		archived: all.filter((p) => p.archived),
-		selected: items.find((p) => p.id === want)?.id ?? null,
-		adding: url.searchParams.get('add') === '1'
-	};
-});
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => {
+		const all = (await listPaymentTypes(getDb(), { includeArchived: true })).map((p) => ({
+			id: p.id,
+			name: p.label,
+			detail: p.isCash ? 'counts change' : '',
+			isCash: p.isCash,
+			archived: p.archived
+		}));
+		const items = all.filter((p) => !p.archived);
+		const want = url.searchParams.get('item');
+		return {
+			items,
+			archived: all.filter((p) => p.archived),
+			selected: items.find((p) => p.id === want)?.id ?? null,
+			adding: url.searchParams.get('add') === '1'
+		};
+	});
 
 export const actions: Actions = {
 	addPayment: handler('addPayment', async (data) => {

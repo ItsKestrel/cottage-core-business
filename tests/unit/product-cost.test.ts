@@ -89,12 +89,14 @@ describe('packCost', () => {
 describe('productCost over the server', () => {
 	it('matches packCost built from lineChoices and the lines', async () => {
 		const db = await openTestDb();
-		const pid = (await createProduct(db, {
-			name: 'Box',
-			priceCents: 1800,
-			taxable: true,
-			forSale: true
-		})).id;
+		const pid = (
+			await createProduct(db, {
+				name: 'Box',
+				priceCents: 1800,
+				taxable: true,
+				forSale: true
+			})
+		).id;
 		const mk = async (name: string, kind: 'made' | 'packaging', cents: number) => {
 			const id = (await createItem(db, { name, kind, dimension: 'count', displayUnit: 'each' })).id;
 			await db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
@@ -142,12 +144,14 @@ describe('productCost over the server', () => {
 
 	it('productCostLines is empty with no contents', async () => {
 		const db = await openTestDb();
-		const pid = (await createProduct(db, {
-			name: 'Empty',
-			priceCents: 100,
-			taxable: true,
-			forSale: true
-		})).id;
+		const pid = (
+			await createProduct(db, {
+				name: 'Empty',
+				priceCents: 100,
+				taxable: true,
+				forSale: true
+			})
+		).id;
 		expect(await productCostLines(db, pid)).toEqual([]);
 	});
 });

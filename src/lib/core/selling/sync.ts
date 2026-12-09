@@ -62,7 +62,8 @@ async function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number 
 			return;
 		case 'till': {
 			// A retry of a till entry already applied: a later correction must stand.
-			if (await db.select().from(clientSubmissions).where(eq(clientSubmissions.id, op.id)).get()) return;
+			if (await db.select().from(clientSubmissions).where(eq(clientSubmissions.id, op.id)).get())
+				return;
 			await setTill(db, {
 				eventId: op.eventId,
 				day: op.day,
@@ -72,7 +73,8 @@ async function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number 
 				at: Math.min(op.at, ctx.now),
 				userId: ctx.userId
 			});
-			await db.insert(clientSubmissions)
+			await db
+				.insert(clientSubmissions)
 				.values({ id: op.id, kind: 'till', result: '{}', createdAt: ctx.now })
 				.run();
 			return;

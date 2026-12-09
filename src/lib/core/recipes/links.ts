@@ -11,9 +11,14 @@ type LineRow = typeof recipeLines.$inferSelect;
 type VariantRow = typeof itemVariants.$inferSelect;
 
 /** The variant a recipe line uses, or null for a line on the item itself. */
-export async function lineVariant(db: CoreDb, row: { variantId: string | null }): Promise<VariantRow | null> {
+export async function lineVariant(
+	db: CoreDb,
+	row: { variantId: string | null }
+): Promise<VariantRow | null> {
 	if (!row.variantId) return null;
-	return await db.select().from(itemVariants).where(eq(itemVariants.id, row.variantId)).get() ?? null;
+	return (
+		(await db.select().from(itemVariants).where(eq(itemVariants.id, row.variantId)).get()) ?? null
+	);
 }
 
 export const unitsOf = (i: ItemRow): ItemUnits => ({
@@ -41,20 +46,25 @@ export async function producingStage(
 }
 
 /** A recipe's lines, in stage then line order, up to and including a stage position. */
-export async function linesUpTo(db: CoreDb, recipeId: string, position?: number): Promise<LineRow[]> {
-	return (await db
-		.select({ line: recipeLines })
-		.from(recipeLines)
-		.innerJoin(recipeStages, eq(recipeStages.id, recipeLines.stageId))
-		.where(
-			and(
-				eq(recipeLines.recipeId, recipeId),
-				position === undefined ? undefined : lte(recipeStages.position, position)
+export async function linesUpTo(
+	db: CoreDb,
+	recipeId: string,
+	position?: number
+): Promise<LineRow[]> {
+	return (
+		await db
+			.select({ line: recipeLines })
+			.from(recipeLines)
+			.innerJoin(recipeStages, eq(recipeStages.id, recipeLines.stageId))
+			.where(
+				and(
+					eq(recipeLines.recipeId, recipeId),
+					position === undefined ? undefined : lte(recipeStages.position, position)
+				)
 			)
-		)
-		.orderBy(asc(recipeStages.position), asc(recipeLines.position))
-		.all())
-		.map((r) => r.line);
+			.orderBy(asc(recipeStages.position), asc(recipeLines.position))
+			.all()
+	).map((r) => r.line);
 }
 
 /**
@@ -101,14 +111,25 @@ export async function itemCost(
 	return await rolledUpCost(db, item, at, visited);
 }
 
-async function rolledUpCost(db: CoreDb, item: ItemRow, at: number | undefined, visited: Set<string>) {
+async function rolledUpCost(
+	db: CoreDb,
+	item: ItemRow,
+	at: number | undefined,
+	visited: Set<string>
+) {
 	const none: ItemCost = { centsPerBase: 0, incomplete: true };
 	const p = await producingStage(db, item.id);
 	if (!p || visited.has(item.id) || !(item.basePerBatch && item.basePerBatch > 0)) return none;
 	const recipe = await db.select().from(recipes).where(eq(recipes.id, p.recipeId)).get();
 	if (!recipe) return none;
 	const next = new Set(visited).add(item.id);
-	const rolled = await rollUp(db, await linesUpTo(db, p.recipeId, p.position), recipe.yieldCount, at, next);
+	const rolled = await rollUp(
+		db,
+		await linesUpTo(db, p.recipeId, p.position),
+		recipe.yieldCount,
+		at,
+		next
+	);
 	const cost = rolled.cost;
 	// $0 with no ingredient to account for it (nothing added yet, or only $0 extras) is unknown;
 	// $0 from No cost ingredients is a cost.

@@ -42,7 +42,9 @@ export async function getUser(db: CoreDb, id: string): Promise<User | null> {
  * Every user id (disabled included) to display name, for "Made by" lines. `many` is true when
  * more than one user row exists, which is when list rows show a name.
  */
-export async function creatorNames(db: CoreDb): Promise<{ names: Map<string, string>; many: boolean }> {
+export async function creatorNames(
+	db: CoreDb
+): Promise<{ names: Map<string, string>; many: boolean }> {
 	const rows = await db.select({ id: users.id, displayName: users.displayName }).from(users).all();
 	return { names: new Map(rows.map((r) => [r.id, r.displayName])), many: rows.length > 1 };
 }

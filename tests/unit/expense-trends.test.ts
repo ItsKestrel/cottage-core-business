@@ -24,7 +24,8 @@ const cat = async (name: string) =>
 
 async function record(input: Partial<ExpenseInput>) {
 	return await recordExpense(
-		db, memoryFiles(),
+		db,
+		memoryFiles(),
 		{
 			spentOn: '',
 			amountCents: 1000,

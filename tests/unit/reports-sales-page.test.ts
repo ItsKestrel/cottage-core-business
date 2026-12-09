@@ -40,12 +40,14 @@ beforeEach(async () => {
 });
 
 const sell = async (day: string, priceCents: number, qty = 1) => {
-	const p = (await createProduct(db, {
-		name: `P${priceCents}`,
-		priceCents,
-		taxable: true,
-		forSale: true
-	})).id;
+	const p = (
+		await createProduct(db, {
+			name: `P${priceCents}`,
+			priceCents,
+			taxable: true,
+			forSale: true
+		})
+	).id;
 	await recordSale(db, {
 		id: crypto.randomUUID(),
 		occurredAt: NOON(day),

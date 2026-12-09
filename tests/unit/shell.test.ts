@@ -42,7 +42,8 @@ async function orderIn(status: string, n: number) {
 		null,
 		NOW
 	);
-	await db.update(orders)
+	await db
+		.update(orders)
 		.set({ status: status as 'new' })
 		.where(eq(orders.id, o.id))
 		.run();
@@ -50,7 +51,15 @@ async function orderIn(status: string, n: number) {
 
 describe('openOrderCount', () => {
 	it('counts new, confirmed, prepping and ready only', async () => {
-		for (const [i, s] of ['new', 'confirmed', 'prepping', 'ready', 'picked_up', 'cancelled'].entries()) await orderIn(s, i);
+		for (const [i, s] of [
+			'new',
+			'confirmed',
+			'prepping',
+			'ready',
+			'picked_up',
+			'cancelled'
+		].entries())
+			await orderIn(s, i);
 		expect(await openOrderCount(db)).toBe(4);
 		expect(await shellData(db, 'Owner', AREAS)).toEqual({
 			businessName: 'Bakes',

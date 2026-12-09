@@ -12,14 +12,15 @@ import { eventPlan, type EventPlan } from './plan';
 
 /** Events dated today or later that are not archived, soonest first. */
 export async function upcomingEvents(db: CoreDb, today: string): Promise<EventRow[]> {
-	return (await db
-		.select()
-		.from(events)
-		.where(and(gte(events.date, today), isNull(events.archivedAt)))
-		.all())
-		.sort(
-			(a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '')
-		);
+	return (
+		await db
+			.select()
+			.from(events)
+			.where(and(gte(events.date, today), isNull(events.archivedAt)))
+			.all()
+	).sort(
+		(a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '')
+	);
 }
 
 export type UpcomingPlan = { event: EventRow; plan: EventPlan };

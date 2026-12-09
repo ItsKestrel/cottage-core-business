@@ -33,12 +33,14 @@ let bags: string;
 
 beforeEach(async () => {
 	db = await openTestDb();
-	flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 2267.96,
@@ -46,12 +48,14 @@ beforeEach(async () => {
 		occurredAt: Date.now() - 1000,
 		userId: null
 	});
-	bags = (await createItem(db, {
-		name: 'Bags',
-		kind: 'packaging',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	bags = (
+		await createItem(db, {
+			name: 'Bags',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: bags,
 		qtyBase: 100,
@@ -114,17 +118,23 @@ describe('saveRecipe', () => {
 	});
 
 	it('saves a fraction amount: 1/2 cup is qty 0.5', async () => {
-		const r = await get(await saveRecipe(db, draft({ lines: [ing({ amount: '1/2', unit: 'cup' })] })));
+		const r = await get(
+			await saveRecipe(db, draft({ lines: [ing({ amount: '1/2', unit: 'cup' })] }))
+		);
 		expect(r.lines[0]).toMatchObject({ qty: 0.5, unit: 'cup' });
 	});
 
 	it('saves a fraction amount: 1 1/2 cup is qty 1.5', async () => {
-		const r = await get(await saveRecipe(db, draft({ lines: [ing({ amount: '1 1/2', unit: 'cup' })] })));
+		const r = await get(
+			await saveRecipe(db, draft({ lines: [ing({ amount: '1 1/2', unit: 'cup' })] }))
+		);
 		expect(r.lines[0]).toMatchObject({ qty: 1.5 });
 	});
 
 	it('saves a unit the item cannot convert to yet, with a warning', async () => {
-		const r = await get(await saveRecipe(db, draft({ lines: [ing({ amount: '2', unit: 'cup' })] })));
+		const r = await get(
+			await saveRecipe(db, draft({ lines: [ing({ amount: '2', unit: 'cup' })] }))
+		);
 		const line = r.lines[0];
 		if (line.kind === 'extra') throw new Error('expected an item line');
 		expect(line).toMatchObject({ qty: 2, unit: 'cup', qtyBase: null });
@@ -190,11 +200,12 @@ describe('saveRecipe', () => {
 		expect(line.kind !== 'extra' && line.itemId).toBe(flour);
 		await archiveItem(db, flour);
 		expect(
-			await fieldsOf(async () =>
-				await saveRecipe(
-					db,
-					draft({ name: 'B', lines: [ing({ itemId: '', newItem: { name: 'Flour' } })] })
-				)
+			await fieldsOf(
+				async () =>
+					await saveRecipe(
+						db,
+						draft({ name: 'B', lines: [ing({ itemId: '', newItem: { name: 'Flour' } })] })
+					)
 			)
 		).toEqual({ 'lines.0.item': ARCHIVED_NAME });
 	});
@@ -289,7 +300,9 @@ describe('saveRecipe', () => {
 
 	it('refuses a packaging item on an ingredient line', async () => {
 		expect(
-			await fieldsOf(async () => await saveRecipe(db, draft({ lines: [ing({ itemId: bags, unit: 'each' })] })))
+			await fieldsOf(
+				async () => await saveRecipe(db, draft({ lines: [ing({ itemId: bags, unit: 'each' })] }))
+			)
 		).toEqual({
 			'lines.0.item': 'Choose an item'
 		});
@@ -297,22 +310,23 @@ describe('saveRecipe', () => {
 
 	it('validates fields and writes nothing on error', async () => {
 		await saveRecipe(db, draft());
-		const f = await fieldsOf(async () =>
-			await saveRecipe(db, {
-				...draft({ name: 'cookies', yieldCount: '0' }),
-				containers: [{ key: 'c', name: ' ', stage: 's1' }],
-				lines: [
-					ing({ itemId: '' }),
-					ing({ amount: '0' }),
-					ing({ unit: 'bushel' }),
-					ing({ container: 'zzz' }),
-					ing({ itemId: '', newItem: { name: ' ' } }),
-					ing({ amount: 'abc' }),
-					{ key: 'x', kind: 'extra', description: '', cost: '1', per: 'batch', stage: 's1' },
-					{ key: 'y', kind: 'extra', description: 'Gas', cost: '-1', per: 'batch', stage: 's1' },
-					ing({ stage: 'nope' })
-				]
-			})
+		const f = await fieldsOf(
+			async () =>
+				await saveRecipe(db, {
+					...draft({ name: 'cookies', yieldCount: '0' }),
+					containers: [{ key: 'c', name: ' ', stage: 's1' }],
+					lines: [
+						ing({ itemId: '' }),
+						ing({ amount: '0' }),
+						ing({ unit: 'bushel' }),
+						ing({ container: 'zzz' }),
+						ing({ itemId: '', newItem: { name: ' ' } }),
+						ing({ amount: 'abc' }),
+						{ key: 'x', kind: 'extra', description: '', cost: '1', per: 'batch', stage: 's1' },
+						{ key: 'y', kind: 'extra', description: 'Gas', cost: '-1', per: 'batch', stage: 's1' },
+						ing({ stage: 'nope' })
+					]
+				})
 		);
 		expect(f).toEqual({
 			name: 'A recipe already has this name',
@@ -329,19 +343,25 @@ describe('saveRecipe', () => {
 			'lines.8.stage': 'Choose a stage'
 		});
 		expect(await listRecipes(db)).toHaveLength(1);
-		expect(await fieldsOf(async () => await saveRecipe(db, draft({ name: ' ' })))).toEqual({ name: 'Enter a name' });
-		expect(await fieldsOf(async () => await saveRecipe(db, draft({ yieldCount: '10001' })))).toHaveProperty(
-			'yieldCount'
-		);
-		expect(await fieldsOf(async () => await saveRecipe(db, draft({ yieldCount: '1.5' })))).toHaveProperty(
-			'yieldCount'
-		);
+		expect(await fieldsOf(async () => await saveRecipe(db, draft({ name: ' ' })))).toEqual({
+			name: 'Enter a name'
+		});
+		expect(
+			await fieldsOf(async () => await saveRecipe(db, draft({ yieldCount: '10001' })))
+		).toHaveProperty('yieldCount');
+		expect(
+			await fieldsOf(async () => await saveRecipe(db, draft({ yieldCount: '1.5' })))
+		).toHaveProperty('yieldCount');
 	});
 
 	it('keys errors by the original line index after a blank row', async () => {
 		expect(
-			await fieldsOf(async () =>
-				await saveRecipe(db, draft({ lines: [ing({ itemId: '', amount: '' }), ing({ amount: '0' })] }))
+			await fieldsOf(
+				async () =>
+					await saveRecipe(
+						db,
+						draft({ lines: [ing({ itemId: '', amount: '' }), ing({ amount: '0' })] })
+					)
 			)
 		).toEqual({ 'lines.1.amount': 'Amount must be greater than 0' });
 	});
@@ -447,7 +467,10 @@ describe('recipe stages', () => {
 		expect((await outputOf(id, 0))!.basePerBatch).toBe(1500);
 		expect(await outputOf(id, 1)).toMatchObject({ dimension: 'batch', basePerBatch: 1 });
 		expect(await outputOf(id, 2)).toMatchObject({ dimension: 'count', countLabel: 'cookie' });
-		expect(toDraft(await get(id)).stages[0]).toMatchObject({ amountPerBatch: '1.5', amountUnit: 'kg' });
+		expect(toDraft(await get(id)).stages[0]).toMatchObject({
+			amountPerBatch: '1.5',
+			amountUnit: 'kg'
+		});
 	});
 
 	it('default output names use a hyphen', async () => {
@@ -468,46 +491,53 @@ describe('recipe stages', () => {
 
 	it('refuses an output name that a bought item or another stage has', async () => {
 		expect(
-			await fieldsOf(async () =>
-				await saveRecipe(db, twoStages({ stages: [doughStage({ outputName: 'flour' }), stageDraft()] }))
+			await fieldsOf(
+				async () =>
+					await saveRecipe(
+						db,
+						twoStages({ stages: [doughStage({ outputName: 'flour' }), stageDraft()] })
+					)
 			)
 		).toEqual({ 'stages.0.outputName': 'An item already has this name' });
 		await saveRecipe(db, twoStages());
 		expect(
-			await fieldsOf(async () =>
-				await saveRecipe(
-					db,
-					twoStages({
-						name: 'Other',
-						stages: [doughStage({ outputName: 'Cookies - Bulk dough' }), stageDraft()]
-					})
-				)
+			await fieldsOf(
+				async () =>
+					await saveRecipe(
+						db,
+						twoStages({
+							name: 'Other',
+							stages: [doughStage({ outputName: 'Cookies - Bulk dough' }), stageDraft()]
+						})
+					)
 			)
 		).toEqual({ 'stages.0.outputName': 'An item already has this name' });
 		expect(
-			await fieldsOf(async () =>
-				await saveRecipe(
-					db,
-					twoStages({
-						name: 'Third',
-						stages: [doughStage({ outputName: 'Same' }), stageDraft({ outputName: 'same' })]
-					})
-				)
+			await fieldsOf(
+				async () =>
+					await saveRecipe(
+						db,
+						twoStages({
+							name: 'Third',
+							stages: [doughStage({ outputName: 'Same' }), stageDraft({ outputName: 'same' })]
+						})
+					)
 			)
 		).toEqual({ 'stages.1.outputName': 'An item already has this name' });
 	});
 
 	it('names each stage and needs one', async () => {
 		expect(
-			await fieldsOf(async () =>
-				await saveRecipe(db, twoStages({ stages: [doughStage({ name: ' ' }), stageDraft()] }))
+			await fieldsOf(
+				async () =>
+					await saveRecipe(db, twoStages({ stages: [doughStage({ name: ' ' }), stageDraft()] }))
 			)
 		).toEqual({
 			'stages.0.name': 'Name each stage'
 		});
-		expect(await fieldsOf(async () => await saveRecipe(db, draft({ stages: [], lines: [] })))).toHaveProperty(
-			'stages'
-		);
+		expect(
+			await fieldsOf(async () => await saveRecipe(db, draft({ stages: [], lines: [] })))
+		).toHaveProperty('stages');
 	});
 
 	it('saves a mass stage with no amount per batch, with a warning', async () => {
@@ -608,7 +638,10 @@ describe('recipe stages', () => {
 		const r = await get(id);
 		expect(r.stages[0].unitKind).toBe('batch');
 		// The item keeps the setup its lots were made under.
-		expect(await findItemByName(db, dough.name)).toMatchObject({ dimension: 'mass', basePerBatch: 600 });
+		expect(await findItemByName(db, dough.name)).toMatchObject({
+			dimension: 'mass',
+			basePerBatch: 600
+		});
 		expect(r.warnings.map((w) => w.message)).toContain(
 			'2 lots of Cookies - Bulk dough are still stored under the old setup'
 		);
@@ -724,21 +757,24 @@ describe('recipe category', () => {
 		await db.run(
 			sql`create trigger race after insert on items begin insert into recipe_categories (id, name, name_key, sort_order, created_at) values ('r', 'Pastry', 'pastry', 1, 0); end`
 		);
-		const fields = await fieldsOf(async () =>
-			await saveRecipe(
-				db,
-				draft({
-					newCategory: 'Pastry',
-					lines: [ing({ itemId: '', newItem: { name: 'Vanilla' }, amount: '1', unit: 'tsp' })]
-				})
-			)
+		const fields = await fieldsOf(
+			async () =>
+				await saveRecipe(
+					db,
+					draft({
+						newCategory: 'Pastry',
+						lines: [ing({ itemId: '', newItem: { name: 'Vanilla' }, amount: '1', unit: 'tsp' })]
+					})
+				)
 		);
 		expect(fields.category).toBe('A category with this name already exists');
 		expect(fields.name).toBeUndefined();
 	});
 
 	it('refuses a new category name over 40 characters', async () => {
-		const fields = await fieldsOf(async () => await saveRecipe(db, draft({ newCategory: 'x'.repeat(41) })));
+		const fields = await fieldsOf(
+			async () => await saveRecipe(db, draft({ newCategory: 'x'.repeat(41) }))
+		);
 		expect(fields.category).toBe('Category name must be 1 to 40 characters');
 	});
 

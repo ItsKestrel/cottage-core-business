@@ -25,7 +25,14 @@ const product = async (name: string, priceCents: number) =>
 	(await createProduct(db, { name, priceCents, taxable: true, forSale: true })).id;
 
 const stock = async (productId: string, qty: number, unitCostCents: number) =>
-	await addStockByHand(db, { productId, qty, unitCostCents, frozen: false, occurredAt: 1, userId: null });
+	await addStockByHand(db, {
+		productId,
+		qty,
+		unitCostCents,
+		frozen: false,
+		occurredAt: 1,
+		userId: null
+	});
 
 const sell = async (productId: string, qty: number, extraOther = false) =>
 	await recordSale(db, {

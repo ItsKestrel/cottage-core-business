@@ -86,7 +86,8 @@ const pay = async (
 
 const expense = async (orderId: string, amountCents: number) =>
 	await recordExpense(
-		db, memoryFiles(),
+		db,
+		memoryFiles(),
 		{
 			spentOn: '2026-11-24',
 			amountCents,
@@ -129,7 +130,12 @@ describe('orderProfit', () => {
 	});
 
 	it('estimate before pickup uses current product cost', async () => {
-		const p = await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true });
+		const p = await createProduct(db, {
+			name: 'Cookie',
+			priceCents: 300,
+			taxable: false,
+			forSale: true
+		});
 		await addStockByHand(db, {
 			productId: p.id,
 			qty: 10,
@@ -310,9 +316,9 @@ describe('ordersInRange', () => {
 		expect(r.awaiting).toEqual([]);
 		// A deposit in the period lists it, with the refund netted from paid so far.
 		await pay(open.id, 'deposit', 500, '2026-11-25');
-		expect((await ordersInRange(db, { from: '2026-11-23', to: '2026-11-29' })).awaiting).toMatchObject([
-			{ id: open.id, paidCents: 1100 }
-		]);
+		expect(
+			(await ordersInRange(db, { from: '2026-11-23', to: '2026-11-29' })).awaiting
+		).toMatchObject([{ id: open.id, paidCents: 1100 }]);
 	});
 
 	it('a refund after pickup counts in order profit, not before pickup', async () => {

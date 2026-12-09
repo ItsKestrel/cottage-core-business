@@ -172,155 +172,158 @@ async function ownVariant(itemId: string, variantId: string): Promise<string> {
 	return variantId;
 }
 
-export const load: PageServerLoad = ({ params, url, cookies }) => runExclusive(async () => {
-	const db = getDb();
-	const item = await getItem(db, params.id);
-	if (!item) error(404, 'Item not found');
-	const { currency, timezone } = await settingsOrDefault();
-	const { names } = await creatorNames(db);
-	const view = itemView(item, currency);
-	const units = unitsFor(item);
-	const state = await costState(db, item.id);
-	const showVoided = url?.searchParams.get('voided') === '1';
-	const unit = item.displayUnit;
-	const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
-	// A row recorded before an unconverted switch reads in the unit it was recorded in.
-	const rowUnits = async (at: number) => {
-		const u = await unitForRowAt(db, item.id, at);
-		return { unit: u.displayUnit, ref: { ...item, dimension: u.dimension } };
-	};
-	const rowQty = async (base: number, at: number) => {
-		const { unit: u, ref } = await rowUnits(at);
-		return `${formatQty(fromBase(base, u, ref))} ${UNITS[u].label}`;
-	};
-	const rowCost = async (cents: number, at: number) => {
-		const { unit: u, ref } = await rowUnits(at);
-		return perUnitText(cents, u, ref, currency);
-	};
-	const flashRaw = cookies.get(ITEM_FLASH);
-	if (flashRaw !== undefined) cookies.delete(ITEM_FLASH, { path: '/inventory' });
-
-	const movementList = await listMovements(db, item.id, { includeVoided: showVoided });
-	const sources = await purchaseSources(db, [
-		...state.costBasis.map((e) => e.id),
-		...movementList.map((m) => m.id)
-	]);
-
-	const derived = await derivedSources(db, movementList);
-
-	const n = state.costBasis.length;
-	const isMade = item.kind === 'made';
-	const costExplanation = item.noCost
-		? 'No cost: counts as $0 in every cost'
-		: isMade
-			? n === 0
-				? `${view.costText}, nothing made yet`
-				: `${view.costText}, average of ${n === 1 ? 'the last lot made' : `the last ${n} lots made`}`
-			: n === 0
-				? `${view.costText}, no purchases yet`
-				: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
-
-	const packageList = await listPackages(db, item.id);
-	const codes = await barcodesFor(
-		db,
-		packageList.map((p) => p.id)
-	);
-
-	let made = null;
-	if (item.kind === 'made') {
-		const producing = await producingStage(db, item.id);
-		const recipe = producing
-			? db
-					.select({ name: recipes.name })
-					.from(recipes)
-					.where(eq(recipes.id, producing.recipeId))
-					.get()
-			: undefined;
-		const stage = producing
-			? db
-					.select({ name: recipeStages.name })
-					.from(recipeStages)
-					.where(eq(recipeStages.id, producing.stageId))
-					.get()
-			: undefined;
-		made = {
-			recipeId: producing?.recipeId ?? null,
-			recipeName: recipe?.name ?? null,
-			stageName: stage?.name ?? null,
-			lots: (await openLots(db, { itemIds: [item.id] })).map((l) => lotRow(l, timezone, names)),
-			// For Add what's on hand: the amount's unit, the cost of one (null when unknown) to
-			// prefill the cost, and where it goes.
-			amountLabel:
-				item.dimension === 'count'
-					? (item.countLabel ?? UNITS.each.label)
-					: UNITS[item.displayUnit].label,
-			costPerUnitCents: await (async () => {
-				const c = await madeItemCost(db, item.id);
-				return c.incomplete ? null : c.centsPerBase * toBase(1, item.displayUnit, item);
-			})(),
-			defaultLocation: await defaultLocation(db, item.id, false),
-			closed: (await closedLots(db, item.id)).map((l) => lotRow(l, timezone, names))
+export const load: PageServerLoad = ({ params, url, cookies }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const item = await getItem(db, params.id);
+		if (!item) error(404, 'Item not found');
+		const { currency, timezone } = await settingsOrDefault();
+		const { names } = await creatorNames(db);
+		const view = itemView(item, currency);
+		const units = unitsFor(item);
+		const state = await costState(db, item.id);
+		const showVoided = url?.searchParams.get('voided') === '1';
+		const unit = item.displayUnit;
+		const qty = (base: number) => `${formatQty(fromBase(base, unit, item))} ${UNITS[unit].label}`;
+		// A row recorded before an unconverted switch reads in the unit it was recorded in.
+		const rowUnits = async (at: number) => {
+			const u = await unitForRowAt(db, item.id, at);
+			return { unit: u.displayUnit, ref: { ...item, dimension: u.dimension } };
 		};
-	}
+		const rowQty = async (base: number, at: number) => {
+			const { unit: u, ref } = await rowUnits(at);
+			return `${formatQty(fromBase(base, u, ref))} ${UNITS[u].label}`;
+		};
+		const rowCost = async (cents: number, at: number) => {
+			const { unit: u, ref } = await rowUnits(at);
+			return perUnitText(cents, u, ref, currency);
+		};
+		const flashRaw = cookies.get(ITEM_FLASH);
+		if (flashRaw !== undefined) cookies.delete(ITEM_FLASH, { path: '/inventory' });
 
-	return {
-		made,
-		tab: itemTab(item.kind === 'made', url?.searchParams.get('tab') ?? null),
-		item: view,
-		// A link from elsewhere can say where Back goes; tab links keep it.
-		back: safeBack(url?.searchParams.get('back') ?? null),
-		units: units.map((u) => ({ id: u, label: UNITS[u].label })),
-		costPerUnit: units.map((u) => ({
-			unit: u,
-			label: UNITS[u].label,
-			text: item.noCost ? 'No cost' : perUnitText(item.avgCostCentsPerBase, u, item, currency)
-		})),
-		costExplanation,
-		costBasis: await mapSeq(state.costBasis, async (e) => ({
-			id: e.id,
-			date: dateText(e.occurredAt, timezone),
-			type: TYPE_LABELS[e.type],
-			store: sources.get(e.id)?.payeeName ?? null,
-			expenseId: sources.get(e.id)?.expenseId ?? null,
-			text: await rowCost(e.unitCostCents ?? 0, e.occurredAt)
-		})),
-		packages: packageList.map((p) => ({
-			id: p.id,
-			// An automatic label spells out the old size, which is stale until re-entered.
-			label: p.needsSize && isAutoLabel(p.label) ? 'Package' : p.label,
-			sizeText: p.needsSize ? null : qty(p.sizeBase),
-			needsSize: p.needsSize,
-			barcodes: (codes.get(p.id) ?? []).map((code) => ({ code, text: displayBarcode(code) }))
-		})),
-		movements: await mapSeq(movementList, async (m) => ({
-			id: m.id,
-			expenseId: sources.get(m.id)?.expenseId ?? null,
-			sessionId: derived.get(m.id)?.sessionId ?? null,
-			packId: derived.get(m.id)?.packId ?? null,
-			// Lot rows are voided through their lot (linked from Task 9), never here.
-			lotId: m.lotId,
-			date: dateText(m.occurredAt, timezone),
-			type: TYPE_LABELS[m.type],
-			qtyText:
-				m.qtyBase === 0 ? null : `${m.qtyBase > 0 ? '+' : ''}${await rowQty(m.qtyBase, m.occurredAt)}`,
-			costText: m.unitCostCents === null ? null : await rowCost(m.unitCostCents, m.occurredAt),
-			note: m.note,
-			voided: m.voided,
-			voidReason: m.voidReason
-		})),
-		showVoided,
-		variants: await variantRows(db, item),
-		archivedVariants:
-			item.kind === 'ingredient'
-				? (await listVariants(db, item.id, { includeArchived: true }))
-						.filter((v) => v.archived)
-						.map((v) => ({ id: v.id, name: v.name }))
-				: [],
-		/** "One <this> gives": the parent's display unit, by its count label when it has one. */
-		variantParent: unitWord(item.displayUnit, item.countLabel),
-		measureFlash: flashRaw ?? null
-	};
-});
+		const movementList = await listMovements(db, item.id, { includeVoided: showVoided });
+		const sources = await purchaseSources(db, [
+			...state.costBasis.map((e) => e.id),
+			...movementList.map((m) => m.id)
+		]);
+
+		const derived = await derivedSources(db, movementList);
+
+		const n = state.costBasis.length;
+		const isMade = item.kind === 'made';
+		const costExplanation = item.noCost
+			? 'No cost: counts as $0 in every cost'
+			: isMade
+				? n === 0
+					? `${view.costText}, nothing made yet`
+					: `${view.costText}, average of ${n === 1 ? 'the last lot made' : `the last ${n} lots made`}`
+				: n === 0
+					? `${view.costText}, no purchases yet`
+					: `${view.costText}, average of ${n === 1 ? 'the last purchase' : `the last ${n} purchases`}`;
+
+		const packageList = await listPackages(db, item.id);
+		const codes = await barcodesFor(
+			db,
+			packageList.map((p) => p.id)
+		);
+
+		let made = null;
+		if (item.kind === 'made') {
+			const producing = await producingStage(db, item.id);
+			const recipe = producing
+				? db
+						.select({ name: recipes.name })
+						.from(recipes)
+						.where(eq(recipes.id, producing.recipeId))
+						.get()
+				: undefined;
+			const stage = producing
+				? db
+						.select({ name: recipeStages.name })
+						.from(recipeStages)
+						.where(eq(recipeStages.id, producing.stageId))
+						.get()
+				: undefined;
+			made = {
+				recipeId: producing?.recipeId ?? null,
+				recipeName: recipe?.name ?? null,
+				stageName: stage?.name ?? null,
+				lots: (await openLots(db, { itemIds: [item.id] })).map((l) => lotRow(l, timezone, names)),
+				// For Add what's on hand: the amount's unit, the cost of one (null when unknown) to
+				// prefill the cost, and where it goes.
+				amountLabel:
+					item.dimension === 'count'
+						? (item.countLabel ?? UNITS.each.label)
+						: UNITS[item.displayUnit].label,
+				costPerUnitCents: await (async () => {
+					const c = await madeItemCost(db, item.id);
+					return c.incomplete ? null : c.centsPerBase * toBase(1, item.displayUnit, item);
+				})(),
+				defaultLocation: await defaultLocation(db, item.id, false),
+				closed: (await closedLots(db, item.id)).map((l) => lotRow(l, timezone, names))
+			};
+		}
+
+		return {
+			made,
+			tab: itemTab(item.kind === 'made', url?.searchParams.get('tab') ?? null),
+			item: view,
+			// A link from elsewhere can say where Back goes; tab links keep it.
+			back: safeBack(url?.searchParams.get('back') ?? null),
+			units: units.map((u) => ({ id: u, label: UNITS[u].label })),
+			costPerUnit: units.map((u) => ({
+				unit: u,
+				label: UNITS[u].label,
+				text: item.noCost ? 'No cost' : perUnitText(item.avgCostCentsPerBase, u, item, currency)
+			})),
+			costExplanation,
+			costBasis: await mapSeq(state.costBasis, async (e) => ({
+				id: e.id,
+				date: dateText(e.occurredAt, timezone),
+				type: TYPE_LABELS[e.type],
+				store: sources.get(e.id)?.payeeName ?? null,
+				expenseId: sources.get(e.id)?.expenseId ?? null,
+				text: await rowCost(e.unitCostCents ?? 0, e.occurredAt)
+			})),
+			packages: packageList.map((p) => ({
+				id: p.id,
+				// An automatic label spells out the old size, which is stale until re-entered.
+				label: p.needsSize && isAutoLabel(p.label) ? 'Package' : p.label,
+				sizeText: p.needsSize ? null : qty(p.sizeBase),
+				needsSize: p.needsSize,
+				barcodes: (codes.get(p.id) ?? []).map((code) => ({ code, text: displayBarcode(code) }))
+			})),
+			movements: await mapSeq(movementList, async (m) => ({
+				id: m.id,
+				expenseId: sources.get(m.id)?.expenseId ?? null,
+				sessionId: derived.get(m.id)?.sessionId ?? null,
+				packId: derived.get(m.id)?.packId ?? null,
+				// Lot rows are voided through their lot (linked from Task 9), never here.
+				lotId: m.lotId,
+				date: dateText(m.occurredAt, timezone),
+				type: TYPE_LABELS[m.type],
+				qtyText:
+					m.qtyBase === 0
+						? null
+						: `${m.qtyBase > 0 ? '+' : ''}${await rowQty(m.qtyBase, m.occurredAt)}`,
+				costText: m.unitCostCents === null ? null : await rowCost(m.unitCostCents, m.occurredAt),
+				note: m.note,
+				voided: m.voided,
+				voidReason: m.voidReason
+			})),
+			showVoided,
+			variants: await variantRows(db, item),
+			archivedVariants:
+				item.kind === 'ingredient'
+					? (await listVariants(db, item.id, { includeArchived: true }))
+							.filter((v) => v.archived)
+							.map((v) => ({ id: v.id, name: v.name }))
+					: [],
+			/** "One <this> gives": the parent's display unit, by its count label when it has one. */
+			variantParent: unitWord(item.displayUnit, item.countLabel),
+			measureFlash: flashRaw ?? null
+		};
+	});
 
 const MADE_BY_LOT = 'Made items are counted by lot';
 
@@ -378,7 +381,11 @@ export const actions: Actions = {
 	}),
 
 	editVariant: handler('editVariant', async ({ params }, data) => {
-		await updateVariant(getDb(), await ownVariant(params.id, str(data, 'variantId')), variantInput(data));
+		await updateVariant(
+			getDb(),
+			await ownVariant(params.id, str(data, 'variantId')),
+			variantInput(data)
+		);
 	}),
 
 	archiveVariant: handler('archiveVariant', async ({ params }, data) => {
@@ -519,7 +526,9 @@ export const actions: Actions = {
 
 	void: handler('void', async ({ params }, data) => {
 		const id = str(data, 'id');
-		if (!(await listMovements(getDb(), params.id, { includeVoided: true })).some((m) => m.id === id))
+		if (
+			!(await listMovements(getDb(), params.id, { includeVoided: true })).some((m) => m.id === id)
+		)
 			throw new ValidationError({ id: 'Not found' });
 		const cascade = await voidMovement(getDb(), id, str(data, 'reason'), Date.now());
 		return { action: 'void', ok: true, recosted: cascadeMessage(cascade) };

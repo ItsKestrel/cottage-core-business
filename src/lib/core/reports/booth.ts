@@ -27,12 +27,13 @@ const tzOf = async (db: CoreDb) => (await getSettings(db))?.timezone ?? 'UTC';
 async function eventNames(db: CoreDb, ids: string[]): Promise<Map<string, string>> {
 	if (ids.length === 0) return new Map();
 	return new Map(
-		(await db
-			.select({ id: events.id, name: events.name })
-			.from(events)
-			.where(inArray(events.id, ids))
-			.all())
-			.map((e) => [e.id, e.name])
+		(
+			await db
+				.select({ id: events.id, name: events.name })
+				.from(events)
+				.where(inArray(events.id, ids))
+				.all()
+		).map((e) => [e.id, e.name])
 	);
 }
 
@@ -106,7 +107,10 @@ export async function boothTrends(
 }
 
 /** Each sale's lines as "2 Choc. chip cookie, 1 Brownie", for the sales in a range's window. */
-async function linesBySale(db: CoreDb, r: Range): Promise<Map<string, { qty: number; description: string }[]>> {
+async function linesBySale(
+	db: CoreDb,
+	r: Range
+): Promise<Map<string, { qty: number; description: string }[]>> {
 	const { from: lo, to: hi } = rangeWindow(r);
 	const out = new Map<string, { qty: number; description: string }[]>();
 	const rows = await db

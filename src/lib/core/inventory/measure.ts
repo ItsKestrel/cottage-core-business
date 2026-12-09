@@ -120,13 +120,15 @@ function validate(item: ItemRow, input: MeasureInput): Factors {
 }
 
 const livePackagesNeedingSize = async (db: CoreDb, itemId: string) =>
-	(await db
-		.select({ id: packages.id })
-		.from(packages)
-		.where(
-			and(eq(packages.itemId, itemId), eq(packages.needsSize, true), isNull(packages.archivedAt))
-		)
-		.all()).length;
+	(
+		await db
+			.select({ id: packages.id })
+			.from(packages)
+			.where(
+				and(eq(packages.itemId, itemId), eq(packages.needsSize, true), isNull(packages.archivedAt))
+			)
+			.all()
+	).length;
 
 /**
  * Switches how a bought item is measured, in one transaction. With a factor every item-scoped
@@ -169,7 +171,8 @@ export async function changeMeasure(
 					dimension: `${item.name} has stock dated ${await measureDateText(t, future.at)}. Enter the weight to convert it, or switch after that date.`
 				});
 		}
-		await t.insert(itemMeasureChanges)
+		await t
+			.insert(itemMeasureChanges)
 			.values({
 				id: crypto.randomUUID(),
 				itemId,
@@ -190,12 +193,17 @@ export async function changeMeasure(
 
 		if (factor === null) {
 			await writeZeroCount(t, itemId, now, by, input.dimension);
-			await t.update(items)
+			await t
+				.update(items)
 				.set({ ...unit, minimumBase: null, needsCountAt: now })
 				.where(eq(items.id, itemId))
 				.run();
 			await t.update(packages).set({ needsSize: true }).where(eq(packages.itemId, itemId)).run();
-			await t.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, itemId)).run();
+			await t
+				.update(itemVariants)
+				.set({ needsYield: true })
+				.where(eq(itemVariants.itemId, itemId))
+				.run();
 			await recomputeItem(t, itemId);
 			await cascadeCosts(t, [itemId], now);
 			return { converted: false, packagesNeedingSize: await livePackagesNeedingSize(t, itemId) };
@@ -215,7 +223,8 @@ export async function changeMeasure(
 			.from(stockMovements)
 			.where(inRange)
 			.all();
-		await t.update(stockMovements)
+		await t
+			.update(stockMovements)
 			.set({
 				qtyBase: sql`${stockMovements.qtyBase} * ${factor}`,
 				countedBase: sql`${stockMovements.countedBase} * ${factor}`,
@@ -228,13 +237,15 @@ export async function changeMeasure(
 		];
 		const expenseIds = ids('expenseLineId');
 		if (expenseIds.length)
-			await t.update(expenseLines)
+			await t
+				.update(expenseLines)
 				.set({ qtyBase: sql`${expenseLines.qtyBase} * ${factor}` })
 				.where(and(inArray(expenseLines.id, expenseIds), eq(expenseLines.itemId, itemId)))
 				.run();
 		const makeIds = ids('makeLineId');
 		if (makeIds.length)
-			await t.update(makeSessionLines)
+			await t
+				.update(makeSessionLines)
 				.set({
 					qtyBase: sql`${makeSessionLines.qtyBase} * ${factor}`,
 					unitCostCents: sql`${makeSessionLines.unitCostCents} / ${factor}`
@@ -243,7 +254,8 @@ export async function changeMeasure(
 				.run();
 		const packIds = ids('packLineId');
 		if (packIds.length)
-			await t.update(packLines)
+			await t
+				.update(packLines)
 				.set({
 					qtyBase: sql`${packLines.qtyBase} * ${factor}`,
 					unitCostCents: sql`${packLines.unitCostCents} / ${factor}`
@@ -251,16 +263,19 @@ export async function changeMeasure(
 				.where(and(inArray(packLines.id, packIds), eq(packLines.itemId, itemId)))
 				.run();
 		// A package still waiting for its size has nothing to convert.
-		await t.update(packages)
+		await t
+			.update(packages)
 			.set({ sizeBase: sql`${packages.sizeBase} * ${factor}` })
 			.where(and(eq(packages.itemId, itemId), eq(packages.needsSize, false)))
 			.run();
 		// A yield is per parent base unit, so it shrinks as the base unit grows.
-		await t.update(itemVariants)
+		await t
+			.update(itemVariants)
 			.set({ yieldBase: sql`${itemVariants.yieldBase} / ${factor}` })
 			.where(and(eq(itemVariants.itemId, itemId), eq(itemVariants.needsYield, false)))
 			.run();
-		await t.update(items)
+		await t
+			.update(items)
 			.set({
 				...unit,
 				onHandBase: item.onHandBase * factor,
@@ -282,14 +297,17 @@ async function writeZeroCount(
 	by: string | null,
 	to: MeasureInput['dimension']
 ): Promise<void> {
-	const latest = (await db
-		.select({ createdAt: stockMovements.createdAt })
-		.from(stockMovements)
-		.where(eq(stockMovements.itemId, itemId))
-		.orderBy(desc(stockMovements.createdAt))
-		.limit(1)
-		.get())?.createdAt;
-	await db.insert(stockMovements)
+	const latest = (
+		await db
+			.select({ createdAt: stockMovements.createdAt })
+			.from(stockMovements)
+			.where(eq(stockMovements.itemId, itemId))
+			.orderBy(desc(stockMovements.createdAt))
+			.limit(1)
+			.get()
+	)?.createdAt;
+	await db
+		.insert(stockMovements)
 		.values({
 			id: crypto.randomUUID(),
 			itemId,
@@ -324,11 +342,11 @@ export async function measurePreview(
 	const newUnit = BASE_UNIT[input.dimension];
 	const onHand = `${formatQty(fromBase(item.onHandBase, oldUnit, item))} ${UNITS[oldUnit].label}`;
 	if (factor === null) {
-		const hasPackages = !!await db
+		const hasPackages = !!(await db
 			.select({ id: packages.id })
 			.from(packages)
 			.where(and(eq(packages.itemId, itemId), isNull(packages.archivedAt)))
-			.get();
+			.get());
 		return {
 			converted: false,
 			text:
@@ -343,13 +361,14 @@ export async function measurePreview(
 		unitsFor({ dimension: input.dimension, ...f, basePerBatch: item.basePerBatch })
 	);
 	const used = new Set(
-		(await db
-			.select({ unit: recipeLines.unit })
-			.from(recipeLines)
-			// A variant line's unit is the variant's own, untouched by the parent's measure.
-			.where(and(eq(recipeLines.itemId, itemId), isNull(recipeLines.variantId)))
-			.all())
-			.map((r) => r.unit as UnitId)
+		(
+			await db
+				.select({ unit: recipeLines.unit })
+				.from(recipeLines)
+				// A variant line's unit is the variant's own, untouched by the parent's measure.
+				.where(and(eq(recipeLines.itemId, itemId), isNull(recipeLines.variantId)))
+				.all()
+		).map((r) => r.unit as UnitId)
 	);
 	const words = (Object.keys(UNITS) as UnitId[])
 		.filter((u) => used.has(u) && works.has(u))

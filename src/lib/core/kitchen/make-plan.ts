@@ -156,11 +156,13 @@ const sameNumber = (a: number | null, b: number | null) =>
 
 async function openLotCount(db: CoreDb, itemId: string): Promise<number> {
 	return (
-		(await db
-			.select({ n: sql<number>`count(*)` })
-			.from(lots)
-			.where(and(eq(lots.itemId, itemId), eq(lots.status, 'open'), isNull(lots.voidedAt)))
-			.get())?.n ?? 0
+		(
+			await db
+				.select({ n: sql<number>`count(*)` })
+				.from(lots)
+				.where(and(eq(lots.itemId, itemId), eq(lots.status, 'open'), isNull(lots.voidedAt)))
+				.get()
+		)?.n ?? 0
 	);
 }
 
@@ -201,7 +203,7 @@ export async function storeSetup(
 		stale: false
 	};
 	if (!differs) return fromItem;
-	if (await openLotCount(db, item.id) > 0) return { ...fromItem, stale: true };
+	if ((await openLotCount(db, item.id)) > 0) return { ...fromItem, stale: true };
 	if (opts.sync) {
 		const shown = item.displayUnit as UnitId;
 		const displayUnit: UnitId =
@@ -212,7 +214,8 @@ export async function storeSetup(
 					: UNITS[shown]?.dimension === dimension
 						? shown
 						: DEFAULT_AMOUNT_UNIT[dimension];
-		await db.update(items)
+		await db
+			.update(items)
 			.set({ dimension, displayUnit, basePerBatch, countLabel })
 			.where(eq(items.id, item.id))
 			.run();
@@ -224,7 +227,11 @@ export const staleWarning = (itemName: string) =>
 	`${itemName} is still stored under its old setup - new lots use it too`;
 
 /** Where a new lot goes by default: where the item's latest lot went, else fridge (kits: pantry). */
-export async function defaultLocation(db: CoreDb, itemId: string, kit: boolean): Promise<LotLocation> {
+export async function defaultLocation(
+	db: CoreDb,
+	itemId: string,
+	kit: boolean
+): Promise<LotLocation> {
 	const last = await db
 		.select({ location: lots.location })
 		.from(lots)

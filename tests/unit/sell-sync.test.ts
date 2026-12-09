@@ -6,7 +6,7 @@ import { addStockByHand } from '../../src/lib/core/products/stock';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { getSale } from '../../src/lib/core/selling/sales';
 import { sales, writeOffs } from '../../src/lib/core/db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, type SQL } from 'drizzle-orm';
 import { MAX_OPS, parseOp, type SyncOp } from '../../src/lib/sync-ops';
 import { createEvent, getEvent } from '../../src/lib/core/events/events';
 import { events } from '../../src/lib/core/db/schema';
@@ -43,7 +43,9 @@ beforeEach(async () => {
 			timezone: 'UTC'
 		})
 	).id;
-	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cookie', priceCents: 250, taxable: true, forSale: true })
+	).id;
 	await addStockByHand(db, {
 		productId: cookie,
 		qty: 10,
@@ -136,7 +138,10 @@ describe('applyOps', () => {
 		await applyOps(db, [saleOp('s1')], ctx());
 		const later = Date.now() + UNDO_WINDOW_MS + 1000;
 		expect(
-			await applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 's1' }], { userId: ownerId, now: later })
+			await applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 's1' }], {
+				userId: ownerId,
+				now: later
+			})
 		).toEqual([
 			{ id: 'u1', status: 'rejected', message: 'Too late to undo here - void it from Sales' }
 		]);
@@ -237,14 +242,16 @@ describe('applyOps', () => {
 	it('a thrown error marks that op and the rest retry', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
-			// Each op runs in its own top-level transaction: make the second one fail.
+			// Each op runs in its own top-level transaction: make the second one fail to begin.
 			let calls = 0;
 			const flaky = new Proxy(db, {
 				get(target, prop, receiver) {
-					if (prop === 'transaction')
-						return (...args: unknown[]) => {
-							if (++calls === 2) throw new Error('disk I/O error');
-							return (target.transaction as (...a: unknown[]) => unknown).apply(target, args);
+					if (prop === 'run')
+						return (query: SQL) => {
+							const text = (query as unknown as { queryChunks: { value?: string[] }[] })
+								.queryChunks[0]?.value?.[0];
+							if (text === 'BEGIN IMMEDIATE' && ++calls === 2) throw new Error('disk I/O error');
+							return target.run(query);
 						};
 					return Reflect.get(target, prop, receiver);
 				}
@@ -286,9 +293,9 @@ describe('applyOps', () => {
 		// Again, after it applied.
 		expect(await applyOps(db, [undo], ctx())).toEqual([{ id: 'ug1', status: 'ok' }]);
 		// Unknown giveaway.
-		expect(await applyOps(db, [{ kind: 'undoGiveaway', id: 'ug2', giveawayId: 'nope' }], ctx())).toEqual([
-			{ id: 'ug2', status: 'rejected', message: 'Giveaway not found' }
-		]);
+		expect(
+			await applyOps(db, [{ kind: 'undoGiveaway', id: 'ug2', giveawayId: 'nope' }], ctx())
+		).toEqual([{ id: 'ug2', status: 'rejected', message: 'Giveaway not found' }]);
 	});
 });
 
@@ -379,7 +386,9 @@ describe('till ops', () => {
 			userId: ownerId
 		});
 		// A newer op id with an old time would be ignored too; this checks the same id is skipped.
-		expect(await applyOps(db, [{ ...op, at: Date.now() }], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
+		expect(await applyOps(db, [{ ...op, at: Date.now() }], ctx())).toEqual([
+			{ id: 't1', status: 'ok' }
+		]);
 		expect(await rows()).toHaveLength(1);
 		expect((await rows())[0].startCents).toBe(12000);
 	});
@@ -407,7 +416,11 @@ describe('till ops', () => {
 		await applyOps(db, [tillOp('b', { eventId: ev, cents: 7000, at: 2000 })], ctx());
 		await applyOps(db, [tillOp('a', { eventId: ev, cents: 5000, at: 1000 })], ctx());
 		expect(await rows()).toHaveLength(1);
-		expect((await rows())[0]).toMatchObject({ key: `event:${ev}`, startCents: 7000, updatedBy: ownerId });
+		expect((await rows())[0]).toMatchObject({
+			key: `event:${ev}`,
+			startCents: 7000,
+			updatedBy: ownerId
+		});
 	});
 
 	it('a device clock running ahead is capped at the server time', async () => {
@@ -424,7 +437,10 @@ describe('till ops', () => {
 });
 
 describe('POST /sell/sync', () => {
-	const locals = async () => ({ user: await getUser(db, ownerId), session: { id: 's', selling: true } });
+	const locals = async () => ({
+		user: await getUser(db, ownerId),
+		session: { id: 's', selling: true }
+	});
 	const post = async (body: string, type = 'application/json') =>
 		POST({
 			request: new Request('http://localhost/sell/sync', {
@@ -467,7 +483,10 @@ describe('POST /sell/sync', () => {
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ ops: [saleOp('s1')] })
 			}),
-			locals: { user: { ...(await getUser(db, ownerId))!, areas: ['kitchen'] }, session: { id: 's' } }
+			locals: {
+				user: { ...(await getUser(db, ownerId))!, areas: ['kitchen'] },
+				session: { id: 's' }
+			}
 		} as never);
 		expect(res.status).toBe(403);
 		expect(await saleCount()).toBe(0);

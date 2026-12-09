@@ -32,7 +32,10 @@ export type DayRow = {
 };
 
 /** Refunds on picked-up orders, dated by when they were paid; each is negative sales (tax removed). */
-async function refundsIn(db: CoreDb, r: Range): Promise<{ orderId: string; paidOn: string; cents: number }[]> {
+async function refundsIn(
+	db: CoreDb,
+	r: Range
+): Promise<{ orderId: string; paidOn: string; cents: number }[]> {
 	return await refundsAfterPickup(db, await paymentsIn(db, r));
 }
 
@@ -130,12 +133,13 @@ export async function dayRows(db: CoreDb, ymd: string): Promise<DayRow[]> {
 	}
 	if (eventRows.size > 0) {
 		const names = new Map(
-			(await db
-				.select({ id: events.id, name: events.name })
-				.from(events)
-				.where(inArray(events.id, [...eventRows.keys()]))
-				.all())
-				.map((e) => [e.id, e.name])
+			(
+				await db
+					.select({ id: events.id, name: events.name })
+					.from(events)
+					.where(inArray(events.id, [...eventRows.keys()]))
+					.all()
+			).map((e) => [e.id, e.name])
 		);
 		for (const [id, row] of eventRows) row.label = names.get(id) ?? 'Event';
 	}
@@ -165,12 +169,13 @@ export async function dayRows(db: CoreDb, ymd: string): Promise<DayRow[]> {
 	const refunds = await refundsIn(db, range);
 	if (refunds.length > 0) {
 		const byId = new Map(
-			(await db
-				.select()
-				.from(orders)
-				.where(inArray(orders.id, [...new Set(refunds.map((f) => f.orderId))]))
-				.all())
-				.map((o) => [o.id, o])
+			(
+				await db
+					.select()
+					.from(orders)
+					.where(inArray(orders.id, [...new Set(refunds.map((f) => f.orderId))]))
+					.all()
+			).map((o) => [o.id, o])
 		);
 		for (const f of refunds) orderRow(byId.get(f.orderId)!).salesCents += f.cents;
 	}

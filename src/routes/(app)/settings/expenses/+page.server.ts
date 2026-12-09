@@ -5,9 +5,10 @@ import { cardActions } from '../../../../lib/server/settings-form';
 import type { PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => ({
-	settings: await getSettings(getDb()),
-	edit: pickEdit(url, ['barcodes'])
-}));
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => ({
+		settings: await getSettings(getDb()),
+		edit: pickEdit(url, ['barcodes'])
+	}));
 
 export const actions = cardActions('barcodes');

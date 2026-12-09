@@ -33,12 +33,14 @@ let cake: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	napkins = (await createItem(db, {
-		name: 'Napkins',
-		kind: 'supply',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	napkins = (
+		await createItem(db, {
+			name: 'Napkins',
+			kind: 'supply',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: napkins,
 		qtyBase: 100,
@@ -46,19 +48,23 @@ beforeEach(async () => {
 		occurredAt: NOW - 3 * DAY,
 		userId: null
 	});
-	drizzle = (await createItem(db, {
-		name: 'Strawberry drizzle',
-		kind: 'made',
-		dimension: 'volume',
-		displayUnit: 'ml',
-		basePerBatch: 480
-	})).id;
-	cake = (await createProduct(db, {
-		name: 'Cheesecake',
-		priceCents: 3000,
-		taxable: false,
-		forSale: true
-	})).id;
+	drizzle = (
+		await createItem(db, {
+			name: 'Strawberry drizzle',
+			kind: 'made',
+			dimension: 'volume',
+			displayUnit: 'ml',
+			basePerBatch: 480
+		})
+	).id;
+	cake = (
+		await createProduct(db, {
+			name: 'Cheesecake',
+			priceCents: 3000,
+			taxable: false,
+			forSale: true
+		})
+	).id;
 	await addStockByHand(db, {
 		productId: cake,
 		qty: 5,
@@ -71,20 +77,22 @@ beforeEach(async () => {
 
 const line = (): OrderLineInput => ({ kind: 'product', productId: cake, qty: 1, discount: null });
 const order = async () =>
-	(await createOrder(
-		db,
-		{
-			customer: { name: 'Quinn' },
-			dueDate: '2026-12-12',
-			fulfilment: 'pickup',
-			discount: null,
-			taxRateOverrideBps: null,
-			lines: [line()],
-			status: 'confirmed'
-		},
-		null,
-		NOW - 2 * DAY
-	)).id;
+	(
+		await createOrder(
+			db,
+			{
+				customer: { name: 'Quinn' },
+				dueDate: '2026-12-12',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [line()],
+				status: 'confirmed'
+			},
+			null,
+			NOW - 2 * DAY
+		)
+	).id;
 const drizzleLot = async (ml: number, cents: number | null) =>
 	await createLot(db, {
 		itemId: drizzle,
@@ -98,7 +106,8 @@ const drizzleLot = async (ml: number, cents: number | null) =>
 		occurredAt: NOW - DAY,
 		userId: null
 	});
-const orderRow = async (id: string) => (await db.select().from(orders).where(eq(orders.id, id)).get())!;
+const orderRow = async (id: string) =>
+	(await db.select().from(orders).where(eq(orders.id, id)).get())!;
 const fieldsOf = async (fn: () => unknown) => {
 	try {
 		await fn();
@@ -177,21 +186,27 @@ describe('order extras', () => {
 		await pickUpOrder(db, o, null, NOW);
 		const id = (await listExtras(db, o))[0].id;
 		const msg = { extra: 'Move the order back from Picked up first' };
-		expect(await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))).toEqual(msg);
+		expect(
+			await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))
+		).toEqual(msg);
 		expect(await fieldsOf(async () => await removeExtra(db, id))).toEqual(msg);
 	});
 
 	it("a cancelled order's extras can't change", async () => {
 		const o = await order();
 		await cancelOrder(db, o, null, null, NOW);
-		expect(await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))).toEqual({
+		expect(
+			await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))
+		).toEqual({
 			extra: 'Reopen the order first'
 		});
 	});
 
 	it('refuses a unit of another measure', async () => {
 		const o = await order();
-		expect(await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'g' }))).toEqual({
+		expect(
+			await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'g' }))
+		).toEqual({
 			unit: 'Pick a count unit for Napkins'
 		});
 	});
@@ -223,12 +238,14 @@ describe('order extras', () => {
 	});
 
 	it("re-costing a made extra's lot re-totals the picked-up order", async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: flour,
 			qtyBase: 10000,

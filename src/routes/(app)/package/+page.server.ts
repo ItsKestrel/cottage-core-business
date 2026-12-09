@@ -7,30 +7,32 @@ import { runExclusive } from '../../../lib/core/db/lock';
 
 // What's ready to package, which products it packs into, and the pack form for the one picked.
 // No money, ever: every field is built in packageView.
-export const load: PageServerLoad = ({ url, cookies }) => runExclusive(async () => {
-	const q = url.searchParams;
-	return {
-		...await packageView(getDb(), {
-			item: q.get('item'),
-			product: q.get('product'),
-			order: q.get('order'),
-			line: q.get('line'),
-			packs: Number(q.get('packs') ?? '') || null,
-			back: q.get('back')
-		}),
-		packed: takePackFlash(cookies)
-	};
-});
+export const load: PageServerLoad = ({ url, cookies }) =>
+	runExclusive(async () => {
+		const q = url.searchParams;
+		return {
+			...(await packageView(getDb(), {
+				item: q.get('item'),
+				product: q.get('product'),
+				order: q.get('order'),
+				line: q.get('line'),
+				packs: Number(q.get('packs') ?? '') || null,
+				back: q.get('back')
+			})),
+			packed: takePackFlash(cookies)
+		};
+	});
 
 export const actions: Actions = {
-	pack: ({ url, request, locals, cookies }) => runExclusive(async () => {
-		const fd = await request.formData();
-		return runPack(getDb(), {
-			productId: String(fd.get('product') ?? ''),
-			fd,
-			userId: locals.user?.id ?? null,
-			url,
-			cookies
-		});
-	})
+	pack: ({ url, request, locals, cookies }) =>
+		runExclusive(async () => {
+			const fd = await request.formData();
+			return runPack(getDb(), {
+				productId: String(fd.get('product') ?? ''),
+				fd,
+				userId: locals.user?.id ?? null,
+				url,
+				cookies
+			});
+		})
 };

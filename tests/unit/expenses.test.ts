@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { count } from 'drizzle-orm';
@@ -65,7 +73,12 @@ let sugar: { id: string; pkg: string };
 let butter: { id: string; pkg: string };
 
 async function stocked(name: string, lb: number) {
-	const item = await createItem(db, { name, kind: 'ingredient', dimension: 'mass', displayUnit: 'lb' });
+	const item = await createItem(db, {
+		name,
+		kind: 'ingredient',
+		dimension: 'mass',
+		displayUnit: 'lb'
+	});
 	return { id: item.id, pkg: (await addPackage(db, item.id, { size: lb, unit: 'lb' })).id };
 }
 
@@ -249,9 +262,15 @@ describe('recordExpense', () => {
 		const { id } = await record({ spentOn: '2026-11-02', categoryId: await cat('Other') });
 		expect((await getExpense(db, id))!.spentOn).toBe('2026-11-02');
 		const { id: stockId } = await record({ spentOn: '2026-11-02', lines: [stock(flour, 1, 400)] });
-		expect((await listMovements(db, flour.id))[0].occurredAt).toBe(localNoonUtc(2026, 11, 2, 'UTC'));
+		expect((await listMovements(db, flour.id))[0].occurredAt).toBe(
+			localNoonUtc(2026, 11, 2, 'UTC')
+		);
 		expect((await getExpense(db, stockId))!.spentOn).toBe('2026-11-02');
-		expect(await fieldsOf(async () => await record({ spentOn: '2026-11-21', categoryId: await cat('Other') }))).toEqual({
+		expect(
+			await fieldsOf(
+				async () => await record({ spentOn: '2026-11-21', categoryId: await cat('Other') })
+			)
+		).toEqual({
 			spentOn: "Date can't be in the future"
 		});
 	});
@@ -283,7 +302,11 @@ describe('recordExpense', () => {
 		});
 
 		it('stores the items total as the amount paid when it is left blank', async () => {
-			const { id } = await record({ amountCents: null, lines: [stock(flour, 1, 1234)], receipt: JPEG });
+			const { id } = await record({
+				amountCents: null,
+				lines: [stock(flour, 1, 1234)],
+				receipt: JPEG
+			});
 			expect(await getExpense(db, id)).toMatchObject({ amountCents: 1234, businessCents: 1234 });
 		});
 
@@ -313,8 +336,14 @@ describe('recordExpense', () => {
 		it('refuses a new item named after an archived one', async () => {
 			await archiveItem(
 				db,
-				(await createItem(db, { name: 'Walnuts', kind: 'ingredient', dimension: 'mass', displayUnit: 'g' }))
-					.id
+				(
+					await createItem(db, {
+						name: 'Walnuts',
+						kind: 'ingredient',
+						dimension: 'mass',
+						displayUnit: 'g'
+					})
+				).id
 			);
 			const fields = await refused({
 				amountCents: 2500,
@@ -330,8 +359,10 @@ describe('recordExpense', () => {
 			mkdirSync(blocked);
 			writeFileSync(join(blocked, 'receipts'), 'x');
 			const before = await snapshot();
-			await expect(recordExpense(
-					db, serverFiles(blocked),
+			await expect(
+				recordExpense(
+					db,
+					serverFiles(blocked),
 					{
 						spentOn: '',
 						amountCents: 2500,
@@ -403,9 +434,9 @@ describe('voidExpense', () => {
 		});
 
 		const purchase = (await listMovements(db, flour.id)).find((m) => m.type === 'purchase')!;
-		expect((await fieldsOf(async () => await voidMovement(db, purchase.id, 'typo', NOW))).movement).toBe(
-			'This came from an expense - void the expense instead'
-		);
+		expect(
+			(await fieldsOf(async () => await voidMovement(db, purchase.id, 'typo', NOW))).movement
+		).toBe('This came from an expense - void the expense instead');
 		expect(await fieldsOf(async () => await voidExpense(db, id, '  ', NOW))).toEqual({
 			reason: 'Give a reason for voiding'
 		});
@@ -435,12 +466,17 @@ describe('correcting an expense', () => {
 		const { id: original } = await record({ amountCents: 1000, lines: [stock(flour, 2, 500)] });
 		const { id } = await correct(original, { amountCents: 800, lines: [stock(flour, 2, 400)] });
 		expect(id).not.toBe(original);
-		expect(await getExpense(db, original)).toMatchObject({ voided: true, voidReason: 'Wrong amount' });
+		expect(await getExpense(db, original)).toMatchObject({
+			voided: true,
+			voidReason: 'Wrong amount'
+		});
 		expect(await getExpense(db, id)).toMatchObject({ voided: false, amountCents: 800 });
 		const item = (await getItem(db, flour.id))!;
 		expect(item.onHandBase).toBeCloseTo(10 * LB);
 		expect(item.avgCostCentsPerBase).toBeCloseTo(800 / (10 * LB), 12);
-		expect((await listMovements(db, flour.id)).filter((m) => m.type === 'purchase')).toHaveLength(1);
+		expect((await listMovements(db, flour.id)).filter((m) => m.type === 'purchase')).toHaveLength(
+			1
+		);
 	});
 
 	it('keeps a later count and uses the corrected price', async () => {
@@ -455,7 +491,11 @@ describe('correcting an expense', () => {
 			// A count equal to what is expected writes no row, so count 1 lb short.
 			counts: [{ itemId: butter.id, actualBase: 9 * LB, reason: 'counted' }]
 		});
-		await correct(original, { spentOn: '2026-11-01', amountCents: 720, lines: [stock(butter, 8, 90)] });
+		await correct(original, {
+			spentOn: '2026-11-01',
+			amountCents: 720,
+			lines: [stock(butter, 8, 90)]
+		});
 		const item = (await getItem(db, butter.id))!;
 		// The count is absolute, so the corrected purchase does not shift it.
 		expect(item.onHandBase).toBeCloseTo(9 * LB);
@@ -472,7 +512,11 @@ describe('correcting an expense', () => {
 			lines: [stock(butter, 10, 100)]
 		});
 		expect((await getItem(db, butter.id))!.onHandBase).toBeCloseTo(10 * LB);
-		await correct(original, { spentOn: '2026-11-01', amountCents: 720, lines: [stock(butter, 8, 90)] });
+		await correct(original, {
+			spentOn: '2026-11-01',
+			amountCents: 720,
+			lines: [stock(butter, 8, 90)]
+		});
 		expect((await getItem(db, butter.id))!.onHandBase).toBeCloseTo(8 * LB);
 		expect((await getItem(db, butter.id))!.avgCostCentsPerBase).toBeCloseTo(720 / (8 * LB), 12);
 	});
@@ -480,7 +524,9 @@ describe('correcting an expense', () => {
 	it('needs a reason and changes nothing without one', async () => {
 		const { id: original } = await record({ categoryId: await cat('Other') });
 		const before = await snapshot();
-		expect(await fieldsOf(async () => await correct(original, { categoryId: await cat('Other') }, '  '))).toEqual({
+		expect(
+			await fieldsOf(async () => await correct(original, { categoryId: await cat('Other') }, '  '))
+		).toEqual({
 			replaceReason: 'Give a reason for the correction'
 		});
 		expect(await snapshot()).toEqual(before);
@@ -491,7 +537,9 @@ describe('correcting an expense', () => {
 		const { id: original } = await record({ categoryId: await cat('Other') });
 		await voidExpense(db, original, 'duplicate', NOW);
 		const before = await snapshot();
-		expect(await fieldsOf(async () => await correct(original, { categoryId: await cat('Other') }))).toEqual({
+		expect(
+			await fieldsOf(async () => await correct(original, { categoryId: await cat('Other') }))
+		).toEqual({
 			replaces: 'This expense was already voided'
 		});
 		expect(await snapshot()).toEqual(before);
@@ -502,7 +550,9 @@ describe('correcting an expense', () => {
 		const { id: original } = await record({ amountCents: 1000, lines: [stock(flour, 2, 500)] });
 		const before = await snapshot();
 		expect(
-			await fieldsOf(async () => await correct(original, { amountCents: 0, lines: [stock(flour, 2, 400)] }))
+			await fieldsOf(
+				async () => await correct(original, { amountCents: 0, lines: [stock(flour, 2, 400)] })
+			)
 		).toEqual({ amount: 'Amount must be greater than 0' });
 		expect(await snapshot()).toEqual(before);
 		expect((await getExpense(db, original))!.voided).toBe(false);
@@ -520,7 +570,11 @@ describe('correcting an expense', () => {
 		expect(Array.from(readFileSync(join(dir, `${id}.jpg`)))).toEqual(Array.from(JPEG));
 
 		const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-		const { id: again } = await correct(id, { amountCents: 900, categoryId: await cat('Other'), receipt: PNG });
+		const { id: again } = await correct(id, {
+			amountCents: 900,
+			categoryId: await cat('Other'),
+			receipt: PNG
+		});
 		expect(await getExpense(db, again)).toMatchObject({
 			receiptFile: `${again}.png`,
 			receiptMime: 'image/png'
@@ -530,7 +584,11 @@ describe('correcting an expense', () => {
 
 describe('reading', () => {
 	it('remembers the last price per package and payee', async () => {
-		const first = await record({ spentOn: '2026-11-10', payee: 'Costco', lines: [stock(flour, 1, 400)] });
+		const first = await record({
+			spentOn: '2026-11-10',
+			payee: 'Costco',
+			lines: [stock(flour, 1, 400)]
+		});
 		const { id: walmart } = await record({
 			spentOn: '2026-11-12',
 			payee: 'Walmart',
@@ -556,7 +614,11 @@ describe('reading', () => {
 	});
 
 	it('totals business spending by category, skipping voided expenses', async () => {
-		await record({ amountCents: 1250, payee: 'Farmers market', categoryId: await cat('Booth & event fees') });
+		await record({
+			amountCents: 1250,
+			payee: 'Farmers market',
+			categoryId: await cat('Booth & event fees')
+		});
 		await record({ amountCents: 2500, adjustmentCents: -10, lines: tripLines() });
 		const { id: voided } = await record({ amountCents: 700, categoryId: await cat('Other') });
 		await voidExpense(db, voided, 'duplicate', NOW);
@@ -569,17 +631,28 @@ describe('reading', () => {
 				{ categoryId: await cat('Booth & event fees'), name: 'Booth & event fees', cents: 1250 }
 			]
 		});
-		expect((await expenseTotals(db, { from: '2026-10-31', to: '2026-10-31' })).businessCents).toBe(900);
+		expect((await expenseTotals(db, { from: '2026-10-31', to: '2026-10-31' })).businessCents).toBe(
+			900
+		);
 	});
 
 	it('lists a month newest first', async () => {
-		const a = await record({ spentOn: '2026-11-03', categoryId: await cat('Other'), receipt: JPEG });
+		const a = await record({
+			spentOn: '2026-11-03',
+			categoryId: await cat('Other'),
+			receipt: JPEG
+		});
 		const b = await record({
 			spentOn: '2026-11-05',
 			amountCents: 1500,
 			lines: [
 				stock(flour, 1, 400),
-				{ kind: 'other', description: 'Flyers', categoryId: await cat('Marketing'), amountCents: 600 }
+				{
+					kind: 'other',
+					description: 'Flyers',
+					categoryId: await cat('Marketing'),
+					amountCents: 600
+				}
 			]
 		});
 		const c = await record({ spentOn: '2026-11-05', categoryId: await cat('Other') });
@@ -598,7 +671,11 @@ describe('reading', () => {
 			voided: false
 		});
 		expect(rows[1]).toMatchObject({ categoryText: 'Other', hasReceipt: true });
-		const all = await listExpenses(db, { from: '2026-11-01', to: '2026-11-30', includeVoided: true });
+		const all = await listExpenses(db, {
+			from: '2026-11-01',
+			to: '2026-11-30',
+			includeVoided: true
+		});
 		expect(all.map((r) => r.id)).toEqual([c.id, b.id, a.id]);
 		expect(all[0].voided).toBe(true);
 	});
@@ -652,7 +729,12 @@ describe('reading', () => {
 			amountCents: 3000,
 			lines: [
 				stock(flour, 1, 2000),
-				{ kind: 'other', description: 'Boxes', categoryId: await cat('Packaging'), amountCents: 1000 }
+				{
+					kind: 'other',
+					description: 'Boxes',
+					categoryId: await cat('Packaging'),
+					amountCents: 1000
+				}
 			]
 		});
 		await record({ categoryId: await cat('Marketing') });
@@ -660,7 +742,9 @@ describe('reading', () => {
 		const rows = await listExpenses(db, { ...range, categoryId: await cat('Ingredients') });
 		expect(rows.map((r) => r.id)).toEqual([e.id]);
 		expect(rows[0]).toMatchObject({ matchCents: 2000, businessCents: 3000, itemCount: 2 });
-		const total = (await expenseTotals(db, range)).byCategory.find((c) => c.name === 'Ingredients')!.cents;
+		const total = (await expenseTotals(db, range)).byCategory.find(
+			(c) => c.name === 'Ingredients'
+		)!.cents;
 		expect(rows.reduce((n, r) => n + (r.matchCents ?? 0), 0)).toBe(total);
 	});
 
@@ -690,9 +774,9 @@ describe('packages that need a size', () => {
 
 	it('asks for the size when none comes with the package', async () => {
 		const r = await switched();
-		expect((await fieldsOf(async () => await record({ lines: [stock(r, 1, 300)] })))['lines.0.package']).toBe(
-			"Enter this package's size"
-		);
+		expect(
+			(await fieldsOf(async () => await record({ lines: [stock(r, 1, 300)] })))['lines.0.package']
+		).toBe("Enter this package's size");
 	});
 
 	it('sets the size, clears the flag and stocks count times the size', async () => {
@@ -726,8 +810,9 @@ describe('packages that need a size', () => {
 		};
 		const before = await snapshot();
 		expect(
-			await fieldsOf(async () =>
-				await record({ spentOn: '2026-11-18', lines: [line], replaces: { id, reason: 'Typo' } })
+			await fieldsOf(
+				async () =>
+					await record({ spentOn: '2026-11-18', lines: [line], replaces: { id, reason: 'Typo' } })
 			)
 		).toEqual({
 			spentOn:
@@ -741,7 +826,9 @@ describe('packages that need a size', () => {
 		const r = await switched();
 		const line = { ...stock(r, 1, 300), newPackage: { size: 500, unit: 'g' as const } };
 		const before = await snapshot();
-		expect(await fieldsOf(async () => await record({ spentOn: '2026-11-18', lines: [line] }))).toEqual({
+		expect(
+			await fieldsOf(async () => await record({ spentOn: '2026-11-18', lines: [line] }))
+		).toEqual({
 			spentOn: 'Rosewater was switched to weight on Nov 20, 2026. Use a later date.'
 		});
 		expect(await snapshot()).toEqual(before);
@@ -804,18 +891,22 @@ describe('barcodes on lines', () => {
 
 	it('a code already on the same package is fine', async () => {
 		await attachBarcode(db, flour.pkg, '036000291452');
-		await record({ amountCents: 500, lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }] });
+		await record({
+			amountCents: 500,
+			lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }]
+		});
 		expect((await findByBarcode(db, '0036000291452'))?.packageId).toBe(flour.pkg);
 	});
 
 	it('a barcode owned by another package is refused and nothing is saved', async () => {
 		await attachBarcode(db, sugar.pkg, '036000291452');
 		const before = await snapshot();
-		const fields = await fieldsOf(async () =>
-			await record({
-				amountCents: 500,
-				lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }]
-			})
+		const fields = await fieldsOf(
+			async () =>
+				await record({
+					amountCents: 500,
+					lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291452'] }]
+				})
 		);
 		expect(fields['lines.0.barcode']).toMatch(/^This barcode is already on /);
 		expect(await snapshot()).toEqual(before);
@@ -823,44 +914,47 @@ describe('barcodes on lines', () => {
 
 	it('a new package cannot take an owned code', async () => {
 		await attachBarcode(db, flour.pkg, '036000291452');
-		const fields = await fieldsOf(async () =>
-			await record({
-				amountCents: 500,
-				lines: [
-					{
-						kind: 'stock',
-						itemId: flour.id,
-						newPackage: { size: 4, unit: 'lb' },
-						barcodes: ['036000291452'],
-						count: 1,
-						priceEachCents: 500
-					}
-				]
-			})
+		const fields = await fieldsOf(
+			async () =>
+				await record({
+					amountCents: 500,
+					lines: [
+						{
+							kind: 'stock',
+							itemId: flour.id,
+							newPackage: { size: 4, unit: 'lb' },
+							barcodes: ['036000291452'],
+							count: 1,
+							priceEachCents: 500
+						}
+					]
+				})
 		);
 		expect(fields['lines.0.barcode']).toMatch(/^This barcode is already on /);
 	});
 
 	it('the same barcode on two lines is refused', async () => {
-		const fields = await fieldsOf(async () =>
-			await record({
-				amountCents: 1000,
-				lines: [
-					{ ...stock(flour, 1, 500), barcodes: ['036000291452'] },
-					{ ...stock(sugar, 1, 500), barcodes: ['0036000291452'] }
-				]
-			})
+		const fields = await fieldsOf(
+			async () =>
+				await record({
+					amountCents: 1000,
+					lines: [
+						{ ...stock(flour, 1, 500), barcodes: ['036000291452'] },
+						{ ...stock(sugar, 1, 500), barcodes: ['0036000291452'] }
+					]
+				})
 		);
 		expect(fields['lines.1.barcode']).toBe('This barcode is on two lines');
 		expect(fields['lines.0.barcode']).toBeUndefined();
 	});
 
 	it('a bad barcode is refused', async () => {
-		const fields = await fieldsOf(async () =>
-			await record({
-				amountCents: 500,
-				lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291453'] }]
-			})
+		const fields = await fieldsOf(
+			async () =>
+				await record({
+					amountCents: 500,
+					lines: [{ ...stock(flour, 1, 500), barcodes: ['036000291453'] }]
+				})
 		);
 		expect(fields['lines.0.barcode']).toBe(BAD_BARCODE);
 	});
@@ -881,13 +975,14 @@ describe('barcodes on lines', () => {
 			dimension: 'batch',
 			displayUnit: 'batch'
 		});
-		const fields = await fieldsOf(async () =>
-			await record({
-				amountCents: 500,
-				lines: [
-					{ kind: 'stock', itemId: cookies.id, packageId: 'x', count: 1, priceEachCents: 500 }
-				]
-			})
+		const fields = await fieldsOf(
+			async () =>
+				await record({
+					amountCents: 500,
+					lines: [
+						{ kind: 'stock', itemId: cookies.id, packageId: 'x', count: 1, priceEachCents: 500 }
+					]
+				})
 		);
 		expect(fields['lines.0.item']).toBe('Choose an item');
 	});
@@ -900,10 +995,16 @@ describe('resale lines', () => {
 		count,
 		priceEachCents
 	});
-	const prod = async (id: string) => (await db.select().from(products).where(eq(products.id, id)).get())!;
+	const prod = async (id: string) =>
+		(await db.select().from(products).where(eq(products.id, id)).get())!;
 
 	it('a resale line adds fresh stock at its allocated cost', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		// 10 mugs at $2.00 plus $2.00 tax spread onto the line: $22.00 for 10 = 220 cents each.
 		const { id } = await record({
 			amountCents: 2200,
@@ -929,7 +1030,12 @@ describe('resale lines', () => {
 	});
 
 	it('voiding the expense removes it', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		await addStockByHand(db, {
 			productId: mugs.id,
 			qty: 2,
@@ -945,7 +1051,12 @@ describe('resale lines', () => {
 	});
 
 	it('a correction re-records the stock', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		const first = await record({ amountCents: 2000, lines: [resale(mugs.id, 10, 200)] });
 		await record({
 			amountCents: 1500,
@@ -968,7 +1079,12 @@ describe('resale lines', () => {
 		});
 
 	it('voiding a resale expense that takes stock below zero flags Needs a count', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		const { id } = await record({ amountCents: 2000, lines: [resale(mugs.id, 4, 500)] });
 		await sellMugs(mugs.id, 3);
 		expect(await prod(mugs.id)).toMatchObject({ freshQty: 1, needsCountAt: null });
@@ -977,7 +1093,12 @@ describe('resale lines', () => {
 	});
 
 	it('a correction to fewer than were sold flags Needs a count', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		const first = await record({ amountCents: 2000, lines: [resale(mugs.id, 4, 500)] });
 		await sellMugs(mugs.id, 3);
 		// A correction voids and re-adds in one step: it flags only for where stock ends up.
@@ -1002,7 +1123,12 @@ describe('resale lines', () => {
 	});
 
 	it('correcting an expense whose resale product was archived since still saves', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
 		const first = await record({ amountCents: 2000, lines: [resale(mugs.id, 10, 200)] });
 		await archiveProduct(db, mugs.id);
 		await record({
@@ -1012,18 +1138,33 @@ describe('resale lines', () => {
 		});
 		expect(await prod(mugs.id)).toMatchObject({ freshQty: 5, avgCostCents: 300 });
 		// A new expense still can't buy an archived product.
-		expect(await fieldsOf(async () => await record({ amountCents: 500, lines: [resale(mugs.id, 1, 500)] }))).toEqual({
+		expect(
+			await fieldsOf(
+				async () => await record({ amountCents: 500, lines: [resale(mugs.id, 1, 500)] })
+			)
+		).toEqual({
 			'lines.0.product': 'Choose a product'
 		});
 	});
 
 	it('refuses an unknown product or a bad count', async () => {
-		const mugs = await createProduct(db, { name: 'Mug', priceCents: 1500, taxable: true, forSale: true });
-		expect(await fieldsOf(async () => await record({ amountCents: 500, lines: [resale('nope', 1, 500)] }))).toEqual({
+		const mugs = await createProduct(db, {
+			name: 'Mug',
+			priceCents: 1500,
+			taxable: true,
+			forSale: true
+		});
+		expect(
+			await fieldsOf(
+				async () => await record({ amountCents: 500, lines: [resale('nope', 1, 500)] })
+			)
+		).toEqual({
 			'lines.0.product': 'Choose a product'
 		});
 		expect(
-			await fieldsOf(async () => await record({ amountCents: 500, lines: [resale(mugs.id, 1.5, 500)] }))
+			await fieldsOf(
+				async () => await record({ amountCents: 500, lines: [resale(mugs.id, 1.5, 500)] })
+			)
 		).toEqual({ 'lines.0.count': 'Count must be a whole number of 1 or more' });
 	});
 });
@@ -1063,10 +1204,18 @@ describe('tagged to an event or order', () => {
 
 	it('refuses an unknown event or order and writes nothing', async () => {
 		const before = await snapshot();
-		expect(await fieldsOf(async () => await record({ categoryId: await cat('Packaging'), eventId: 'nope' }))).toEqual({
+		expect(
+			await fieldsOf(
+				async () => await record({ categoryId: await cat('Packaging'), eventId: 'nope' })
+			)
+		).toEqual({
 			eventId: 'Event not found'
 		});
-		expect(await fieldsOf(async () => await record({ categoryId: await cat('Packaging'), orderId: 'nope' }))).toEqual({
+		expect(
+			await fieldsOf(
+				async () => await record({ categoryId: await cat('Packaging'), orderId: 'nope' })
+			)
+		).toEqual({
 			orderId: 'Order not found'
 		});
 		expect(await snapshot()).toEqual(before);
@@ -1074,13 +1223,16 @@ describe('tagged to an event or order', () => {
 
 	it('a correction keeps the tag it is given', async () => {
 		const ev = await createEvent(db, { name: 'Fair', date: '2026-11-20' });
-		const first = (await record({ categoryId: await cat('Booth & event fees'), eventId: ev.id })).id;
-		const second = (await record({
-			categoryId: await cat('Booth & event fees'),
-			amountCents: 1200,
-			eventId: ev.id,
-			replaces: { id: first, reason: 'Typo' }
-		})).id;
+		const first = (await record({ categoryId: await cat('Booth & event fees'), eventId: ev.id }))
+			.id;
+		const second = (
+			await record({
+				categoryId: await cat('Booth & event fees'),
+				amountCents: 1200,
+				eventId: ev.id,
+				replaces: { id: first, reason: 'Typo' }
+			})
+		).id;
 		expect(await getExpense(db, second)).toMatchObject({ eventId: ev.id, amountCents: 1200 });
 	});
 });

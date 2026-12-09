@@ -44,12 +44,14 @@ beforeEach(async () => {
 		})
 	).id;
 	const mk = async (name: string, qty: number) => {
-		const id = (await createItem(db, {
-			name,
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'lb'
-		})).id;
+		const id = (
+			await createItem(db, {
+				name,
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'lb'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: id,
 			qtyBase: lb(qty),
@@ -66,12 +68,14 @@ beforeEach(async () => {
 const save = (values: Record<string, string>) =>
 	(actions.save as unknown as Fn)({ request: form(values), locals: { user: { id: ownerId } } });
 const dough = async () =>
-	(await createItem(db, {
-		name: 'Cookie dough',
-		kind: 'made',
-		dimension: 'batch',
-		displayUnit: 'batch'
-	})).id;
+	(
+		await createItem(db, {
+			name: 'Cookie dough',
+			kind: 'made',
+			dimension: 'batch',
+			displayUnit: 'batch'
+		})
+	).id;
 const page = (query = '') =>
 	(load as unknown as Fn)({ url: new URL('http://localhost/inventory/count' + query) });
 
@@ -136,12 +140,14 @@ describe('stock count action', () => {
 	});
 
 	it('a count for a made item with no batch size says so and saves nothing', async () => {
-		const filling = (await createItem(db, {
-			name: 'Pie filling',
-			kind: 'made',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const filling = (
+			await createItem(db, {
+				name: 'Pie filling',
+				kind: 'made',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		const r = await save({ [`count:${filling}`]: '2000', [`count:${flourId}`]: '8' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${filling}`]).toBe(NO_BATCH_SIZE);
@@ -171,12 +177,14 @@ describe('stock count load', () => {
 
 	it('the count page lists made items and leaves untracked items off', async () => {
 		const made = await dough();
-		const withLot = (await createItem(db, {
-			name: 'Pie dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const withLot = (
+			await createItem(db, {
+				name: 'Pie dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		await addStartingLot(db, {
 			itemId: withLot,
 			amountBase: 2,
@@ -235,12 +243,14 @@ describe('count date', () => {
 
 describe('count matches the shown expected amount', () => {
 	it('skips an item when the typed value equals the shown expected text', async () => {
-		const id = (await createItem(db, {
-			name: 'Cocoa',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'lb'
-		})).id;
+		const id = (
+			await createItem(db, {
+				name: 'Cocoa',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'lb'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: id,
 			qtyBase: lb(2.004),
@@ -259,8 +269,16 @@ describe('count matches the shown expected amount', () => {
 
 describe('stock count barcodes', () => {
 	it('returns codes with item names, leaving out archived items', async () => {
-		await attachBarcode(db, (await addPackage(db, flourId, { size: 5, unit: 'lb' })).id, '036000291452');
-		await attachBarcode(db, (await addPackage(db, sugarId, { size: 4, unit: 'lb' })).id, '4006381333931');
+		await attachBarcode(
+			db,
+			(await addPackage(db, flourId, { size: 5, unit: 'lb' })).id,
+			'036000291452'
+		);
+		await attachBarcode(
+			db,
+			(await addPackage(db, sugarId, { size: 4, unit: 'lb' })).id,
+			'4006381333931'
+		);
 		await archiveItem(db, sugarId);
 		const d = await page('?kind=packaging');
 		expect(d.barcodes).toEqual([{ code: '0036000291452', itemId: flourId, itemName: 'Flour' }]);

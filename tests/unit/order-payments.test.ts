@@ -29,7 +29,9 @@ beforeEach(async () => {
 		taxMode: 'off',
 		taxRateBps: 0
 	});
-	cookie = (await createProduct(db, { name: 'Cake', priceCents: 4500, taxable: false, forSale: true })).id;
+	cookie = (
+		await createProduct(db, { name: 'Cake', priceCents: 4500, taxable: false, forSale: true })
+	).id;
 	cash = (await listPaymentTypes(db)).find((p) => p.label === 'Cash')!.id;
 });
 
@@ -42,13 +44,23 @@ const input = (priceCents?: number): OrderInput => ({
 	lines: [{ kind: 'product', productId: cookie, qty: 1, priceCents, discount: null }]
 });
 const pay = async (orderId: string, kind: 'deposit' | 'payment' | 'refund', amountCents: number) =>
-	await recordPayment(db, { orderId, kind, amountCents, paymentTypeId: cash, userId: null, now: NOW });
+	await recordPayment(db, {
+		orderId,
+		kind,
+		amountCents,
+		paymentTypeId: cash,
+		userId: null,
+		now: NOW
+	});
 
 describe('balance', () => {
 	it('falls as payments come in', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		await pay(o.id, 'deposit', 2000);
-		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({ paidCents: 2000, balanceCents: 2500 });
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({
+			paidCents: 2000,
+			balanceCents: 2500
+		});
 		await pay(o.id, 'payment', 2500);
 		expect((await getOrder(db, o.id, '2026-11-27'))!.balanceCents).toBe(0);
 	});
@@ -76,7 +88,10 @@ describe('balance', () => {
 
 	it('snapshots the payment type label', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		expect(await pay(o.id, 'deposit', 100)).toMatchObject({ paymentLabel: 'Cash', paymentTypeId: cash });
+		expect(await pay(o.id, 'deposit', 100)).toMatchObject({
+			paymentLabel: 'Cash',
+			paymentTypeId: cash
+		});
 	});
 });
 
@@ -118,14 +133,17 @@ describe('cancelOrder', () => {
 	it('cancels with no refund', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		await cancelOrder(db, o.id, null, null, NOW);
-		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'cancelled', payments: [] });
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({
+			status: 'cancelled',
+			payments: []
+		});
 	});
 
 	it('rejects a refund of 0 and leaves the order open', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		await expect(cancelOrder(db, o.id, { amountCents: 0, paymentTypeId: cash }, null, NOW)).rejects.toThrow(
-			ValidationError
-		);
+		await expect(
+			cancelOrder(db, o.id, { amountCents: 0, paymentTypeId: cash }, null, NOW)
+		).rejects.toThrow(ValidationError);
 		expect((await getOrder(db, o.id, '2026-11-27'))!.status).toBe('new');
 	});
 
@@ -182,7 +200,8 @@ describe('recordPayment validation', () => {
 	it('needs an amount over 0 and a real payment type', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		await expect(pay(o.id, 'payment', 0)).rejects.toThrow(ValidationError);
-		await expect(recordPayment(db, {
+		await expect(
+			recordPayment(db, {
 				orderId: o.id,
 				kind: 'payment',
 				amountCents: 5,

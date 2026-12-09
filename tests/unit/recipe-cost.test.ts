@@ -143,12 +143,14 @@ describe('madeItemCost', () => {
 	let sugar: string;
 	beforeEach(async () => {
 		db = await openTestDb();
-		sugar = (await createItem(db, {
-			name: 'Sugar',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		sugar = (
+			await createItem(db, {
+				name: 'Sugar',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: sugar,
 			qtyBase: 5000,
@@ -169,7 +171,10 @@ describe('madeItemCost', () => {
 	const itemOf = async (id: string) => (await getRecipe(db, id))!.stages[0].outputItem!.id;
 
 	it('costs a never-made item from its recipe', async () => {
-		expect(await madeItemCost(db, await itemOf(await icing()))).toEqual({ centsPerBase: 0.5, incomplete: false });
+		expect(await madeItemCost(db, await itemOf(await icing()))).toEqual({
+			centsPerBase: 0.5,
+			incomplete: false
+		});
 	});
 
 	it('uses the average once lots are made', async () => {
@@ -187,7 +192,10 @@ describe('madeItemCost', () => {
 	});
 
 	it('is incomplete with no amount per batch', async () => {
-		expect(await madeItemCost(db, await itemOf(await icing('')))).toEqual({ centsPerBase: 0, incomplete: true });
+		expect(await madeItemCost(db, await itemOf(await icing('')))).toEqual({
+			centsPerBase: 0,
+			incomplete: true
+		});
 	});
 
 	it('rolls up only to the producing stage', async () => {

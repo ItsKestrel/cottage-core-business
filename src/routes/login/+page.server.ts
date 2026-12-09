@@ -27,11 +27,12 @@ async function restoredText(value: string | null): Promise<string | null> {
 	}).format(at);
 }
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => ({
-	insecureHttp: cookieSecure(url, ALLOW_INSECURE_HTTP) && url.protocol === 'http:',
-	reason: url.searchParams.get('reason'),
-	restored: await restoredText(url.searchParams.get('restored'))
-}));
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => ({
+		insecureHttp: cookieSecure(url, ALLOW_INSECURE_HTTP) && url.protocol === 'http:',
+		reason: url.searchParams.get('reason'),
+		restored: await restoredText(url.searchParams.get('restored'))
+	}));
 
 const str = (data: FormData, key: string) => {
 	const v = data.get(key);
@@ -39,29 +40,30 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: ({ request, cookies, url, getClientAddress }) => runExclusive(async () => {
-		const data = await request.formData();
-		const username = str(data, 'username');
-		const name = normalizeUsername(username);
-		const ip = getClientAddress();
-		const now = Date.now();
-		if (loginGuard.isBlocked(name, ip, now))
-			return fail(429, { message: 'Too many attempts. Try again in 15 minutes.', username });
+	default: ({ request, cookies, url, getClientAddress }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			const username = str(data, 'username');
+			const name = normalizeUsername(username);
+			const ip = getClientAddress();
+			const now = Date.now();
+			if (loginGuard.isBlocked(name, ip, now))
+				return fail(429, { message: 'Too many attempts. Try again in 15 minutes.', username });
 
-		// Count the attempt before the slow verify so concurrent requests can't all slip past
-		// the check; a successful login resets the key below.
-		loginGuard.recordFailure(name, ip, now);
-		const db = getDb();
-		const user = await authenticate(db, username, str(data, 'password'));
-		if (!user) {
-			return fail(400, { message: 'Wrong username or password', username });
-		}
-		loginGuard.reset(name, ip);
-		const { token, session } = createSession(db, user.id, {
-			userAgent: request.headers.get('user-agent') ?? '',
-			now
-		});
-		setSessionCookie(cookies, url, token, session.expiresAt);
-		redirect(303, landingPath(user.areas));
-	})
+			// Count the attempt before the slow verify so concurrent requests can't all slip past
+			// the check; a successful login resets the key below.
+			loginGuard.recordFailure(name, ip, now);
+			const db = getDb();
+			const user = await authenticate(db, username, str(data, 'password'));
+			if (!user) {
+				return fail(400, { message: 'Wrong username or password', username });
+			}
+			loginGuard.reset(name, ip);
+			const { token, session } = createSession(db, user.id, {
+				userAgent: request.headers.get('user-agent') ?? '',
+				now
+			});
+			setSessionCookie(cookies, url, token, session.expiresAt);
+			redirect(303, landingPath(user.areas));
+		})
 };

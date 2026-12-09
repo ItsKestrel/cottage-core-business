@@ -45,7 +45,12 @@ async function cookies(yieldCount = 6): Promise<{ recipeId: string; cookie: stri
 const made = (cookie: string, n: number) =>
 	insertLot(db, cookie, { madeBase: n, remainingBase: n, basePerBatch: 6, unitLabel: 'cookie' });
 
-async function product(name: string, itemId: string | null, amount = '1', unit = 'each'): Promise<string> {
+async function product(
+	name: string,
+	itemId: string | null,
+	amount = '1',
+	unit = 'each'
+): Promise<string> {
 	const id = (await createProduct(db, { name, priceCents: 300, taxable: false, forSale: true })).id;
 	if (itemId) await saveProductLines(db, id, [{ key: 'k', kind: 'content', itemId, amount, unit }]);
 	return id;
@@ -75,19 +80,21 @@ async function order(
 	lines: OrderLineInput[],
 	status: 'new' | 'confirmed' = 'new'
 ): Promise<string> {
-	const id = (await createOrder(
-		db,
-		{
-			customer: { name },
-			dueDate,
-			fulfilment: 'pickup',
-			discount: null,
-			taxRateOverrideBps: null,
-			lines
-		},
-		null,
-		NOW
-	)).id;
+	const id = (
+		await createOrder(
+			db,
+			{
+				customer: { name },
+				dueDate,
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines
+			},
+			null,
+			NOW
+		)
+	).id;
 	if (status !== 'new') await db.update(orders).set({ status }).where(eq(orders.id, id)).run();
 	return id;
 }
@@ -226,12 +233,14 @@ describe('eventPlan what to make', () => {
 
 	it('no recipe → no button', async () => {
 		// Contents are always made items: this one has no recipe that makes it.
-		const jar = (await createItem(db, {
-			name: 'Jam',
-			kind: 'made',
-			dimension: 'count',
-			displayUnit: 'each'
-		})).id;
+		const jar = (
+			await createItem(db, {
+				name: 'Jam',
+				kind: 'made',
+				dimension: 'count',
+				displayUnit: 'each'
+			})
+		).id;
 		const noRecipe = await product('Jam', jar);
 		const empty = await product('Gift card', null);
 		const e = await event();

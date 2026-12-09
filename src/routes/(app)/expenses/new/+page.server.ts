@@ -163,74 +163,77 @@ function forIds(v: string): { eventId: string | null; orderId: string | null } {
 	};
 }
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
-	const db = getDb();
-	const s = await getSettings(db);
-	const today = todayIn(s?.timezone ?? 'UTC');
-	const items = (await listItems(db)).filter((i): i is Item & { kind: BoughtKind } => i.kind !== 'made');
-	const withContents = new Set(
-		db
-			.selectDistinct({ id: productLines.productId })
-			.from(productLines)
-			.all()
-			.map((r) => r.id)
-	);
-	const from = url.searchParams.get('from');
-	const source = from ? await getExpense(db, from) : null;
-	return {
-		today,
-		currency: s?.currency ?? 'USD',
-		categories: (await listExpenseCategories(db)).map((c) => ({ id: c.id, name: c.name })),
-		payees: (await listPayees(db)).map((p) => ({ ...p, key: nameKey(p.name) })),
-		paymentMethods: paymentMethods(db),
-		items: items.map((i) => ({
-			id: i.id,
-			name: i.name,
-			kind: i.kind,
-			// The item's own unit first, so a new size defaults to it.
-			units: [i.displayUnit, ...unitsFor(i).filter((u) => u !== i.displayUnit)].map((u) => ({
-				id: u,
-				label: UNITS[u].label
-			}))
-		})),
-		packages: await flatMapSeq(items, async (i) =>
-			(await listPackages(db, i.id)).map((p) => ({
-				id: p.id,
-				itemId: p.itemId,
-				label: p.label,
-				needsSize: p.needsSize,
-				// The size in the item's own unit, for the price per unit ("$4.12/lb").
-				size: p.needsSize ? null : fromBase(p.sizeBase, i.displayUnit, i),
-				unit: UNITS[i.displayUnit].label
-			}))
-		),
-		// Products you only buy and resell: the ones with no content lines.
-		// A correction keeps the products its lines bought, even one archived since.
-		products: (await listProducts(db, { includeArchived: true }))
-			.filter(
-				(p) =>
-					!withContents.has(p.id) &&
-					(!p.archived || (source?.lines ?? []).some((l) => l.productId === p.id))
-			)
-			.map((p) => ({ id: p.id, name: p.archived ? `${p.name} (archived)` : p.name })),
-		prices: await lastPrices(db),
-		barcodes: await barcodeMap(db),
-		lookupEnabled: s?.barcodeLookup ?? false,
-		prefill: source ? prefillFrom(source) : null,
-		forOptions: await forOptions(db, today, source ? prefillFrom(source).for : ''),
-		// "Correct this expense": saving voids this one in the same step.
-		replacing:
-			source && !source.voided && url.searchParams.get('replace') === '1'
-				? {
-						id: source.id,
-						date: ymdText(source.spentOn),
-						payeeName: source.payee.name,
-						// Dated ahead (a booth fee paid before its event): the date may stay in the future.
-						future: source.spentOn > today
-					}
-				: null
-	};
-});
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const s = await getSettings(db);
+		const today = todayIn(s?.timezone ?? 'UTC');
+		const items = (await listItems(db)).filter(
+			(i): i is Item & { kind: BoughtKind } => i.kind !== 'made'
+		);
+		const withContents = new Set(
+			db
+				.selectDistinct({ id: productLines.productId })
+				.from(productLines)
+				.all()
+				.map((r) => r.id)
+		);
+		const from = url.searchParams.get('from');
+		const source = from ? await getExpense(db, from) : null;
+		return {
+			today,
+			currency: s?.currency ?? 'USD',
+			categories: (await listExpenseCategories(db)).map((c) => ({ id: c.id, name: c.name })),
+			payees: (await listPayees(db)).map((p) => ({ ...p, key: nameKey(p.name) })),
+			paymentMethods: paymentMethods(db),
+			items: items.map((i) => ({
+				id: i.id,
+				name: i.name,
+				kind: i.kind,
+				// The item's own unit first, so a new size defaults to it.
+				units: [i.displayUnit, ...unitsFor(i).filter((u) => u !== i.displayUnit)].map((u) => ({
+					id: u,
+					label: UNITS[u].label
+				}))
+			})),
+			packages: await flatMapSeq(items, async (i) =>
+				(await listPackages(db, i.id)).map((p) => ({
+					id: p.id,
+					itemId: p.itemId,
+					label: p.label,
+					needsSize: p.needsSize,
+					// The size in the item's own unit, for the price per unit ("$4.12/lb").
+					size: p.needsSize ? null : fromBase(p.sizeBase, i.displayUnit, i),
+					unit: UNITS[i.displayUnit].label
+				}))
+			),
+			// Products you only buy and resell: the ones with no content lines.
+			// A correction keeps the products its lines bought, even one archived since.
+			products: (await listProducts(db, { includeArchived: true }))
+				.filter(
+					(p) =>
+						!withContents.has(p.id) &&
+						(!p.archived || (source?.lines ?? []).some((l) => l.productId === p.id))
+				)
+				.map((p) => ({ id: p.id, name: p.archived ? `${p.name} (archived)` : p.name })),
+			prices: await lastPrices(db),
+			barcodes: await barcodeMap(db),
+			lookupEnabled: s?.barcodeLookup ?? false,
+			prefill: source ? prefillFrom(source) : null,
+			forOptions: await forOptions(db, today, source ? prefillFrom(source).for : ''),
+			// "Correct this expense": saving voids this one in the same step.
+			replacing:
+				source && !source.voided && url.searchParams.get('replace') === '1'
+					? {
+							id: source.id,
+							date: ymdText(source.spentOn),
+							payeeName: source.payee.name,
+							// Dated ahead (a booth fee paid before its event): the date may stay in the future.
+							future: source.spentOn > today
+						}
+					: null
+		};
+	});
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -322,80 +325,84 @@ function toLine(
 }
 
 export const actions: Actions = {
-	default: ({ request, locals }) => runExclusive(async () => {
-		const data = await request.formData();
-		const values = {
-			spentOn: str(data, 'spentOn'),
-			amount: str(data, 'amount'),
-			categoryId: str(data, 'categoryId'),
-			payee: str(data, 'payee'),
-			paymentMethod: str(data, 'paymentMethod'),
-			note: str(data, 'note'),
-			adjustment: str(data, 'adjustment'),
-			linesJson: str(data, 'linesJson'),
-			replaces: str(data, 'replaces'),
-			replaceReason: str(data, 'replaceReason'),
-			for: str(data, 'for')
-		};
-		const fields: Record<string, string> = {};
-		const refuse = (errors: Record<string, string>) => fail(400, { fields: errors, values });
+	default: ({ request, locals }) =>
+		runExclusive(async () => {
+			const data = await request.formData();
+			const values = {
+				spentOn: str(data, 'spentOn'),
+				amount: str(data, 'amount'),
+				categoryId: str(data, 'categoryId'),
+				payee: str(data, 'payee'),
+				paymentMethod: str(data, 'paymentMethod'),
+				note: str(data, 'note'),
+				adjustment: str(data, 'adjustment'),
+				linesJson: str(data, 'linesJson'),
+				replaces: str(data, 'replaces'),
+				replaceReason: str(data, 'replaceReason'),
+				for: str(data, 'for')
+			};
+			const fields: Record<string, string> = {};
+			const refuse = (errors: Record<string, string>) => fail(400, { fields: errors, values });
 
-		let drafts: LineDraft[] = [];
-		try {
-			const parsed: unknown = values.linesJson ? JSON.parse(values.linesJson) : [];
-			if (!Array.isArray(parsed) || !parsed.every(isDraft)) throw new SyntaxError();
-			drafts = parsed;
-		} catch {
-			return refuse({ lines: LINES_ERROR });
-		}
+			let drafts: LineDraft[] = [];
+			try {
+				const parsed: unknown = values.linesJson ? JSON.parse(values.linesJson) : [];
+				if (!Array.isArray(parsed) || !parsed.every(isDraft)) throw new SyntaxError();
+				drafts = parsed;
+			} catch {
+				return refuse({ lines: LINES_ERROR });
+			}
 
-		// Check the size before reading, so an oversized photo never fills memory.
-		const file = data.get('receipt');
-		let receipt: Uint8Array | null = null;
-		if (file instanceof File && file.size > 0) {
-			if (file.size > MAX_RECEIPT_BYTES) return refuse({ receipt: 'Photo must be 10 MB or less' });
-			receipt = new Uint8Array(await file.arrayBuffer());
-		}
+			// Check the size before reading, so an oversized photo never fills memory.
+			const file = data.get('receipt');
+			let receipt: Uint8Array | null = null;
+			if (file instanceof File && file.size > 0) {
+				if (file.size > MAX_RECEIPT_BYTES)
+					return refuse({ receipt: 'Photo must be 10 MB or less' });
+				receipt = new Uint8Array(await file.arrayBuffer());
+			}
 
-		// A blank amount with lines means "the items total"; without lines it is 0, which the service refuses.
-		const input: ExpenseInput = {
-			spentOn: values.spentOn,
-			amountCents:
-				drafts.length > 0 && values.amount.trim() === ''
-					? null
-					: money(values.amount, 'amount', fields, { blank: 0 }),
-			categoryId: values.categoryId || null,
-			payee: values.payee,
-			paymentMethod: values.paymentMethod,
-			note: values.note,
-			adjustmentCents: money(values.adjustment, 'adjustment', fields, {
-				allowNegative: true,
-				blank: 0
-			}),
-			lines: drafts.map((d, i) => toLine(d, i, fields)),
-			receipt,
-			userId: locals.user?.id ?? null,
-			replaces: values.replaces ? { id: values.replaces, reason: values.replaceReason } : undefined,
-			...forIds(values.for)
-		};
+			// A blank amount with lines means "the items total"; without lines it is 0, which the service refuses.
+			const input: ExpenseInput = {
+				spentOn: values.spentOn,
+				amountCents:
+					drafts.length > 0 && values.amount.trim() === ''
+						? null
+						: money(values.amount, 'amount', fields, { blank: 0 }),
+				categoryId: values.categoryId || null,
+				payee: values.payee,
+				paymentMethod: values.paymentMethod,
+				note: values.note,
+				adjustmentCents: money(values.adjustment, 'adjustment', fields, {
+					allowNegative: true,
+					blank: 0
+				}),
+				lines: drafts.map((d, i) => toLine(d, i, fields)),
+				receipt,
+				userId: locals.user?.id ?? null,
+				replaces: values.replaces
+					? { id: values.replaces, reason: values.replaceReason }
+					: undefined,
+				...forIds(values.for)
+			};
 
-		const db = getDb();
-		const s = await getSettings(db);
-		let saved: Awaited<ReturnType<typeof recordExpense>>;
-		try {
-			// Any money that failed to parse is NaN here, so this throws rather than saves.
-			saved = await recordExpense(db, serverFiles(), input, {
-				timeZone: s?.timezone ?? 'UTC'
-			});
-		} catch (e) {
-			if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
-			throw e;
-		}
-		const { sessions, packs, sales, orders } = saved.cascade;
-		const recosted =
-			sessions + packs + sales + orders > 0
-				? `&sessions=${sessions}&packs=${packs}&sales=${sales}&orders=${orders}`
-				: '';
-		redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
-	})
+			const db = getDb();
+			const s = await getSettings(db);
+			let saved: Awaited<ReturnType<typeof recordExpense>>;
+			try {
+				// Any money that failed to parse is NaN here, so this throws rather than saves.
+				saved = await recordExpense(db, serverFiles(), input, {
+					timeZone: s?.timezone ?? 'UTC'
+				});
+			} catch (e) {
+				if (e instanceof ValidationError) return refuse({ ...e.fields, ...fields });
+				throw e;
+			}
+			const { sessions, packs, sales, orders } = saved.cascade;
+			const recosted =
+				sessions + packs + sales + orders > 0
+					? `&sessions=${sessions}&packs=${packs}&sales=${sales}&orders=${orders}`
+					: '';
+			redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
+		})
 };

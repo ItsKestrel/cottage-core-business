@@ -25,43 +25,49 @@ export function rangeWindow(r: Range): { from: number; to: number } {
 }
 
 /** Live sales whose business date falls in the range; `includeVoided` adds the voided ones (for CSV). */
-export async function salesIn(db: CoreDb, r: Range, opts: { includeVoided?: boolean } = {}): Promise<SaleRow[]> {
+export async function salesIn(
+	db: CoreDb,
+	r: Range,
+	opts: { includeVoided?: boolean } = {}
+): Promise<SaleRow[]> {
 	const tz = await tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
-	return (await db
-		.select()
-		.from(sales)
-		.where(
-			and(
-				gte(sales.occurredAt, lo),
-				lt(sales.occurredAt, hi),
-				opts.includeVoided ? undefined : isNull(sales.voidedAt)
+	return (
+		await db
+			.select()
+			.from(sales)
+			.where(
+				and(
+					gte(sales.occurredAt, lo),
+					lt(sales.occurredAt, hi),
+					opts.includeVoided ? undefined : isNull(sales.voidedAt)
+				)
 			)
-		)
-		.orderBy(asc(sales.occurredAt))
-		.all())
-		.filter((s) => {
-			const d = ymdOf(s.occurredAt, tz);
-			return d >= r.from && d <= r.to;
-		});
+			.orderBy(asc(sales.occurredAt))
+			.all()
+	).filter((s) => {
+		const d = ymdOf(s.occurredAt, tz);
+		return d >= r.from && d <= r.to;
+	});
 }
 
 /** Picked-up orders whose pickup business date falls in the range. */
 export async function pickedUpOrdersIn(db: CoreDb, r: Range): Promise<OrderRow[]> {
 	const tz = await tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
-	return (await db
-		.select()
-		.from(orders)
-		.where(
-			and(eq(orders.status, 'picked_up'), gte(orders.pickedUpAt, lo), lt(orders.pickedUpAt, hi))
-		)
-		.orderBy(asc(orders.pickedUpAt))
-		.all())
-		.filter((o) => {
-			const d = ymdOf(o.pickedUpAt!, tz);
-			return d >= r.from && d <= r.to;
-		});
+	return (
+		await db
+			.select()
+			.from(orders)
+			.where(
+				and(eq(orders.status, 'picked_up'), gte(orders.pickedUpAt, lo), lt(orders.pickedUpAt, hi))
+			)
+			.orderBy(asc(orders.pickedUpAt))
+			.all()
+	).filter((o) => {
+		const d = ymdOf(o.pickedUpAt!, tz);
+		return d >= r.from && d <= r.to;
+	});
 }
 
 /** Live order payments (including refunds) paid on a date in the range; `includeVoided` adds the voided ones. */
@@ -85,7 +91,10 @@ export async function paymentsIn(
 }
 
 /** Each live payment's share of its order's sales tax: payment id to cents. */
-export async function orderTaxShareMap(db: CoreDb, orderIds: string[]): Promise<Map<string, number>> {
+export async function orderTaxShareMap(
+	db: CoreDb,
+	orderIds: string[]
+): Promise<Map<string, number>> {
 	const shares = new Map<string, number>();
 	if (orderIds.length === 0) return shares;
 	const orderRows = await db.select().from(orders).where(inArray(orders.id, orderIds)).all();
@@ -115,12 +124,7 @@ export async function refundsAfterPickup(
 	const tz = await tzOf(db);
 	const ids = [...new Set(refunds.map((p) => p.orderId))];
 	const orderById = new Map(
-		(await db
-			.select()
-			.from(orders)
-			.where(inArray(orders.id, ids))
-			.all())
-			.map((o) => [o.id, o])
+		(await db.select().from(orders).where(inArray(orders.id, ids)).all()).map((o) => [o.id, o])
 	);
 	const shares = await orderTaxShareMap(db, ids);
 	const out: { orderId: string; paidOn: string; cents: number }[] = [];

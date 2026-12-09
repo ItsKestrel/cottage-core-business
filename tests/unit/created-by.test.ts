@@ -82,7 +82,8 @@ describe('who made it', () => {
 		const u = await addUser();
 		const cat = (await listExpenseCategories(db))[0].id;
 		const e = await recordExpense(
-			db, memoryFiles(),
+			db,
+			memoryFiles(),
 			{
 				spentOn: '2026-12-01',
 				amountCents: 500,
@@ -145,12 +146,14 @@ describe('who made it', () => {
 
 	it('a lot row has byName', async () => {
 		const u = await addUser();
-		const dough = (await createItem(db, {
-			name: 'Dough',
-			kind: 'made',
-			dimension: 'batch',
-			displayUnit: 'batch'
-		})).id;
+		const dough = (
+			await createItem(db, {
+				name: 'Dough',
+				kind: 'made',
+				dimension: 'batch',
+				displayUnit: 'batch'
+			})
+		).id;
 		const sessionId = await insertSession(db, recipeId);
 		await createLot(db, {
 			itemId: dough,
@@ -175,7 +178,8 @@ describe('who made it', () => {
 	describe('one user, or no creator', () => {
 		const expense = async (userId: string | null) =>
 			await recordExpense(
-				db, memoryFiles(),
+				db,
+				memoryFiles(),
 				{
 					spentOn: '2026-12-01',
 					amountCents: 500,
@@ -253,12 +257,14 @@ describe('who made it', () => {
 		});
 
 		it('a lot with no creator has no name', async () => {
-			const dough = (await createItem(db, {
-				name: 'Dough',
-				kind: 'made',
-				dimension: 'batch',
-				displayUnit: 'batch'
-			})).id;
+			const dough = (
+				await createItem(db, {
+					name: 'Dough',
+					kind: 'made',
+					dimension: 'batch',
+					displayUnit: 'batch'
+				})
+			).id;
 			await createLot(db, {
 				itemId: dough,
 				sessionId: await insertSession(db, recipeId),

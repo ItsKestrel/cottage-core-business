@@ -50,7 +50,9 @@ it('refuses a code owned by another active package', async () => {
 	await expect(attachBarcode(db, sack.id, '4006381333931')).rejects.toThrow(
 		expect.objectContaining({ fields: { barcode: 'This barcode is already on Flour, 5 lb' } })
 	);
-	expect(await barcodeOwnerMessage(db, '4006381333931')).toBe('This barcode is already on Flour, 5 lb');
+	expect(await barcodeOwnerMessage(db, '4006381333931')).toBe(
+		'This barcode is already on Flour, 5 lb'
+	);
 	expect(await barcodeOwnerMessage(db, '4006381333931', pkg.id)).toBeNull();
 	expect(await barcodeOwnerMessage(db, '96385074')).toBeNull();
 });
@@ -101,10 +103,13 @@ it('refuses a barcode on a made item', async () => {
 		displayUnit: 'batch'
 	});
 	// Made items have no packages, so force a stray one in.
-	await db.insert(packages)
+	await db
+		.insert(packages)
 		.values({ id: 'stray', itemId: m.id, label: 'x', sizeBase: 1, createdAt: 1 })
 		.run();
-	await expect(attachBarcode(db, 'stray', '036000291452')).rejects.toThrow('Made items have no packages');
+	await expect(attachBarcode(db, 'stray', '036000291452')).rejects.toThrow(
+		'Made items have no packages'
+	);
 });
 
 describe('knownBarcode', () => {

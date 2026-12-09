@@ -71,12 +71,14 @@ const stock = async () => (await stockByProduct(db)).get(dozen)!;
 
 beforeEach(async () => {
 	db = await openTestDb();
-	flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 10000,
@@ -84,12 +86,14 @@ beforeEach(async () => {
 		occurredAt: T0 - DAY,
 		userId: null
 	});
-	box = (await createItem(db, {
-		name: 'Kraft box',
-		kind: 'packaging',
-		dimension: 'count',
-		displayUnit: 'each'
-	})).id;
+	box = (
+		await createItem(db, {
+			name: 'Kraft box',
+			kind: 'packaging',
+			dimension: 'count',
+			displayUnit: 'each'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: box,
 		qtyBase: 10,
@@ -108,12 +112,14 @@ beforeEach(async () => {
 		})
 	);
 	cookie = (await stageOf(recipe, 'Bake')).outputItem!.id;
-	dozen = (await createProduct(db, {
-		name: 'Half dozen',
-		priceCents: 1200,
-		taxable: false,
-		forSale: true
-	})).id;
+	dozen = (
+		await createProduct(db, {
+			name: 'Half dozen',
+			priceCents: 1200,
+			taxable: false,
+			forSale: true
+		})
+	).id;
 	await saveProductLines(db, dozen, [line('content', cookie, '6'), line('packaging', box, '1')]);
 });
 
@@ -217,7 +223,9 @@ describe('recordPack', () => {
 			occurredAt: T0 + DAY,
 			userId: null
 		};
-		expect(await message(() => recordPack(db, input))).toBe('Only 10 cookies Chocolate chip on hand');
+		expect(await message(() => recordPack(db, input))).toBe(
+			'Only 10 cookies Chocolate chip on hand'
+		);
 		expect(await message(() => recordPack(db, { ...input, packs: 0 }))).toBe(
 			'Packs must be a whole number of 1 or more'
 		);
@@ -330,7 +338,8 @@ describe('voidPack', () => {
 			userId: null
 		});
 		// Stand-in for a sale (Stage 6): one pack leaves stock.
-		await db.insert(productMovements)
+		await db
+			.insert(productMovements)
 			.values({
 				id: crypto.randomUUID(),
 				productId: dozen,
@@ -382,12 +391,14 @@ describe('packOptions and packPreview', () => {
 			})
 		);
 		const balls = (await stageOf(tb, 'Dough balls')).outputItem!.id;
-		const takeBake = (await createProduct(db, {
-			name: 'Take & bake',
-			priceCents: 900,
-			taxable: false,
-			forSale: true
-		})).id;
+		const takeBake = (
+			await createProduct(db, {
+				name: 'Take & bake',
+				priceCents: 900,
+				taxable: false,
+				forSale: true
+			})
+		).id;
 		await saveProductLines(db, takeBake, [line('content', balls, '6')]);
 		await saveSession(db, {
 			recipeId: tb,

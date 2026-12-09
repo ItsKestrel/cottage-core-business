@@ -45,39 +45,41 @@ const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
 	count: 'count'
 };
 
-export const load: PageServerLoad = ({ params }) => runExclusive(async () => {
-	const db = getDb();
-	const item = await getItem(db, params.id);
-	if (!item) error(404, 'Item not found');
-	const { costWindow } = await settingsOrDefault();
-	const unit = item.displayUnit;
-	return {
-		item: {
-			id: item.id,
-			name: item.name,
-			kind: item.kind,
-			category: item.category,
-			archived: item.archived
-		},
-		made: item.kind === 'made',
-		edit: {
-			dimension: item.dimension as Dimension,
-			displayUnit: unit,
-			gramsPerCup: item.gramsPerMl === null ? '' : formatQty(cupGramsFromDensity(item.gramsPerMl)),
-			gramsPerEach: item.gramsPerEach === null ? '' : String(item.gramsPerEach),
-			minimum: item.minimumBase === null ? '' : formatQty(fromBase(item.minimumBase, unit, item)),
-			costWindow: item.costWindow === null ? '' : String(item.costWindow),
-			defaultWindow: costWindow,
-			noCost: item.noCost,
-			untracked: item.untracked
-		},
-		units: unitsFor(item).map((u) => ({ id: u, label: UNITS[u].label })),
-		categories: await listCategories(db),
-		canChangeMeasure: canChangeMeasure(item),
-		// With stock or packages the switch has to convert them, so it goes through the sheet.
-		measureSheet: await hasStockOrPackages(db, item.id)
-	};
-});
+export const load: PageServerLoad = ({ params }) =>
+	runExclusive(async () => {
+		const db = getDb();
+		const item = await getItem(db, params.id);
+		if (!item) error(404, 'Item not found');
+		const { costWindow } = await settingsOrDefault();
+		const unit = item.displayUnit;
+		return {
+			item: {
+				id: item.id,
+				name: item.name,
+				kind: item.kind,
+				category: item.category,
+				archived: item.archived
+			},
+			made: item.kind === 'made',
+			edit: {
+				dimension: item.dimension as Dimension,
+				displayUnit: unit,
+				gramsPerCup:
+					item.gramsPerMl === null ? '' : formatQty(cupGramsFromDensity(item.gramsPerMl)),
+				gramsPerEach: item.gramsPerEach === null ? '' : String(item.gramsPerEach),
+				minimum: item.minimumBase === null ? '' : formatQty(fromBase(item.minimumBase, unit, item)),
+				costWindow: item.costWindow === null ? '' : String(item.costWindow),
+				defaultWindow: costWindow,
+				noCost: item.noCost,
+				untracked: item.untracked
+			},
+			units: unitsFor(item).map((u) => ({ id: u, label: UNITS[u].label })),
+			categories: await listCategories(db),
+			canChangeMeasure: canChangeMeasure(item),
+			// With stock or packages the switch has to convert them, so it goes through the sheet.
+			measureSheet: await hasStockOrPackages(db, item.id)
+		};
+	});
 
 export const actions: Actions = {
 	save: handler('save', async ({ params }, data, item) => {

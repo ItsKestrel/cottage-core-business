@@ -31,18 +31,22 @@ let bakeStage: string;
 beforeEach(async () => {
 	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
-	cookie = (await createProduct(db, {
-		name: 'Sugar cookie',
-		priceCents: 250,
-		taxable: false,
-		forSale: true
-	})).id;
-	const flour = (await createItem(db, {
-		name: 'Flour',
-		kind: 'ingredient',
-		dimension: 'mass',
-		displayUnit: 'g'
-	})).id;
+	cookie = (
+		await createProduct(db, {
+			name: 'Sugar cookie',
+			priceCents: 250,
+			taxable: false,
+			forSale: true
+		})
+	).id;
+	const flour = (
+		await createItem(db, {
+			name: 'Flour',
+			kind: 'ingredient',
+			dimension: 'mass',
+			displayUnit: 'g'
+		})
+	).id;
 	await recordOpening(db, {
 		itemId: flour,
 		qtyBase: 100000,
@@ -74,20 +78,22 @@ const stock = async (qty: number, cents: number) =>
 	});
 
 const order = async (lines: OrderLineInput[]) =>
-	(await createOrder(
-		db,
-		{
-			customer: { name: 'Jane Doe' },
-			dueDate: '2026-11-28',
-			fulfilment: 'pickup',
-			discount: null,
-			taxRateOverrideBps: null,
-			lines,
-			status: 'confirmed'
-		},
-		null,
-		NOW - 2 * DAY
-	)).id;
+	(
+		await createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-11-28',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines,
+				status: 'confirmed'
+			},
+			null,
+			NOW - 2 * DAY
+		)
+	).id;
 
 const productLine = (qty: number): OrderLineInput => ({
 	kind: 'product',
@@ -108,8 +114,10 @@ const customLine = (
 	discount: null
 });
 
-const fresh = async () => (await db.select().from(products).where(eq(products.id, cookie)).get())!.freshQty;
-const orderRow = async (id: string) => (await db.select().from(orders).where(eq(orders.id, id)).get())!;
+const fresh = async () =>
+	(await db.select().from(products).where(eq(products.id, cookie)).get())!.freshQty;
+const orderRow = async (id: string) =>
+	(await db.select().from(orders).where(eq(orders.id, id)).get())!;
 const linesOf = async (id: string) =>
 	await db.select().from(orderLines).where(eq(orderLines.orderId, id)).all();
 const lotRow = async (id: string) => (await db.select().from(lots).where(eq(lots.id, id)).get())!;
@@ -144,8 +152,16 @@ describe('pickUpOrder', () => {
 			costCents: 240,
 			costIncomplete: false
 		});
-		const m = (await db.select().from(productMovements).where(eq(productMovements.type, 'order')).get())!;
-		expect(m).toMatchObject({ orderLineId: (await linesOf(o))[0].id, freshDelta: -2, unitCostCents: 120 });
+		const m = (await db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.type, 'order'))
+			.get())!;
+		expect(m).toMatchObject({
+			orderLineId: (await linesOf(o))[0].id,
+			freshDelta: -2,
+			unitCostCents: 120
+		});
 	});
 
 	it('warns about short stock but still picks up, taking stock below zero', async () => {
@@ -291,7 +307,11 @@ describe('undoPickup', () => {
 			costIncomplete: false
 		});
 		// Voided, not deleted.
-		const m = (await db.select().from(productMovements).where(eq(productMovements.type, 'order')).get())!;
+		const m = (await db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.type, 'order'))
+			.get())!;
 		expect(m).toMatchObject({ voidReason: 'Moved back from Picked up' });
 		expect(
 			await db
@@ -335,8 +355,16 @@ describe('undoPickup', () => {
 		await pickUpOrder(db, o, null, NOW);
 		await setStatusByHand(db, o, 'confirmed');
 		expect(await fresh()).toBe(5);
-		expect(await orderRow(o)).toMatchObject({ status: 'confirmed', statusAuto: false, pickedUpAt: null });
-		const m = (await db.select().from(productMovements).where(eq(productMovements.type, 'order')).get())!;
+		expect(await orderRow(o)).toMatchObject({
+			status: 'confirmed',
+			statusAuto: false,
+			pickedUpAt: null
+		});
+		const m = (await db
+			.select()
+			.from(productMovements)
+			.where(eq(productMovements.type, 'order'))
+			.get())!;
 		expect(m.voidReason).toBe('Moved back from Picked up');
 		// And it can be picked up again.
 		await pickUpOrder(db, o, null, NOW + 2000);

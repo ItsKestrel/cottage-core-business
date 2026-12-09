@@ -38,12 +38,16 @@ function parseDate(s: string): [number, number, number] | null {
  */
 export async function recordPayment(db: CoreDb, input: PaymentInput): Promise<OrderPaymentRow> {
 	const errors: Record<string, string> = {};
-	if (!await db.select({ id: orders.id }).from(orders).where(eq(orders.id, input.orderId)).get())
+	if (!(await db.select({ id: orders.id }).from(orders).where(eq(orders.id, input.orderId)).get()))
 		errors.order = 'Order not found';
 	if (!PAYMENT_KINDS.includes(input.kind)) errors.kind = 'Choose Deposit, Payment or Refund';
 	if (!Number.isInteger(input.amountCents) || input.amountCents <= 0)
 		errors.amount = 'Enter an amount more than 0';
-	const type = await db.select().from(paymentTypes).where(eq(paymentTypes.id, input.paymentTypeId)).get();
+	const type = await db
+		.select()
+		.from(paymentTypes)
+		.where(eq(paymentTypes.id, input.paymentTypeId))
+		.get();
 	if (!type) errors.paymentType = 'Choose how they paid';
 	const tz = (await getSettings(db))?.timezone ?? 'UTC';
 	const today = todayYmd(tz, new Date(input.now));
@@ -71,13 +75,19 @@ export async function recordPayment(db: CoreDb, input: PaymentInput): Promise<Or
 }
 
 /** Voids a payment with a reason; it stays on the order but stops counting. */
-export async function voidPayment(db: CoreDb, id: string, reason: string, now: number): Promise<void> {
+export async function voidPayment(
+	db: CoreDb,
+	id: string,
+	reason: string,
+	now: number
+): Promise<void> {
 	const why = reason.trim();
 	if (why === '') throw new ValidationError({ reason: 'Say why you are voiding it' });
 	const p = await db.select().from(orderPayments).where(eq(orderPayments.id, id)).get();
 	if (!p) throw new ValidationError({ payment: 'Payment not found' });
 	if (p.voidedAt) throw new ValidationError({ payment: 'Already voided' });
-	await db.update(orderPayments)
+	await db
+		.update(orderPayments)
 		.set({ voidedAt: now, voidReason: why })
 		.where(and(eq(orderPayments.id, id)))
 		.run();
@@ -110,7 +120,8 @@ export async function cancelOrder(
 				userId,
 				now
 			});
-		await tx.update(orders)
+		await tx
+			.update(orders)
 			.set({ status: 'cancelled', statusAuto: false, cancelledAt: now })
 			.where(eq(orders.id, orderId))
 			.run();

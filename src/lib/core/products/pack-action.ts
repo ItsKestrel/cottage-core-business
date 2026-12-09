@@ -119,7 +119,11 @@ export async function packageView(
 	});
 	for (const itemId of namedItems) {
 		if (goods.some((g) => g.itemId === itemId)) continue;
-		const item = await db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get();
+		const item = await db
+			.select({ name: items.name })
+			.from(items)
+			.where(eq(items.id, itemId))
+			.get();
 		if (!item) continue;
 		goods.push({
 			itemId,

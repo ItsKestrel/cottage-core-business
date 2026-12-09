@@ -33,7 +33,11 @@ export const VARIANT_NAME_TAKEN = 'A variant with this name already exists';
  * Why a name is taken by a variant, or null when no variant has it. An archived one says where to
  * restore it, since it shows only on its item's page.
  */
-export async function variantNameTaken(db: CoreDb, name: string, exceptId: string | null): Promise<string | null> {
+export async function variantNameTaken(
+	db: CoreDb,
+	name: string,
+	exceptId: string | null
+): Promise<string | null> {
 	const v = await db
 		.select({ id: itemVariants.id, archivedAt: itemVariants.archivedAt, parent: items.name })
 		.from(itemVariants)
@@ -63,7 +67,12 @@ function toVariant(r: Row): Variant {
 }
 
 /** Validates input against the parent and returns the row values to store. */
-async function prepare(db: CoreDb, parentId: string, input: VariantInput, existingId: string | null) {
+async function prepare(
+	db: CoreDb,
+	parentId: string,
+	input: VariantInput,
+	existingId: string | null
+) {
 	const parent = await db.select().from(items).where(eq(items.id, parentId)).get();
 	if (!parent) throw new ValidationError({ item: 'Item not found' });
 	if (parent.kind !== 'ingredient')
@@ -112,24 +121,30 @@ export async function listVariants(
 	itemId: string,
 	opts: { includeArchived?: boolean } = {}
 ): Promise<Variant[]> {
-	return (await db
-		.select()
-		.from(itemVariants)
-		.where(
-			and(
-				eq(itemVariants.itemId, itemId),
-				opts.includeArchived ? undefined : isNull(itemVariants.archivedAt)
+	return (
+		await db
+			.select()
+			.from(itemVariants)
+			.where(
+				and(
+					eq(itemVariants.itemId, itemId),
+					opts.includeArchived ? undefined : isNull(itemVariants.archivedAt)
+				)
 			)
-		)
-		.orderBy(asc(itemVariants.createdAt), asc(itemVariants.name))
-		.all())
-		.map(toVariant);
+			.orderBy(asc(itemVariants.createdAt), asc(itemVariants.name))
+			.all()
+	).map(toVariant);
 }
 
-export async function createVariant(db: CoreDb, itemId: string, input: VariantInput): Promise<Variant> {
+export async function createVariant(
+	db: CoreDb,
+	itemId: string,
+	input: VariantInput
+): Promise<Variant> {
 	const values = await prepare(db, itemId, input, null);
 	const id = crypto.randomUUID();
-	await db.insert(itemVariants)
+	await db
+		.insert(itemVariants)
 		.values({ id, itemId, ...values, createdAt: Date.now() })
 		.run();
 	return (await getVariant(db, id))!;
@@ -149,7 +164,8 @@ export async function restoreVariant(db: CoreDb, id: string): Promise<void> {
 }
 
 export async function archiveVariant(db: CoreDb, id: string): Promise<void> {
-	await db.update(itemVariants)
+	await db
+		.update(itemVariants)
 		.set({ archivedAt: Date.now() })
 		.where(and(eq(itemVariants.id, id), isNull(itemVariants.archivedAt)))
 		.run();

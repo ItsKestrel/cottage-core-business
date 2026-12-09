@@ -338,7 +338,10 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 			db,
 			recipeDraft({ lines: [line({ name: 'Cardamom', buyAs: 'mass', grams: '' })] })
 		);
-		expect(await findItemByName(db, 'Cardamom')).toMatchObject({ dimension: 'mass', gramsPerMl: null });
+		expect(await findItemByName(db, 'Cardamom')).toMatchObject({
+			dimension: 'mass',
+			gramsPerMl: null
+		});
 		const l = (await getRecipe(db, id))!.lines[0];
 		if (l.kind === 'extra') throw new Error('expected an item line');
 		expect(l.qtyBase).toBeNull();
@@ -360,7 +363,10 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 
 	it('a weight the editor never asked for is ignored: tsp bought each', async () => {
 		const db = await openTestDb();
-		await saveRecipe(db, recipeDraft({ lines: [line({ name: 'Cloves', buyAs: 'count', grams: '0' })] }));
+		await saveRecipe(
+			db,
+			recipeDraft({ lines: [line({ name: 'Cloves', buyAs: 'count', grams: '0' })] })
+		);
 		expect(await findItemByName(db, 'Cloves')).toMatchObject({
 			dimension: 'count',
 			gramsPerMl: null,
@@ -397,14 +403,16 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 describe('editorData item switches', () => {
 	it('tells the editor which items are untracked, so it gives them no short warning', async () => {
 		const db = await openTestDb();
-		const water = (await createItem(db, {
-			name: 'Tap water',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g',
-			untracked: true,
-			noCost: true
-		})).id;
+		const water = (
+			await createItem(db, {
+				name: 'Tap water',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g',
+				untracked: true,
+				noCost: true
+			})
+		).id;
 		const item = (await editorData(db)).items.find((i) => i.id === water)!;
 		expect(item).toMatchObject({ untracked: true, hasCost: true, centsPerBase: 0 });
 	});

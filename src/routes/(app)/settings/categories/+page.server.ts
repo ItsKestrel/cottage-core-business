@@ -10,23 +10,24 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ url }) => runExclusive(async () => {
-	const all = (await listExpenseCategories(getDb(), { includeArchived: true })).map((c) => ({
-		id: c.id,
-		name: c.name,
-		detail: c.systemKind ? 'used for stock purchases' : '',
-		canArchive: !c.systemKind,
-		archived: c.archived
-	}));
-	const items = all.filter((c) => !c.archived);
-	const want = url.searchParams.get('item');
-	return {
-		items,
-		archived: all.filter((c) => c.archived),
-		selected: items.find((c) => c.id === want)?.id ?? null,
-		adding: url.searchParams.get('add') === '1'
-	};
-});
+export const load: PageServerLoad = ({ url }) =>
+	runExclusive(async () => {
+		const all = (await listExpenseCategories(getDb(), { includeArchived: true })).map((c) => ({
+			id: c.id,
+			name: c.name,
+			detail: c.systemKind ? 'used for stock purchases' : '',
+			canArchive: !c.systemKind,
+			archived: c.archived
+		}));
+		const items = all.filter((c) => !c.archived);
+		const want = url.searchParams.get('item');
+		return {
+			items,
+			archived: all.filter((c) => c.archived),
+			selected: items.find((c) => c.id === want)?.id ?? null,
+			adding: url.searchParams.get('add') === '1'
+		};
+	});
 
 export const actions: Actions = {
 	add: handler('add', async (data) => {

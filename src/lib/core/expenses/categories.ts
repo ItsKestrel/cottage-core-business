@@ -31,7 +31,11 @@ async function getRow(db: CoreDb, id: string): Promise<Row> {
 	return row;
 }
 
-async function checkName(db: CoreDb, raw: string, selfId: string | null): Promise<{ name: string; key: string }> {
+async function checkName(
+	db: CoreDb,
+	raw: string,
+	selfId: string | null
+): Promise<{ name: string; key: string }> {
 	const name = raw.trim().replace(/\s+/g, ' ');
 	if (name.length < 1 || name.length > 40) throw new ValidationError({ name: NAME_ERROR });
 	const key = nameKey(name);
@@ -59,14 +63,16 @@ export async function listExpenseCategories(
 
 export async function addExpenseCategory(db: CoreDb, name: string): Promise<ExpenseCategory> {
 	const { name: clean, key } = await checkName(db, name, null);
-	const last = (await db
-		.select({ sortOrder: expenseCategories.sortOrder })
-		.from(expenseCategories)
-		.orderBy(asc(expenseCategories.sortOrder))
-		.all())
-		.at(-1);
+	const last = (
+		await db
+			.select({ sortOrder: expenseCategories.sortOrder })
+			.from(expenseCategories)
+			.orderBy(asc(expenseCategories.sortOrder))
+			.all()
+	).at(-1);
 	const id = crypto.randomUUID();
-	await db.insert(expenseCategories)
+	await db
+		.insert(expenseCategories)
 		.values({
 			id,
 			name: clean,
@@ -78,10 +84,15 @@ export async function addExpenseCategory(db: CoreDb, name: string): Promise<Expe
 	return toCategory(await getRow(db, id));
 }
 
-export async function renameExpenseCategory(db: CoreDb, id: string, name: string): Promise<ExpenseCategory> {
+export async function renameExpenseCategory(
+	db: CoreDb,
+	id: string,
+	name: string
+): Promise<ExpenseCategory> {
 	await getRow(db, id);
 	const { name: clean, key } = await checkName(db, name, id);
-	await db.update(expenseCategories)
+	await db
+		.update(expenseCategories)
 		.set({ name: clean, nameKey: key })
 		.where(eq(expenseCategories.id, id))
 		.run();
@@ -95,7 +106,8 @@ export async function archiveExpenseCategory(db: CoreDb, id: string): Promise<vo
 			category: "This category is used for stock purchases and can't be archived"
 		});
 	}
-	await db.update(expenseCategories)
+	await db
+		.update(expenseCategories)
 		.set({ archivedAt: Date.now() })
 		.where(and(eq(expenseCategories.id, id), isNull(expenseCategories.archivedAt)))
 		.run();
@@ -103,7 +115,11 @@ export async function archiveExpenseCategory(db: CoreDb, id: string): Promise<vo
 
 export async function restoreExpenseCategory(db: CoreDb, id: string): Promise<void> {
 	await getRow(db, id);
-	await db.update(expenseCategories).set({ archivedAt: null }).where(eq(expenseCategories.id, id)).run();
+	await db
+		.update(expenseCategories)
+		.set({ archivedAt: null })
+		.where(eq(expenseCategories.id, id))
+		.run();
 }
 
 /** The system category that stock purchases of this kind are filed under. */

@@ -1,6 +1,5 @@
 import { isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import type { CoreDb } from '../../src/lib/core/db/types';
 import { sales } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -18,7 +17,7 @@ import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
-let db: CoreDb;
+let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -33,18 +32,18 @@ import {
 	load as newLoad,
 	actions as newActions
 } from '../../src/routes/(app)/events/new/+page.server';
-import { openTestDb } from './helpers/db';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
-type Fn = (e: unknown) => any;
+type Fn = (e: unknown) => Promise<any>;
 const page = (id: string, query = '') =>
 	(load as unknown as Fn)({
 		params: { id },
 		url: new URL(`http://localhost/events/${id}${query}`)
 	});
-const post = (fn: unknown, values: Record<string, string>, id?: string) => {
+const post = async (fn: unknown, values: Record<string, string>, id?: string) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (fn as Fn)({
+	return await (fn as Fn)({
 		request: new Request('http://localhost/events', { method: 'POST', body: fd }),
 		params: { id },
 		url: new URL('http://localhost/events'),
@@ -69,7 +68,7 @@ const md = (ymd: string) =>
 let today: string;
 let card: string;
 beforeEach(async () => {
-	db = await openTestDb();
+	db = openDb(':memory:');
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -94,7 +93,8 @@ async function sell(eventId: string, productId: string, qty = 1, costCents?: num
 		lines: [{ kind: 'product', productId, qty, discount: null }],
 		userId: null
 	});
-	if (costCents !== undefined) await db.update(sales).set({ costCents }).where(eq(sales.id, s.id)).run();
+	if (costCents !== undefined)
+		await db.update(sales).set({ costCents }).where(eq(sales.id, s.id)).run();
 	return s;
 }
 
@@ -102,7 +102,10 @@ describe('event page', () => {
 	it('before: Plan card, booth fee Record, last time with best seller, no tiles', async () => {
 		const cookie = await product('Choc chip cookie', 200);
 		const loaf = await product('Sourdough loaf', 800);
-		const last = await createEvent(db, { name: ' saturday farmers market ', date: addDays(today, -7) });
+		const last = await createEvent(db, {
+			name: ' saturday farmers market ',
+			date: addDays(today, -7)
+		});
 		await sell(last.id, cookie.id, 5);
 		await sell(last.id, loaf.id, 2);
 		const ev = await createEvent(db, {
@@ -116,7 +119,7 @@ describe('event page', () => {
 			notes: 'Bring the second table.'
 		});
 		await setMenuQty(db, ev.id, cookie.id, 24);
-		const d = page(ev.id);
+		const d = await page(ev.id);
 		expect(d.tab).toBe('overview');
 		expect(d.phase).toBe('before');
 		expect(d.checkoutHref).toBeNull();
@@ -146,19 +149,19 @@ describe('event page', () => {
 
 	it('says Today and Tomorrow, and the back param comes back', async () => {
 		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 1) });
-		expect(page(ev.id).header.subText).toMatch(/ · Tomorrow$/);
+		expect((await page(ev.id)).header.subText).toMatch(/ · Tomorrow$/);
 		const t = await createEvent(db, { name: 'Fair', date: today });
-		const d = page(t.id, `?back=${encodeURIComponent('/')}`);
+		const d = await page(t.id, `?back=${encodeURIComponent('/')}`);
 		expect(d.header.subText).toMatch(/^\w{3} \w{3} \d{1,2} · Today$/);
 		expect(d.header).toMatchObject({ backHref: '/', backLabel: 'Home' });
-		expect(page(t.id, '?back=https://evil.example').header.backHref).toBe('/calendar');
+		expect((await page(t.id, '?back=https://evil.example')).header.backHref).toBe('/calendar');
 	});
 
 	it('on the day: Open Checkout and tiles both show', async () => {
 		const p = await product('Cake', 1000);
 		const ev = await createEvent(db, { name: 'Fair', date: today });
 		await sell(ev.id, p.id);
-		const d = page(ev.id);
+		const d = await page(ev.id);
 		expect(d.phase).toBe('day');
 		expect(d.checkoutHref).toBe('/sell');
 		expect(d.planCard).toBeNull();
@@ -173,12 +176,16 @@ describe('event page', () => {
 		const whole = await product('Whole', 38000);
 		const last = await createEvent(db, { name: 'Market', date: addDays(today, -10) });
 		await sell(last.id, whole.id);
-		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -3), boothFeeCents: 3500 });
+		const ev = await createEvent(db, {
+			name: 'Market',
+			date: addDays(today, -3),
+			boothFeeCents: 3500
+		});
 		for (let i = 0; i < 30; i++) await sell(ev.id, small.id);
 		await sell(ev.id, big.id);
 		const voided = await sell(ev.id, big.id);
 		await voidSale(db, voided.id, 'twice', Date.now());
-		const d = page(ev.id);
+		const d = await page(ev.id);
 		expect(d.phase).toBe('after');
 		expect(d.checkoutHref).toBeNull();
 		expect(d.tiles).toMatchObject({
@@ -198,13 +205,15 @@ describe('event page', () => {
 
 	it('the event page shows supplies used', async () => {
 		const ev = await createEvent(db, { name: 'Market', date: today });
-		expect(page(ev.id).howItWent.suppliesText).toBeNull();
-		const napkins = (await createItem(db, {
-			name: 'Napkins',
-			kind: 'supply',
-			dimension: 'count',
-			displayUnit: 'each'
-		})).id;
+		expect((await page(ev.id)).howItWent.suppliesText).toBeNull();
+		const napkins = (
+			await createItem(db, {
+				name: 'Napkins',
+				kind: 'supply',
+				dimension: 'count',
+				displayUnit: 'each'
+			})
+		).id;
 		await recordOpening(db, {
 			itemId: napkins,
 			qtyBase: 100,
@@ -219,7 +228,7 @@ describe('event page', () => {
 			{ today, userId: null, now: Date.now() }
 		);
 		await setCameBack(db, (await listSupplies(db, ev.id))[0].id, [1], null, Date.now() + 1000);
-		expect(page(ev.id).howItWent.suppliesText).toBe('$1.50');
+		expect((await page(ev.id)).howItWent.suppliesText).toBe('$1.50');
 	});
 
 	it('a drop reads ▼ and the same reads —', async () => {
@@ -228,31 +237,31 @@ describe('event page', () => {
 		await sell(last.id, p.id, 4);
 		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -3) });
 		await sell(ev.id, p.id, 3);
-		expect(page(ev.id).tiles.changeText).toBe(`▼ 25% vs ${md(last.date)}`);
+		expect((await page(ev.id)).tiles.changeText).toBe(`▼ 25% vs ${md(last.date)}`);
 		await sell(ev.id, p.id, 1);
-		expect(page(ev.id).tiles.changeText).toBe(`— vs ${md(last.date)}`);
+		expect((await page(ev.id)).tiles.changeText).toBe(`— vs ${md(last.date)}`);
 	});
 
 	it('no change line when there is no earlier event or either is 0', async () => {
 		const p = await product('Cake', 1000);
 		const first = await createEvent(db, { name: 'Market', date: addDays(today, -10) });
 		await sell(first.id, p.id);
-		expect(page(first.id).tiles.changeText).toBeNull();
+		expect((await page(first.id)).tiles.changeText).toBeNull();
 		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -3) });
-		expect(page(ev.id).tiles.changeText).toBeNull();
+		expect((await page(ev.id)).tiles.changeText).toBeNull();
 		// An earlier same-name event with no sales.
 		const a = await createEvent(db, { name: 'Fair', date: addDays(today, -9) });
 		const b = await createEvent(db, { name: 'Fair', date: addDays(today, -2) });
 		await sell(b.id, p.id);
-		expect(page(b.id).tiles.changeText).toBeNull();
-		expect(page(b.id).lastTime).toMatchObject({ date: a.date, bestSeller: null });
+		expect((await page(b.id)).tiles.changeText).toBeNull();
+		expect((await page(b.id)).lastTime).toMatchObject({ date: a.date, bestSeller: null });
 	});
 
 	it('gross profit is salesCents − cogsCents and its share of sales', async () => {
 		const p = await product('Platter', 41200);
 		const ev = await createEvent(db, { name: 'Market', date: addDays(today, -1) });
 		await sell(ev.id, p.id, 1, 15200);
-		const d = page(ev.id);
+		const d = await page(ev.id);
 		expect(d.tiles).toMatchObject({
 			grossText: '$260.00',
 			grossPctText: '63% of sales',
@@ -261,13 +270,19 @@ describe('event page', () => {
 	});
 
 	it('a recorded booth fee links to its expense', async () => {
-		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 2), boothFeeCents: 3500 });
+		const ev = await createEvent(db, {
+			name: 'Fair',
+			date: addDays(today, 2),
+			boothFeeCents: 3500
+		});
 		const r = await post(actions.boothFee, {}, ev.id);
 		expect(r).toEqual({ boothFeeRecorded: true });
-		const d = page(ev.id);
+		const d = await page(ev.id);
 		expect(d.boothFee).toMatchObject({ text: '$35.00', recorded: true });
 		expect(d.boothFee.href).toMatch(/^\/expenses\/[0-9a-f-]{36}$/);
-		expect(page((await createEvent(db, { name: 'X', date: today })).id).boothFee).toBeNull();
+		expect(
+			(await page((await createEvent(db, { name: 'X', date: today })).id)).boothFee
+		).toBeNull();
 	});
 
 	it("an event's page shows its till and takes a correction", async () => {
@@ -284,7 +299,7 @@ describe('event page', () => {
 			],
 			userId: null
 		});
-		expect(page(e.id).till.lines.map((l: { label: string }) => l.label)).toEqual([
+		expect((await page(e.id)).till.lines.map((l: { label: string }) => l.label)).toEqual([
 			'Started with',
 			'+ Cash sales',
 			'Expected',
@@ -293,7 +308,7 @@ describe('event page', () => {
 		expect(await post(actions.till, { start: '100', counted: '111' }, e.id)).toEqual({
 			tillSaved: true
 		});
-		const lines = page(e.id).till.lines.map(
+		const lines = (await page(e.id)).till.lines.map(
 			(l: { label: string; text: string }) => `${l.label} ${l.text}`
 		);
 		expect(lines).toContain('Expected $112.00');
@@ -301,7 +316,7 @@ describe('event page', () => {
 		const bad = await post(actions.till, { start: 'abc', counted: '' }, e.id);
 		expect(bad.status).toBe(400);
 		expect(bad.data).toEqual({ tillError: 'Enter an amount like 100 or 100.00' });
-		expect(page(e.id).till.startInput).toBe('100.00');
+		expect((await page(e.id)).till.startInput).toBe('100.00');
 	});
 
 	it('a correction from a page drawn earlier keeps a count that landed since', async () => {
@@ -323,25 +338,25 @@ describe('event page', () => {
 			{ start: '120', startWas: '100.00', counted: '', countedWas: '' },
 			e.id
 		);
-		expect(page(e.id).till.startInput).toBe('120.00');
-		expect(page(e.id).till.countedInput).toBe('98.00');
+		expect((await page(e.id)).till.startInput).toBe('120.00');
+		expect((await page(e.id)).till.countedInput).toBe('98.00');
 	});
 
 	it('an event still ahead shows no till until one is started', async () => {
 		const e = await createEvent(db, { name: 'Later', date: addDays(today, 3) });
-		expect(page(e.id).till).toBeNull();
+		expect((await page(e.id)).till).toBeNull();
 	});
 
 	it('the Plan tab is chosen by ?tab=plan', async () => {
 		const ev = await createEvent(db, { name: 'Fair', date: today });
-		expect(page(ev.id, '?tab=plan').tab).toBe('plan');
-		expect(page(ev.id, '?tab=junk').tab).toBe('overview');
+		expect((await page(ev.id, '?tab=plan')).tab).toBe('plan');
+		expect((await page(ev.id, '?tab=junk')).tab).toBe('overview');
 	});
 
 	it('an archived event is not found', async () => {
 		const ev = await createEvent(db, { name: 'Fair', date: today });
 		await archiveEvent(db, ev.id);
-		expect(() => page(ev.id)).toThrow();
+		await expect(page(ev.id)).rejects.toThrow();
 	});
 
 	it('archive redirects to /calendar', async () => {
@@ -361,7 +376,7 @@ describe('the Plan tab', () => {
 			planSaved: true
 		});
 		expect((await menuLines(db, ev.id)).map((l) => [l.productId, l.qty])).toEqual([[p.id, 36]]);
-		const d = page(ev.id, '?tab=plan');
+		const d = await page(ev.id, '?tab=plan');
 		expect(d.plan.rows).toMatchObject([{ productId: p.id, bring: 36, short: 36 }]);
 		await post(actions.setQty, { product: p.id, qty: '0' }, ev.id);
 		expect(await menuLines(db, ev.id)).toEqual([]);
@@ -381,9 +396,18 @@ describe('the Plan tab', () => {
 		const b = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
 		const past = await createEvent(db, { name: 'Old fair', date: addDays(today, -3) });
 		for (const ev of [a, b, past]) await setMenuQty(db, ev.id, p.id, 4);
-		expect(page(a.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
-		expect(page(b.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 1, short: 3 });
-		expect(page(past.id, '?tab=plan').plan.rows[0]).toMatchObject({ packagedFree: 5, short: 0 });
+		expect((await page(a.id, '?tab=plan')).plan.rows[0]).toMatchObject({
+			packagedFree: 5,
+			short: 0
+		});
+		expect((await page(b.id, '?tab=plan')).plan.rows[0]).toMatchObject({
+			packagedFree: 1,
+			short: 3
+		});
+		expect((await page(past.id, '?tab=plan')).plan.rows[0]).toMatchObject({
+			packagedFree: 5,
+			short: 0
+		});
 	});
 
 	it('held for counts only orders, not what an earlier event brings', async () => {
@@ -414,7 +438,7 @@ describe('the Plan tab', () => {
 		const b = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
 		await setMenuQty(db, a.id, p.id, 4);
 		await setMenuQty(db, b.id, p.id, 4);
-		const row = page(b.id, '?tab=plan').plan.rows[0];
+		const row = (await page(b.id, '?tab=plan')).plan.rows[0];
 		expect(row).toMatchObject({ packagedFree: 1, short: 3 });
 		expect(row.heldText).toMatch(/^1 held for #\d+ Quinn$/);
 	});
@@ -444,7 +468,7 @@ describe('the Plan tab', () => {
 		await sell(last.id, loaf.id, 10);
 		const ev = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
 		await setMenuQty(db, ev.id, cookie.id, 5);
-		expect(page(ev.id, '?tab=plan').plan.canCopy).toBe(true);
+		expect((await page(ev.id, '?tab=plan')).plan.canCopy).toBe(true);
 		expect(await post(actions.copyLast, {}, ev.id)).toEqual({ copied: { added: 1, updated: 1 } });
 		expect((await menuLines(db, ev.id)).map((l) => [l.name, l.qty])).toEqual([
 			['Cookie', 31],
@@ -461,7 +485,7 @@ describe('the Plan tab', () => {
 		await sell(last.id, loaf.id, 10);
 		const ev = await createEvent(db, { name: 'Market', date: addDays(today, 7) });
 		await setMenuQty(db, ev.id, cookie.id, 12);
-		expect(page(ev.id, '?tab=plan').addable).toEqual([
+		expect((await page(ev.id, '?tab=plan')).addable).toEqual([
 			{ id: bar.id, name: 'Bar', soldLast: null },
 			{ id: loaf.id, name: 'Loaf', soldLast: 10 }
 		]);
@@ -471,7 +495,7 @@ describe('the Plan tab', () => {
 describe('edit and new event', () => {
 	it('edit route saves and redirects to the event; validation errors stay on the edit page', async () => {
 		const ev = await createEvent(db, { name: 'Old', date: '2026-05-02', taxRateBps: 650 });
-		const d = (editLoad as unknown as Fn)({
+		const d = await (editLoad as unknown as Fn)({
 			params: { id: ev.id },
 			url: new URL(`http://localhost/events/${ev.id}/edit`)
 		});
@@ -511,7 +535,7 @@ describe('edit and new event', () => {
 		await createEvent(db, { name: 'Future Fair', date: addDays(today, 5) });
 		const gone = await createEvent(db, { name: 'Gone', date: addDays(today, -1) });
 		await archiveEvent(db, gone.id);
-		const d = (newLoad as unknown as Fn)({ url: new URL('http://localhost/events/new') });
+		const d = await (newLoad as unknown as Fn)({ url: new URL('http://localhost/events/new') });
 		expect(d.today).toBe(today);
 		expect(d.pastEvents.map((p: { label: string }) => p.label)).toEqual([
 			`Holiday Fair (${md(addDays(today, -3))})`,

@@ -91,7 +91,11 @@ export function toProductInput(v: ProductFormValues): ProductInput {
  * Creates (no id) or updates a product with its lines in one transaction. Field errors from the
  * product and from the lines come back together. Absent lines leave an existing product's alone.
  */
-export async function saveProductForm(db: CoreDb, v: ProductFormValues, id: string | null): Promise<string> {
+export async function saveProductForm(
+	db: CoreDb,
+	v: ProductFormValues,
+	id: string | null
+): Promise<string> {
 	const lineErrors = v.lines ? (await checkProductLines(db, id ?? '', v.lines)).errors : {};
 	try {
 		const input = toProductInput(v);
@@ -120,7 +124,11 @@ export async function savePhotoFromForm(
 	const file = data.get('photo');
 	if (!(file instanceof File) || file.size === 0) return true;
 	try {
-		await setProductPhoto(db, id, await savePhoto(files, 'product', id, await readPhotoUpload(data)));
+		await setProductPhoto(
+			db,
+			id,
+			await savePhoto(files, 'product', id, await readPhotoUpload(data))
+		);
 		return true;
 	} catch (e) {
 		if (e instanceof ValidationError) return false;

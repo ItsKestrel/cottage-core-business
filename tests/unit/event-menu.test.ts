@@ -136,7 +136,7 @@ describe('soldByProduct', () => {
 		await sell(e.id, '2026-11-21', [{ productId: a.id, qty: 3 }]);
 		const v = await sell(e.id, '2026-11-21', [{ productId: b.id, qty: 4 }]);
 		await voidSale(db, v.id, 'oops', Date.now());
-		expect([...await soldByProduct(db, e.id)]).toEqual([[a.id, 5]]);
+		expect([...(await soldByProduct(db, e.id))]).toEqual([[a.id, 5]]);
 	});
 });
 

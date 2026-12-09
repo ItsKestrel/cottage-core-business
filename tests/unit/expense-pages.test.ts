@@ -27,7 +27,8 @@ type Fn = (e: unknown) => Promise<any>;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
 
 let dataDir: string;
-const cat = async (name: string) => (await listExpenseCategories(db)).find((c) => c.name === name)!.id;
+const cat = async (name: string) =>
+	(await listExpenseCategories(db)).find((c) => c.name === name)!.id;
 
 async function add(
 	spentOn: string,
@@ -36,19 +37,22 @@ async function add(
 	payee: string,
 	receipt?: boolean
 ) {
-	return (await recordExpense(
-		db, serverFiles(dataDir),
-		{
-			spentOn,
-			amountCents,
-			categoryId: await cat(category),
-			payee,
-			lines: [],
-			receipt: receipt ? JPEG : null,
-			userId: null
-		},
-		{ timeZone: 'UTC' }
-	)).id;
+	return (
+		await recordExpense(
+			db,
+			serverFiles(dataDir),
+			{
+				spentOn,
+				amountCents,
+				categoryId: await cat(category),
+				payee,
+				lines: [],
+				receipt: receipt ? JPEG : null,
+				userId: null
+			},
+			{ timeZone: 'UTC' }
+		)
+	).id;
 }
 
 const list = (query = '') =>
@@ -137,7 +141,9 @@ describe('expenses list', () => {
 		const cats = Object.fromEntries(data.categories.map((c: any) => [c.label, c]));
 		expect(cats.Marketing.note).toEqual({ text: '▼45%', trend: 'down' });
 		expect(cats.Equipment.note).toEqual({ text: 'new', trend: 'new' });
-		expect(cats.Equipment.href).toBe(`/expenses?p=month&d=2026-11-01&cat=${await cat('Equipment')}`);
+		expect(cats.Equipment.href).toBe(
+			`/expenses?p=month&d=2026-11-01&cat=${await cat('Equipment')}`
+		);
 		expect(data.reportHref).toBe('/reports?p=month&d=2026-11-01');
 		expect(data.rises).toEqual([]);
 		// Only a custom range has nothing to compare with.
@@ -220,15 +226,26 @@ describe('expenses list', () => {
 
 	it('shows the matching amount and "of" the total for a filtered multi-category expense', async () => {
 		await recordExpense(
-			db, serverFiles(dataDir),
+			db,
+			serverFiles(dataDir),
 			{
 				spentOn: '2026-11-10',
 				amountCents: 1550,
 				categoryId: null,
 				payee: 'Mixed',
 				lines: [
-					{ kind: 'other', description: 'Pan', categoryId: await cat('Equipment'), amountCents: 1000 },
-					{ kind: 'other', description: 'Flyer', categoryId: await cat('Marketing'), amountCents: 550 }
+					{
+						kind: 'other',
+						description: 'Pan',
+						categoryId: await cat('Equipment'),
+						amountCents: 1000
+					},
+					{
+						kind: 'other',
+						description: 'Flyer',
+						categoryId: await cat('Marketing'),
+						amountCents: 550
+					}
 				],
 				userId: null
 			},
@@ -247,16 +264,19 @@ describe('expenses list', () => {
 
 	it('lists price rises biggest first, with the top 5 on the card and all in the sheet', async () => {
 		const rise = async (n: number) => {
-			const item = (await createItem(db, {
-				name: `Item ${n}`,
-				kind: 'ingredient',
-				dimension: 'mass',
-				displayUnit: 'lb'
-			})).id;
+			const item = (
+				await createItem(db, {
+					name: `Item ${n}`,
+					kind: 'ingredient',
+					dimension: 'mass',
+					displayUnit: 'lb'
+				})
+			).id;
 			const pkg = (await addPackage(db, item, { size: 5, unit: 'lb' })).id;
 			const buy = async (spentOn: string, priceEachCents: number) =>
 				await recordExpense(
-					db, serverFiles(dataDir),
+					db,
+					serverFiles(dataDir),
 					{
 						spentOn,
 						amountCents: null,
@@ -311,21 +331,29 @@ describe('expense detail', () => {
 	});
 
 	const trip = async (amountCents: number | null) =>
-		(await recordExpense(
-			db, serverFiles(dataDir),
-			{
-				spentOn: '2026-11-28',
-				amountCents,
-				categoryId: null,
-				payee: 'Costco',
-				paymentMethod: 'Visa',
-				lines: [
-					{ kind: 'other', description: 'Tape', categoryId: await cat('Supplies'), amountCents: 1000 }
-				],
-				userId: null
-			},
-			{ timeZone: 'UTC' }
-		)).id;
+		(
+			await recordExpense(
+				db,
+				serverFiles(dataDir),
+				{
+					spentOn: '2026-11-28',
+					amountCents,
+					categoryId: null,
+					payee: 'Costco',
+					paymentMethod: 'Visa',
+					lines: [
+						{
+							kind: 'other',
+							description: 'Tape',
+							categoryId: await cat('Supplies'),
+							amountCents: 1000
+						}
+					],
+					userId: null
+				},
+				{ timeZone: 'UTC' }
+			)
+		).id;
 
 	it('shows the receipt total only when it differs', async () => {
 		const differs = await detail(await trip(800));
@@ -364,25 +392,30 @@ describe('expense detail', () => {
 	});
 
 	it('shows the cascade message when voiding re-costs a later make session', async () => {
-		const flour = (await createItem(db, {
-			name: 'Flour',
-			kind: 'ingredient',
-			dimension: 'mass',
-			displayUnit: 'g'
-		})).id;
+		const flour = (
+			await createItem(db, {
+				name: 'Flour',
+				kind: 'ingredient',
+				dimension: 'mass',
+				displayUnit: 'g'
+			})
+		).id;
 		const pkg = (await addPackage(db, flour, { size: 1000, unit: 'g' })).id;
-		const id = (await recordExpense(
-			db, serverFiles(dataDir),
-			{
-				spentOn: '2026-03-02',
-				amountCents: 1000,
-				categoryId: null,
-				payee: 'Costco',
-				lines: [{ kind: 'stock', itemId: flour, packageId: pkg, count: 1, priceEachCents: 1000 }],
-				userId: null
-			},
-			{ timeZone: 'UTC' }
-		)).id;
+		const id = (
+			await recordExpense(
+				db,
+				serverFiles(dataDir),
+				{
+					spentOn: '2026-03-02',
+					amountCents: 1000,
+					categoryId: null,
+					payee: 'Costco',
+					lines: [{ kind: 'stock', itemId: flour, packageId: pkg, count: 1, priceEachCents: 1000 }],
+					userId: null
+				},
+				{ timeZone: 'UTC' }
+			)
+		).id;
 		const recipe = await saveRecipe(
 			db,
 			recipeDraft({

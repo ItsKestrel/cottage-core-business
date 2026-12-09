@@ -156,18 +156,21 @@ export async function productContents(db: CoreDb, productId: string): Promise<Co
 		.orderBy(asc(productLines.position))
 		.all();
 	return await mapSeq(rows, async ({ line, item }) => {
-			const perBase = qtyBaseOf(line.qty, line.unit as UnitId, unitsOf(item));
-			const producer = item.kind === 'made' ? await producingStage(db, item.id) : null;
-			const recipe = producer
-				? (await db.select().from(recipes).where(eq(recipes.id, producer.recipeId)).get() ?? null)
-				: null;
-			const stage = producer
-				? (await db.select().from(recipeStages).where(eq(recipeStages.id, producer.stageId)).get() ??
-					null)
-				: null;
-			const basePerBatch = recipe && stage ? stageBasePerBatch(stage, recipe.yieldCount) : null;
-			return { item, perBase, recipe, stage, basePerBatch };
-		});
+		const perBase = qtyBaseOf(line.qty, line.unit as UnitId, unitsOf(item));
+		const producer = item.kind === 'made' ? await producingStage(db, item.id) : null;
+		const recipe = producer
+			? ((await db.select().from(recipes).where(eq(recipes.id, producer.recipeId)).get()) ?? null)
+			: null;
+		const stage = producer
+			? ((await db
+					.select()
+					.from(recipeStages)
+					.where(eq(recipeStages.id, producer.stageId))
+					.get()) ?? null)
+			: null;
+		const basePerBatch = recipe && stage ? stageBasePerBatch(stage, recipe.yieldCount) : null;
+		return { item, perBase, recipe, stage, basePerBatch };
+	});
 }
 
 /**
@@ -268,12 +271,9 @@ export async function orderNeeds(
 	}
 
 	const overrides = new Map(
-		(await db
-			.select()
-			.from(orderBatches)
-			.where(eq(orderBatches.orderId, orderId))
-			.all())
-			.map((o) => [o.recipeId, o.batches])
+		(await db.select().from(orderBatches).where(eq(orderBatches.orderId, orderId)).all()).map(
+			(o) => [o.recipeId, o.batches]
+		)
 	);
 
 	const recipeNeeds: RecipeNeed[] = [];

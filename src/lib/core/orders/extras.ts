@@ -40,19 +40,20 @@ async function rowsOf(db: CoreDb, orderId: string): Promise<ExtraRow[]> {
 }
 
 export async function listExtras(db: CoreDb, orderId: string): Promise<ExtraView[]> {
-	return (await db
-		.select({ x: orderExtras, name: items.name })
-		.from(orderExtras)
-		.innerJoin(items, eq(items.id, orderExtras.itemId))
-		.where(eq(orderExtras.orderId, orderId))
-		.orderBy(asc(orderExtras.position))
-		.all())
-		.map(({ x, name }) => ({
-			id: x.id,
-			itemId: x.itemId,
-			name,
-			amountText: `${formatQty(x.qty)} ${UNITS[x.unit as UnitId].label}`
-		}));
+	return (
+		await db
+			.select({ x: orderExtras, name: items.name })
+			.from(orderExtras)
+			.innerJoin(items, eq(items.id, orderExtras.itemId))
+			.where(eq(orderExtras.orderId, orderId))
+			.orderBy(asc(orderExtras.position))
+			.all()
+	).map(({ x, name }) => ({
+		id: x.id,
+		itemId: x.itemId,
+		name,
+		amountText: `${formatQty(x.qty)} ${UNITS[x.unit as UnitId].label}`
+	}));
 }
 
 export async function addExtra(db: CoreDb, orderId: string, input: ExtraInput): Promise<void> {
@@ -62,12 +63,15 @@ export async function addExtra(db: CoreDb, orderId: string, input: ExtraInput): 
 		const ok = await itemAmountErrors(t, input, errors);
 		if (!ok) throw new ValidationError(errors);
 		const last =
-			(await t
-				.select({ m: max(orderExtras.position) })
-				.from(orderExtras)
-				.where(eq(orderExtras.orderId, orderId))
-				.get())?.m ?? 0;
-		await t.insert(orderExtras)
+			(
+				await t
+					.select({ m: max(orderExtras.position) })
+					.from(orderExtras)
+					.where(eq(orderExtras.orderId, orderId))
+					.get()
+			)?.m ?? 0;
+		await t
+			.insert(orderExtras)
 			.values({
 				id: crypto.randomUUID(),
 				orderId,
@@ -94,7 +98,8 @@ export async function removeExtra(db: CoreDb, id: string): Promise<void> {
 /** Item id to the amount (in its base unit) the order's extras use. */
 export async function extraNeeds(db: CoreDb, orderId: string): Promise<Map<string, number>> {
 	const out = new Map<string, number>();
-	for (const x of await rowsOf(db, orderId)) out.set(x.itemId, (out.get(x.itemId) ?? 0) + x.qtyBase);
+	for (const x of await rowsOf(db, orderId))
+		out.set(x.itemId, (out.get(x.itemId) ?? 0) + x.qtyBase);
 	return out;
 }
 
@@ -126,12 +131,20 @@ export async function takeExtras(
 }
 
 /** Puts back what the order's extras took at pickup. Runs inside the caller's transaction. */
-export async function returnExtras(t: CoreDb, orderId: string, reason: string, now: number): Promise<void> {
+export async function returnExtras(
+	t: CoreDb,
+	orderId: string,
+	reason: string,
+	now: number
+): Promise<void> {
 	for (const x of await rowsOf(t, orderId)) await voidTaken(t, link(x.id), reason, now);
 }
 
 /** What the extras took at pickup and its cost; incomplete as at pickup. */
-export async function extrasCost(db: CoreDb, orderId: string): Promise<{ costCents: number; complete: boolean }> {
+export async function extrasCost(
+	db: CoreDb,
+	orderId: string
+): Promise<{ costCents: number; complete: boolean }> {
 	let costCents = 0;
 	let complete = true;
 	for (const x of await rowsOf(db, orderId)) {
@@ -143,14 +156,21 @@ export async function extrasCost(db: CoreDb, orderId: string): Promise<{ costCen
 }
 
 /** What the extras would cost today, at each item's average; items with no cost are named. */
-export async function extrasEstimate(db: CoreDb, orderId: string): Promise<{ cents: number; missing: string[] }> {
+export async function extrasEstimate(
+	db: CoreDb,
+	orderId: string
+): Promise<{ cents: number; missing: string[] }> {
 	let cents = 0;
 	const missing: string[] = [];
 	for (const x of await rowsOf(db, orderId)) {
 		const item = await db.select().from(items).where(eq(items.id, x.itemId)).get();
 		if (!item) continue;
 		cents += x.qtyBase * item.avgCostCentsPerBase;
-		if (!(item.avgCostCentsPerBase > 0) && !await isNoCost(db, item.id) && !missing.includes(item.name))
+		if (
+			!(item.avgCostCentsPerBase > 0) &&
+			!(await isNoCost(db, item.id)) &&
+			!missing.includes(item.name)
+		)
 			missing.push(item.name);
 	}
 	return { cents, missing };
