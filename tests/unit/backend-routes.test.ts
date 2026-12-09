@@ -48,7 +48,7 @@ describe('converted page routes', () => {
 			it('takes forms from the backend enhance', () => {
 				const wrong = svelteFiles(dir).filter((file) => {
 					const text = readFileSync(file, 'utf8');
-					const imp = /imports*{[^}]*enhance[^}]*}s*froms*'([^']*)'/.exec(text);
+					const imp = /import\s*\{[^}]*\benhance\b[^}]*\}\s*from\s*'([^']*)'/.exec(text);
 					return imp !== null && !imp[1].endsWith('backend/enhance');
 				});
 				expect(wrong).toEqual([]);

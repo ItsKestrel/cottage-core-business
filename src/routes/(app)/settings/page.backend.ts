@@ -7,7 +7,7 @@ import { listUsers } from '../../../lib/core/users';
 import { bpsToPercent } from '../../../lib/tax-rate';
 import type { BackendEvent } from '../../../lib/backend/types';
 
-export type HomeRow = {
+type HomeRow = {
 	label: string;
 	value: string;
 	href: string;

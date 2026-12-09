@@ -1,10 +1,10 @@
 import { areaOfPath, can, type Area } from '../../lib/areas';
 import { withBack } from '../../lib/back-link';
-import { asc, isNotNull } from 'drizzle-orm';
-import { products, recipes, users } from '../../lib/core/db/schema';
+import { isNotNull } from 'drizzle-orm';
+import { products, recipes } from '../../lib/core/db/schema';
 import { producingStage } from '../../lib/core/recipes/links';
 import { getSettings } from '../../lib/core/settings';
-import { businessDate, monthLabel, todayYmd, ymdText } from '../../lib/dates';
+import { businessDate, monthLabel, todayYmd } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { salesSummary } from '../../lib/core/reports/sales';
 import { cashFlow } from '../../lib/core/reports/cash';
@@ -44,7 +44,7 @@ const EVENTS_MAX = 2;
  * oldest lot first, and its lots oldest first.
  */
 async function inProgressRows(db: CoreDb, finishedIds: Set<string>) {
-	const names = new (Map<string, string>)(
+	const names = new Map<string, string>(
 		(await db.select({ id: recipes.id, name: recipes.name }).from(recipes).all()).map(
 			(r) => [r.id, r.name] as const
 		)
