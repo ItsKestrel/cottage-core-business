@@ -10,7 +10,6 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { handler } from '../../src/lib/server/form-action';
 import { POST as sync } from '../../src/routes/sell/sync/+server';
 import { POST as apiAction } from '../../src/routes/api/action/+server';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
@@ -50,17 +49,6 @@ beforeEach(async () => {
 });
 
 const FORM = 'application/x-www-form-urlencoded';
-
-it('a form action waits for its body outside the lock', async () => {
-	const seen: string[] = [];
-	const action = handler('save', (data) => void seen.push(String(data.get('name'))));
-	const { request, release } = slowRequest('http://localhost/x', 'name=Quinn', FORM);
-	const pending = action({ request });
-	expect(await lockState()).toBe('free');
-	release();
-	expect(await pending).toEqual({ action: 'save', ok: true });
-	expect(seen).toEqual(['Quinn']);
-});
 
 it('a backend action waits for its body outside the lock', async () => {
 	const { request, release } = slowRequest(

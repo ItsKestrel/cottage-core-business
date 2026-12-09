@@ -330,6 +330,12 @@ npm run test:unit
 npm run test:e2e
 ```
 
+### Code layout
+
+- Business logic lives in `src/lib/core`. It must not import Node, SvelteKit or server code, so it can run anywhere.
+- Pages load and save through `page.backend.ts` (and `layout.backend.ts`) files next to them. The server runs them for the browser through `/api/load` and `/api/action`. Pages that handle sessions, passwords and server backups (login, lock, setup, account, users, devices, backup) still use SvelteKit's `+page.server.ts`.
+- `npm run check` and the unit tests enforce these rules, including the core-imports test.
+
 To build and run the Docker image from source instead of downloading it:
 
 ```
