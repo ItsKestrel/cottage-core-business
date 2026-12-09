@@ -1,5 +1,6 @@
 import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { paymentTypes, sales, tills } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getEvent } from '../events/events';
@@ -27,14 +28,14 @@ export function tillKey(eventId: string | null, day: string): string {
 	return eventId ? `event:${eventId}` : `day:${day}`;
 }
 
-const rowOf = (db: AppDb, key: string) => db.select().from(tills).where(eq(tills.key, key)).get();
+const rowOf = (db: CoreDb, key: string) => db.select().from(tills).where(eq(tills.key, key)).get();
 
 /**
  * Sets the starting cash or the counted amount. A value entered before the one already kept
  * (`at` earlier) is ignored, so a device that syncs late can't undo a later correction.
  */
 export function setTill(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		eventId: string | null;
 		day: string;
@@ -50,8 +51,7 @@ export function setTill(
 	if (eventId !== null && !getEvent(db, eventId))
 		throw new ValidationError({ till: 'Event not found' });
 	if (eventId === null && !YMD.test(day)) throw new ValidationError({ till: 'Pick a day' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const key = tillKey(eventId, day);
 		const row = rowOf(t, key);
 		const setAt = field === 'start' ? row?.startSetAt : row?.countedSetAt;
@@ -84,7 +84,7 @@ export function setTill(
 }
 
 /** Live cash sales: the event's (whatever their date), or the day's with no event. */
-function cashSalesCents(db: AppDb, eventId: string | null, day: string): number {
+function cashSalesCents(db: CoreDb, eventId: string | null, day: string): number {
 	const cashIds = db
 		.select({ id: paymentTypes.id })
 		.from(paymentTypes)
@@ -113,7 +113,7 @@ function cashSalesCents(db: AppDb, eventId: string | null, day: string): number 
 }
 
 /** Started with, cash sales, expected, counted and over/short; unknowns are null, never 0. */
-export function tillFigures(db: AppDb, eventId: string | null, day: string): TillFigures {
+export function tillFigures(db: CoreDb, eventId: string | null, day: string): TillFigures {
 	const row = rowOf(db, tillKey(eventId, day));
 	const startCents = row?.startCents ?? null;
 	const countedCents = row?.countedCents ?? null;
@@ -133,7 +133,7 @@ export function tillFigures(db: AppDb, eventId: string | null, day: string): Til
 
 /** For the selling screen: whether each of today's tills has its starting cash. No amounts. */
 export function tillStates(
-	db: AppDb,
+	db: CoreDb,
 	eventIds: string[],
 	day: string
 ): { key: string; started: boolean }[] {
@@ -156,7 +156,7 @@ export function tillStates(
  * drawn isn't wiped, and a phone's earlier entry of the other amount can still land.
  */
 export function correctTill(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		eventId: string | null;
 		day: string;
@@ -167,8 +167,7 @@ export function correctTill(
 	}
 ): void {
 	const { startCents, countedCents, now, ...rest } = input;
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		if (startCents !== undefined)
 			setTill(t, { ...rest, field: 'start', cents: startCents, at: now });
 		if (countedCents !== undefined)

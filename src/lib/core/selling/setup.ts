@@ -1,5 +1,6 @@
 import { asc, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { paymentTypes, savedDiscounts } from '../db/schema';
 import { ValidationError } from '../errors';
 import { movePosition } from '../move-position';
@@ -41,7 +42,7 @@ const toPay = (r: PayRow): PaymentType => ({
 	archived: r.archivedAt !== null
 });
 
-function payRows(db: AppDb): PayRow[] {
+function payRows(db: CoreDb): PayRow[] {
 	return db
 		.select()
 		.from(paymentTypes)
@@ -49,14 +50,14 @@ function payRows(db: AppDb): PayRow[] {
 		.all();
 }
 
-function getPay(db: AppDb, id: string): PayRow {
+function getPay(db: CoreDb, id: string): PayRow {
 	const row = db.select().from(paymentTypes).where(eq(paymentTypes.id, id)).get();
 	if (!row) throw new ValidationError({ paymentType: 'Payment type not found' });
 	return row;
 }
 
 export function listPaymentTypes(
-	db: AppDb,
+	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
 ): PaymentType[] {
 	return payRows(db)
@@ -65,7 +66,7 @@ export function listPaymentTypes(
 }
 
 export function savePaymentType(
-	db: AppDb,
+	db: CoreDb,
 	input: { id?: string; label: string; isCash: boolean }
 ): PaymentType {
 	const label = cleanLabel(input.label);
@@ -88,12 +89,12 @@ export function savePaymentType(
 	return toPay(getPay(db, id));
 }
 
-export function archivePaymentType(db: AppDb, id: string): void {
+export function archivePaymentType(db: CoreDb, id: string): void {
 	getPay(db, id);
 	db.update(paymentTypes).set({ archivedAt: Date.now() }).where(eq(paymentTypes.id, id)).run();
 }
 
-export function restorePaymentType(db: AppDb, id: string): void {
+export function restorePaymentType(db: CoreDb, id: string): void {
 	const row = getPay(db, id);
 	const clash = payRows(db).find(
 		(r) => r.archivedAt === null && r.id !== id && key(r.label) === key(row.label)
@@ -102,9 +103,8 @@ export function restorePaymentType(db: AppDb, id: string): void {
 	db.update(paymentTypes).set({ archivedAt: null }).where(eq(paymentTypes.id, id)).run();
 }
 
-export function movePaymentType(db: AppDb, id: string, dir: -1 | 1): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function movePaymentType(db: CoreDb, id: string, dir: -1 | 1): void {
+	withTransaction(db, async (t) => {
 		movePosition(payRows(t), id, dir, (rowId, position) =>
 			t.update(paymentTypes).set({ position }).where(eq(paymentTypes.id, rowId)).run()
 		);
@@ -123,7 +123,7 @@ const toDisc = (r: DiscRow): SavedDiscount => ({
 	archived: r.archivedAt !== null
 });
 
-function discRows(db: AppDb): DiscRow[] {
+function discRows(db: CoreDb): DiscRow[] {
 	return db
 		.select()
 		.from(savedDiscounts)
@@ -131,14 +131,14 @@ function discRows(db: AppDb): DiscRow[] {
 		.all();
 }
 
-function getDisc(db: AppDb, id: string): DiscRow {
+function getDisc(db: CoreDb, id: string): DiscRow {
 	const row = db.select().from(savedDiscounts).where(eq(savedDiscounts.id, id)).get();
 	if (!row) throw new ValidationError({ discount: 'Saved discount not found' });
 	return row;
 }
 
 export function listSavedDiscounts(
-	db: AppDb,
+	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
 ): SavedDiscount[] {
 	return discRows(db)
@@ -147,7 +147,7 @@ export function listSavedDiscounts(
 }
 
 export function saveSavedDiscount(
-	db: AppDb,
+	db: CoreDb,
 	input: { id?: string; label: string; kind: 'percent' | 'amount'; value: number }
 ): SavedDiscount {
 	const label = cleanLabel(input.label);
@@ -179,12 +179,12 @@ export function saveSavedDiscount(
 	return toDisc(getDisc(db, id));
 }
 
-export function archiveSavedDiscount(db: AppDb, id: string): void {
+export function archiveSavedDiscount(db: CoreDb, id: string): void {
 	getDisc(db, id);
 	db.update(savedDiscounts).set({ archivedAt: Date.now() }).where(eq(savedDiscounts.id, id)).run();
 }
 
-export function restoreSavedDiscount(db: AppDb, id: string): void {
+export function restoreSavedDiscount(db: CoreDb, id: string): void {
 	const row = getDisc(db, id);
 	const clash = discRows(db).find(
 		(r) => r.archivedAt === null && r.id !== id && key(r.label) === key(row.label)
@@ -193,9 +193,8 @@ export function restoreSavedDiscount(db: AppDb, id: string): void {
 	db.update(savedDiscounts).set({ archivedAt: null }).where(eq(savedDiscounts.id, id)).run();
 }
 
-export function moveSavedDiscount(db: AppDb, id: string, dir: -1 | 1): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function moveSavedDiscount(db: CoreDb, id: string, dir: -1 | 1): void {
+	withTransaction(db, async (t) => {
 		movePosition(discRows(t), id, dir, (rowId, position) =>
 			t.update(savedDiscounts).set({ position }).where(eq(savedDiscounts.id, rowId)).run()
 		);

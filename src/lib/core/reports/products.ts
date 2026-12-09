@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { orderLines, products, saleLines } from '../db/schema';
 import { marginPct } from '../../report-math';
 import type { Range } from '../../report-period';
@@ -27,7 +27,7 @@ type LineFacts = {
 
 /** Per-product units, sales and gross profit from sale lines and picked-up order lines in the range. */
 export function productSales(
-	db: AppDb,
+	db: CoreDb,
 	r: Range,
 	sort: 'profit' | 'units' | 'sales' = 'profit'
 ): ProductRow[] {

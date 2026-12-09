@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { recipeStages, recipes } from '../db/schema';
 import { outlineNeeds } from '../orders/needs';
 import { producingStage } from '../recipes/links';
@@ -14,7 +14,7 @@ const EPSILON = 1e-9;
  * Null when no recipe makes it or its stage has no amount per batch.
  */
 export function makeFor(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	shortBase: number
 ): {

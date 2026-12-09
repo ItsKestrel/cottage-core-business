@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { clientSubmissions, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { flagIfShort, freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
@@ -23,11 +24,10 @@ export type LeftoversInput = {
  * taken from fresh. All in one transaction.
  */
 export function recordLeftovers(
-	db: AppDb,
+	db: CoreDb,
 	input: LeftoversInput
 ): { frozen: number; givenAway: number; tossed: number } {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const id = typeof input.id === 'string' ? input.id.trim() : '';
 		if (!id) throw new ValidationError({ leftovers: 'This save has no id - reload and try again' });
 		const seen = t.select().from(clientSubmissions).where(eq(clientSubmissions.id, id)).get();
@@ -71,11 +71,10 @@ export function recordLeftovers(
 }
 
 /** Voids a write-off and its stock row, then recomputes the product. */
-export function voidWriteOff(db: AppDb, id: string, reason: string, now: number): void {
+export function voidWriteOff(db: CoreDb, id: string, reason: string, now: number): void {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Enter a reason' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = t.select().from(writeOffs).where(eq(writeOffs.id, id)).get();
 		if (!row) throw new ValidationError({ writeOff: 'Write-off not found' });
 		if (row.voidedAt !== null) throw new ValidationError({ writeOff: 'This is already voided' });
@@ -91,15 +90,14 @@ export function voidWriteOff(db: AppDb, id: string, reason: string, now: number)
  * given; past that they are voided from the product page.
  */
 export function undoGiveaway(
-	db: AppDb,
+	db: CoreDb,
 	ids: string[],
 	now: number,
 	windowMs: number,
 	at?: number
 ): number {
 	if (ids.length === 0) throw new ValidationError({ writeOff: 'Giveaway not found' });
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		for (const id of ids) {
 			const row = t.select().from(writeOffs).where(eq(writeOffs.id, id)).get();
 			if (!row || row.kind !== 'given_away')

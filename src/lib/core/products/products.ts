@@ -1,5 +1,5 @@
 import { asc, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { products } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
@@ -55,7 +55,7 @@ function toProduct(r: Row): Product {
 	};
 }
 
-function prepare(db: AppDb, input: ProductInput, existingId: string | null) {
+function prepare(db: CoreDb, input: ProductInput, existingId: string | null) {
 	const errors: Record<string, string> = {};
 	const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
 	if (name.length < 1 || name.length > 80) errors.name = 'Enter a name';
@@ -90,7 +90,7 @@ function prepare(db: AppDb, input: ProductInput, existingId: string | null) {
 	};
 }
 
-export function createProduct(db: AppDb, input: ProductInput): Product {
+export function createProduct(db: CoreDb, input: ProductInput): Product {
 	const values = prepare(db, input, null);
 	const id = crypto.randomUUID();
 	db.insert(products)
@@ -99,7 +99,7 @@ export function createProduct(db: AppDb, input: ProductInput): Product {
 	return getProduct(db, id)!;
 }
 
-export function updateProduct(db: AppDb, id: string, input: ProductInput): Product {
+export function updateProduct(db: CoreDb, id: string, input: ProductInput): Product {
 	const current = db.select({ id: products.id }).from(products).where(eq(products.id, id)).get();
 	if (!current) throw new ValidationError({ product: 'Product not found' });
 	const values = prepare(db, input, id);
@@ -112,16 +112,16 @@ export function updateProduct(db: AppDb, id: string, input: ProductInput): Produ
 	return getProduct(db, id)!;
 }
 
-export function getProduct(db: AppDb, id: string): Product | null {
+export function getProduct(db: CoreDb, id: string): Product | null {
 	const row = db.select().from(products).where(eq(products.id, id)).get();
 	return row ? toProduct(row) : null;
 }
 
-export function setProductPhoto(db: AppDb, id: string, photo: string | null): void {
+export function setProductPhoto(db: CoreDb, id: string, photo: string | null): void {
 	db.update(products).set({ photo }).where(eq(products.id, id)).run();
 }
 
-export function listProducts(db: AppDb, opts: { includeArchived?: boolean } = {}): Product[] {
+export function listProducts(db: CoreDb, opts: { includeArchived?: boolean } = {}): Product[] {
 	const rows = db
 		.select()
 		.from(products)
@@ -135,14 +135,14 @@ export function listProducts(db: AppDb, opts: { includeArchived?: boolean } = {}
 	return rows.map(toProduct);
 }
 
-export function archiveProduct(db: AppDb, id: string): void {
+export function archiveProduct(db: CoreDb, id: string): void {
 	db.update(products).set({ archivedAt: Date.now() }).where(eq(products.id, id)).run();
 }
 
-export function restoreProduct(db: AppDb, id: string): void {
+export function restoreProduct(db: CoreDb, id: string): void {
 	db.update(products).set({ archivedAt: null }).where(eq(products.id, id)).run();
 }
 
-export function setProductForSale(db: AppDb, id: string, forSale: boolean): void {
+export function setProductForSale(db: CoreDb, id: string, forSale: boolean): void {
 	db.update(products).set({ forSale }).where(eq(products.id, id)).run();
 }

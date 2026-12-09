@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	lots,
 	makeSessionLines,
@@ -35,7 +36,7 @@ type SessionLine = typeof makeSessionLines.$inferSelect;
  *  (a No cost item's 0 is a cost), or a lot with no cost. Uncosted extras are stored at 0 and
  *  can't be told apart here. */
 const linesIncomplete = (
-	db: AppDb,
+	db: CoreDb,
 	lines: SessionLine[],
 	/** No cost as it was before a switch, for items whose switch just flipped. */
 	noCostWas: ReadonlyMap<string, boolean> = new Map()
@@ -78,7 +79,7 @@ const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out', 'lot_retur
  * item's current cost window, as in Stage 5b.
  */
 export function cascadeCosts(
-	db: AppDb,
+	db: CoreDb,
 	itemIds: string[],
 	from: number,
 	productChanges: { productId: string; at: number }[] = [],
@@ -92,8 +93,7 @@ export function cascadeCosts(
 	const ids = [...new Set(itemIds)];
 	if (ids.length === 0 && productChanges.length === 0)
 		return { sessions: 0, packs: 0, sales: 0, orders: 0 };
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const avg = new Map<string, number>();
 		const avgAt = (itemId: string, at: number) => {
 			const key = `${itemId}@${at}`;

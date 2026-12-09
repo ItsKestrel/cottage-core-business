@@ -1,5 +1,5 @@
 import { desc, eq, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { customers } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../../name-key';
@@ -13,7 +13,7 @@ export type CustomerInput = { name: string; phone?: string; email?: string; note
  * Phone, email and notes are filled in when given; a blank leaves what is saved.
  */
 export function findOrCreateCustomer(
-	db: AppDb,
+	db: CoreDb,
 	input: CustomerInput,
 	now: number = Date.now()
 ): CustomerRow {
@@ -47,7 +47,7 @@ function escapeLike(s: string): string {
 }
 
 /** Names starting with `q` first, then names containing it; newest order first within each. */
-export function searchCustomers(db: AppDb, q: string, limit = 8): CustomerRow[] {
+export function searchCustomers(db: CoreDb, q: string, limit = 8): CustomerRow[] {
 	const key = nameKey(q);
 	const order = [desc(sql`coalesce(${customers.lastOrderAt}, 0)`), desc(customers.createdAt)];
 	const pattern = (p: string) => sql`${customers.nameKey} like ${p} escape '\\'`;

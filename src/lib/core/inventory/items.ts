@@ -1,5 +1,6 @@
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { items, itemVariants, packages, recipeStages, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from './ledger';
@@ -100,7 +101,7 @@ export function isBelowMinimum(onHandBase: number, minimumBase: number | null): 
 }
 
 /** The stage storing each made item, by item id. */
-function producingStages(db: AppDb, itemId?: string): Map<string, string> {
+function producingStages(db: CoreDb, itemId?: string): Map<string, string> {
 	const rows = db
 		.select({ id: recipeStages.id, itemId: recipeStages.outputItemId })
 		.from(recipeStages)
@@ -138,7 +139,7 @@ const positiveOrNull = (v: number | null | undefined) =>
 	v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v) && v > 0);
 
 /** Validates input and returns the row values to store (without id/timestamps). */
-function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
+function prepare(db: CoreDb, input: ItemInput, existingId: string | null) {
 	const errors: Record<string, string> = {};
 
 	const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
@@ -227,13 +228,13 @@ function prepare(db: AppDb, input: ItemInput, existingId: string | null) {
 	};
 }
 
-export function getItem(db: AppDb, id: string): Item | null {
+export function getItem(db: CoreDb, id: string): Item | null {
 	const row = db.select().from(items).where(eq(items.id, id)).get();
 	return row ? toItem(row, producingStages(db, id)) : null;
 }
 
 /** The item (archived or not) whose name matches, ignoring case and spacing. */
-export function findItemByName(db: AppDb, name: string): Item | null {
+export function findItemByName(db: CoreDb, name: string): Item | null {
 	const row = db
 		.select()
 		.from(items)
@@ -242,7 +243,7 @@ export function findItemByName(db: AppDb, name: string): Item | null {
 	return row ? toItem(row, producingStages(db, row.id)) : null;
 }
 
-export function createItem(db: AppDb, input: ItemInput): Item {
+export function createItem(db: CoreDb, input: ItemInput): Item {
 	const values = prepare(db, input, null);
 	const id = crypto.randomUUID();
 	db.insert(items)
@@ -254,7 +255,7 @@ export function createItem(db: AppDb, input: ItemInput): Item {
 const USE_CHANGE_MEASURE = 'Use Change measure to switch how this item is measured.';
 
 /** Made items and batches never change how they're measured; other items switch with Change measure. */
-export function isDimensionLocked(db: AppDb, id: string): boolean {
+export function isDimensionLocked(db: CoreDb, id: string): boolean {
 	const item = db
 		.select({ kind: items.kind, dimension: items.dimension })
 		.from(items)
@@ -267,7 +268,7 @@ export function isDimensionLocked(db: AppDb, id: string): boolean {
  * Ledger rows and package sizes are stored in the base unit, so once either exists a switch has
  * to convert them (Change measure); before that, Save can change the dimension.
  */
-export function hasStockOrPackages(db: AppDb, id: string): boolean {
+export function hasStockOrPackages(db: CoreDb, id: string): boolean {
 	const moved = db
 		.select({ id: stockMovements.id })
 		.from(stockMovements)
@@ -281,7 +282,7 @@ export function hasStockOrPackages(db: AppDb, id: string): boolean {
 	return !!(moved || packaged);
 }
 
-export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
+export function updateItem(db: CoreDb, id: string, input: ItemInput): Item {
 	const current = db.select().from(items).where(eq(items.id, id)).get();
 	if (!current) throw new ValidationError({ item: 'Item not found' });
 	// A caller that doesn't mention a switch (an import, say) leaves it as it is.
@@ -297,22 +298,22 @@ export function updateItem(db: AppDb, id: string, input: ItemInput): Item {
 	// Also guards a stale form from another tab undoing a switch made since it loaded.
 	if (values.dimension !== current.dimension && hasStockOrPackages(db, id))
 		throw new ValidationError({ dimension: USE_CHANGE_MEASURE });
-	db.transaction((tx) => {
+	withTransaction(db, async (tx) => {
 		tx.update(items).set(values).where(eq(items.id, id)).run();
 		// A yield is per base unit of the item, which a new measure changes: ask for it again.
 		if (values.dimension !== current.dimension)
 			tx.update(itemVariants).set({ needsYield: true }).where(eq(itemVariants.itemId, id)).run();
 		if (values.costWindow !== current.costWindow || values.noCost !== current.noCost)
-			recomputeItem(tx as unknown as AppDb, id);
+			recomputeItem(tx, id);
 		// No cost applies to every cost, past ones too: re-cost what used the item from the start.
 		if (values.noCost !== current.noCost)
-			cascadeCosts(tx as unknown as AppDb, [id], 0, [], new Map([[id, current.noCost]]));
+			cascadeCosts(tx, [id], 0, [], new Map([[id, current.noCost]]));
 	});
 	return getItem(db, id)!;
 }
 
 export function listItems(
-	db: AppDb,
+	db: CoreDb,
 	opts: {
 		kind?: ItemKind;
 		search?: string;
@@ -344,7 +345,7 @@ export function listItems(
 	return list.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
 }
 
-export function listCategories(db: AppDb): string[] {
+export function listCategories(db: CoreDb): string[] {
 	const rows = db.selectDistinct({ category: items.category }).from(items).all();
 	return rows
 		.map((r) => r.category)
@@ -353,7 +354,7 @@ export function listCategories(db: AppDb): string[] {
 }
 
 /** Archives the item and its variants, marked with the same moment so a restore finds them. */
-export function archiveItem(db: AppDb, id: string): void {
+export function archiveItem(db: CoreDb, id: string): void {
 	// Later than any variant archived on its own, so a restore can tell those apart.
 	const last = db
 		.select({ at: sql<number | null>`max(${itemVariants.archivedAt})` })
@@ -361,7 +362,7 @@ export function archiveItem(db: AppDb, id: string): void {
 		.where(eq(itemVariants.itemId, id))
 		.get()?.at;
 	const at = Math.max(Date.now(), (last ?? 0) + 1);
-	db.transaction((tx) => {
+	withTransaction(db, async (tx) => {
 		tx.update(items).set({ archivedAt: at }).where(eq(items.id, id)).run();
 		tx.update(itemVariants)
 			.set({ archivedAt: at })
@@ -371,9 +372,9 @@ export function archiveItem(db: AppDb, id: string): void {
 }
 
 /** Restores the item and the variants archived with it; one archived on its own stays so. */
-export function restoreItem(db: AppDb, id: string): void {
+export function restoreItem(db: CoreDb, id: string): void {
 	const row = db.select({ at: items.archivedAt }).from(items).where(eq(items.id, id)).get();
-	db.transaction((tx) => {
+	withTransaction(db, async (tx) => {
 		tx.update(items).set({ archivedAt: null }).where(eq(items.id, id)).run();
 		if (row?.at != null)
 			tx.update(itemVariants)
@@ -402,7 +403,7 @@ export function isAutoLabel(label: string): boolean {
 
 /** Saves the size of a package that needed re-entering after a measure change, and clears the flag. */
 export function setPackageSize(
-	db: AppDb,
+	db: CoreDb,
 	packageId: string,
 	input: { size: number; unit: UnitId }
 ): void {
@@ -432,7 +433,7 @@ export function setPackageSize(
 }
 
 export function addPackage(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	input: { size: number; unit: UnitId; label?: string }
 ): Package {
@@ -460,7 +461,7 @@ export function addPackage(
 }
 
 export function listPackages(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	opts: { includeArchived?: boolean } = {}
 ): Package[] {
@@ -476,6 +477,6 @@ export function listPackages(
 		.map(toPackage);
 }
 
-export function archivePackage(db: AppDb, id: string): void {
+export function archivePackage(db: CoreDb, id: string): void {
 	db.update(packages).set({ archivedAt: Date.now() }).where(eq(packages.id, id)).run();
 }

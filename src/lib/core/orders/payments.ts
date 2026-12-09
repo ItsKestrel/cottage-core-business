@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { orderPayments, orders, paymentTypes } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
@@ -35,7 +36,7 @@ function parseDate(s: string): [number, number, number] | null {
  * Records money in (deposit or payment) or out (refund) on an order. Allowed on any status,
  * so a late refund on a cancelled order works. The payment type's label is kept as it was.
  */
-export function recordPayment(db: AppDb, input: PaymentInput): OrderPaymentRow {
+export function recordPayment(db: CoreDb, input: PaymentInput): OrderPaymentRow {
 	const errors: Record<string, string> = {};
 	if (!db.select({ id: orders.id }).from(orders).where(eq(orders.id, input.orderId)).get())
 		errors.order = 'Order not found';
@@ -70,7 +71,7 @@ export function recordPayment(db: AppDb, input: PaymentInput): OrderPaymentRow {
 }
 
 /** Voids a payment with a reason; it stays on the order but stops counting. */
-export function voidPayment(db: AppDb, id: string, reason: string, now: number): void {
+export function voidPayment(db: CoreDb, id: string, reason: string, now: number): void {
 	const why = reason.trim();
 	if (why === '') throw new ValidationError({ reason: 'Say why you are voiding it' });
 	const p = db.select().from(orderPayments).where(eq(orderPayments.id, id)).get();
@@ -87,7 +88,7 @@ export function voidPayment(db: AppDb, id: string, reason: string, now: number):
  * first.
  */
 export function cancelOrder(
-	db: AppDb,
+	db: CoreDb,
 	orderId: string,
 	refund: { amountCents: number; paymentTypeId: string } | null,
 	userId: string | null,
@@ -98,7 +99,7 @@ export function cancelOrder(
 	if (o.status === 'picked_up')
 		throw new ValidationError({ status: 'Move it back from Picked up first' });
 	if (o.status === 'cancelled') throw new ValidationError({ status: 'Already cancelled' });
-	db.transaction((tx) => {
+	withTransaction(db, async (tx) => {
 		// Validate the refund first so a bad one leaves the order as it was.
 		if (refund)
 			recordPayment(tx, {

@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, lots, recipeLines, recipeStages, recipes } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recipeOutline, type OutlineLink, type OutlineStage } from '../recipes/outline';
@@ -59,7 +59,7 @@ export const canStopAt = (stop: ChainNode, start: ChainNode | null) =>
  * How much of a linked item a link line needs, in the item's base unit, at `batches` of the
  * recipe the line is in. From the line itself, so a re-sync of the item can't change it.
  */
-export function linkNeed(db: AppDb, link: OutlineLink, batches: number): number {
+export function linkNeed(db: CoreDb, link: OutlineLink, batches: number): number {
 	const row = db.select().from(recipeLines).where(eq(recipeLines.id, link.lineKey)).get();
 	const item = db.select().from(items).where(eq(items.id, link.itemId)).get();
 	if (!row || !item) return 0;
@@ -80,7 +80,7 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 
 export const round9 = (n: number) => Math.round(n * 1e9) / 1e9;
 
-export function requireRecipe(db: AppDb, recipeId: string) {
+export function requireRecipe(db: CoreDb, recipeId: string) {
 	const r = db.select().from(recipes).where(eq(recipes.id, recipeId)).get();
 	if (!r) throw new ValidationError({ recipe: 'Recipe not found' });
 	return r;
@@ -92,7 +92,7 @@ export function requireRecipe(db: AppDb, recipeId: string) {
  * that link's batches per batch of this recipe.
  */
 export function resolveStart(
-	db: AppDb,
+	db: CoreDb,
 	start: SessionStart
 ): { batches: number; start: ResolvedStart | null } {
 	requireRecipe(db, start.recipeId);
@@ -134,7 +134,7 @@ export function resolveStart(
 }
 
 /** An amount of a lot that reads the same as what the lot holds, as shown, is all of it. */
-export const useAllShown = (db: AppDb, row: LotRow, qtyBase: number): number =>
+export const useAllShown = (db: CoreDb, row: LotRow, qtyBase: number): number =>
 	snapBase(qtyBase, shownUnit(db, row.itemId, row.unitLabel), row.remainingBase);
 
 export type StoreSetup = {
@@ -153,7 +153,7 @@ export type StoreSetup = {
 const sameNumber = (a: number | null, b: number | null) =>
 	a === b || (a !== null && b !== null && Math.abs(a - b) <= EPSILON);
 
-function openLotCount(db: AppDb, itemId: string): number {
+function openLotCount(db: CoreDb, itemId: string): number {
 	return (
 		db
 			.select({ n: sql<number>`count(*)` })
@@ -169,7 +169,7 @@ function openLotCount(db: AppDb, itemId: string): number {
  * re-syncs the item from the stage first; while some are open, new lots keep the item's setup.
  */
 export function storeSetup(
-	db: AppDb,
+	db: CoreDb,
 	stageId: string,
 	opts: { sync: boolean } = { sync: false }
 ): StoreSetup | null {
@@ -223,7 +223,7 @@ export const staleWarning = (itemName: string) =>
 	`${itemName} is still stored under its old setup - new lots use it too`;
 
 /** Where a new lot goes by default: where the item's latest lot went, else fridge (kits: pantry). */
-export function defaultLocation(db: AppDb, itemId: string, kit: boolean): LotLocation {
+export function defaultLocation(db: CoreDb, itemId: string, kit: boolean): LotLocation {
 	const last = db
 		.select({ location: lots.location })
 		.from(lots)

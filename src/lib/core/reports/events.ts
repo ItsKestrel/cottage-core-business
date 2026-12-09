@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events, expenses, sales, writeOffs } from '../db/schema';
 import { boothFeeExpense, getEvent, type EventRow } from '../events/events';
 import { eventSuppliesCost } from '../events/supplies';
@@ -30,7 +30,7 @@ export type EventSummary = {
 /** A sale's amount for an event: what was charged, without the tax. */
 const saleNetCents = (s: { totalCents: number; taxCents: number }) => s.totalCents - s.taxCents;
 
-function summarize(db: AppDb, e: EventRow): EventSummary {
+function summarize(db: CoreDb, e: EventRow): EventSummary {
 	let salesCents = 0;
 	let discountCents = 0;
 	let taxCents = 0;
@@ -106,13 +106,13 @@ function summarize(db: AppDb, e: EventRow): EventSummary {
 }
 
 /** One event's whole-event figures, or null when it does not exist. */
-export function eventSummary(db: AppDb, eventId: string): EventSummary | null {
+export function eventSummary(db: CoreDb, eventId: string): EventSummary | null {
 	const e = getEvent(db, eventId);
 	return e ? summarize(db, e) : null;
 }
 
 /** Live events dated in the range, by date. */
-export function eventsInRange(db: AppDb, r: Range): EventSummary[] {
+export function eventsInRange(db: CoreDb, r: Range): EventSummary[] {
 	return db
 		.select()
 		.from(events)
@@ -123,7 +123,7 @@ export function eventsInRange(db: AppDb, r: Range): EventSummary[] {
 }
 
 /** Each event's sales (as `eventSummary` counts them) in one query; an event with none reads 0. */
-export function eventSalesByIds(db: AppDb, ids: string[]): Map<string, number> {
+export function eventSalesByIds(db: CoreDb, ids: string[]): Map<string, number> {
 	const out = new Map<string, number>(ids.map((id) => [id, 0]));
 	if (ids.length === 0) return out;
 	for (const s of db
@@ -136,7 +136,7 @@ export function eventSalesByIds(db: AppDb, ids: string[]): Map<string, number> {
 }
 
 /** How many non-voided sales are tagged to the event. */
-export function eventSaleCount(db: AppDb, eventId: string): number {
+export function eventSaleCount(db: CoreDb, eventId: string): number {
 	return db
 		.select({ n: sql<number>`count(*)` })
 		.from(sales)

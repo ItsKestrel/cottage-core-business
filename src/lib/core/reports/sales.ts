@@ -1,5 +1,5 @@
 import { inArray } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events, orders } from '../db/schema';
 import type { OrderRow } from '../orders/orders';
 import { getSettings } from '../settings';
@@ -32,11 +32,11 @@ export type DayRow = {
 };
 
 /** Refunds on picked-up orders, dated by when they were paid; each is negative sales (tax removed). */
-function refundsIn(db: AppDb, r: Range): { orderId: string; paidOn: string; cents: number }[] {
+function refundsIn(db: CoreDb, r: Range): { orderId: string; paidOn: string; cents: number }[] {
 	return refundsAfterPickup(db, paymentsIn(db, r));
 }
 
-export function salesSummary(db: AppDb, r: Range): SalesSummary {
+export function salesSummary(db: CoreDb, r: Range): SalesSummary {
 	const tz = getSettings(db)?.timezone ?? 'UTC';
 	const byDay = new Map<string, { salesCents: number; cogsCents: number }>();
 	const day = (ymd: string) => {
@@ -91,7 +91,7 @@ export function salesSummary(db: AppDb, r: Range): SalesSummary {
  * One row per event with sales that day, per order picked up (or refunded after pickup) that day,
  * and an Other sales row when there are sales with no event. Events first, then orders, then Other.
  */
-export function dayRows(db: AppDb, ymd: string): DayRow[] {
+export function dayRows(db: CoreDb, ymd: string): DayRow[] {
 	const range = { from: ymd, to: ymd };
 	const eventRows = new Map<string, DayRow>();
 	let other: DayRow | null = null;

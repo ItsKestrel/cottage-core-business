@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from './db/types';
+import type { CoreDb } from './db/types';
 import { events, orders, recipes } from './db/schema';
 import { orderTitle } from './orders/orders';
 
@@ -12,7 +12,7 @@ const FIXED: Record<string, string> = {
 };
 
 /** What a Back link to `path` reads: the recipe or order it points at, or the page's name. */
-export function backLabel(db: AppDb, path: string): string {
+export function backLabel(db: CoreDb, path: string): string {
 	const clean = path.split(/[?#]/)[0];
 	const fixed = FIXED[clean];
 	if (fixed) return fixed;

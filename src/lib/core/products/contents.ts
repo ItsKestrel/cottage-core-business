@@ -1,5 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { items, productLines as productLinesTable } from '../db/schema';
 import { ValidationError } from '../errors';
 import { ARCHIVED_NAME, createItem, nameKey } from '../inventory/items';
@@ -36,7 +37,7 @@ const PACKAGING_KINDS = ['packaging', 'supply'];
 
 /** Checks line drafts, returning the rows to store and the errors keyed `lines.<i>.<field>`. */
 export function checkProductLines(
-	db: AppDb,
+	db: CoreDb,
 	productId: string,
 	lines: ProductLineDraft[]
 ): {
@@ -100,11 +101,10 @@ export function checkProductLines(
 }
 
 /** Replaces a product's contents and packaging lines in one transaction. */
-export function saveProductLines(db: AppDb, productId: string, lines: ProductLineDraft[]): void {
+export function saveProductLines(db: CoreDb, productId: string, lines: ProductLineDraft[]): void {
 	const { rows, newItems, errors } = checkProductLines(db, productId, lines);
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		// A name typed on two rows makes one item.
 		const created = new Map<string, string>();
 		for (const [row, n] of newItems) {
@@ -128,7 +128,7 @@ export function saveProductLines(db: AppDb, productId: string, lines: ProductLin
 	});
 }
 
-function lineRows(db: AppDb, productId: string) {
+function lineRows(db: CoreDb, productId: string) {
 	return db
 		.select({ line: productLinesTable, item: items })
 		.from(productLinesTable)
@@ -139,7 +139,7 @@ function lineRows(db: AppDb, productId: string) {
 }
 
 /** A product's lines with item names and the amount as typed text, contents before packaging. */
-export function productLines(db: AppDb, productId: string): ProductLine[] {
+export function productLines(db: CoreDb, productId: string): ProductLine[] {
 	return lineRows(db, productId).map(({ line, item }) => ({
 		id: line.id,
 		kind: line.kind,
@@ -151,7 +151,7 @@ export function productLines(db: AppDb, productId: string): ProductLine[] {
 	}));
 }
 
-function costLinesOf(db: AppDb, productId: string): CostLine[] {
+function costLinesOf(db: CoreDb, productId: string): CostLine[] {
 	return lineRows(db, productId).map(({ line, item }) => {
 		const cost = line.kind === 'content' ? madeItemCost(db, item.id) : itemCost(db, item);
 		return {
@@ -171,7 +171,7 @@ function costLinesOf(db: AppDb, productId: string): CostLine[] {
  * there are no content lines. Incomplete when a line has no cost or can't convert its unit.
  */
 export function productCost(
-	db: AppDb,
+	db: CoreDb,
 	productId: string
 ): { centsPerPack: number; incomplete: boolean } | null {
 	const cost = packCost(costLinesOf(db, productId));
@@ -180,7 +180,7 @@ export function productCost(
 
 /** Each saved line's cost in cents, null when that line is incomplete. Empty when the pack has no cost. */
 export function productCostLines(
-	db: AppDb,
+	db: CoreDb,
 	productId: string
 ): { lineId: string; cents: number | null }[] {
 	const cost = packCost(costLinesOf(db, productId));
@@ -199,7 +199,7 @@ export type LineChoice = {
 };
 
 /** What the product form's item cells offer: made items for contents, packaging and supplies for packaging. */
-export function lineChoices(db: AppDb): {
+export function lineChoices(db: CoreDb): {
 	contentChoices: LineChoice[];
 	packagingChoices: LineChoice[];
 } {

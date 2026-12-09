@@ -1,4 +1,4 @@
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { and, eq, lte } from 'drizzle-orm';
 import { itemVariants, recipeStages, recipes } from '../db/schema';
 import { listItems } from '../inventory/items';
@@ -39,7 +39,7 @@ const unitOption = (u: UnitId) => ({ id: u, label: UNITS[u].label });
  * A made item's producing recipe at 1 batch, up to and including the stage that stores it, for
  * the editor's linked rows and Grouped view. Null when no stage stores the item. No money.
  */
-function linkPreview(db: AppDb, itemId: string): LinkPreview | null {
+function linkPreview(db: CoreDb, itemId: string): LinkPreview | null {
 	const p = producingStage(db, itemId);
 	const outline = p ? recipeOutline(db, p.recipeId, 1) : null;
 	if (!p || !outline) return null;
@@ -61,7 +61,7 @@ function linkPreview(db: AppDb, itemId: string): LinkPreview | null {
 }
 
 /** The recipe each made item's producing stage belongs to, by stage id. */
-function recipeNamesByStage(db: AppDb): Map<string, string> {
+function recipeNamesByStage(db: CoreDb): Map<string, string> {
 	const rows = db
 		.select({ stageId: recipeStages.id, name: recipes.name })
 		.from(recipeStages)
@@ -71,7 +71,7 @@ function recipeNamesByStage(db: AppDb): Map<string, string> {
 }
 
 /** Ingredients' variants as picker entries; archived ones only when the recipe uses them. */
-function variantItems(db: AppDb, used: Set<string>): EditorItem[] {
+function variantItems(db: CoreDb, used: Set<string>): EditorItem[] {
 	const parents = new Map(
 		listItems(db, { includeArchived: true })
 			.filter((i) => i.kind === 'ingredient')
@@ -134,7 +134,7 @@ function variantItems(db: AppDb, used: Set<string>): EditorItem[] {
  * already uses them. Made items are offered with the recipe that stores them, except those
  * that would make this recipe use itself.
  */
-export function editorData(db: AppDb, draft?: RecipeDraft, recipeId?: string) {
+export function editorData(db: CoreDb, draft?: RecipeDraft, recipeId?: string) {
 	const used = new Set((draft?.lines ?? []).flatMap((l) => (l.kind === 'extra' ? [] : [l.itemId])));
 	const producers = recipeNamesByStage(db);
 	const items: EditorItem[] = listItems(db, { includeArchived: true })

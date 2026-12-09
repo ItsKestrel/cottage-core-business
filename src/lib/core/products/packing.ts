@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	items,
 	lots,
@@ -109,7 +110,7 @@ type Packaging = { item: ItemRow; qty: number; unit: UnitId; perPackBase: number
 
 /** A product's contents by item (lines of one item added together) and its packaging lines. */
 function productPlan(
-	db: AppDb,
+	db: CoreDb,
 	productId: string
 ): { contents: Content[]; packaging: Packaging[] } {
 	const rows = db
@@ -136,7 +137,7 @@ function productPlan(
 
 /** A product's packaging lines: each item and how much one pack uses (null when it can't convert). */
 export function productPackaging(
-	db: AppDb,
+	db: CoreDb,
 	productId: string
 ): { itemId: string; perPackBase: number | null }[] {
 	return productPlan(db, productId).packaging.map((p) => ({
@@ -147,7 +148,7 @@ export function productPackaging(
 
 /** What's on hand of each item: the sum of its open lots, oldest lot first. */
 function onHandByItem(
-	db: AppDb,
+	db: CoreDb,
 	itemIds: string[]
 ): Map<string, { base: number; lots: LotView[] }> {
 	const out = new Map<string, { base: number; lots: LotView[] }>();
@@ -161,7 +162,7 @@ function onHandByItem(
 }
 
 /** Output items of each recipe's last (Finished) stage. */
-export function finishedItemIds(db: AppDb): string[] {
+export function finishedItemIds(db: CoreDb): string[] {
 	const stages = db
 		.select({
 			recipeId: recipeStages.recipeId,
@@ -179,7 +180,7 @@ export function finishedItemIds(db: AppDb): string[] {
 }
 
 /** Ready to package (finished items and any made item in some product's contents) and what to pack into. */
-export function packOptions(db: AppDb): PackOptions {
+export function packOptions(db: CoreDb): PackOptions {
 	const contentIds = db
 		.select({ itemId: productLinesTable.itemId })
 		.from(productLinesTable)
@@ -228,7 +229,7 @@ function requirePacks(packs: number): void {
 }
 
 /** The contents scaled to `packs`, with before and after amounts. No money. */
-export function packPreview(db: AppDb, productId: string, packs: number): PackPreview {
+export function packPreview(db: CoreDb, productId: string, packs: number): PackPreview {
 	requirePacks(packs);
 	const { contents, packaging } = productPlan(db, productId);
 	const have = onHandByItem(
@@ -271,7 +272,7 @@ export function packPreview(db: AppDb, productId: string, packs: number): PackPr
  * deducts the packaging at its average cost, and adds the packs to product stock at
  * (lot costs + packaging) / packs. A total that differs from the expected one saves with a warning.
  */
-export function recordPack(db: AppDb, input: PackInput): PackResult {
+export function recordPack(db: CoreDb, input: PackInput): PackResult {
 	requirePacks(input.packs);
 	if (input.location !== 'fresh' && input.location !== 'frozen')
 		throw new ValidationError({ location: 'Choose fresh or frozen' });
@@ -329,8 +330,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 	}
 
 	const packId = crypto.randomUUID();
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		t.insert(packsTable)
 			.values({
 				id: packId,
@@ -449,7 +449,7 @@ export function recordPack(db: AppDb, input: PackInput): PackResult {
 }
 
 /** LotView carries no money; the lot's fixed unit cost comes straight from its row. */
-function lotUnitCost(db: AppDb, lotId: string): number | null {
+function lotUnitCost(db: CoreDb, lotId: string): number | null {
 	return db.select({ c: lots.unitCostCents }).from(lots).where(eq(lots.id, lotId)).get()?.c ?? null;
 }
 
@@ -457,11 +457,10 @@ function lotUnitCost(db: AppDb, lotId: string): number | null {
  * Voids a pack: restores the lots and packaging it used and takes its packs out of product
  * stock. Refused when the product no longer has that many packs (some have left stock).
  */
-export function voidPack(db: AppDb, id: string, reason: string, now: number): void {
+export function voidPack(db: CoreDb, id: string, reason: string, now: number): void {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const pack = t.select().from(packsTable).where(eq(packsTable.id, id)).get();
 		if (!pack) throw new ValidationError({ pack: 'Pack not found' });
 		if (pack.voidedAt !== null) throw new ValidationError({ pack: 'This pack is already voided' });
@@ -494,7 +493,7 @@ export function voidPack(db: AppDb, id: string, reason: string, now: number): vo
 	});
 }
 
-function detailOf(db: AppDb, p: typeof packsTable.$inferSelect): PackDetail {
+function detailOf(db: CoreDb, p: typeof packsTable.$inferSelect): PackDetail {
 	return {
 		id: p.id,
 		productId: p.productId,
@@ -517,13 +516,13 @@ function detailOf(db: AppDb, p: typeof packsTable.$inferSelect): PackDetail {
 	};
 }
 
-export function getPack(db: AppDb, id: string): PackDetail | null {
+export function getPack(db: CoreDb, id: string): PackDetail | null {
 	const p = db.select().from(packsTable).where(eq(packsTable.id, id)).get();
 	return p ? detailOf(db, p) : null;
 }
 
 /** Packs newest first, voided ones included. */
-export function listPacks(db: AppDb, opts: { limit?: number } = {}): PackDetail[] {
+export function listPacks(db: CoreDb, opts: { limit?: number } = {}): PackDetail[] {
 	return db
 		.select()
 		.from(packsTable)

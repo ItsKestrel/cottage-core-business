@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, itemVariants } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../../name-key';
@@ -33,7 +33,7 @@ export const VARIANT_NAME_TAKEN = 'A variant with this name already exists';
  * Why a name is taken by a variant, or null when no variant has it. An archived one says where to
  * restore it, since it shows only on its item's page.
  */
-export function variantNameTaken(db: AppDb, name: string, exceptId: string | null): string | null {
+export function variantNameTaken(db: CoreDb, name: string, exceptId: string | null): string | null {
 	const v = db
 		.select({ id: itemVariants.id, archivedAt: itemVariants.archivedAt, parent: items.name })
 		.from(itemVariants)
@@ -63,7 +63,7 @@ function toVariant(r: Row): Variant {
 }
 
 /** Validates input against the parent and returns the row values to store. */
-function prepare(db: AppDb, parentId: string, input: VariantInput, existingId: string | null) {
+function prepare(db: CoreDb, parentId: string, input: VariantInput, existingId: string | null) {
 	const parent = db.select().from(items).where(eq(items.id, parentId)).get();
 	if (!parent) throw new ValidationError({ item: 'Item not found' });
 	if (parent.kind !== 'ingredient')
@@ -102,13 +102,13 @@ function prepare(db: AppDb, parentId: string, input: VariantInput, existingId: s
 	};
 }
 
-export function getVariant(db: AppDb, id: string): Variant | null {
+export function getVariant(db: CoreDb, id: string): Variant | null {
 	const row = db.select().from(itemVariants).where(eq(itemVariants.id, id)).get();
 	return row ? toVariant(row) : null;
 }
 
 export function listVariants(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	opts: { includeArchived?: boolean } = {}
 ): Variant[] {
@@ -126,7 +126,7 @@ export function listVariants(
 		.map(toVariant);
 }
 
-export function createVariant(db: AppDb, itemId: string, input: VariantInput): Variant {
+export function createVariant(db: CoreDb, itemId: string, input: VariantInput): Variant {
 	const values = prepare(db, itemId, input, null);
 	const id = crypto.randomUUID();
 	db.insert(itemVariants)
@@ -136,7 +136,7 @@ export function createVariant(db: AppDb, itemId: string, input: VariantInput): V
 }
 
 /** Renames it or changes its unit or yield; entering the yield clears "needs yield". */
-export function updateVariant(db: AppDb, id: string, input: VariantInput): Variant {
+export function updateVariant(db: CoreDb, id: string, input: VariantInput): Variant {
 	const current = getVariant(db, id);
 	if (!current) throw new ValidationError({ item: 'Variant not found' });
 	const values = prepare(db, current.itemId, input, id);
@@ -144,11 +144,11 @@ export function updateVariant(db: AppDb, id: string, input: VariantInput): Varia
 	return getVariant(db, id)!;
 }
 
-export function restoreVariant(db: AppDb, id: string): void {
+export function restoreVariant(db: CoreDb, id: string): void {
 	db.update(itemVariants).set({ archivedAt: null }).where(eq(itemVariants.id, id)).run();
 }
 
-export function archiveVariant(db: AppDb, id: string): void {
+export function archiveVariant(db: CoreDb, id: string): void {
 	db.update(itemVariants)
 		.set({ archivedAt: Date.now() })
 		.where(and(eq(itemVariants.id, id), isNull(itemVariants.archivedAt)))

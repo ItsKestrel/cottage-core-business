@@ -1,15 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { ValidationError } from '../errors';
+import type { Files } from '../files';
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
 const FILE_NAME = /^[0-9a-f-]{36}\.(jpg|png|webp|heic)$/;
 const HEIC_BRANDS = ['heic', 'heix', 'mif1', 'heif'];
-
-export function receiptsDir(): string {
-	return join(process.env.DATA_DIR ?? './data', 'receipts');
-}
 
 function asciiAt(bytes: Uint8Array, offset: number, length: number): string {
 	return String.fromCharCode(...bytes.subarray(offset, offset + length));
@@ -40,33 +35,34 @@ export function sniffReceipt(bytes: Uint8Array): { mime: string; ext: string } {
 }
 
 /** Validates before touching the disk, so a rejected photo leaves nothing behind. */
-export function writeReceipt(
-	dir: string,
+export async function writeReceipt(
+	files: Files,
 	expenseId: string,
 	bytes: Uint8Array
-): { file: string; mime: string } {
+): Promise<{ file: string; mime: string }> {
 	const { mime, ext } = sniffReceipt(bytes);
-	mkdirSync(dir, { recursive: true });
 	const file = `${expenseId}.${ext}`;
-	writeFileSync(join(dir, file), bytes);
+	await files.write('receipts', file, bytes);
 	return { file, mime };
 }
 
-export function readReceipt(dir: string, file: string): Uint8Array | null {
+export async function readReceipt(files: Files, file: string): Promise<Uint8Array | null> {
 	if (!FILE_NAME.test(file)) return null;
-	const path = join(dir, file);
-	if (!existsSync(path)) return null;
-	return new Uint8Array(readFileSync(path));
+	return files.read('receipts', file);
 }
 
 /** Copies a stored photo to `<toExpenseId>.<same ext>`; null when either name is unsafe or the photo is missing. */
-export function copyReceipt(dir: string, fromFile: string, toExpenseId: string): string | null {
+export async function copyReceipt(
+	files: Files,
+	fromFile: string,
+	toExpenseId: string
+): Promise<string | null> {
 	const match = FILE_NAME.exec(fromFile);
 	if (!match) return null;
 	const file = `${toExpenseId}.${match[1]}`;
 	if (!FILE_NAME.test(file)) return null;
-	const from = join(dir, fromFile);
-	if (!existsSync(from)) return null;
-	copyFileSync(from, join(dir, file));
+	const bytes = await files.read('receipts', fromFile);
+	if (!bytes) return null;
+	await files.write('receipts', file, bytes);
 	return file;
 }

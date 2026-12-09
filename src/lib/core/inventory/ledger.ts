@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, lte, max } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	itemMeasureChanges,
 	items,
@@ -114,7 +115,7 @@ export function replayLedger(
 	return { onHandBase, avgCostCentsPerBase, costBasis: basis.reverse() };
 }
 
-export function effectiveWindow(db: AppDb, itemId: string): number {
+export function effectiveWindow(db: CoreDb, itemId: string): number {
 	const item = db
 		.select({ costWindow: items.costWindow })
 		.from(items)
@@ -159,7 +160,7 @@ function toMovement(r: Row): Movement {
  * base unit: each lot keeps the unit it was made in, so its cost goes through cents per batch
  * (the lot's base per batch) and back down by the item's base per batch today.
  */
-function liveEntries(db: AppDb, itemId: string): LedgerEntry[] {
+function liveEntries(db: CoreDb, itemId: string): LedgerEntry[] {
 	const rows = db
 		.select()
 		.from(stockMovements)
@@ -196,7 +197,7 @@ function liveEntries(db: AppDb, itemId: string): LedgerEntry[] {
  * given). Rows dated before it are in the old unit.
  */
 export function latestUnconvertedChange(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	at?: number
 ): { at: number; toDimension: Dimension } | null {
@@ -221,7 +222,7 @@ const DIMENSION_WORDS: Record<Dimension, string> = {
 };
 
 /** A date as measure messages give it, "Nov 20, 2026", in the business's time zone. */
-export function measureDateText(db: AppDb, at: number): string {
+export function measureDateText(db: CoreDb, at: number): string {
 	const timeZone = db.select({ tz: settings.timezone }).from(settings).get()?.tz ?? 'UTC';
 	return new Intl.DateTimeFormat('en-US', {
 		timeZone,
@@ -232,7 +233,7 @@ export function measureDateText(db: AppDb, at: number): string {
 }
 
 /** "Milk was switched to weight on Nov 20, 2026", for a row dated before that change; else null. */
-export function switchedBefore(db: AppDb, itemId: string, occurredAt: number): string | null {
+export function switchedBefore(db: CoreDb, itemId: string, occurredAt: number): string | null {
 	const change = latestUnconvertedChange(db, itemId);
 	if (!change || occurredAt >= change.at) return null;
 	const name = db.select({ name: items.name }).from(items).where(eq(items.id, itemId)).get()?.name;
@@ -240,13 +241,13 @@ export function switchedBefore(db: AppDb, itemId: string, occurredAt: number): s
 }
 
 /** A row dated before an unconverted measure change would mix units, so it's refused. */
-export function assertAfterMeasureChange(db: AppDb, itemId: string, occurredAt: number): void {
+export function assertAfterMeasureChange(db: CoreDb, itemId: string, occurredAt: number): void {
 	const switched = switchedBefore(db, itemId, occurredAt);
 	if (switched) throw new ValidationError({ occurredAt: `${switched}. Use a later date.` });
 }
 
 /** Replays the item's live ledger without writing anything. */
-export function costState(db: AppDb, itemId: string): StockState {
+export function costState(db: CoreDb, itemId: string): StockState {
 	return replayLedger(
 		liveEntries(db, itemId),
 		effectiveWindow(db, itemId),
@@ -255,7 +256,7 @@ export function costState(db: AppDb, itemId: string): StockState {
 }
 
 /** Whether the item is set to No cost: it costs $0 everywhere, and $0 is a known cost. */
-export function isNoCost(db: AppDb, itemId: string): boolean {
+export function isNoCost(db: CoreDb, itemId: string): boolean {
 	return (
 		db.select({ noCost: items.noCost }).from(items).where(eq(items.id, itemId)).get()?.noCost ??
 		false
@@ -263,12 +264,12 @@ export function isNoCost(db: AppDb, itemId: string): boolean {
 }
 
 /** Whether a line of this item at this unit cost has a cost: above 0, or a No cost item. */
-export function costKnown(db: AppDb, itemId: string, unitCostCents: number | null): boolean {
+export function costKnown(db: CoreDb, itemId: string, unitCostCents: number | null): boolean {
 	return (unitCostCents ?? 0) > 0 || isNoCost(db, itemId);
 }
 
 /** The item's average cost as it stood at a date, from its live rows up to then. */
-export function avgCostAt(db: AppDb, itemId: string, at: number): number {
+export function avgCostAt(db: CoreDb, itemId: string, at: number): number {
 	if (isNoCost(db, itemId)) return 0;
 	const rows = liveEntries(db, itemId).filter((r) => r.occurredAt <= at);
 	return replayLedger(
@@ -278,7 +279,7 @@ export function avgCostAt(db: AppDb, itemId: string, at: number): number {
 	).avgCostCentsPerBase;
 }
 
-export function recomputeItem(db: AppDb, itemId: string): StockState {
+export function recomputeItem(db: CoreDb, itemId: string): StockState {
 	const state = costState(db, itemId);
 	// A No cost item keeps its purchases in the ledger but stores no average from them.
 	const avg = isNoCost(db, itemId) ? 0 : state.avgCostCentsPerBase;
@@ -289,15 +290,15 @@ export function recomputeItem(db: AppDb, itemId: string): StockState {
 	return { ...state, avgCostCentsPerBase: avg };
 }
 
-export function recomputeAll(db: AppDb): void {
-	db.transaction((tx) => {
+export function recomputeAll(db: CoreDb): void {
+	withTransaction(db, async (tx) => {
 		for (const { id } of tx.select({ id: items.id }).from(items).all()) {
-			recomputeItem(tx as unknown as AppDb, id);
+			recomputeItem(tx, id);
 		}
 	});
 }
 
-function requireItem(db: AppDb, itemId: string): void {
+function requireItem(db: CoreDb, itemId: string): void {
 	const found = db.select({ id: items.id }).from(items).where(eq(items.id, itemId)).get();
 	if (!found) throw new ValidationError({ item: 'Item not found' });
 }
@@ -305,7 +306,7 @@ function requireItem(db: AppDb, itemId: string): void {
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 function insertMovement(
-	db: AppDb,
+	db: CoreDb,
 	row: {
 		itemId: string;
 		type: MovementType;
@@ -340,7 +341,7 @@ function insertMovement(
 }
 
 /** Inserts a purchase-like row and re-costs the sessions and packs dated on or after it. */
-function withCascade(db: AppDb, row: Parameters<typeof insertMovement>[1]): CostedMovement {
+function withCascade(db: CoreDb, row: Parameters<typeof insertMovement>[1]): CostedMovement {
 	const m = insertMovement(db, row);
 	return { ...m, cascade: cascadeCosts(db, [m.itemId], m.occurredAt) };
 }
@@ -366,7 +367,7 @@ const SIGN_MESSAGE = {
 
 /** Stock rows written by Make sessions, lots, packs and supplies. Only lot_in rows feed the cost basis. */
 export function recordDerivedMovement(
-	db: AppDb,
+	db: CoreDb,
 	row: {
 		itemId: string;
 		type: keyof typeof DERIVED_SIGNS;
@@ -400,7 +401,7 @@ export function recordDerivedMovement(
 }
 
 export function recordOpening(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		itemId: string;
 		qtyBase: number;
@@ -416,8 +417,7 @@ export function recordOpening(
 		errors.unitCost = 'Cost must be 0 or more';
 	if (!isNum(input.occurredAt)) errors.occurredAt = 'Enter a valid date';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		requireItem(t, input.itemId);
 		assertAfterMeasureChange(t, input.itemId, input.occurredAt);
 		return withCascade(t, {
@@ -437,7 +437,7 @@ export function recordOpening(
  * batches unless `cascade: false`, for a caller that writes several rows and cascades once.
  */
 export function recordPurchase(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		itemId: string;
 		qtyBase: number;
@@ -464,8 +464,7 @@ export function recordPurchase(
 		expenseLineId: input.expenseLineId
 	};
 	// One unit: the row and its cascade land together (a savepoint inside the caller's transaction).
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		requireItem(t, input.itemId);
 		assertAfterMeasureChange(t, input.itemId, input.occurredAt);
 		if (opts.cascade === false) return { ...insertMovement(t, row), cascade: NO_CHANGE };
@@ -474,7 +473,7 @@ export function recordPurchase(
 }
 
 export function overrideAverageCost(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		itemId: string;
 		unitCostCents: number;
@@ -488,8 +487,7 @@ export function overrideAverageCost(
 		errors.unitCost = 'Cost must be 0 or more';
 	if (!isNum(input.occurredAt)) errors.occurredAt = 'Enter a valid date';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		requireItem(t, input.itemId);
 		assertAfterMeasureChange(t, input.itemId, input.occurredAt);
 		return withCascade(t, {
@@ -505,7 +503,7 @@ export function overrideAverageCost(
 }
 
 export function recordCount(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		occurredAt: number;
 		userId: string | null;
@@ -513,8 +511,7 @@ export function recordCount(
 	}
 ): { adjusted: number } {
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		let adjusted = 0;
 		for (const c of input.counts) {
 			if (!isNum(c.actualBase)) throw new ValidationError({ actual: 'Enter a valid number' });
@@ -550,10 +547,9 @@ export function recordCount(
 }
 
 /** Voids one row; a purchase-like row re-costs the sessions and packs dated on or after it. */
-export function voidMovement(db: AppDb, id: string, reason: string, now: number): CascadeResult {
+export function voidMovement(db: CoreDb, id: string, reason: string, now: number): CascadeResult {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const row = t.select().from(stockMovements).where(eq(stockMovements.id, id)).get();
 		if (!row) throw new ValidationError({ movement: 'Entry not found' });
 		if (row.eventSupplyId !== null)
@@ -597,7 +593,7 @@ export function voidMovement(db: AppDb, id: string, reason: string, now: number)
  * re-costs later kits and batches unless `cascade: false` (the caller cascades once).
  */
 export function voidPurchases(
-	db: AppDb,
+	db: CoreDb,
 	expenseLineIds: string[],
 	reason: string,
 	now: number,
@@ -605,8 +601,7 @@ export function voidPurchases(
 ): CascadeResult {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
 	if (expenseLineIds.length === 0) return NO_CHANGE;
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const live = and(
 			inArray(stockMovements.expenseLineId, expenseLineIds),
 			isNull(stockMovements.voidedAt)
@@ -626,7 +621,7 @@ export function voidPurchases(
 }
 
 export function listMovements(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	opts: { includeVoided?: boolean } = {}
 ): Movement[] {
@@ -648,7 +643,7 @@ export function listMovements(
 
 /** The make session or pack each derived row came from, by movement id (other rows are left out). */
 export function derivedSources(
-	db: AppDb,
+	db: CoreDb,
 	movements: Pick<LedgerEntry, 'id' | 'makeLineId' | 'packLineId'>[]
 ): Map<string, { sessionId: string | null; packId: string | null }> {
 	const out = new Map<string, { sessionId: string | null; packId: string | null }>();

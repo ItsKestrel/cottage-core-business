@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	eventSupplies,
 	events,
@@ -56,7 +57,7 @@ export type StartingPoints = {
 };
 
 /** The storing stages a session can start from, each with its open lots, in the order made. */
-export function startingPoints(db: AppDb, recipeId: string): StartingPoints | null {
+export function startingPoints(db: CoreDb, recipeId: string): StartingPoints | null {
 	const outline = recipeOutline(db, recipeId, 1);
 	if (!outline) return null;
 	const sections = chainOrder(outline.blocks)
@@ -128,7 +129,7 @@ function markDone(stages: OutlineStage[], done: Set<string>, inherited = false):
 }
 
 /** What's left to make from a start, the places you can stop, and the linked items to choose. */
-export function planSession(db: AppDb, start: SessionStart): SessionPlan {
+export function planSession(db: CoreDb, start: SessionStart): SessionPlan {
 	const r = resolveStart(db, start);
 	const outline = recipeOutline(db, start.recipeId, r.batches)!;
 	const order = chainOrder(outline.blocks);
@@ -192,7 +193,7 @@ const inChainPath = (path: OutlineLink[], link: OutlineLink) =>
 // ---- Voids -------------------------------------------------------------------------------
 
 /** The session and every session made inside it, parent first. */
-function sessionGroup(db: AppDb, id: string): string[] {
+function sessionGroup(db: CoreDb, id: string): string[] {
 	const ids = [id];
 	for (let i = 0; i < ids.length; i++)
 		for (const c of db
@@ -209,11 +210,10 @@ function sessionGroup(db: AppDb, id: string): string[] {
  * the lots they stored. Refused while any of those lots has been used outside the group, or
  * returned or written off (parent-first rule).
  */
-export function voidSession(db: AppDb, id: string, reason: string, now: number): void {
+export function voidSession(db: CoreDb, id: string, reason: string, now: number): void {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const session = t.select().from(makeSessions).where(eq(makeSessions.id, id)).get();
 		if (!session) throw new ValidationError({ session: 'Session not found' });
 		if (session.voidedAt !== null)
@@ -387,7 +387,7 @@ export type SessionDetail = {
 	children: SessionDetail[];
 };
 
-function detailOf(db: AppDb, s: typeof makeSessions.$inferSelect): SessionDetail {
+function detailOf(db: CoreDb, s: typeof makeSessions.$inferSelect): SessionDetail {
 	const lines = db
 		.select()
 		.from(makeSessionLines)
@@ -430,13 +430,13 @@ function detailOf(db: AppDb, s: typeof makeSessions.$inferSelect): SessionDetail
 	};
 }
 
-export function getSession(db: AppDb, id: string): SessionDetail | null {
+export function getSession(db: CoreDb, id: string): SessionDetail | null {
 	const s = db.select().from(makeSessions).where(eq(makeSessions.id, id)).get();
 	return s ? detailOf(db, s) : null;
 }
 
 /** Top-level sessions, newest first, each with the sessions made inside it. Voided ones too. */
-export function listSessions(db: AppDb, opts: { limit?: number } = {}): SessionDetail[] {
+export function listSessions(db: CoreDb, opts: { limit?: number } = {}): SessionDetail[] {
 	const limit = opts.limit ?? 50;
 	return db
 		.select()

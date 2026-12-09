@@ -1,4 +1,4 @@
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { getSettings } from '../settings';
 import type { Range } from '../../report-period';
 import { paymentsIn, pickedUpOrdersIn, refundsAfterPickup, salesIn, ymdOf } from './rows';
@@ -22,7 +22,7 @@ const empty = (): ChannelFigures => ({
  * refunds after pickup), before tax, on the same rules as salesSummary so the totals agree.
  */
 export function channelSummary(
-	db: AppDb,
+	db: CoreDb,
 	r: Range
 ): {
 	booth: ChannelFigures;

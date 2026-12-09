@@ -1,5 +1,5 @@
 import { and, gte, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events } from '../db/schema';
 import { outlineNeeds } from '../orders/needs';
 import { productPackaging } from '../products/packing';
@@ -11,7 +11,7 @@ import { eventPlan, type EventPlan } from './plan';
 // and the packaging for every pack it is short. Open orders already take their share in the Plan.
 
 /** Events dated today or later that are not archived, soonest first. */
-export function upcomingEvents(db: AppDb, today: string): EventRow[] {
+export function upcomingEvents(db: CoreDb, today: string): EventRow[] {
 	return db
 		.select()
 		.from(events)
@@ -30,7 +30,7 @@ export type UpcomingPlan = { event: EventRow; plan: EventPlan };
  * passed to every plan; `until` stops after that event.
  */
 export function planUpcoming(
-	db: AppDb,
+	db: CoreDb,
 	today: string,
 	opts: { madeElsewhere?: Set<string>; until?: string } = {}
 ): UpcomingPlan[] {
@@ -58,12 +58,12 @@ export function planUpcoming(
 }
 
 /** Item id to the amount (in its base unit) the event's shortfall uses. */
-export function eventNeeds(db: AppDb, eventId: string): Map<string, number> {
+export function eventNeeds(db: CoreDb, eventId: string): Map<string, number> {
 	return planNeeds(db, eventPlan(db, eventId));
 }
 
 /** Item id to the amount (in its base unit) a worked-out plan's shortfall and planned supplies use. */
-export function planNeeds(db: AppDb, plan: EventPlan): Map<string, number> {
+export function planNeeds(db: CoreDb, plan: EventPlan): Map<string, number> {
 	const needs = new Map<string, number>();
 	const add = (itemId: string, base: number) => needs.set(itemId, (needs.get(itemId) ?? 0) + base);
 	for (const t of plan.toMake) {

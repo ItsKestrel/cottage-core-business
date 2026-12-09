@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import {
 	events,
 	expenseCategories,
@@ -57,7 +57,7 @@ function timeOf(at: number, timeZone: string): string {
 	}).format(new Date(at));
 }
 
-function eventNames(db: AppDb): Map<string, string> {
+function eventNames(db: CoreDb): Map<string, string> {
 	return new Map(
 		db
 			.select({ id: events.id, name: events.name })
@@ -73,7 +73,7 @@ function chunks<T>(list: T[], size = 500): T[][] {
 	return out;
 }
 
-function salesRows(db: AppDb, r: Range, tz: string): Cell[][] {
+function salesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 	const sales = salesIn(db, r, { includeVoided: true });
 	const names = eventNames(db);
 	const byId = new Map(sales.map((s) => [s.id, s]));
@@ -108,7 +108,7 @@ function salesRows(db: AppDb, r: Range, tz: string): Cell[][] {
 }
 
 /** Booth sales, picked-up orders and refunds after pickup in one list, before tax, sorted by date then time. */
-function allSalesRows(db: AppDb, r: Range, tz: string): Cell[][] {
+function allSalesRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 	const rows: Cell[][] = salesRows(db, r, tz).map(([date, time, id, event, payment, ...rest]) => [
 		date,
 		time,
@@ -183,7 +183,7 @@ function allSalesRows(db: AppDb, r: Range, tz: string): Cell[][] {
 	);
 }
 
-function orderPaymentRows(db: AppDb, r: Range): Cell[][] {
+function orderPaymentRows(db: CoreDb, r: Range): Cell[][] {
 	const payments = paymentsIn(db, r, { includeVoided: true });
 	const ids = [...new Set(payments.map((p) => p.orderId))];
 	const shares = orderTaxShareMap(db, ids);
@@ -214,7 +214,7 @@ function orderPaymentRows(db: AppDb, r: Range): Cell[][] {
 	});
 }
 
-function orderRows(db: AppDb, r: Range, tz: string): Cell[][] {
+function orderRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 	return pickedUpOrdersIn(db, r).map((o) => [
 		ymdOf(o.pickedUpAt!, tz),
 		o.number,
@@ -226,7 +226,7 @@ function orderRows(db: AppDb, r: Range, tz: string): Cell[][] {
 	]);
 }
 
-function expenseRows(db: AppDb, r: Range): Cell[][] {
+function expenseRows(db: CoreDb, r: Range): Cell[][] {
 	const names = eventNames(db);
 	return db
 		.select({
@@ -269,7 +269,7 @@ function expenseRows(db: AppDb, r: Range): Cell[][] {
 		]);
 }
 
-function purchaseRows(db: AppDb, r: Range): Cell[][] {
+function purchaseRows(db: CoreDb, r: Range): Cell[][] {
 	return (
 		db
 			.select({
@@ -312,7 +312,7 @@ function purchaseRows(db: AppDb, r: Range): Cell[][] {
 }
 
 /** One row per day per source, from the same tax rules the report uses. */
-function taxRows(db: AppDb, r: Range): Cell[][] {
+function taxRows(db: CoreDb, r: Range): Cell[][] {
 	const rows: Cell[][] = [];
 	for (let day = r.from; day <= r.to; day = addDays(day, 1))
 		for (const b of taxSummary(db, { from: day, to: day }).bySource)
@@ -320,7 +320,7 @@ function taxRows(db: AppDb, r: Range): Cell[][] {
 	return rows;
 }
 
-function wasteRows(db: AppDb, r: Range, tz: string): Cell[][] {
+function wasteRows(db: CoreDb, r: Range, tz: string): Cell[][] {
 	const { from: lo, to: hi } = rangeWindow(r);
 	const names = eventNames(db);
 	return db
@@ -376,7 +376,7 @@ const HEADERS: Record<CsvKind, string[]> = {
 };
 
 /** A kind's CSV for the range: voided rows are included and marked, totals elsewhere leave them out. */
-export function csvFor(db: AppDb, kind: CsvKind, r: Range): { filename: string; body: string } {
+export function csvFor(db: CoreDb, kind: CsvKind, r: Range): { filename: string; body: string } {
 	const tz = getSettings(db)?.timezone ?? 'UTC';
 	const rows: Record<CsvKind, () => Cell[][]> = {
 		sales: () => salesRows(db, r, tz),

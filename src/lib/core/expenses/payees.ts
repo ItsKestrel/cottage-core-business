@@ -1,12 +1,12 @@
 import { asc, eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { payees } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
 
 export type Payee = { id: string; name: string };
 
-export function findOrCreatePayee(db: AppDb, name: string): Payee {
+export function findOrCreatePayee(db: CoreDb, name: string): Payee {
 	const clean = name.trim().replace(/\s+/g, ' ');
 	if (clean.length < 1 || clean.length > 60) {
 		throw new ValidationError({ payee: 'Enter who was paid' });
@@ -19,7 +19,7 @@ export function findOrCreatePayee(db: AppDb, name: string): Payee {
 	return { id, name: clean };
 }
 
-export function listPayees(db: AppDb): Payee[] {
+export function listPayees(db: CoreDb): Payee[] {
 	return db
 		.select({ id: payees.id, name: payees.name })
 		.from(payees)

@@ -1,5 +1,5 @@
 import { desc, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events } from '../db/schema';
 import { rowValues, type EventFormValues } from './form';
 
@@ -15,7 +15,7 @@ const shortDay = (ymd: string) =>
  * Events a new one can start from: live events up to today, newest first, the first of each
  * name (trimmed, any case) kept. Their values have the date left blank.
  */
-export function pastEventChoices(db: AppDb, today: string): PastEventChoice[] {
+export function pastEventChoices(db: CoreDb, today: string): PastEventChoice[] {
 	const seen = new Set<string>();
 	const out: PastEventChoice[] = [];
 	for (const e of db

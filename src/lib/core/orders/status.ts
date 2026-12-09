@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { makeSessions, orderLines, orders, recipeStages } from '../db/schema';
 import { orderNeeds, type RecipeNeed } from './needs';
 
@@ -13,7 +13,7 @@ const RANK = { new: 0, confirmed: 1, prepping: 2, ready: 3 } as const;
 type MovingStatus = keyof typeof RANK;
 
 /** This order's own top-level sessions (sessions made inside another are part of it). */
-function sessionsFor(db: AppDb, orderId: string, opts: { voided: boolean }) {
+function sessionsFor(db: CoreDb, orderId: string, opts: { voided: boolean }) {
 	return db
 		.select()
 		.from(makeSessions)
@@ -29,7 +29,7 @@ function sessionsFor(db: AppDb, orderId: string, opts: { voided: boolean }) {
 }
 
 /** Each stop stage's position in its recipe, and whether it is the recipe's last stage. */
-function stopStages(db: AppDb, sessions: { stopStageId: string | null; recipeId: string }[]) {
+function stopStages(db: CoreDb, sessions: { stopStageId: string | null; recipeId: string }[]) {
 	const ids = [...new Set(sessions.flatMap((s) => (s.stopStageId ? [s.stopStageId] : [])))];
 	const recipeIds = [...new Set(sessions.map((s) => s.recipeId))];
 	const out = new Map<string, { position: number; last: boolean }>();
@@ -51,7 +51,7 @@ function stopStages(db: AppDb, sessions: { stopStageId: string | null; recipeId:
  * order needs of that recipe (or a later one).
  */
 export function orderProgress(
-	db: AppDb,
+	db: CoreDb,
 	orderId: string,
 	needs: RecipeNeed[] = orderNeeds(db, orderId).recipes
 ): Map<string, number> {
@@ -82,7 +82,7 @@ function covered(needs: RecipeNeed[], made: Map<string, number>): boolean {
  * - a status set by hand only moves forward.
  * `now` is when it happened; nothing is timestamped yet, so it is unused for now.
  */
-export function refreshOrderStatus(db: AppDb, orderId: string, now: number): void {
+export function refreshOrderStatus(db: CoreDb, orderId: string, now: number): void {
 	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
 	if (!o || o.status === 'picked_up' || o.status === 'cancelled') return;
 	const cur = o.status as MovingStatus;
@@ -116,7 +116,7 @@ export type MadeForOrder = {
 };
 
 /** The sessions made for the order, oldest first, voided ones too. No money. */
-export function madeForOrder(db: AppDb, orderId: string): MadeForOrder[] {
+export function madeForOrder(db: CoreDb, orderId: string): MadeForOrder[] {
 	const sessions = sessionsFor(db, orderId, { voided: true });
 	const stops = stopStages(db, sessions);
 	return sessions.map((s) => ({

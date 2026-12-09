@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, orderBatches, orderLines, productLines, recipeStages, recipes } from '../db/schema';
 import { listItems, type Item } from '../inventory/items';
 import { producingStage, unitsOf } from '../recipes/links';
@@ -146,7 +146,7 @@ export type ContentMake = {
 };
 
 /** A product's content lines in position order, with what makes each one. */
-export function productContents(db: AppDb, productId: string): ContentMake[] {
+export function productContents(db: CoreDb, productId: string): ContentMake[] {
 	return db
 		.select({ line: productLines, item: items })
 		.from(productLines)
@@ -174,7 +174,7 @@ export function productContents(db: AppDb, productId: string): ContentMake[] {
  * batches still to make only; without it they are counted for every batch.
  */
 export function orderNeeds(
-	db: AppDb,
+	db: CoreDb,
 	orderId: string,
 	opts: { made?: Map<string, number> } = {}
 ): OrderNeeds {

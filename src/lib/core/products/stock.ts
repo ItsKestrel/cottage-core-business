@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, inArray, isNull, lte, max } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
 
@@ -76,19 +77,19 @@ function toMovement(r: Row): ProductMovement {
 	};
 }
 
-const liveRows = (db: AppDb, productId: string) =>
+const liveRows = (db: CoreDb, productId: string) =>
 	db
 		.select()
 		.from(productMovements)
 		.where(and(eq(productMovements.productId, productId), isNull(productMovements.voidedAt)))
 		.all();
 
-function costWindow(db: AppDb): number {
+function costWindow(db: CoreDb): number {
 	return db.select({ w: settings.costWindow }).from(settings).get()?.w ?? 3;
 }
 
 /** The average cost as of `at`: replays live rows dated on or before it. */
-export function productAvgAt(db: AppDb, productId: string, at: number): number {
+export function productAvgAt(db: CoreDb, productId: string, at: number): number {
 	const rows = db
 		.select()
 		.from(productMovements)
@@ -103,7 +104,7 @@ export function productAvgAt(db: AppDb, productId: string, at: number): number {
 	return replayProduct(rows.map(toMovement), costWindow(db)).avgCostCents;
 }
 
-export function recomputeProduct(db: AppDb, productId: string): ProductState {
+export function recomputeProduct(db: CoreDb, productId: string): ProductState {
 	const state = replayProduct(liveRows(db, productId).map(toMovement), costWindow(db));
 	db.update(products)
 		.set({ freshQty: state.fresh, frozenQty: state.frozen, avgCostCents: state.avgCostCents })
@@ -118,7 +119,7 @@ const isCount = (v: unknown, min: number): v is number =>
 const QTY_ERROR = 'Quantity must be a whole number of 1 or more';
 
 function insertRow(
-	db: AppDb,
+	db: CoreDb,
 	row: {
 		productId: string;
 		type: ProductMovementType;
@@ -164,7 +165,7 @@ function insertRow(
 }
 
 export function addStockByHand(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		productId: string;
 		qty: number;
@@ -180,8 +181,8 @@ export function addStockByHand(
 	if (!(isNum(input.unitCostCents) && input.unitCostCents >= 0))
 		errors.unitCost = 'Cost must be 0 or more';
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	db.transaction((tx) =>
-		insertRow(tx as unknown as AppDb, {
+	withTransaction(db, async (tx) =>
+		insertRow(tx, {
 			productId: input.productId,
 			type: 'opening',
 			freshDelta: input.frozen ? 0 : input.qty,
@@ -199,7 +200,7 @@ export function addStockByHand(
  * Called after anything that can take stock short: a sale, a write-off, a freeze of more than
  * is fresh, a voided or corrected resale purchase.
  */
-export function flagIfShort(db: AppDb, productId: string, at: number): void {
+export function flagIfShort(db: CoreDb, productId: string, at: number): void {
 	const p = db
 		.select({ fresh: products.freshQty, frozen: products.frozenQty, n: products.needsCountAt })
 		.from(products)
@@ -214,7 +215,7 @@ export function flagIfShort(db: AppDb, productId: string, at: number): void {
  * no cost, so the average is unchanged. Clears Needs a count. A count that matches writes no row.
  */
 export function recordCount(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		productId: string;
 		fresh: number;
@@ -228,8 +229,7 @@ export function recordCount(
 	if (!isCount(input.fresh, 0)) errors.fresh = COUNT_ERROR;
 	if (!isCount(input.frozen, 0)) errors.frozen = COUNT_ERROR;
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const p = t
 			.select({ fresh: products.freshQty, frozen: products.frozenQty })
 			.from(products)
@@ -254,10 +254,10 @@ export function recordCount(
 
 type MoveInput = { productId: string; qty: number; occurredAt: number; userId: string | null };
 
-function move(db: AppDb, input: MoveInput, sign: 1 | -1): void {
+function move(db: CoreDb, input: MoveInput, sign: 1 | -1): void {
 	if (!isCount(input.qty, 1)) throw new ValidationError({ qty: QTY_ERROR });
-	db.transaction((tx) =>
-		insertRow(tx as unknown as AppDb, {
+	withTransaction(db, async (tx) =>
+		insertRow(tx, {
 			productId: input.productId,
 			type: sign === 1 ? 'freeze' : 'thaw',
 			freshDelta: -sign * input.qty,
@@ -270,12 +270,12 @@ function move(db: AppDb, input: MoveInput, sign: 1 | -1): void {
 }
 
 /** Never blocks for low stock: fresh may go below zero. */
-export const freeze = (db: AppDb, input: MoveInput): void => move(db, input, 1);
-export const thaw = (db: AppDb, input: MoveInput): void => move(db, input, -1);
+export const freeze = (db: CoreDb, input: MoveInput): void => move(db, input, 1);
+export const thaw = (db: CoreDb, input: MoveInput): void => move(db, input, -1);
 
 /** The row a saved pack writes. Runs inside the caller's transaction. */
 export function recordPackStock(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		productId: string;
 		packId: string;
@@ -307,7 +307,7 @@ export function recordPackStock(
  * Any shortfall comes off fresh, so fresh can go below zero.
  */
 export function takeStock(
-	db: AppDb,
+	db: CoreDb,
 	productId: string,
 	qty: number
 ): { freshDelta: number; frozenDelta: number } {
@@ -327,7 +327,7 @@ export function takeStock(
  * already seen it, so it takes nothing and says so.
  */
 export function takeStockAt(
-	db: AppDb,
+	db: CoreDb,
 	productId: string,
 	qty: number,
 	at: number
@@ -359,23 +359,23 @@ type TakeInput = {
 };
 
 /** The row a sale line writes. Runs inside the caller's transaction. */
-export function recordSaleStock(db: AppDb, input: TakeInput & { saleLineId: string }): void {
+export function recordSaleStock(db: CoreDb, input: TakeInput & { saleLineId: string }): void {
 	insertRow(db, { ...input, type: 'sale' });
 }
 
 /** The row a picked-up order line writes. Runs inside the caller's transaction. */
-export function recordOrderStock(db: AppDb, input: TakeInput & { orderLineId: string }): void {
+export function recordOrderStock(db: CoreDb, input: TakeInput & { orderLineId: string }): void {
 	insertRow(db, { ...input, type: 'order' });
 }
 
 /** The row a product write-off writes. Runs inside the caller's transaction. */
-export function recordWriteOffStock(db: AppDb, input: TakeInput & { writeOffId: string }): void {
+export function recordWriteOffStock(db: CoreDb, input: TakeInput & { writeOffId: string }): void {
 	insertRow(db, { ...input, type: 'write_off' });
 }
 
 /** The fresh stock a resale expense line buys, at its allocated cost each. Runs inside the caller's transaction. */
 export function recordPurchaseStock(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		productId: string;
 		expenseLineId: string;
@@ -407,15 +407,14 @@ const LINK = {
 
 /** Voids the live rows a parent record wrote (a pack, sale or order lines, write-offs), then recomputes. */
 export function voidProductMovementsFor(
-	db: AppDb,
+	db: CoreDb,
 	link: keyof typeof LINK,
 	ids: string[],
 	reason: string,
 	now: number
 ): void {
 	if (ids.length === 0) return;
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const live = and(inArray(LINK[link], ids), isNull(productMovements.voidedAt));
 		const rows = t
 			.select({ p: productMovements.productId })
@@ -429,7 +428,7 @@ export function voidProductMovementsFor(
 }
 
 export function voidProductMovementsForPack(
-	db: AppDb,
+	db: CoreDb,
 	packId: string,
 	reason: string,
 	now: number
@@ -439,15 +438,14 @@ export function voidProductMovementsForPack(
 
 /** Voids a hand-recorded row (opening, freeze, thaw or count) with a reason; pack rows go with their pack. */
 export function voidProductMovement(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	reason: string,
 	now: number,
 	opts: { productId?: string } = {}
 ): void {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Enter a reason' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = t.select().from(productMovements).where(eq(productMovements.id, id)).get();
 		if (!row || (opts.productId !== undefined && row.productId !== opts.productId))
 			throw new ValidationError({ movement: 'Entry not found' });
@@ -473,7 +471,7 @@ export function voidProductMovement(
 }
 
 /** Live rows, newest first. */
-export function listProductMovements(db: AppDb, productId: string, limit = 50): ProductMovement[] {
+export function listProductMovements(db: CoreDb, productId: string, limit = 50): ProductMovement[] {
 	return db
 		.select()
 		.from(productMovements)
@@ -491,7 +489,7 @@ export function listProductMovements(db: AppDb, productId: string, limit = 50): 
 export type ProductStock = { fresh: number; frozen: number; avgCostCents: number };
 
 /** Current stock of every product, by id (the columns recomputeProduct keeps up to date). */
-export function stockByProduct(db: AppDb): Map<string, ProductStock> {
+export function stockByProduct(db: CoreDb): Map<string, ProductStock> {
 	const rows = db
 		.select({
 			id: products.id,

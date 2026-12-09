@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, max } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	expenseCategories,
 	expenseLines,
@@ -34,6 +35,7 @@ import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 import { categoryForKind } from './categories';
 import { findOrCreatePayee, type Payee } from './payees';
 import { copyReceipt, sniffReceipt, writeReceipt } from './receipts';
+import type { Files } from '../files';
 
 export type StockLineInput = {
 	kind: 'stock';
@@ -168,7 +170,7 @@ type PlannedLine = {
 	};
 };
 
-function checkCategory(db: AppDb, id: string | null): string | null {
+function checkCategory(db: CoreDb, id: string | null): string | null {
 	if (!id) return 'Choose a category';
 	const row = db
 		.select({ archivedAt: expenseCategories.archivedAt })
@@ -180,7 +182,7 @@ function checkCategory(db: AppDb, id: string | null): string | null {
 }
 
 function planStockLine(
-	db: AppDb,
+	db: CoreDb,
 	line: StockLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>,
@@ -356,7 +358,7 @@ const RESALE_CATEGORY = 'cat-other';
 const COUNT_ERROR = 'Count must be a whole number of 1 or more';
 
 function planResaleLine(
-	db: AppDb,
+	db: CoreDb,
 	line: ResaleLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>,
@@ -386,7 +388,7 @@ function planResaleLine(
 }
 
 function planOtherLine(
-	db: AppDb,
+	db: CoreDb,
 	line: OtherLineInput,
 	key: (field: string) => string,
 	errors: Record<string, string>
@@ -416,12 +418,12 @@ function rekey<T>(field: string, fn: () => T): T {
 
 /** Validates everything, then writes the expense, its lines, stock and receipt in one transaction. */
 export function recordExpense(
-	db: AppDb,
+	db: CoreDb,
+	files: Files,
 	input: ExpenseInput,
 	opts: {
 		timeZone: string;
 		now?: number;
-		receiptsDir: string;
 		/** Takes a date after today, such as a booth fee paid ahead of the event. */
 		allowFuture?: boolean;
 	}
@@ -563,8 +565,7 @@ export function recordExpense(
 	const totals = summary;
 	const amountPaidCents = input.amountCents ?? totals.businessCents;
 
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		// Items whose later make sessions and packs need re-costing, and the earliest date involved.
 		const costed = new Set<string>();
 		let costedFrom = occurredAt;
@@ -705,10 +706,10 @@ export function recordExpense(
 
 		// Last, so a failed write rolls back everything above.
 		let stored: { file: string; mime: string } | null = null;
-		if (receipt) stored = writeReceipt(opts.receiptsDir, id, receipt);
+		if (receipt) stored = writeReceipt(files, id, receipt);
 		else if (original?.receiptFile && original.receiptMime) {
 			// A correction keeps the original's photo unless a new one was chosen.
-			const file = copyReceipt(opts.receiptsDir, original.receiptFile, id);
+			const file = copyReceipt(files, original.receiptFile, id);
 			if (file) stored = { file, mime: original.receiptMime };
 		}
 		if (stored) {
@@ -726,7 +727,7 @@ export function recordExpense(
  * returns the items and resale products it bought and its date, or null if it was already voided.
  */
 function voidIn(
-	t: AppDb,
+	t: CoreDb,
 	id: string,
 	reason: string,
 	now: number
@@ -768,14 +769,13 @@ function voidIn(
 }
 
 export function voidExpense(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	reason: string,
 	now: number
 ): { cascade: CascadeResult } {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for voiding' });
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const voided = voidIn(t, id, reason, now);
 		if (!voided) return { cascade: { sessions: 0, packs: 0, sales: 0, orders: 0 } };
 		const cascade = cascadeCosts(
@@ -790,7 +790,7 @@ export function voidExpense(
 	});
 }
 
-export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
+export function getExpense(db: CoreDb, id: string): ExpenseDetail | null {
 	const row = db
 		.select({ e: expenses, payee: { id: payees.id, name: payees.name } })
 		.from(expenses)
@@ -846,7 +846,7 @@ export function getExpense(db: AppDb, id: string): ExpenseDetail | null {
 }
 
 export function listExpenses(
-	db: AppDb,
+	db: CoreDb,
 	opts: { from: string; to: string; q?: string; categoryId?: string; includeVoided?: boolean }
 ): ExpenseRow[] {
 	const inRange = and(gte(expenses.spentOn, opts.from), lte(expenses.spentOn, opts.to));
@@ -920,7 +920,7 @@ export function listExpenses(
 
 /** Business totals for non-voided expenses dated from..to (inclusive). */
 export function expenseTotals(
-	db: AppDb,
+	db: CoreDb,
 	opts: { from: string; to: string }
 ): {
 	businessCents: number;
@@ -966,7 +966,7 @@ export function expenseTotals(
 
 /** Newest non-voided price each per package and payee, plus per package at any payee (payeeId null). */
 export function lastPrices(
-	db: AppDb
+	db: CoreDb
 ): { packageId: string; payeeId: string | null; priceEachCents: number }[] {
 	const rows = db
 		.select({
@@ -995,7 +995,7 @@ export function lastPrices(
 
 /** The expense behind each purchase row, for linking from the item page. */
 export function purchaseSources(
-	db: AppDb,
+	db: CoreDb,
 	movementIds: string[]
 ): Map<string, { expenseId: string; payeeName: string }> {
 	const out = new Map<string, { expenseId: string; payeeName: string }>();

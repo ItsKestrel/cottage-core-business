@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { expenseCategories, expenseLines, expenses, items, payees, products } from '../db/schema';
 import { expenseTotals } from '../expenses/expenses';
 import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
@@ -17,7 +17,7 @@ export type CashFlow = {
 };
 
 /** Cash-basis income (sales and order payments, less tax) against business expenses. */
-export function cashFlow(db: AppDb, r: Range): CashFlow {
+export function cashFlow(db: CoreDb, r: Range): CashFlow {
 	const sales = salesIn(db, r);
 	const payments = paymentsIn(db, r);
 	const shares = orderTaxShareMap(db, [...new Set(payments.map((p) => p.orderId))]);
@@ -69,7 +69,7 @@ export type CategoryDetail = {
 };
 
 /** Where one category's spending went in the range, or null for an unknown category. */
-export function categoryDetail(db: AppDb, r: Range, categoryId: string): CategoryDetail | null {
+export function categoryDetail(db: CoreDb, r: Range, categoryId: string): CategoryDetail | null {
 	const category = db
 		.select()
 		.from(expenseCategories)

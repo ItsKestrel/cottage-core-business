@@ -1,5 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { items, lots, makeSessionLines, makeSessions, orders, recipeLines } from '../db/schema';
 import { ValidationError } from '../errors';
 import { avgCostAt, costKnown, recomputeItem, recordDerivedMovement } from '../inventory/ledger';
@@ -59,7 +60,7 @@ const DATE_MESSAGE = "Can't be before the day it was made";
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 type Ctx = {
-	t: AppDb;
+	t: CoreDb;
 	links: Record<string, LinkChoice>;
 	occurredAt: number;
 	userId: string | null;
@@ -428,15 +429,14 @@ function runRecipe(ctx: Ctx, run: Run): { sessionId: string; lotIds: string[] } 
  * lots it started from or picked, makes child sessions for linked recipes made now, and stores
  * the output lot(s) at the actual cost of what went in. Warnings never stop the save.
  */
-export function saveSession(db: AppDb, input: SaveInput): SaveResult {
+export function saveSession(db: CoreDb, input: SaveInput): SaveResult {
 	if (!(isNum(input.count) && input.count >= 0))
 		throw new ValidationError({ count: 'Enter how many you made' });
 	if (!LOCATIONS.includes(input.location))
 		throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
 	if (!isNum(input.occurredAt)) throw new ValidationError({ occurredAt: 'Enter a valid date' });
 	const orderId = input.orderId || null;
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		if (orderId && !t.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).get())
 			throw new ValidationError({ order: 'Order not found' });
 		const { batches, start } = resolveStart(t, input);

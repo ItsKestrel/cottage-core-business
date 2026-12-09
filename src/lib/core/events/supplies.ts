@@ -1,5 +1,6 @@
 import { and, asc, eq, isNotNull, isNull, lte, max } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { eventSupplies, events, items } from '../db/schema';
 import { ValidationError } from '../errors';
 import { bringBack, takeStock, usedCost, voidTaken } from '../inventory/take';
@@ -67,13 +68,13 @@ function parseCameBack(text: string | null): number[] | null {
 	}
 }
 
-function supplyRow(db: AppDb, id: string): SupplyRow {
+function supplyRow(db: CoreDb, id: string): SupplyRow {
 	const r = db.select().from(eventSupplies).where(eq(eventSupplies.id, id)).get();
 	if (!r) throw new ValidationError({ supply: 'Supply not found' });
 	return r;
 }
 
-function eventRow(db: AppDb, id: string) {
+function eventRow(db: CoreDb, id: string) {
 	const e = db.select().from(events).where(eq(events.id, id)).get();
 	if (!e) throw new ValidationError({ event: 'Event not found' });
 	return e;
@@ -84,7 +85,7 @@ function eventRow(db: AppDb, id: string) {
  * amount in the item's base unit when they are fine. Shared with order extras.
  */
 export function itemAmountErrors(
-	db: AppDb,
+	db: CoreDb,
 	input: { itemId: string; qty: number; unit: UnitId },
 	errors: Record<string, string>
 ): { item: ItemRow; qtyBase: number } | null {
@@ -100,7 +101,7 @@ export function itemAmountErrors(
 }
 
 /** Checks the input and works out one container in the item's base unit. */
-function checked(db: AppDb, input: SupplyInput): { item: ItemRow; qtyEachBase: number } {
+function checked(db: CoreDb, input: SupplyInput): { item: ItemRow; qtyEachBase: number } {
 	const errors: Record<string, string> = {};
 	if (!Number.isInteger(input.containers) || input.containers < 1 || input.containers > 99)
 		errors.containers = 'Enter 1 to 99';
@@ -114,7 +115,7 @@ function checked(db: AppDb, input: SupplyInput): { item: ItemRow; qtyEachBase: n
 }
 
 /** Takes one line out of stock now. Runs inside the caller's transaction. */
-function takeLine(t: AppDb, row: SupplyRow, eventName: string, userId: string | null, now: number) {
+function takeLine(t: CoreDb, row: SupplyRow, eventName: string, userId: string | null, now: number) {
 	takeStock(t, {
 		itemId: row.itemId,
 		qtyBase: wantBase(row),
@@ -126,7 +127,7 @@ function takeLine(t: AppDb, row: SupplyRow, eventName: string, userId: string | 
 	t.update(eventSupplies).set({ takenAt: now }).where(eq(eventSupplies.id, row.id)).run();
 }
 
-export function listSupplies(db: AppDb, eventId: string): SupplyView[] {
+export function listSupplies(db: CoreDb, eventId: string): SupplyView[] {
 	return db
 		.select({ s: eventSupplies, item: items })
 		.from(eventSupplies)
@@ -166,13 +167,12 @@ export function listSupplies(db: AppDb, eventId: string): SupplyView[] {
 
 /** Adds a line; from the event's day on it is taken at once. */
 export function addSupply(
-	db: AppDb,
+	db: CoreDb,
 	eventId: string,
 	input: SupplyInput,
 	opts: { today: string; userId: string | null; now: number }
 ): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const ev = eventRow(t, eventId);
 		const { qtyEachBase } = checked(t, input);
 		const last =
@@ -201,9 +201,8 @@ export function addSupply(
 }
 
 /** Changes a line that hasn't been taken yet. */
-export function updateSupply(db: AppDb, id: string, input: SupplyInput): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function updateSupply(db: CoreDb, id: string, input: SupplyInput): void {
+	withTransaction(db, async (t) => {
 		const row = supplyRow(t, id);
 		if (row.takenAt !== null)
 			throw new ValidationError({ supply: 'Taken supplies can only be removed' });
@@ -222,9 +221,8 @@ export function updateSupply(db: AppDb, id: string, input: SupplyInput): void {
 }
 
 /** Removes a line; what it took and brought back is voided, as if never taken. */
-export function removeSupply(db: AppDb, id: string, now: number): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function removeSupply(db: CoreDb, id: string, now: number): void {
+	withTransaction(db, async (t) => {
 		supplyRow(t, id);
 		voidTaken(t, link(id), 'Removed from the supplies', now);
 		t.delete(eventSupplies).where(eq(eventSupplies.id, id)).run();
@@ -233,13 +231,12 @@ export function removeSupply(db: AppDb, id: string, now: number): void {
 
 /** Takes every line of the event not taken yet; returns how many. */
 export function takeSupplies(
-	db: AppDb,
+	db: CoreDb,
 	eventId: string,
 	userId: string | null,
 	now: number
 ): number {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const ev = eventRow(t, eventId);
 		const rows = t
 			.select()
@@ -253,7 +250,7 @@ export function takeSupplies(
 }
 
 /** Takes the untaken lines of every live event dated `today` or before; returns how many. */
-export function takeDueSupplies(db: AppDb, today: string, now: number): number {
+export function takeDueSupplies(db: CoreDb, today: string, now: number): number {
 	const due = db
 		.selectDistinct({ id: events.id })
 		.from(eventSupplies)
@@ -275,14 +272,13 @@ export function takeDueSupplies(db: AppDb, today: string, now: number): number {
 
 /** Records, per container, how many quarters came back; replaces any earlier choice. */
 export function setCameBack(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	quarters: number[],
 	userId: string | null,
 	now: number
 ): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = supplyRow(t, id);
 		if (row.takenAt === null) throw new ValidationError({ cameBack: 'Mark it taken first' });
 		if (
@@ -304,7 +300,7 @@ export function setCameBack(
 
 /** The cost of what the event's taken supplies used; missing when any cost is unknown. */
 export function eventSuppliesCost(
-	db: AppDb,
+	db: CoreDb,
 	eventId: string
 ): { costCents: number; missing: boolean; taken: boolean } {
 	let costCents = 0;
@@ -324,7 +320,7 @@ export function eventSuppliesCost(
 }
 
 /** The lines still only planned, as amounts of their items. */
-export function plannedSupplies(db: AppDb, eventId: string): { itemId: string; qtyBase: number }[] {
+export function plannedSupplies(db: CoreDb, eventId: string): { itemId: string; qtyBase: number }[] {
 	return db
 		.select()
 		.from(eventSupplies)
@@ -335,7 +331,7 @@ export function plannedSupplies(db: AppDb, eventId: string): { itemId: string; q
 }
 
 /** Every live item, by name, with the units it can be entered in. */
-export function supplyChoices(db: AppDb): SupplyChoice[] {
+export function supplyChoices(db: CoreDb): SupplyChoice[] {
 	return db
 		.select()
 		.from(items)

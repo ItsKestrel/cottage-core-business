@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, isNull, max } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	customers,
 	orderBatches,
@@ -99,7 +100,7 @@ type ResolvedLine = {
 	discount: Discount | null;
 };
 
-function resolveLines(db: AppDb, input: OrderInput, stored: OrderLineRow[] = []): ResolvedLine[] {
+function resolveLines(db: CoreDb, input: OrderInput, stored: OrderLineRow[] = []): ResolvedLine[] {
 	const byId = new Map(stored.map((l) => [l.id, l]));
 	const errors: Record<string, string> = {};
 	const out: ResolvedLine[] = [];
@@ -215,7 +216,7 @@ function priceOrder(lines: ResolvedLine[], discount: Discount | null, tax: TaxSe
 }
 
 function insertLines(
-	tx: AppDb,
+	tx: CoreDb,
 	orderId: string,
 	lines: ResolvedLine[],
 	priced: ReturnType<typeof priceOrder>
@@ -255,7 +256,7 @@ const header = (input: OrderInput) => ({
 
 /** Starts as `new`, or `confirmed` when asked. `number` is the next one after the highest. */
 export function createOrder(
-	db: AppDb,
+	db: CoreDb,
 	input: OrderInput & { status?: 'new' | 'confirmed' },
 	userId: string | null,
 	now: number
@@ -266,7 +267,7 @@ export function createOrder(
 	const mode = s?.taxMode ?? 'off';
 	const rateBps = input.taxRateOverrideBps ?? s?.taxRateBps ?? 0;
 	const priced = priceOrder(lines, input.discount, { mode, rateBps });
-	return db.transaction((tx) => {
+	return withTransaction(db, async (tx) => {
 		const customer = findOrCreateCustomer(tx, input.customer, now);
 		tx.update(customers).set({ lastOrderAt: now }).where(eq(customers.id, customer.id)).run();
 		const top =
@@ -329,7 +330,7 @@ function sameLines(stored: OrderLineRow[], input: OrderLineInput[]): boolean {
  * saved, and so does the rate unless the tax override changes. A picked-up order's items and
  * pricing are locked; the rest (customer, due date, notes) can still change.
  */
-export function updateOrder(db: AppDb, id: string, input: OrderInput, now: number): OrderRow {
+export function updateOrder(db: CoreDb, id: string, input: OrderInput, now: number): OrderRow {
 	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
 	if (cur.status === 'cancelled')
@@ -351,7 +352,7 @@ export function updateOrder(db: AppDb, id: string, input: OrderInput, now: numbe
 			throw new ValidationError({ lines: 'Move it back from Picked up to change its items' });
 	}
 	const lines = locked ? [] : resolveLines(db, input, storedLines);
-	const row = db.transaction((tx) => {
+	const row = withTransaction(db, async (tx) => {
 		const customer = findOrCreateCustomer(tx, input.customer, now);
 		const base = {
 			customerId: customer.id,
@@ -405,7 +406,7 @@ function money(o: OrderRow, paidCents: number, today: string): OrderMoney {
  * The order with its lines, payments and money. `today` is the business's current date
  * (YYYY-MM-DD, from `todayYmd(timezone)`); an open order due before it is `overdue`.
  */
-export function getOrder(db: AppDb, id: string, today: string): OrderDetail | null {
+export function getOrder(db: CoreDb, id: string, today: string): OrderDetail | null {
 	const o = db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!o) return null;
 	const lines = db
@@ -430,7 +431,7 @@ const byDue = (a: OrderRow, b: OrderRow) =>
 
 /** Open orders by due date and time; with `status: 'all'` (the default), the rest follow, newest due first. */
 export function listOrders(
-	db: AppDb,
+	db: CoreDb,
 	opts: { status?: 'open' | 'all'; today: string }
 ): OrderSummary[] {
 	const rows = db.select().from(orders).all();
@@ -458,7 +459,7 @@ export const MOVED_BACK = 'Moved back from Picked up';
  * reopens a cancelled order, and moves a picked-up one back first (its items go back in stock).
  */
 export function setStatusByHand(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	status: HandStatus,
 	now = Date.now()
@@ -467,7 +468,7 @@ export function setStatusByHand(
 		throw new ValidationError({ status: 'Choose New, Confirmed, Prepping or Ready' });
 	const cur = db.select().from(orders).where(eq(orders.id, id)).get();
 	if (!cur) throw new ValidationError({ order: 'Order not found' });
-	return db.transaction((tx) => {
+	return withTransaction(db, async (tx) => {
 		if (cur.status === 'picked_up') undoPickup(tx, id, MOVED_BACK, now);
 		return tx
 			.update(orders)
@@ -487,7 +488,7 @@ export function setStatusByHand(
  * to the rounded-up default. More than 0, with at most 2 decimals.
  */
 export function setOrderBatches(
-	db: AppDb,
+	db: CoreDb,
 	orderId: string,
 	recipeId: string,
 	batches: number | null

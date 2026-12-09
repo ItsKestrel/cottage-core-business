@@ -1,5 +1,6 @@
 import { asc, eq, isNull, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { recipeCategories, recipes } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
@@ -26,7 +27,7 @@ function toCategory(row: Row): RecipeCategory {
 	};
 }
 
-function getRow(db: AppDb, id: string): Row {
+function getRow(db: CoreDb, id: string): Row {
 	const row = db.select().from(recipeCategories).where(eq(recipeCategories.id, id)).get();
 	if (!row) throw new ValidationError({ category: 'Category not found' });
 	return row;
@@ -39,7 +40,7 @@ function cleanName(raw: string): string {
 	return name;
 }
 
-function checkName(db: AppDb, raw: string, selfId: string | null): { name: string; key: string } {
+function checkName(db: CoreDb, raw: string, selfId: string | null): { name: string; key: string } {
 	const name = cleanName(raw);
 	const key = nameKey(name);
 	const clash = db
@@ -52,7 +53,7 @@ function checkName(db: AppDb, raw: string, selfId: string | null): { name: strin
 }
 
 export function listRecipeCategories(
-	db: AppDb,
+	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
 ): RecipeCategory[] {
 	return db
@@ -64,7 +65,7 @@ export function listRecipeCategories(
 		.map(toCategory);
 }
 
-export function addRecipeCategory(db: AppDb, name: string): RecipeCategory {
+export function addRecipeCategory(db: CoreDb, name: string): RecipeCategory {
 	const { name: clean, key } = checkName(db, name, null);
 	const last = db
 		.select({ sortOrder: recipeCategories.sortOrder })
@@ -85,7 +86,7 @@ export function addRecipeCategory(db: AppDb, name: string): RecipeCategory {
 	return toCategory(getRow(db, id));
 }
 
-export function renameRecipeCategory(db: AppDb, id: string, name: string): RecipeCategory {
+export function renameRecipeCategory(db: CoreDb, id: string, name: string): RecipeCategory {
 	getRow(db, id);
 	const { name: clean, key } = checkName(db, name, id);
 	db.update(recipeCategories)
@@ -96,9 +97,8 @@ export function renameRecipeCategory(db: AppDb, id: string, name: string): Recip
 }
 
 /** Swaps with the neighbouring active category. */
-export function moveRecipeCategory(db: AppDb, id: string, dir: -1 | 1): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function moveRecipeCategory(db: CoreDb, id: string, dir: -1 | 1): void {
+	withTransaction(db, async (t) => {
 		getRow(t, id);
 		const rows = t
 			.select()
@@ -112,7 +112,7 @@ export function moveRecipeCategory(db: AppDb, id: string, dir: -1 | 1): void {
 	});
 }
 
-export function archiveRecipeCategory(db: AppDb, id: string): void {
+export function archiveRecipeCategory(db: CoreDb, id: string): void {
 	getRow(db, id);
 	db.update(recipeCategories)
 		.set({ archivedAt: Date.now() })
@@ -121,13 +121,13 @@ export function archiveRecipeCategory(db: AppDb, id: string): void {
 }
 
 /** Keeps the category's sortOrder, so it returns to its old place. */
-export function restoreRecipeCategory(db: AppDb, id: string): void {
+export function restoreRecipeCategory(db: CoreDb, id: string): void {
 	getRow(db, id);
 	db.update(recipeCategories).set({ archivedAt: null }).where(eq(recipeCategories.id, id)).run();
 }
 
 /** Active (non-archived) recipes per category id. */
-export function recipeCountsByCategory(db: AppDb): Map<string, number> {
+export function recipeCountsByCategory(db: CoreDb): Map<string, number> {
 	const rows = db
 		.select({ id: recipes.categoryId, n: sql<number>`count(*)` })
 		.from(recipes)
@@ -140,7 +140,7 @@ export function recipeCountsByCategory(db: AppDb): Map<string, number> {
 }
 
 /** Matches by nameKey, archived categories included. */
-export function findRecipeCategoryByName(db: AppDb, name: string): RecipeCategory | null {
+export function findRecipeCategoryByName(db: CoreDb, name: string): RecipeCategory | null {
 	const row = db
 		.select()
 		.from(recipeCategories)

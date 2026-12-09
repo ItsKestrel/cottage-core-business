@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	expenseLines,
 	itemMeasureChanges,
@@ -89,7 +90,7 @@ export function measureFactor(from: Dimension, to: Dimension, f: Factors): numbe
 
 type ItemRow = typeof items.$inferSelect;
 
-function loadItem(db: AppDb, itemId: string): ItemRow {
+function loadItem(db: CoreDb, itemId: string): ItemRow {
 	const item = db.select().from(items).where(eq(items.id, itemId)).get();
 	if (!item) throw new ValidationError({ item: 'Item not found' });
 	return item;
@@ -118,7 +119,7 @@ function validate(item: ItemRow, input: MeasureInput): Factors {
 	return f;
 }
 
-const livePackagesNeedingSize = (db: AppDb, itemId: string) =>
+const livePackagesNeedingSize = (db: CoreDb, itemId: string) =>
 	db
 		.select({ id: packages.id })
 		.from(packages)
@@ -136,14 +137,13 @@ const livePackagesNeedingSize = (db: AppDb, itemId: string) =>
  * the minimum clears and the item and its package sizes are flagged for re-entry.
  */
 export function changeMeasure(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	input: MeasureInput,
 	by: string | null,
 	now: number
 ): { converted: boolean; packagesNeedingSize: number } {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const item = loadItem(t, itemId);
 		const f = validate(item, input);
 		if (input.dimension === item.dimension)
@@ -276,7 +276,7 @@ export function changeMeasure(
 
 /** The count to 0 that starts an unconverted measure, after every row the item already has. */
 function writeZeroCount(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	now: number,
 	by: string | null,
@@ -313,7 +313,7 @@ function listText(words: string[]): string {
 
 /** What a switch will do, as the confirm sheet says it: the preview, or the warning. */
 export function measurePreview(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	input: MeasureInput
 ): { converted: boolean; text: string } {
@@ -363,7 +363,7 @@ export function measurePreview(
  * it, or the item's current unit when there's none (its amounts converted with every switch).
  */
 export function unitForRowAt(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	occurredAt: number
 ): { dimension: Dimension; displayUnit: UnitId } {

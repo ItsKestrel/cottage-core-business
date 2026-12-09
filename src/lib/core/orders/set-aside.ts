@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { orderLines, orders, recipeStages } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getItem } from '../inventory/items';
@@ -15,7 +15,7 @@ import { refreshOrderStatus } from './status';
 /** The statuses of an open order: only these hold stock or need making. */
 export const OPEN = ['new', 'confirmed', 'prepping', 'ready'] as const;
 
-function lineOn(db: AppDb, orderId: string, lineId: string) {
+function lineOn(db: CoreDb, orderId: string, lineId: string) {
 	return db
 		.select()
 		.from(orderLines)
@@ -23,14 +23,14 @@ function lineOn(db: AppDb, orderId: string, lineId: string) {
 		.get();
 }
 
-function statusOf(db: AppDb, orderId: string) {
+function statusOf(db: CoreDb, orderId: string) {
 	return db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).get()
 		?.status;
 }
 
 /** Holds `qty` of a line (0 clears it). */
 export function setAside(
-	db: AppDb,
+	db: CoreDb,
 	orderId: string,
 	lineId: string,
 	qty: number,
@@ -48,7 +48,7 @@ export function setAside(
 
 /** Adds up to `add` to a line's hold, stopping at the line's qty; returns how many were added. */
 export function addSetAside(
-	db: AppDb,
+	db: CoreDb,
 	orderId: string,
 	lineId: string,
 	add: number,
@@ -68,7 +68,7 @@ export function addSetAside(
 }
 
 function held(
-	db: AppDb,
+	db: CoreDb,
 	kind: 'product' | 'custom',
 	key: 'productId' | 'recipeId',
 	opts: { exceptOrderId?: string }
@@ -93,12 +93,12 @@ function held(
 }
 
 /** What open orders hold, by product id. */
-export function heldByProduct(db: AppDb, opts: { exceptOrderId?: string } = {}) {
+export function heldByProduct(db: CoreDb, opts: { exceptOrderId?: string } = {}) {
 	return held(db, 'product', 'productId', opts);
 }
 
 /** What open orders hold on custom lines that have a recipe, by recipe id, in finished items. */
-export function heldFinishedByRecipe(db: AppDb, opts: { exceptOrderId?: string } = {}) {
+export function heldFinishedByRecipe(db: CoreDb, opts: { exceptOrderId?: string } = {}) {
 	return held(db, 'custom', 'recipeId', opts);
 }
 
@@ -120,7 +120,7 @@ export type LineStock = {
  * what the order's other lines of the same product (or recipe) hold, so two lines can't both
  * count the same stock; the text names other orders' holds only.
  */
-export function lineStock(db: AppDb, orderId: string): Map<string, LineStock> {
+export function lineStock(db: CoreDb, orderId: string): Map<string, LineStock> {
 	const lines = db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
 	const others = { exceptOrderId: orderId };
 	const out = new Map<string, LineStock>();
@@ -164,7 +164,7 @@ export function lineStock(db: AppDb, orderId: string): Map<string, LineStock> {
 }
 
 /** The finished items on hand of a recipe whose last stage stores a count; null otherwise. */
-function finishedOf(db: AppDb, recipeId: string): { count: number; label: string } | null {
+function finishedOf(db: CoreDb, recipeId: string): { count: number; label: string } | null {
 	const last = db
 		.select()
 		.from(recipeStages)

@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, recipeContainers, recipeSteps, recipeStages, recipes } from '../db/schema';
 import { qtyBaseOf } from '../../recipe-cost';
 import { renumber, type PreviewStage } from '../../recipe-stages';
@@ -92,7 +92,7 @@ function conversionWarning(item: ItemRow, qty: number, unit: UnitId): string | n
 }
 
 function stagesOf(
-	db: AppDb,
+	db: CoreDb,
 	recipeId: string,
 	batches: number,
 	upTo: number | undefined,
@@ -263,7 +263,7 @@ function stagesOf(
  * `upTo`, only the stages up to and including that stage position.
  */
 export function recipeOutline(
-	db: AppDb,
+	db: CoreDb,
 	recipeId: string,
 	batches: number,
 	upTo?: number

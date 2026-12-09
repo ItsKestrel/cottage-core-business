@@ -1,5 +1,6 @@
 import { asc, eq, max } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { items, orderExtras, orders } from '../db/schema';
 import { ValidationError } from '../errors';
 import { itemAmountErrors } from '../events/supplies';
@@ -20,7 +21,7 @@ const link = (id: string) => ({ orderExtraId: id });
 type ExtraRow = typeof orderExtras.$inferSelect;
 
 /** Refuses a change once the order is picked up or cancelled. */
-function assertOpen(db: AppDb, orderId: string): typeof orders.$inferSelect {
+function assertOpen(db: CoreDb, orderId: string): typeof orders.$inferSelect {
 	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
 	if (!o) throw new ValidationError({ order: 'Order not found' });
 	if (o.status === 'picked_up')
@@ -29,7 +30,7 @@ function assertOpen(db: AppDb, orderId: string): typeof orders.$inferSelect {
 	return o;
 }
 
-function rowsOf(db: AppDb, orderId: string): ExtraRow[] {
+function rowsOf(db: CoreDb, orderId: string): ExtraRow[] {
 	return db
 		.select()
 		.from(orderExtras)
@@ -38,7 +39,7 @@ function rowsOf(db: AppDb, orderId: string): ExtraRow[] {
 		.all();
 }
 
-export function listExtras(db: AppDb, orderId: string): ExtraView[] {
+export function listExtras(db: CoreDb, orderId: string): ExtraView[] {
 	return db
 		.select({ x: orderExtras, name: items.name })
 		.from(orderExtras)
@@ -54,9 +55,8 @@ export function listExtras(db: AppDb, orderId: string): ExtraView[] {
 		}));
 }
 
-export function addExtra(db: AppDb, orderId: string, input: ExtraInput): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function addExtra(db: CoreDb, orderId: string, input: ExtraInput): void {
+	withTransaction(db, async (t) => {
 		assertOpen(t, orderId);
 		const errors: Record<string, string> = {};
 		const ok = itemAmountErrors(t, input, errors);
@@ -82,9 +82,8 @@ export function addExtra(db: AppDb, orderId: string, input: ExtraInput): void {
 	});
 }
 
-export function removeExtra(db: AppDb, id: string): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function removeExtra(db: CoreDb, id: string): void {
+	withTransaction(db, async (t) => {
 		const row = t.select().from(orderExtras).where(eq(orderExtras.id, id)).get();
 		if (!row) throw new ValidationError({ extra: 'Extra not found' });
 		assertOpen(t, row.orderId);
@@ -93,7 +92,7 @@ export function removeExtra(db: AppDb, id: string): void {
 }
 
 /** Item id to the amount (in its base unit) the order's extras use. */
-export function extraNeeds(db: AppDb, orderId: string): Map<string, number> {
+export function extraNeeds(db: CoreDb, orderId: string): Map<string, number> {
 	const out = new Map<string, number>();
 	for (const x of rowsOf(db, orderId)) out.set(x.itemId, (out.get(x.itemId) ?? 0) + x.qtyBase);
 	return out;
@@ -104,7 +103,7 @@ export function extraNeeds(db: AppDb, orderId: string): Map<string, number> {
  * their cost and whether every cost is known (a made item short in its lots is not).
  */
 export function takeExtras(
-	t: AppDb,
+	t: CoreDb,
 	o: { id: string; number: number },
 	userId: string | null,
 	now: number
@@ -127,12 +126,12 @@ export function takeExtras(
 }
 
 /** Puts back what the order's extras took at pickup. Runs inside the caller's transaction. */
-export function returnExtras(t: AppDb, orderId: string, reason: string, now: number): void {
+export function returnExtras(t: CoreDb, orderId: string, reason: string, now: number): void {
 	for (const x of rowsOf(t, orderId)) voidTaken(t, link(x.id), reason, now);
 }
 
 /** What the extras took at pickup and its cost; incomplete as at pickup. */
-export function extrasCost(db: AppDb, orderId: string): { costCents: number; complete: boolean } {
+export function extrasCost(db: CoreDb, orderId: string): { costCents: number; complete: boolean } {
 	let costCents = 0;
 	let complete = true;
 	for (const x of rowsOf(db, orderId)) {
@@ -144,7 +143,7 @@ export function extrasCost(db: AppDb, orderId: string): { costCents: number; com
 }
 
 /** What the extras would cost today, at each item's average; items with no cost are named. */
-export function extrasEstimate(db: AppDb, orderId: string): { cents: number; missing: string[] } {
+export function extrasEstimate(db: CoreDb, orderId: string): { cents: number; missing: string[] } {
 	let cents = 0;
 	const missing: string[] = [];
 	for (const x of rowsOf(db, orderId)) {

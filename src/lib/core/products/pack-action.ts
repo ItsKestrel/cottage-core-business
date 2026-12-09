@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, productLines } from '../db/schema';
 import { packOptions, packPreview } from './packing';
 import { readyRow, type ReadyRow } from './pack-view';
@@ -13,7 +13,7 @@ import { backLabel } from '../back-label';
 // /package/[productId] route. No money anywhere: every field is built here, never spread.
 
 /** A product's content items (not packaging), in line order, each once. */
-export function contentItemIds(db: AppDb, productId: string): string[] {
+export function contentItemIds(db: CoreDb, productId: string): string[] {
 	const rows = db
 		.select({ itemId: productLines.itemId })
 		.from(productLines)
@@ -24,7 +24,7 @@ export function contentItemIds(db: AppDb, productId: string): string[] {
 }
 
 /** One pack's contents, each in the unit it's typed in. */
-export function packContents(db: AppDb, productId: string) {
+export function packContents(db: CoreDb, productId: string) {
 	return packPreview(db, productId, 1).takes.map((t) => ({
 		itemId: t.itemId,
 		itemName: t.itemName,
@@ -38,7 +38,7 @@ export function packContents(db: AppDb, productId: string) {
 
 /** The order line this pack is for, when `orderId`/`lineId` name a line of this product on an order. */
 export function packLineFor(
-	db: AppDb,
+	db: CoreDb,
 	productId: string,
 	orderId: string | null,
 	lineId: string | null
@@ -82,7 +82,7 @@ const NONE_ON_HAND = 'none on hand';
 
 /** The Package screen's data for the good and product named in the url (each may be null). */
 export function packageView(
-	db: AppDb,
+	db: CoreDb,
 	opts: {
 		item: string | null;
 		product: string | null;

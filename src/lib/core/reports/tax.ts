@@ -1,5 +1,5 @@
 import { inArray } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events } from '../db/schema';
 import { getSettings } from '../settings';
 import type { Range } from '../../report-period';
@@ -18,7 +18,7 @@ export type TaxSummary = {
 };
 
 /** Cash-basis sales tax: sale tax on the sale date, order tax as each payment's share on its paid date. */
-export function taxSummary(db: AppDb, r: Range): TaxSummary {
+export function taxSummary(db: CoreDb, r: Range): TaxSummary {
 	const sales = salesIn(db, r);
 	const payments = paymentsIn(db, r);
 	const shares = orderTaxShareMap(db, [...new Set(payments.map((p) => p.orderId))]);

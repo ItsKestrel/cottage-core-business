@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { BAD_BARCODE, normalizeBarcode } from '../../barcodes';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { items, packageBarcodes, packages } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
@@ -8,7 +9,7 @@ import { lookupBarcodeName } from './openfoodfacts';
 
 export type BarcodeHit = { code: string; packageId: string; itemId: string };
 
-const activeHits = (db: AppDb, code?: string) =>
+const activeHits = (db: CoreDb, code?: string) =>
 	db
 		.select({ code: packageBarcodes.code, packageId: packages.id, itemId: items.id })
 		.from(packageBarcodes)
@@ -23,17 +24,17 @@ const activeHits = (db: AppDb, code?: string) =>
 		);
 
 /** Look up a canonical code. Only codes on an active package of an active item match. */
-export function findByBarcode(db: AppDb, code: string): BarcodeHit | null {
+export function findByBarcode(db: CoreDb, code: string): BarcodeHit | null {
 	return activeHits(db, code).get() ?? null;
 }
 
-export function barcodeMap(db: AppDb): BarcodeHit[] {
+export function barcodeMap(db: CoreDb): BarcodeHit[] {
 	return activeHits(db).orderBy(asc(packageBarcodes.createdAt), asc(packageBarcodes.code)).all();
 }
 
 /** "This barcode is already on <item>, <package>" when another active package owns the code. */
 export function barcodeOwnerMessage(
-	db: AppDb,
+	db: CoreDb,
 	code: string,
 	exceptPackageId?: string
 ): string | null {
@@ -48,11 +49,10 @@ export function barcodeOwnerMessage(
 	return row ? `This barcode is already on ${row.name}, ${row.label}` : null;
 }
 
-export function attachBarcode(db: AppDb, packageId: string, raw: string): string {
+export function attachBarcode(db: CoreDb, packageId: string, raw: string): string {
 	const code = normalizeBarcode(raw);
 	if (!code) throw new ValidationError({ barcode: BAD_BARCODE });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const pkg = t
 			.select({ id: packages.id, kind: items.kind })
 			.from(packages)
@@ -73,13 +73,13 @@ export function attachBarcode(db: AppDb, packageId: string, raw: string): string
 }
 
 /** Barcodes are lookup keys, not records, so this is a hard delete. */
-export function detachBarcode(db: AppDb, packageId: string, code: string): void {
+export function detachBarcode(db: CoreDb, packageId: string, code: string): void {
 	db.delete(packageBarcodes)
 		.where(and(eq(packageBarcodes.code, code), eq(packageBarcodes.packageId, packageId)))
 		.run();
 }
 
-export function barcodesFor(db: AppDb, packageIds: string[]): Map<string, string[]> {
+export function barcodesFor(db: CoreDb, packageIds: string[]): Map<string, string[]> {
 	const out = new Map<string, string[]>();
 	if (!packageIds.length) return out;
 	const rows = db
@@ -99,7 +99,7 @@ export function barcodesFor(db: AppDb, packageIds: string[]): Map<string, string
 export type KnownBarcode = { itemId: string; itemName: string; packageLabel: string };
 
 /** The active item and package that own a normalised code, or null. */
-export function knownBarcode(db: AppDb, code: string): KnownBarcode | null {
+export function knownBarcode(db: CoreDb, code: string): KnownBarcode | null {
 	const row = db
 		.select({ itemId: items.id, itemName: items.name, packageLabel: packages.label })
 		.from(packageBarcodes)
@@ -114,7 +114,7 @@ export function knownBarcode(db: AppDb, code: string): KnownBarcode | null {
 
 /** Everything a scan needs: the normalised code, the stock item it belongs to, or a looked-up name. */
 export async function barcodeAnswer(
-	db: AppDb,
+	db: CoreDb,
 	raw: string,
 	fetch: typeof globalThis.fetch,
 	opts: { lookup?: boolean } = {}

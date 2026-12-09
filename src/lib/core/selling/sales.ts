@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { events, paymentTypes, products, saleLines, sales, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { taxFor } from '../events/events';
@@ -66,13 +67,13 @@ function checkDiscount(d: Discount | null | undefined): void {
 const discountCols = (d: Discount | null) =>
 	d ? { kind: d.kind, value: d.kind === 'percent' ? d.bps : d.cents } : { kind: null, value: null };
 
-export function checkEvent(db: AppDb, eventId: string | null): void {
+export function checkEvent(db: CoreDb, eventId: string | null): void {
 	if (eventId === null) return;
 	if (!db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).get())
 		throw new ValidationError({ event: 'Event not found' });
 }
 
-export function getSale(db: AppDb, id: string): SaleDetail | null {
+export function getSale(db: CoreDb, id: string): SaleDetail | null {
 	const row = db.select().from(sales).where(eq(sales.id, id)).get();
 	if (!row) return null;
 	const lines = db
@@ -89,9 +90,8 @@ export function getSale(db: AppDb, id: string): SaleDetail | null {
  * each line now. Stock comes off fresh first, then frozen; it may go below zero,
  * which flags the product for a count.
  */
-export function recordSale(db: AppDb, input: SaleInput): SaleDetail {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function recordSale(db: CoreDb, input: SaleInput): SaleDetail {
+	return withTransaction(db, async (t) => {
 		// First: an offline re-sync posts the same id again and must not deduct twice.
 		const existing = getSale(t, input.id);
 		if (existing) return existing;
@@ -254,7 +254,7 @@ export type ProductWriteOffInput = {
 };
 
 /** A product write-off at cost (regular price kept as retail value) and its stock row. Runs inside the caller's transaction. */
-export function insertProductWriteOff(db: AppDb, input: ProductWriteOffInput): void {
+export function insertProductWriteOff(db: CoreDb, input: ProductWriteOffInput): void {
 	const p = db
 		.select({ price: products.priceCents })
 		.from(products)
@@ -301,7 +301,7 @@ export type GiveawayInput = {
 };
 
 /** The write-off ids `<id>:1..n` that exist for a giveaway. */
-export function giveawayIds(db: AppDb, id: string): string[] {
+export function giveawayIds(db: CoreDb, id: string): string[] {
 	const has = (wid: string) =>
 		!!db.select({ id: writeOffs.id }).from(writeOffs).where(eq(writeOffs.id, wid)).get();
 	const ids: string[] = [];
@@ -310,9 +310,8 @@ export function giveawayIds(db: AppDb, id: string): string[] {
 }
 
 /** Samples and giveaways: a write-off per line at cost, with the regular price as retail value. */
-export function recordGiveaway(db: AppDb, input: GiveawayInput): string[] {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function recordGiveaway(db: CoreDb, input: GiveawayInput): string[] {
+	return withTransaction(db, async (t) => {
 		const idFor = (n: number) => `${input.id}:${n}`;
 		const existing = giveawayIds(t, input.id);
 		if (existing.length > 0) return existing;
@@ -360,11 +359,10 @@ export function undoElapsed(
 }
 
 /** Voids a sale and its stock rows. Undo calls this with `Undone`. */
-export function voidSale(db: AppDb, id: string, reason: string, now: number): void {
+export function voidSale(db: CoreDb, id: string, reason: string, now: number): void {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Enter a reason' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = t.select().from(sales).where(eq(sales.id, id)).get();
 		if (!row) throw new ValidationError({ sale: 'Sale not found' });
 		if (row.voidedAt !== null) throw new ValidationError({ sale: 'This sale is already voided' });
@@ -380,9 +378,8 @@ export function voidSale(db: AppDb, id: string, reason: string, now: number): vo
 }
 
 /** Changes only the event tag; tax and prices stay as recorded. */
-export function setSaleEvent(db: AppDb, id: string, eventId: string | null): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function setSaleEvent(db: CoreDb, id: string, eventId: string | null): void {
+	withTransaction(db, async (t) => {
 		if (!t.select({ id: sales.id }).from(sales).where(eq(sales.id, id)).get())
 			throw new ValidationError({ sale: 'Sale not found' });
 		checkEvent(t, eventId);
@@ -392,7 +389,7 @@ export function setSaleEvent(db: AppDb, id: string, eventId: string | null): voi
 
 /** Sales with `from <= occurredAt < to`, newest first. Voided sales only on request. */
 export function listSales(
-	db: AppDb,
+	db: CoreDb,
 	opts: { from: number; to: number; eventId?: string | null; includeVoided?: boolean }
 ): SaleDetail[] {
 	const conds = [gte(sales.occurredAt, opts.from), lt(sales.occurredAt, opts.to)];
@@ -425,7 +422,7 @@ export function listSales(
 const DAY = 86_400_000;
 
 /** Count and total of live sales on the business day that contains `now`. */
-export function todaySummary(db: AppDb, now: number): { count: number; totalCents: number } {
+export function todaySummary(db: CoreDb, now: number): { count: number; totalCents: number } {
 	const tz = getSettings(db)?.timezone ?? 'UTC';
 	const today = todayYmd(tz, new Date(now));
 	// Any business day lies within a day and a half of `now`; filter by its date exactly.

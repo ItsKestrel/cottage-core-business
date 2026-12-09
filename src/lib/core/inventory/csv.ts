@@ -1,4 +1,5 @@
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	addPackage,
 	createItem,
@@ -142,7 +143,7 @@ const DIMENSION_WORD: Record<Dimension, string> = {
 };
 
 export function previewImport(
-	db: AppDb,
+	db: CoreDb,
 	text: string
 ): { lines: ImportLine[]; headerError: string | null } {
 	const records = parseRecords(text);
@@ -276,13 +277,12 @@ export function previewImport(
 }
 
 export function applyImport(
-	db: AppDb,
+	db: CoreDb,
 	text: string,
 	userId: string | null,
 	now: number
 ): { created: number; updated: number; skipped: number } {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const { lines, headerError } = previewImport(t, text);
 		let created = 0;
 		let updated = 0;

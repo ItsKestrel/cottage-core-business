@@ -1,9 +1,11 @@
 import { ValidationError } from '../errors';
 import { parseMoney } from '../../money';
+import type { Files } from '../files';
 import { readPhotoUpload, savePhoto } from '../photos';
 import { createProduct, setProductPhoto, updateProduct, type ProductInput } from './products';
 import { checkProductLines, saveProductLines, type ProductLineDraft } from './contents';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 
 export type ProductFormValues = {
 	name: string;
@@ -89,12 +91,11 @@ export function toProductInput(v: ProductFormValues): ProductInput {
  * Creates (no id) or updates a product with its lines in one transaction. Field errors from the
  * product and from the lines come back together. Absent lines leave an existing product's alone.
  */
-export function saveProductForm(db: AppDb, v: ProductFormValues, id: string | null): string {
+export function saveProductForm(db: CoreDb, v: ProductFormValues, id: string | null): string {
 	const lineErrors = v.lines ? checkProductLines(db, id ?? '', v.lines).errors : {};
 	try {
 		const input = toProductInput(v);
-		return db.transaction((tx) => {
-			const t = tx as unknown as AppDb;
+		return withTransaction(db, async (t) => {
 			const productId = id ?? createProduct(t, input).id;
 			if (id) updateProduct(t, id, input);
 			if (v.lines) saveProductLines(t, productId, v.lines);
@@ -110,11 +111,16 @@ export function saveProductForm(db: AppDb, v: ProductFormValues, id: string | nu
  * Saves the form's optional `photo` file onto the product, after the product itself. Returns
  * false when the photo was refused; the product is already saved by then.
  */
-export async function savePhotoFromForm(db: AppDb, id: string, data: FormData): Promise<boolean> {
+export async function savePhotoFromForm(
+	db: CoreDb,
+	files: Files,
+	id: string,
+	data: FormData
+): Promise<boolean> {
 	const file = data.get('photo');
 	if (!(file instanceof File) || file.size === 0) return true;
 	try {
-		setProductPhoto(db, id, savePhoto('product', id, await readPhotoUpload(data)));
+		setProductPhoto(db, id, await savePhoto(files, 'product', id, await readPhotoUpload(data)));
 		return true;
 	} catch (e) {
 		if (e instanceof ValidationError) return false;

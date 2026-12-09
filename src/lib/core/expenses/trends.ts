@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { expenseLines, expenses, items, payees } from '../db/schema';
 import { change } from '../../report-math';
 import type { Range } from '../../report-period';
@@ -9,7 +9,7 @@ import { expenseTotals } from './expenses';
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The 12 months ending with endMonth (YYYY-MM), oldest first, with each month's business spend. */
-export function monthlyTotals(db: AppDb, endMonth: string): { month: string; cents: number }[] {
+export function monthlyTotals(db: CoreDb, endMonth: string): { month: string; cents: number }[] {
 	const [y, m] = endMonth.split('-').map(Number);
 	const months: string[] = [];
 	for (let i = 11; i >= 0; i--) {
@@ -47,7 +47,7 @@ export type CategoryChange = {
 
 /** Each category with spend in the current range, set against the previous range. */
 export function categoryChanges(
-	db: AppDb,
+	db: CoreDb,
 	current: Range,
 	previous: Range | null
 ): CategoryChange[] {
@@ -75,7 +75,7 @@ export type PriceRise = {
 };
 
 /** Items whose latest purchase in the range cost more per display unit than the one before it. */
-export function priceWatch(db: AppDb, range: Range): PriceRise[] {
+export function priceWatch(db: CoreDb, range: Range): PriceRise[] {
 	const rows = db
 		.select({
 			item: items,

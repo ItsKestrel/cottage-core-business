@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, lots, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeLot, useLot } from '../kitchen/lots';
@@ -29,7 +29,7 @@ const linkWhere = (link: TakeLink): SQL =>
 
 type Row = typeof stockMovements.$inferSelect;
 
-function liveRows(db: AppDb, link: TakeLink, types: readonly Row['type'][]): Row[] {
+function liveRows(db: CoreDb, link: TakeLink, types: readonly Row['type'][]): Row[] {
 	return db
 		.select()
 		.from(stockMovements)
@@ -45,7 +45,7 @@ function liveRows(db: AppDb, link: TakeLink, types: readonly Row['type'][]): Row
 }
 
 /** Voids rows and re-derives the lots and items they touched. */
-function voidRows(t: AppDb, rows: Row[], reason: string, now: number): void {
+function voidRows(t: CoreDb, rows: Row[], reason: string, now: number): void {
 	if (!rows.length) return;
 	t.update(stockMovements)
 		.set({ voidedAt: now, voidReason: reason })
@@ -67,7 +67,7 @@ function voidRows(t: AppDb, rows: Row[], reason: string, now: number): void {
  * lot had no cost.
  */
 export function takeStock(
-	t: AppDb,
+	t: CoreDb,
 	input: {
 		itemId: string;
 		qtyBase: number;
@@ -143,7 +143,7 @@ export function takeStock(
  * bought item at the cost it went out at. More than was taken is capped at what was taken.
  */
 export function bringBack(
-	t: AppDb,
+	t: CoreDb,
 	link: TakeLink,
 	qtyBase: number,
 	at: number,
@@ -175,13 +175,13 @@ export function bringBack(
 }
 
 /** Voids everything the link took out and brought back, as if it never happened. */
-export function voidTaken(t: AppDb, link: TakeLink, reason: string, now: number): void {
+export function voidTaken(t: CoreDb, link: TakeLink, reason: string, now: number): void {
 	voidRows(t, liveRows(t, link, [...TAKE_TYPES, ...BACK_TYPES]), reason, now);
 }
 
 /** What the link took out, what it used (taken out less came back) and that cost, from its live rows. */
 export function usedCost(
-	db: AppDb,
+	db: CoreDb,
 	link: TakeLink
 ): { takenBase: number; usedBase: number; costCents: number; costKnown: boolean } {
 	let takenBase = 0;

@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { expenseCategories } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey, type BoughtKind } from '../inventory/items';
@@ -25,13 +25,13 @@ function toCategory(row: Row): ExpenseCategory {
 	};
 }
 
-function getRow(db: AppDb, id: string): Row {
+function getRow(db: CoreDb, id: string): Row {
 	const row = db.select().from(expenseCategories).where(eq(expenseCategories.id, id)).get();
 	if (!row) throw new ValidationError({ category: 'Category not found' });
 	return row;
 }
 
-function checkName(db: AppDb, raw: string, selfId: string | null): { name: string; key: string } {
+function checkName(db: CoreDb, raw: string, selfId: string | null): { name: string; key: string } {
 	const name = raw.trim().replace(/\s+/g, ' ');
 	if (name.length < 1 || name.length > 40) throw new ValidationError({ name: NAME_ERROR });
 	const key = nameKey(name);
@@ -45,7 +45,7 @@ function checkName(db: AppDb, raw: string, selfId: string | null): { name: strin
 }
 
 export function listExpenseCategories(
-	db: AppDb,
+	db: CoreDb,
 	opts: { includeArchived?: boolean } = {}
 ): ExpenseCategory[] {
 	const rows = db
@@ -57,7 +57,7 @@ export function listExpenseCategories(
 	return rows.map(toCategory);
 }
 
-export function addExpenseCategory(db: AppDb, name: string): ExpenseCategory {
+export function addExpenseCategory(db: CoreDb, name: string): ExpenseCategory {
 	const { name: clean, key } = checkName(db, name, null);
 	const last = db
 		.select({ sortOrder: expenseCategories.sortOrder })
@@ -78,7 +78,7 @@ export function addExpenseCategory(db: AppDb, name: string): ExpenseCategory {
 	return toCategory(getRow(db, id));
 }
 
-export function renameExpenseCategory(db: AppDb, id: string, name: string): ExpenseCategory {
+export function renameExpenseCategory(db: CoreDb, id: string, name: string): ExpenseCategory {
 	getRow(db, id);
 	const { name: clean, key } = checkName(db, name, id);
 	db.update(expenseCategories)
@@ -88,7 +88,7 @@ export function renameExpenseCategory(db: AppDb, id: string, name: string): Expe
 	return toCategory(getRow(db, id));
 }
 
-export function archiveExpenseCategory(db: AppDb, id: string): void {
+export function archiveExpenseCategory(db: CoreDb, id: string): void {
 	const row = getRow(db, id);
 	if (row.systemKind) {
 		throw new ValidationError({
@@ -101,13 +101,13 @@ export function archiveExpenseCategory(db: AppDb, id: string): void {
 		.run();
 }
 
-export function restoreExpenseCategory(db: AppDb, id: string): void {
+export function restoreExpenseCategory(db: CoreDb, id: string): void {
 	getRow(db, id);
 	db.update(expenseCategories).set({ archivedAt: null }).where(eq(expenseCategories.id, id)).run();
 }
 
 /** The system category that stock purchases of this kind are filed under. */
-export function categoryForKind(db: AppDb, kind: BoughtKind): ExpenseCategory {
+export function categoryForKind(db: CoreDb, kind: BoughtKind): ExpenseCategory {
 	const row = db
 		.select()
 		.from(expenseCategories)

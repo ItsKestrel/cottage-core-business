@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { lots, orderLines, orders, recipeStages, recipes, stockMovements } from '../db/schema';
 import { ValidationError } from '../errors';
 import { recomputeItem } from '../inventory/ledger';
@@ -25,13 +26,13 @@ const tidy = (n: number) => Math.round(n * 1e9) / 1e9;
 type OrderRow = typeof orders.$inferSelect;
 type LineRow = typeof orderLines.$inferSelect;
 
-function orderRow(db: AppDb, orderId: string): OrderRow {
+function orderRow(db: CoreDb, orderId: string): OrderRow {
 	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
 	if (!o) throw new ValidationError({ order: 'Order not found' });
 	return o;
 }
 
-const linesOf = (db: AppDb, orderId: string): LineRow[] =>
+const linesOf = (db: CoreDb, orderId: string): LineRow[] =>
 	db
 		.select()
 		.from(orderLines)
@@ -40,7 +41,7 @@ const linesOf = (db: AppDb, orderId: string): LineRow[] =>
 		.all();
 
 /** What the Picked up sheet warns about: each product it takes more of than is in stock. */
-export function pickupPreview(db: AppDb, orderId: string): { shortages: string[] } {
+export function pickupPreview(db: CoreDb, orderId: string): { shortages: string[] } {
 	orderRow(db, orderId);
 	const wanted = new Map<string, { name: string; qty: number }>();
 	for (const l of linesOf(db, orderId)) {
@@ -63,7 +64,7 @@ export function pickupPreview(db: AppDb, orderId: string): { shortages: string[]
 }
 
 /** The item a recipe's last stage stores, or null when it stores nothing. */
-function lastStageItem(db: AppDb, recipeId: string): string | null {
+function lastStageItem(db: CoreDb, recipeId: string): string | null {
 	const last = db
 		.select({ itemId: recipeStages.outputItemId })
 		.from(recipeStages)
@@ -80,7 +81,7 @@ function lastStageItem(db: AppDb, recipeId: string): string | null {
  * lots covered the whole line and all had a cost.
  */
 function takeLots(
-	t: AppDb,
+	t: CoreDb,
 	o: OrderRow,
 	line: LineRow,
 	userId: string | null,
@@ -157,9 +158,8 @@ function takeLots(
  * set-aside custom line may also use finished lots not made for an open order; custom lines
  * without a recipe cost their rough cost, or nothing without one. The order's cost is incomplete when any line has no unit cost.
  */
-export function pickUpOrder(db: AppDb, orderId: string, userId: string | null, now: number): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+export function pickUpOrder(db: CoreDb, orderId: string, userId: string | null, now: number): void {
+	withTransaction(db, async (t) => {
 		const o = orderRow(t, orderId);
 		if (o.status === 'picked_up') throw new ValidationError({ status: 'Already picked up' });
 		if (o.status === 'cancelled')
@@ -222,11 +222,10 @@ export function pickUpOrder(db: AppDb, orderId: string, userId: string | null, n
  * Moves a picked-up order back to Ready: voids its stock rows (the products recompute), restores
  * the lots it used, and clears the line costs. The rows stay, voided with the reason.
  */
-export function undoPickup(db: AppDb, orderId: string, reason: string, now: number): void {
+export function undoPickup(db: CoreDb, orderId: string, reason: string, now: number): void {
 	const why = reason?.trim();
 	if (!why) throw new ValidationError({ reason: 'Give a reason' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const o = orderRow(t, orderId);
 		if (o.status !== 'picked_up') throw new ValidationError({ status: 'It is not picked up' });
 		const lines = linesOf(t, orderId);

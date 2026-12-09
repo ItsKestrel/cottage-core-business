@@ -1,7 +1,7 @@
 import { UNITS, fromBase, formatQty, toBase, type UnitId } from '../../units';
 import { formatUnitPrice } from '../../money';
 import { lotAmountText } from '../../lot-amount';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { getItem, qtyEpsilon, type Item, type ItemKind } from './items';
 
 export type ItemView = {
@@ -61,7 +61,7 @@ export function itemView(item: Item, currency: string): ItemView {
  * "Flour is below zero: -5000 g" for each of these items now below zero (made items aside:
  * their lots can't go below zero). A warning after a save, never a refusal.
  */
-export function belowZeroWarnings(db: AppDb, itemIds: Iterable<string>): string[] {
+export function belowZeroWarnings(db: CoreDb, itemIds: Iterable<string>): string[] {
 	const out: string[] = [];
 	for (const id of itemIds) {
 		const item = getItem(db, id);

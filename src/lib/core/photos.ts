@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { ValidationError } from './errors';
+import type { Files } from './files';
 import { MAX_RECEIPT_BYTES, sniffReceipt } from './expenses/receipts';
 
 const FILE_NAME = /^(recipe|product)-[0-9a-f-]{36}\.(jpg|png|webp|heic)$/;
@@ -8,12 +7,13 @@ const ID = /^[0-9a-f-]{36}$/;
 
 export type PhotoOwner = 'recipe' | 'product';
 
-export function photosDir(): string {
-	return join(process.env.DATA_DIR ?? './data', 'photos');
-}
-
 /** Sniffs first, so a rejected file leaves nothing behind. Replaces any older photo of the same owner. */
-export function savePhoto(owner: PhotoOwner, id: string, bytes: Uint8Array): string {
+export async function savePhoto(
+	files: Files,
+	owner: PhotoOwner,
+	id: string,
+	bytes: Uint8Array
+): Promise<string> {
 	if (!ID.test(id)) throw new ValidationError({ photo: 'Photo could not be saved' });
 	let ext: string;
 	try {
@@ -22,32 +22,27 @@ export function savePhoto(owner: PhotoOwner, id: string, bytes: Uint8Array): str
 		if (e instanceof ValidationError) throw new ValidationError({ photo: e.fields.receipt });
 		throw e;
 	}
-	const dir = photosDir();
-	mkdirSync(dir, { recursive: true });
 	const file = `${owner}-${id}.${ext}`;
-	writeFileSync(join(dir, file), bytes);
-	for (const other of readdirSync(dir)) {
-		if (other !== file && other.startsWith(`${owner}-${id}.`))
-			rmSync(join(dir, other), { force: true });
+	await files.write('photos', file, bytes);
+	for (const other of await files.list('photos')) {
+		if (other !== file && other.startsWith(`${owner}-${id}.`)) await files.remove('photos', other);
 	}
 	return file;
 }
 
-export function readPhoto(file: string): Uint8Array | null {
+export async function readPhoto(files: Files, file: string): Promise<Uint8Array | null> {
 	if (!FILE_NAME.test(file)) return null;
-	const path = join(photosDir(), file);
-	if (!existsSync(path)) return null;
-	return new Uint8Array(readFileSync(path));
+	return files.read('photos', file);
 }
 
 /** A photo is an attachment, not a record, so removing it deletes the file. */
-export function removePhoto(file: string): void {
+export async function removePhoto(files: Files, file: string): Promise<void> {
 	if (!FILE_NAME.test(file)) return;
-	rmSync(join(photosDir(), file), { force: true });
+	await files.remove('photos', file);
 }
 
-export function photoResponse(file: string | null): Response {
-	const bytes = file ? readPhoto(file) : null;
+export async function photoResponse(files: Files, file: string | null): Promise<Response> {
+	const bytes = file ? await readPhoto(files, file) : null;
 	if (!bytes) return new Response('No photo', { status: 404 });
 	const ext = file!.slice(file!.lastIndexOf('.') + 1);
 	const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;

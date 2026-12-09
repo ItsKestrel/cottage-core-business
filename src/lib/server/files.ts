@@ -26,3 +26,12 @@ export function serverFiles(dataDir: string = process.env.DATA_DIR ?? './data'):
 		}
 	};
 }
+
+// Where the server keeps each area, for backups that read and restore the folders directly.
+export function photosDir(): string {
+	return join(process.env.DATA_DIR ?? './data', 'photos');
+}
+
+export function receiptsDir(): string {
+	return join(process.env.DATA_DIR ?? './data', 'receipts');
+}

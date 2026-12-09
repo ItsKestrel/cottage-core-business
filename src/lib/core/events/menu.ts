@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { eventMenuLines, events, products, saleLines, sales } from '../db/schema';
 import { ValidationError } from '../errors';
 import type { EventRow } from './events';
@@ -13,7 +14,7 @@ export type MenuLine = {
 	archived: boolean;
 };
 
-export function menuLines(db: AppDb, eventId: string): MenuLine[] {
+export function menuLines(db: CoreDb, eventId: string): MenuLine[] {
 	return db
 		.select({
 			productId: eventMenuLines.productId,
@@ -32,17 +33,16 @@ export function menuLines(db: AppDb, eventId: string): MenuLine[] {
 }
 
 /** Position order; only products that can still be sold. */
-export function menuProductIds(db: AppDb, eventId: string): string[] {
+export function menuProductIds(db: CoreDb, eventId: string): string[] {
 	return menuLines(db, eventId)
 		.filter((l) => l.forSale && !l.archived)
 		.map((l) => l.productId);
 }
 
-export function setMenuQty(db: AppDb, eventId: string, productId: string, qty: number): void {
+export function setMenuQty(db: CoreDb, eventId: string, productId: string, qty: number): void {
 	if (!Number.isInteger(qty) || qty < 0 || qty > 9999)
 		throw new ValidationError({ qty: 'Enter 0 to 9999' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const key = and(eq(eventMenuLines.eventId, eventId), eq(eventMenuLines.productId, productId));
 		const existing = t.select().from(eventMenuLines).where(key).get();
 		if (existing) {
@@ -69,7 +69,7 @@ const nameKey = (s: string) => s.trim().toLowerCase();
 
 /** The newest earlier, non-archived event with the same name. */
 export function lastSameName(
-	db: AppDb,
+	db: CoreDb,
 	eventId: string,
 	opts: { withSales: boolean }
 ): EventRow | null {
@@ -97,7 +97,7 @@ export function lastSameName(
 }
 
 /** Product units sold at the event, voided sales and Other lines left out. */
-export function soldByProduct(db: AppDb, eventId: string): Map<string, number> {
+export function soldByProduct(db: CoreDb, eventId: string): Map<string, number> {
 	const rows = db
 		.select({
 			productId: saleLines.productId,
@@ -114,14 +114,13 @@ export function soldByProduct(db: AppDb, eventId: string): Map<string, number> {
 }
 
 /** Sets each product sold last time to its sold count; other lines stay. */
-export function copyLastTime(db: AppDb, eventId: string): { added: number; updated: number } {
+export function copyLastTime(db: CoreDb, eventId: string): { added: number; updated: number } {
 	const last = lastSameName(db, eventId, { withSales: true });
 	if (!last) return { added: 0, updated: 0 };
 	const have = new Set(menuLines(db, eventId).map((l) => l.productId));
 	let added = 0;
 	let updated = 0;
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		for (const [productId, n] of soldByProduct(t, last.id)) {
 			const qty = Math.min(n, 9999);
 			if (have.has(productId)) {

@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events, items, orderLines, orders } from '../db/schema';
 import { productContents, type ContentMake } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
@@ -94,7 +94,7 @@ export type EventPlanOpts = {
 	suppliesTaken?: Map<string, number>;
 };
 
-export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}): EventPlan {
+export function eventPlan(db: CoreDb, eventId: string, opts: EventPlanOpts = {}): EventPlan {
 	const ev = db.select().from(events).where(eq(events.id, eventId)).get();
 	if (!ev) return empty();
 	const lines = menuLines(db, eventId).filter((l) => l.qty > 0);
@@ -210,7 +210,7 @@ export function eventPlan(db: AppDb, eventId: string, opts: EventPlanOpts = {}):
 
 /** The made items the planned supplies need more of than is free in stock, with what to make. */
 function suppliesToMake(
-	db: AppDb,
+	db: CoreDb,
 	planned: { itemId: string; qtyBase: number }[],
 	opts: EventPlanOpts,
 	back: string

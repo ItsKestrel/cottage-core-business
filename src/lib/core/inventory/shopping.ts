@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { makeSessions, orders, recipeStages } from '../db/schema';
 import { orderNeeds } from '../orders/needs';
 import { orderTitle } from '../orders/orders';
@@ -29,7 +29,7 @@ const EPS = 1e-9;
 
 /** The package (and how many) that covers `neededBase` with the least left over, or null with no sized packages. */
 export function suggestPackage(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string,
 	neededBase: number
 ): ShoppingLine['suggestion'] {
@@ -50,7 +50,7 @@ export function suggestPackage(
 }
 
 /** Every item below its minimum: bought items to buy, made items to make. */
-export function lowStock(db: AppDb): LowLine[] {
+export function lowStock(db: CoreDb): LowLine[] {
 	const lines: LowLine[] = [];
 	for (const item of listItems(db, { untracked: 'hide' })) {
 		if (item.minimumBase === null || !isBelowMinimum(item.onHandBase, item.minimumBase)) continue;
@@ -79,7 +79,7 @@ export function lowStock(db: AppDb): LowLine[] {
 	return lines.sort((a, b) => KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind));
 }
 
-export function shoppingList(db: AppDb): ShoppingLine[] {
+export function shoppingList(db: CoreDb): ShoppingLine[] {
 	return lowStock(db)
 		.filter((l) => l.action === 'buy')
 		.map(({ item, neededBase, suggestion }) => ({ item, neededBase, suggestion }));
@@ -102,7 +102,7 @@ export type PlannedShortfall = {
  * to make still needs buying) and the menus of events from `today` on. Each item's need is summed
  * across them and compared once with what is on hand.
  */
-export function plannedShortfalls(db: AppDb, today: string): PlannedShortfall[] {
+export function plannedShortfalls(db: CoreDb, today: string): PlannedShortfall[] {
 	const byItem = new Map<string, { needed: number; orders: string[]; events: string[] }>();
 	const entry = (itemId: string) => {
 		const e = byItem.get(itemId) ?? { needed: 0, orders: [], events: [] };
@@ -201,7 +201,7 @@ export type PlannedShoppingLine = PlannedShortfall & {
  * it, at the shortfall plus its minimum (if it has one); it leaves its below-minimum group.
  */
 export function shoppingWithPlans(
-	db: AppDb,
+	db: CoreDb,
 	today: string
 ): {
 	lines: ShoppingLine[];

@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { expenseLines, expenses, events } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
 import { recordExpense } from '../expenses/expenses';
-import { receiptsDir } from '../expenses/receipts';
+import type { Files } from '../files';
 import { todayYmd } from '../../dates';
 import type { TaxSetup } from '../../sale-math';
 
@@ -62,7 +62,7 @@ function clean(input: EventInput) {
 
 /** `opts.id`: an id the device chose, for an event started on the selling screen. */
 export function createEvent(
-	db: AppDb,
+	db: CoreDb,
 	input: EventInput,
 	opts: { id?: string; now?: number } = {}
 ): EventRow {
@@ -78,18 +78,18 @@ export function createEvent(
 		.get();
 }
 
-export function updateEvent(db: AppDb, id: string, input: EventInput): EventRow {
+export function updateEvent(db: CoreDb, id: string, input: EventInput): EventRow {
 	const values = clean(input);
 	const row = db.update(events).set(values).where(eq(events.id, id)).returning().get();
 	if (!row) throw new ValidationError({ event: 'Event not found' });
 	return row;
 }
 
-export function archiveEvent(db: AppDb, id: string): void {
+export function archiveEvent(db: CoreDb, id: string): void {
 	db.update(events).set({ archivedAt: Date.now() }).where(eq(events.id, id)).run();
 }
 
-export function getEvent(db: AppDb, id: string): EventRow | null {
+export function getEvent(db: CoreDb, id: string): EventRow | null {
 	return db.select().from(events).where(eq(events.id, id)).get() ?? null;
 }
 
@@ -98,7 +98,7 @@ const byStart = (a: EventRow, b: EventRow) =>
 
 /** Live events: today and later (soonest first), then earlier ones (latest first). */
 export function listEvents(
-	db: AppDb,
+	db: CoreDb,
 	now = new Date()
 ): { upcoming: EventRow[]; past: EventRow[] } {
 	const today = todayYmd(getSettings(db)?.timezone ?? 'UTC', now);
@@ -109,7 +109,7 @@ export function listEvents(
 	};
 }
 
-export function eventsOn(db: AppDb, date: string): EventRow[] {
+export function eventsOn(db: CoreDb, date: string): EventRow[] {
 	return db
 		.select()
 		.from(events)
@@ -119,7 +119,7 @@ export function eventsOn(db: AppDb, date: string): EventRow[] {
 }
 
 /** The tax setup for a sale: the event's own rate when it has one, else the default. */
-export function taxFor(db: AppDb, eventId: string | null): TaxSetup {
+export function taxFor(db: CoreDb, eventId: string | null): TaxSetup {
 	const s = getSettings(db);
 	const mode = s?.taxMode ?? 'off';
 	const rate = eventId ? getEvent(db, eventId)?.taxRateBps : null;
@@ -127,7 +127,7 @@ export function taxFor(db: AppDb, eventId: string | null): TaxSetup {
 }
 
 /** Today's events with the tax each one sells at, for the device to choose from. */
-export function todayEvents(db: AppDb, now: number) {
+export function todayEvents(db: CoreDb, now: number) {
 	const tz = getSettings(db)?.timezone ?? 'UTC';
 	const today = todayYmd(tz, new Date(now));
 	return {
@@ -141,7 +141,7 @@ export function todayEvents(db: AppDb, now: number) {
 export const BOOTH_CATEGORY = 'cat-booth-event-fees';
 
 /** The id of the event's booth fee expense (not voided, tagged to it, in the booth category), or null. */
-export function boothFeeExpense(db: AppDb, eventId: string): string | null {
+export function boothFeeExpense(db: CoreDb, eventId: string): string | null {
 	return (
 		db
 			.selectDistinct({ id: expenses.id })
@@ -164,7 +164,8 @@ export function boothFeeExpense(db: AppDb, eventId: string): string | null {
  * ahead), tagged with it. When one is already recorded it returns that one instead.
  */
 export function recordBoothFee(
-	db: AppDb,
+	db: CoreDb,
+	files: Files,
 	eventId: string,
 	userId: string | null,
 	now: number
@@ -177,6 +178,7 @@ export function recordBoothFee(
 	if (existing) return { expenseId: existing };
 	const { id } = recordExpense(
 		db,
+		files,
 		{
 			spentOn: e.date,
 			amountCents: e.boothFeeCents,
@@ -189,7 +191,6 @@ export function recordBoothFee(
 		{
 			timeZone: getSettings(db)?.timezone ?? 'UTC',
 			now,
-			receiptsDir: receiptsDir(),
 			allowFuture: true
 		}
 	);

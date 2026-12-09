@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	itemVariants,
 	items,
@@ -219,7 +220,7 @@ function lineIsEmpty(line: RecipeLineDraft): boolean {
 }
 
 function planStages(
-	db: AppDb,
+	db: CoreDb,
 	draft: RecipeDraft,
 	recipeName: string | null,
 	id: string | undefined,
@@ -289,7 +290,7 @@ function planStages(
  * Returns stage key -> item id, or null for "create it".
  */
 function planOutputs(
-	db: AppDb,
+	db: CoreDb,
 	stages: PlannedStage[],
 	id: string | undefined,
 	errors: Record<string, string>
@@ -337,7 +338,7 @@ function planOutputs(
 	return out;
 }
 
-export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
+export function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): string {
 	const errors: Record<string, string> = {};
 
 	if (id && !db.select({ id: recipes.id }).from(recipes).where(eq(recipes.id, id)).get())
@@ -553,8 +554,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 
 	const now = Date.now();
 
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		// A repeated new name is created once, by the first line that uses it.
 		const created = new Map<string, string>();
 		const resolved = planned.map((p) => {
@@ -709,7 +709,7 @@ export function saveRecipe(db: AppDb, draft: RecipeDraft, id?: string): string {
 const openLotsWhere = (itemId: string) =>
 	and(eq(lots.itemId, itemId), eq(lots.status, 'open'), isNull(lots.voidedAt));
 
-function openLotCount(db: AppDb, itemId: string): number {
+function openLotCount(db: CoreDb, itemId: string): number {
 	return (
 		db
 			.select({ n: sql<number>`count(*)` })
@@ -724,7 +724,7 @@ function openLotCount(db: AppDb, itemId: string): number {
  * and base per batch, so those lots still read right; the recipe warns about them instead.
  */
 function saveOutput(
-	db: AppDb,
+	db: CoreDb,
 	s: PlannedStage,
 	itemId: string | null,
 	yieldCount: number,
@@ -793,7 +793,7 @@ export function stageBasePerBatch(s: typeof recipeStages.$inferSelect, yieldCoun
 	return s.amountPerBatch;
 }
 
-function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
+function detailOf(db: CoreDb, r: typeof recipes.$inferSelect): RecipeDetail {
 	const cat = r.categoryId
 		? db.select().from(recipeCategories).where(eq(recipeCategories.id, r.categoryId)).get()
 		: undefined;
@@ -974,12 +974,12 @@ function detailOf(db: AppDb, r: typeof recipes.$inferSelect): RecipeDetail {
 	};
 }
 
-export function getRecipe(db: AppDb, id: string): RecipeDetail | null {
+export function getRecipe(db: CoreDb, id: string): RecipeDetail | null {
 	const r = db.select().from(recipes).where(eq(recipes.id, id)).get();
 	return r ? detailOf(db, r) : null;
 }
 
-export function listRecipes(db: AppDb, opts: { includeArchived?: boolean } = {}): RecipeDetail[] {
+export function listRecipes(db: CoreDb, opts: { includeArchived?: boolean } = {}): RecipeDetail[] {
 	const rows = db
 		.select()
 		.from(recipes)
@@ -990,15 +990,15 @@ export function listRecipes(db: AppDb, opts: { includeArchived?: boolean } = {})
 		.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en'));
 }
 
-export function setRecipePhoto(db: AppDb, id: string, photo: string | null): void {
+export function setRecipePhoto(db: CoreDb, id: string, photo: string | null): void {
 	db.update(recipes).set({ photo }).where(eq(recipes.id, id)).run();
 }
 
-export function archiveRecipe(db: AppDb, id: string): void {
+export function archiveRecipe(db: CoreDb, id: string): void {
 	db.update(recipes).set({ archivedAt: Date.now() }).where(eq(recipes.id, id)).run();
 }
 
-export function restoreRecipe(db: AppDb, id: string): void {
+export function restoreRecipe(db: CoreDb, id: string): void {
 	db.update(recipes).set({ archivedAt: null }).where(eq(recipes.id, id)).run();
 }
 

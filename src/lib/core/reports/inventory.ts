@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, lots, products } from '../db/schema';
 import { UNITS, formatQty, fromBase, type UnitId } from '../../units';
 import { lotAmountText } from '../../lot-amount';
@@ -30,7 +30,7 @@ const byValueThenName = (a: ValueRow, b: ValueRow) =>
 	b.valueCents - a.valueCents || a.name.localeCompare(b.name, 'en');
 
 /** What is on the shelf right now, at cost. Not period based. */
-export function inventoryValue(db: AppDb): { totalCents: number; groups: ValueGroup[] } {
+export function inventoryValue(db: CoreDb): { totalCents: number; groups: ValueGroup[] } {
 	const stock: ValueRow[] = db
 		.select()
 		.from(items)

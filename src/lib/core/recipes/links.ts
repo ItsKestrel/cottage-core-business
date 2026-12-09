@@ -1,5 +1,5 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { itemVariants, items, recipeLines, recipeStages, recipes } from '../db/schema';
 import { avgCostAt } from '../inventory/ledger';
 import { costRecipe, qtyBaseOf, type CostLine, type RecipeCost } from '../../recipe-cost';
@@ -11,7 +11,7 @@ type LineRow = typeof recipeLines.$inferSelect;
 type VariantRow = typeof itemVariants.$inferSelect;
 
 /** The variant a recipe line uses, or null for a line on the item itself. */
-export function lineVariant(db: AppDb, row: { variantId: string | null }): VariantRow | null {
+export function lineVariant(db: CoreDb, row: { variantId: string | null }): VariantRow | null {
 	if (!row.variantId) return null;
 	return db.select().from(itemVariants).where(eq(itemVariants.id, row.variantId)).get() ?? null;
 }
@@ -25,7 +25,7 @@ export const unitsOf = (i: ItemRow): ItemUnits => ({
 
 /** The recipe stage that stores a made item, or null when no stage does. */
 export function producingStage(
-	db: AppDb,
+	db: CoreDb,
 	itemId: string
 ): { recipeId: string; stageId: string; position: number } | null {
 	const s = db
@@ -41,7 +41,7 @@ export function producingStage(
 }
 
 /** A recipe's lines, in stage then line order, up to and including a stage position. */
-export function linesUpTo(db: AppDb, recipeId: string, position?: number): LineRow[] {
+export function linesUpTo(db: CoreDb, recipeId: string, position?: number): LineRow[] {
 	return db
 		.select({ line: recipeLines })
 		.from(recipeLines)
@@ -63,7 +63,7 @@ export function linesUpTo(db: AppDb, recipeId: string, position?: number): LineR
  * `ownItems` are items the recipe is about to store, counted as its own before they're saved.
  */
 export function wouldLoop(
-	db: AppDb,
+	db: CoreDb,
 	recipeId: string,
 	itemId: string,
 	ownItems: ReadonlySet<string> = new Set()
@@ -88,7 +88,7 @@ export type ItemCost = { centsPerBase: number; incomplete: boolean };
  * cost item costs 0, and that counts as a cost.
  */
 export function itemCost(
-	db: AppDb,
+	db: CoreDb,
 	item: ItemRow,
 	at?: number,
 	visited = new Set<string>()
@@ -99,7 +99,7 @@ export function itemCost(
 	return rolledUpCost(db, item, at, visited);
 }
 
-function rolledUpCost(db: AppDb, item: ItemRow, at: number | undefined, visited: Set<string>) {
+function rolledUpCost(db: CoreDb, item: ItemRow, at: number | undefined, visited: Set<string>) {
 	const none: ItemCost = { centsPerBase: 0, incomplete: true };
 	const p = producingStage(db, item.id);
 	if (!p || visited.has(item.id) || !(item.basePerBatch && item.basePerBatch > 0)) return none;
@@ -123,7 +123,7 @@ function rolledUpCost(db: AppDb, item: ItemRow, at: number | undefined, visited:
  * has one, else its producing recipe rolled up to and including the producing stage, divided
  * by its base per batch.
  */
-export function madeItemCost(db: AppDb, itemId: string, at?: number): ItemCost {
+export function madeItemCost(db: CoreDb, itemId: string, at?: number): ItemCost {
 	const item = db.select().from(items).where(eq(items.id, itemId)).get();
 	return item ? itemCost(db, item, at) : { centsPerBase: 0, incomplete: true };
 }
@@ -144,7 +144,7 @@ export type RolledLine =
 
 /** Costs recipe lines, with made items costed through their own recipes. */
 export function rollUp(
-	db: AppDb,
+	db: CoreDb,
 	rows: LineRow[],
 	yieldCount: number,
 	at?: number,

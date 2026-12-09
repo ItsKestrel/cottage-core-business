@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { items, recipeLines } from '../db/schema';
 import { unitsOf } from '../recipes/links';
 import { recipeWarnings, type WarningLine } from '../../recipe-cost';
@@ -16,13 +16,13 @@ import type { PlanStage, SessionPlan } from './make';
 /** Carries a save's warnings to the starting screen it redirects to, for its toast. */
 export const WARNINGS_COOKIE = 'make-warnings';
 
-export const timeZoneOf = (db: AppDb) => getSettings(db)?.timezone ?? 'UTC';
+export const timeZoneOf = (db: CoreDb) => getSettings(db)?.timezone ?? 'UTC';
 
 /**
  * The unit a made item is read and typed in: batches and count labels as stored, weight and
  * volume in the item's display unit (kg for a dough set up in kg).
  */
-export function shownUnit(db: AppDb, itemId: string, unitLabel: string): Shown {
+export function shownUnit(db: CoreDb, itemId: string, unitLabel: string): Shown {
 	const dimension = unitLabel === 'g' ? 'mass' : unitLabel === 'ml' ? 'volume' : null;
 	if (!dimension) return { label: unitLabel, factor: 1 };
 	const item = db
@@ -49,7 +49,7 @@ export type MakeLot = {
 	kit: boolean;
 };
 
-export function makeLot(db: AppDb, l: LotView, timeZone: string): MakeLot {
+export function makeLot(db: CoreDb, l: LotView, timeZone: string): MakeLot {
 	const day = dayText(l.occurredAt, timeZone).replace(',', '');
 	return {
 		id: l.id,
@@ -132,7 +132,7 @@ export function makeStage(s: PlanStage): MakeStage {
  * on hand and lines whose unit can't be used. Text only, no money. A linked item still to choose
  * (use on hand or make now) is left out; one that's always made now is counted.
  */
-export function sessionWarnings(db: AppDb, plan: SessionPlan): string[] {
+export function sessionWarnings(db: CoreDb, plan: SessionPlan): string[] {
 	const choices = new Set(plan.linkChoices.map((c) => c.lineKey));
 	const messages: string[] = [];
 	const lines: WarningLine[] = [];
@@ -191,7 +191,7 @@ export function sessionWarnings(db: AppDb, plan: SessionPlan): string[] {
  * What a save just stored ("Stored 46 cookies ..."), from ?made=, and its warnings, for the
  * toast on the page it redirects to (Make's starting screen, or the order it was made for).
  */
-export function storedToast(db: AppDb, made: string | null, rawWarnings: string | undefined) {
+export function storedToast(db: CoreDb, made: string | null, rawWarnings: string | undefined) {
 	let warnings: string[] = [];
 	try {
 		const parsed: unknown = rawWarnings ? JSON.parse(rawWarnings) : [];

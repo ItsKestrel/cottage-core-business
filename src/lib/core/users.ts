@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { parseAreas, type Area } from '../areas';
-import type { AppDb } from './db/types';
+import type { CoreDb } from './db/types';
 import { users } from './db/schema';
 
 export function isValidPin(p: string): boolean {
@@ -29,11 +29,11 @@ export function toUser(r: Row): User {
 	};
 }
 
-export function listUsers(db: AppDb): User[] {
+export function listUsers(db: CoreDb): User[] {
 	return db.select().from(users).orderBy(users.createdAt).all().map(toUser);
 }
 
-export function getUser(db: AppDb, id: string): User | null {
+export function getUser(db: CoreDb, id: string): User | null {
 	const r = db.select().from(users).where(eq(users.id, id)).get();
 	return r ? toUser(r) : null;
 }
@@ -42,7 +42,7 @@ export function getUser(db: AppDb, id: string): User | null {
  * Every user id (disabled included) to display name, for "Made by" lines. `many` is true when
  * more than one user row exists, which is when list rows show a name.
  */
-export function creatorNames(db: AppDb): { names: Map<string, string>; many: boolean } {
+export function creatorNames(db: CoreDb): { names: Map<string, string>; many: boolean } {
 	const rows = db.select({ id: users.id, displayName: users.displayName }).from(users).all();
 	return { names: new Map(rows.map((r) => [r.id, r.displayName])), many: rows.length > 1 };
 }

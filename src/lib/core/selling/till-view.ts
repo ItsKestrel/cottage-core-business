@@ -1,4 +1,4 @@
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { moneyInput, parseMoney } from '../../money';
 import { getSettings } from '../settings';
 import { creatorName, creatorNames } from '../users';
@@ -14,7 +14,7 @@ export type TillView = {
 
 /** The till as the event's page and the booth report show it. Unknown amounts read "—". */
 export function tillView(
-	db: AppDb,
+	db: CoreDb,
 	eventId: string | null,
 	day: string,
 	money: (cents: number) => string

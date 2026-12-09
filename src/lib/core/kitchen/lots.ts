@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import {
 	items,
 	lotMoves,
@@ -64,14 +65,14 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 
 type LotRow = typeof lots.$inferSelect;
 
-function lotRow(db: AppDb, id: string): LotRow {
+function lotRow(db: CoreDb, id: string): LotRow {
 	const row = db.select().from(lots).where(eq(lots.id, id)).get();
 	if (!row) throw new ValidationError({ lot: 'Lot not found' });
 	return row;
 }
 
 /** A lot still open for use, move, count, toss or return. */
-function openLot(db: AppDb, id: string): LotRow {
+function openLot(db: CoreDb, id: string): LotRow {
 	const row = lotRow(db, id);
 	if (row.voidedAt !== null || row.status !== 'open') throw new ValidationError({ lot: GONE });
 	return row;
@@ -98,20 +99,20 @@ function toView(row: LotRow, recipeId: string | null): LotView {
 	};
 }
 
-function viewQuery(db: AppDb) {
+function viewQuery(db: CoreDb) {
 	return db
 		.select({ lot: lots, recipeId: makeSessions.recipeId })
 		.from(lots)
 		.leftJoin(makeSessions, eq(makeSessions.id, lots.sessionId));
 }
 
-export function getLot(db: AppDb, id: string): LotView | null {
+export function getLot(db: CoreDb, id: string): LotView | null {
 	const r = viewQuery(db).where(eq(lots.id, id)).get();
 	return r ? toView(r.lot, r.recipeId) : null;
 }
 
 /** Open lots, oldest first (the order they should be used in). */
-export function openLots(db: AppDb, opts: { itemIds?: string[] } = {}): LotView[] {
+export function openLots(db: CoreDb, opts: { itemIds?: string[] } = {}): LotView[] {
 	if (opts.itemIds && opts.itemIds.length === 0) return [];
 	const live = and(eq(lots.status, 'open'), isNull(lots.voidedAt));
 	return viewQuery(db)
@@ -125,7 +126,7 @@ export function openLots(db: AppDb, opts: { itemIds?: string[] } = {}): LotView[
  * Re-derives what's left from the lot's live lot_* rows. An open lot closes at 0 and a closed one
  * re-opens above it; a returned or written-off lot keeps its status.
  */
-export function recomputeLot(db: AppDb, lotId: string): void {
+export function recomputeLot(db: CoreDb, lotId: string): void {
 	const row = lotRow(db, lotId);
 	const moves = db
 		.select({ qty: stockMovements.qtyBase, at: stockMovements.occurredAt })
@@ -189,7 +190,7 @@ export function lotUnitLabel(dimension: Dimension, countLabel: string | null): s
 
 /** Stores a made item's output as a new lot. Runs inside the caller's transaction. */
 export function createLot(
-	t: AppDb,
+	t: CoreDb,
 	input: {
 		itemId: string;
 		sessionId: string | null;
@@ -258,7 +259,7 @@ export function createLot(
  * `costCents` is for the whole amount; null means unknown.
  */
 export function addStartingLot(
-	db: AppDb,
+	db: CoreDb,
 	input: {
 		itemId: string;
 		amountBase: number;
@@ -268,8 +269,7 @@ export function addStartingLot(
 		userId: string | null;
 	}
 ): string {
-	return db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	return withTransaction(db, async (t) => {
 		const item = t.select().from(items).where(eq(items.id, input.itemId)).get();
 		if (!item) throw new ValidationError({ item: 'Item not found' });
 		if (item.kind !== 'made')
@@ -293,7 +293,7 @@ export function addStartingLot(
 
 /** Takes some or all of a lot, at its unit cost. Runs inside the caller's transaction. */
 export function useLot(
-	t: AppDb,
+	t: CoreDb,
 	input: {
 		lotId: string;
 		qtyBase: number;
@@ -336,14 +336,13 @@ export function useLot(
 }
 
 export function moveLot(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	input: { to: LotLocation; occurredAt: number; userId: string | null }
 ): void {
 	if (!LOCATIONS.includes(input.to))
 		throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = openLot(t, id);
 		const at = notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		if (row.location === input.to) return;
@@ -364,14 +363,13 @@ export function moveLot(
 
 /** Corrects what's left in a lot. A count of 0 closes it. */
 export function countLot(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	input: { remainingBase: number; occurredAt: number; userId: string | null }
 ): void {
 	if (!(isNum(input.remainingBase) && input.remainingBase >= 0))
 		throw new ValidationError({ qty: 'Enter how much is left' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = openLot(t, id);
 		const at = notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		const diff = input.remainingBase - row.remainingBase;
@@ -390,7 +388,7 @@ export function countLot(
 }
 
 /** Writes out what's left of the lot and marks it closed by a return or write-off. */
-function closeOut(t: AppDb, row: LotRow, at: number, userId: string | null): void {
+function closeOut(t: CoreDb, row: LotRow, at: number, userId: string | null): void {
 	if (row.remainingBase > EPSILON)
 		recordDerivedMovement(t, {
 			itemId: row.itemId,
@@ -405,7 +403,7 @@ function closeOut(t: AppDb, row: LotRow, at: number, userId: string | null): voi
 
 /** Toss or give away what's left, as a write-off at cost. */
 export function writeOffLot(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	input: {
 		kind: 'tossed' | 'given_away';
@@ -418,8 +416,7 @@ export function writeOffLot(
 		throw new ValidationError({ kind: 'Choose toss or give away' });
 	const reason = input.reason?.trim();
 	if (!reason) throw new ValidationError({ reason: 'Give a reason' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = openLot(t, id);
 		const at = notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		const qty = row.remainingBase;
@@ -446,12 +443,11 @@ export function writeOffLot(
 
 /** Puts a kit's measured-out ingredients back in stock, in proportion to what's left. */
 export function returnKitLot(
-	db: AppDb,
+	db: CoreDb,
 	id: string,
 	input: { occurredAt: number; userId: string | null }
 ): void {
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = openLot(t, id);
 		if (!row.kit) throw new ValidationError({ lot: 'Only a prep kit can be returned' });
 		if (!row.sessionId) throw new ValidationError({ lot: 'This kit has no prep record to return' });
@@ -501,10 +497,9 @@ export function returnKitLot(
 }
 
 /** Undoes a mis-tapped Return, Toss or Give away: voids its rows and re-opens the lot. */
-export function undoLotClose(db: AppDb, id: string, reason: string, now: number): void {
+export function undoLotClose(db: CoreDb, id: string, reason: string, now: number): void {
 	if (!reason?.trim()) throw new ValidationError({ reason: 'Give a reason for undoing' });
-	db.transaction((tx) => {
-		const t = tx as unknown as AppDb;
+	withTransaction(db, async (t) => {
 		const row = lotRow(t, id);
 		if (row.voidedAt !== null || (row.status !== 'returned' && row.status !== 'written_off'))
 			throw new ValidationError({ lot: 'Only a returned or tossed lot can be undone' });
@@ -527,7 +522,7 @@ export function undoLotClose(db: AppDb, id: string, reason: string, now: number)
 }
 
 /** What happened to a lot, oldest first: made, moves, uses, counts and closing rows. */
-export function lotHistory(db: AppDb, id: string): LotEvent[] {
+export function lotHistory(db: CoreDb, id: string): LotEvent[] {
 	const kindOf = {
 		lot_in: 'made',
 		lot_use: 'use',
@@ -572,7 +567,7 @@ export function lotHistory(db: AppDb, id: string): LotEvent[] {
 }
 
 /** An item's returned or tossed lots, newest first: the ones a mis-tap can still be undone on. */
-export function closedLots(db: AppDb, itemId: string): LotView[] {
+export function closedLots(db: CoreDb, itemId: string): LotView[] {
 	return viewQuery(db)
 		.where(
 			and(

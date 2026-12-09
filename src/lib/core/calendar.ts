@@ -1,5 +1,5 @@
 import { and, gte, isNull, lte } from 'drizzle-orm';
-import type { AppDb } from './db/types';
+import type { CoreDb } from './db/types';
 import { events } from './db/schema';
 import { getSettings } from './settings';
 import { todayYmd } from '../dates';
@@ -76,7 +76,7 @@ function bySoonest(a: CalendarEntry, b: CalendarEntry): number {
  * at most 60; a cancelled order is always past.
  */
 export function calendarEntries(
-	db: AppDb,
+	db: CoreDb,
 	today: string
 ): { upcoming: CalendarEntry[]; past: CalendarEntry[] } {
 	const all = [
@@ -103,7 +103,7 @@ export function calendarEntries(
  * first and last weeks. `today` defaults to the business's today, for `overdue`.
  */
 export function monthEntries(
-	db: AppDb,
+	db: CoreDb,
 	month: string,
 	today = todayYmd(getSettings(db)?.timezone ?? 'UTC')
 ): Map<string, CalendarEntry[]> {

@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, lt, lte } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { orderPayments, orders, sales } from '../db/schema';
 import type { OrderPaymentRow, OrderRow } from '../orders/orders';
 import type { SaleRow } from '../selling/sales';
@@ -15,7 +15,7 @@ export function ymdOf(at: number, timeZone: string): string {
 	return todayYmd(timeZone, new Date(at));
 }
 
-const tzOf = (db: AppDb) => getSettings(db)?.timezone ?? 'UTC';
+const tzOf = (db: CoreDb) => getSettings(db)?.timezone ?? 'UTC';
 
 /** A range's UTC window, widened so every business date inside it is covered; filter exactly after. */
 export function rangeWindow(r: Range): { from: number; to: number } {
@@ -25,7 +25,7 @@ export function rangeWindow(r: Range): { from: number; to: number } {
 }
 
 /** Live sales whose business date falls in the range; `includeVoided` adds the voided ones (for CSV). */
-export function salesIn(db: AppDb, r: Range, opts: { includeVoided?: boolean } = {}): SaleRow[] {
+export function salesIn(db: CoreDb, r: Range, opts: { includeVoided?: boolean } = {}): SaleRow[] {
 	const tz = tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
 	return db
@@ -47,7 +47,7 @@ export function salesIn(db: AppDb, r: Range, opts: { includeVoided?: boolean } =
 }
 
 /** Picked-up orders whose pickup business date falls in the range. */
-export function pickedUpOrdersIn(db: AppDb, r: Range): OrderRow[] {
+export function pickedUpOrdersIn(db: CoreDb, r: Range): OrderRow[] {
 	const tz = tzOf(db);
 	const { from: lo, to: hi } = rangeWindow(r);
 	return db
@@ -66,7 +66,7 @@ export function pickedUpOrdersIn(db: AppDb, r: Range): OrderRow[] {
 
 /** Live order payments (including refunds) paid on a date in the range; `includeVoided` adds the voided ones. */
 export function paymentsIn(
-	db: AppDb,
+	db: CoreDb,
 	r: Range,
 	opts: { includeVoided?: boolean } = {}
 ): OrderPaymentRow[] {
@@ -85,7 +85,7 @@ export function paymentsIn(
 }
 
 /** Each live payment's share of its order's sales tax: payment id to cents. */
-export function orderTaxShareMap(db: AppDb, orderIds: string[]): Map<string, number> {
+export function orderTaxShareMap(db: CoreDb, orderIds: string[]): Map<string, number> {
 	const shares = new Map<string, number>();
 	if (orderIds.length === 0) return shares;
 	const orderRows = db.select().from(orders).where(inArray(orders.id, orderIds)).all();
@@ -107,7 +107,7 @@ export function orderTaxShareMap(db: AppDb, orderIds: string[]): Map<string, num
  * pickup business date, each less its share of tax. A refund before pickup only lowers Income.
  */
 export function refundsAfterPickup(
-	db: AppDb,
+	db: CoreDb,
 	payments: OrderPaymentRow[]
 ): { orderId: string; paidOn: string; cents: number }[] {
 	const refunds = payments.filter((p) => p.kind === 'refund' && p.voidedAt === null);

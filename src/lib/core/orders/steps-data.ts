@@ -1,5 +1,5 @@
 import { and, gte, isNull } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events } from '../db/schema';
 import { listProducts } from '../products/products';
 import { stockByProduct } from '../products/stock';
@@ -14,7 +14,7 @@ import { listOrders, orderTitle } from './orders';
  * the selling screen), active recipes, saved discounts, the tax setup and what is already due
  * on each day from today on. `exceptOrderId` leaves the order being edited out of the days.
  */
-export function stepsData(db: AppDb, now: Date, exceptOrderId?: string) {
+export function stepsData(db: CoreDb, now: Date, exceptOrderId?: string) {
 	const s = getSettings(db);
 	const today = todayYmd(s?.timezone ?? 'UTC', now);
 	const stock = stockByProduct(db);

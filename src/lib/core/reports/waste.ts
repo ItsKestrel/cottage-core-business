@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events, lots, productMovements, products, stockMovements, writeOffs } from '../db/schema';
 import { avgCostAt } from '../inventory/ledger';
 import { productAvgAt } from '../products/stock';
@@ -33,7 +33,7 @@ export type WasteSummary = {
  * Giveaways, tossed stock and count adjustments in the range, at cost and at retail value.
  * Information only: none of it feeds Net.
  */
-export function wasteSummary(db: AppDb, r: Range): WasteSummary {
+export function wasteSummary(db: CoreDb, r: Range): WasteSummary {
 	const tz = getSettings(db)?.timezone ?? 'UTC';
 	const { from: lo, to: hi } = rangeWindow(r);
 	const inRange = (at: number) => {

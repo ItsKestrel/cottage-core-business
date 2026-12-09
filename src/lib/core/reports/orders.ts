@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { expenses, orderLines, orderPayments, orders } from '../db/schema';
 import { getRecipe } from '../recipes/recipes';
 import { extrasEstimate } from '../orders/extras';
@@ -22,7 +22,7 @@ export type OrderProfit = {
 };
 
 /** Live expenses tagged to this order. */
-function expensesOf(db: AppDb, orderId: string): number {
+function expensesOf(db: CoreDb, orderId: string): number {
 	return db
 		.select({ cents: expenses.businessCents })
 		.from(expenses)
@@ -32,7 +32,7 @@ function expensesOf(db: AppDb, orderId: string): number {
 }
 
 /** Refunds paid on or after the pickup date, each as negative sales (tax removed). */
-function refundsOf(db: AppDb, o: typeof orders.$inferSelect): number {
+function refundsOf(db: CoreDb, o: typeof orders.$inferSelect): number {
 	const refunds = db
 		.select()
 		.from(orderPayments)
@@ -52,7 +52,7 @@ function refundsOf(db: AppDb, o: typeof orders.$inferSelect): number {
  * packaged (or a 0 average) it uses its cost from its contents, as the product page shows. A
  * custom line uses its recipe's cost, or with no recipe the owner's rough cost. Lines with no cost are named in `missing`.
  */
-function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: string[] } {
+function estimatedCost(db: CoreDb, orderId: string): { cents: number; missing: string[] } {
 	const stock = stockByProduct(db);
 	let cents = 0;
 	const missing: string[] = [];
@@ -88,7 +88,7 @@ function estimatedCost(db: AppDb, orderId: string): { cents: number; missing: st
 	return { cents, missing };
 }
 
-function profitOf(db: AppDb, o: typeof orders.$inferSelect): OrderProfit | null {
+function profitOf(db: CoreDb, o: typeof orders.$inferSelect): OrderProfit | null {
 	if (o.status === 'cancelled') return null;
 	const salesCents = o.totalCents - o.taxCents;
 	const expensesCents = expensesOf(db, o.id);
@@ -119,14 +119,14 @@ function profitOf(db: AppDb, o: typeof orders.$inferSelect): OrderProfit | null 
 }
 
 /** The order's profit: final once picked up, an estimate before; null when cancelled. */
-export function orderProfit(db: AppDb, orderId: string): OrderProfit | null {
+export function orderProfit(db: CoreDb, orderId: string): OrderProfit | null {
 	const o = db.select().from(orders).where(eq(orders.id, orderId)).get();
 	return o ? profitOf(db, o) : null;
 }
 
 /** Orders picked up in the range with their final profit, and open orders paid toward in it. */
 export function ordersInRange(
-	db: AppDb,
+	db: CoreDb,
 	r: Range
 ): {
 	pickedUp: (OrderProfit & { id: string; number: number; customer: string; pickedUpOn: string })[];

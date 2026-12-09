@@ -1,4 +1,4 @@
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { shownUnit } from '../kitchen/make-view';
 import type { LotView } from '../kitchen/lots';
 import { amountNumber, shownText } from '../../lot-amount';
@@ -37,7 +37,7 @@ export type ReadyRow = {
 };
 
 export function readyRow(
-	db: AppDb,
+	db: CoreDb,
 	r: { itemId: string; itemName: string; lots: LotView[] },
 	timeZone: string
 ): ReadyRow {

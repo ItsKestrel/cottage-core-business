@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from './db/types';
+import type { CoreDb } from './db/types';
 import { settings, users } from './db/schema';
 import { ValidationError } from './errors';
 
@@ -16,7 +16,7 @@ export type Settings = {
 	taxRateBps: number;
 };
 
-export function getSettings(db: AppDb): Settings | null {
+export function getSettings(db: CoreDb): Settings | null {
 	const row = db.select().from(settings).where(eq(settings.id, 1)).get();
 	if (!row) return null;
 	const {
@@ -46,7 +46,7 @@ export function getSettings(db: AppDb): Settings | null {
 }
 
 /** Any user exists: setup is done. (The first user, made at setup, has every area.) */
-export function hasOwner(db: AppDb): boolean {
+export function hasOwner(db: CoreDb): boolean {
 	return !!db.select({ id: users.id }).from(users).get();
 }
 
@@ -133,7 +133,7 @@ export function checkSettings(patch: Partial<Settings>): void {
 	);
 }
 
-export function updateSettings(db: AppDb, patch: Partial<Settings>): Settings {
+export function updateSettings(db: CoreDb, patch: Partial<Settings>): Settings {
 	const clean: Partial<Settings> = {};
 	for (const k of [
 		'businessName',

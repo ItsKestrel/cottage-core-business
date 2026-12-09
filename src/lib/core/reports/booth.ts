@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
 import { events, saleLines, sales } from '../db/schema';
 import type { SaleRow } from '../selling/sales';
 import { getSettings } from '../settings';
@@ -22,9 +22,9 @@ export type BoothSale = {
 const LOCALE = 'en-US';
 const NO_EVENT = 'No event';
 
-const tzOf = (db: AppDb) => getSettings(db)?.timezone ?? 'UTC';
+const tzOf = (db: CoreDb) => getSettings(db)?.timezone ?? 'UTC';
 
-function eventNames(db: AppDb, ids: string[]): Map<string, string> {
+function eventNames(db: CoreDb, ids: string[]): Map<string, string> {
 	if (ids.length === 0) return new Map();
 	return new Map(
 		db
@@ -45,7 +45,7 @@ const eventIdsOf = (rows: SaleRow[]) => [
  * by payment label and by event name.
  */
 export function boothTrends(
-	db: AppDb,
+	db: CoreDb,
 	r: Range
 ): {
 	byHour: { hour: number; salesCents: number; count: number }[];
@@ -106,7 +106,7 @@ export function boothTrends(
 }
 
 /** Each sale's lines as "2 Choc. chip cookie, 1 Brownie", for the sales in a range's window. */
-function linesBySale(db: AppDb, r: Range): Map<string, { qty: number; description: string }[]> {
+function linesBySale(db: CoreDb, r: Range): Map<string, { qty: number; description: string }[]> {
 	const { from: lo, to: hi } = rangeWindow(r);
 	const out = new Map<string, { qty: number; description: string }[]>();
 	const rows = db
@@ -130,7 +130,7 @@ function linesBySale(db: AppDb, r: Range): Map<string, { qty: number; descriptio
  * those present in the whole period.
  */
 export function boothList(
-	db: AppDb,
+	db: CoreDb,
 	r: Range,
 	f: BoothFilter,
 	limit = 500

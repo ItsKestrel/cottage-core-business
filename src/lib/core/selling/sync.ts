@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../db/types';
+import type { CoreDb } from '../db/types';
+import { withTransaction } from '../db/transaction';
 import { clientSubmissions, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { createEvent, getEvent } from '../events/events';
@@ -13,7 +14,7 @@ export const UNDO_WINDOW_MS = 5 * 60_000;
 
 const UNDONE = 'Undone';
 
-function apply(db: AppDb, op: SyncOp, ctx: { userId: string; now: number }): void {
+function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number }): void {
 	switch (op.kind) {
 		case 'sale':
 			recordSale(db, { ...op, userId: ctx.userId, lines: op.lines });
@@ -85,7 +86,7 @@ const idOf = (raw: unknown): string => {
  * on; an unexpected error stops the batch, and that op and every one after it are retried later.
  */
 export function applyOps(
-	db: AppDb,
+	db: CoreDb,
 	ops: unknown[],
 	ctx: { userId: string; now: number }
 ): SyncResult[] {
@@ -103,7 +104,7 @@ export function applyOps(
 			continue;
 		}
 		try {
-			db.transaction((tx) => apply(tx as unknown as AppDb, op, ctx));
+			withTransaction(db, async (tx) => apply(tx, op, ctx));
 			results.push({ id, status: 'ok' });
 		} catch (e) {
 			if (e instanceof ValidationError) {
