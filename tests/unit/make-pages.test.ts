@@ -1,7 +1,6 @@
 import { AREAS } from '../../src/lib/areas';
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { lots, makeSessions, orders, settings } from '../../src/lib/core/db/schema';
 import { createOwner } from '../../src/lib/server/users';
 import { createItem } from '../../src/lib/core/inventory/items';
@@ -28,6 +27,7 @@ import {
 	load as sessionLoad,
 	actions as sessionActions
 } from '../../src/routes/make/[recipeId]/session/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => any;
 const MONEY = /cents|cost|price|margin/i;
@@ -138,9 +138,9 @@ const session = (id: string, query: string, areas: string[] = ['kitchen', 'order
 		locals: { user: { id: 'u', areas } }
 	});
 
-function status(fn: () => unknown): number | null {
+async function status(fn: () => unknown): Promise<number | null> {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		if (isHttpError(e)) return e.status;
 		throw e;
@@ -190,9 +190,9 @@ describe('Make pages', () => {
 		const layout = (layoutLoad as unknown as Fn)({ locals: {} });
 		expect(layout).toMatchObject({ lockMinutes: 60, displayName: '', openOrders: 0 });
 		expect(JSON.stringify(layout)).not.toMatch(MONEY);
-		db.update(settings).set({ bakingLockMinutes: 0 }).run();
+		await db.update(settings).set({ bakingLockMinutes: 0 }).run();
 		expect((layoutLoad as unknown as Fn)({ locals: {} })).toMatchObject({ lockMinutes: 0 });
-		expect(status(() => start('nope'))).toBe(404);
+		expect(await status(() => start('nope'))).toBe(404);
 	});
 
 	it('shows what was stored, once, with any warnings', async () => {
@@ -253,14 +253,14 @@ describe('Make pages', () => {
 		const other = await cookies('Other cookies');
 		const otherLot = await bulkLot(other);
 		expect(
-			status(() => session(id, `?from=${stageId(other, 'Bulk dough')}&lot=${otherLot}:1`))
+			await status(async () => session(id, `?from=${await stageId(other, 'Bulk dough')}&lot=${otherLot}:1`))
 		).toBe(400);
-		expect(status(() => session(id, `?from=${bulk}&lot=${otherLot}:1`))).toBe(400);
-		expect(status(() => session(id, `?from=${bulk}&lot=${lotId}:abc`))).toBe(400);
-		expect(status(() => session(id, `?from=${bulk}&lot=${lotId}:2`))).toBe(400);
-		expect(status(() => session(id, '?from=scratch&batches=0'))).toBe(400);
-		expect(status(() => session(id, ''))).toBe(400);
-		expect(status(() => session('nope', '?from=scratch&batches=1'))).toBe(404);
+		expect(await status(() => session(id, `?from=${bulk}&lot=${otherLot}:1`))).toBe(400);
+		expect(await status(() => session(id, `?from=${bulk}&lot=${lotId}:abc`))).toBe(400);
+		expect(await status(() => session(id, `?from=${bulk}&lot=${lotId}:2`))).toBe(400);
+		expect(await status(() => session(id, '?from=scratch&batches=0'))).toBe(400);
+		expect(await status(() => session(id, ''))).toBe(400);
+		expect(await status(() => session('nope', '?from=scratch&batches=1'))).toBe(404);
 	});
 
 	it('save action stores a lot and redirects', async () => {
@@ -287,16 +287,16 @@ describe('Make pages', () => {
 			if (!isRedirect(e)) throw e;
 			location = e.location;
 		}
-		const made = db
+		const made = await db
 			.select()
 			.from(lots)
 			.where(eq(lots.itemId, (await getLot(db, lotId))!.itemId))
 			.all();
 		expect(made).toHaveLength(1);
-		const balls = db
+		const balls = (await db
 			.select()
 			.from(lots)
-			.all()
+			.all())
 			.find((l) => l.unitLabel === 'cookie')!;
 		expect(balls).toMatchObject({ remainingBase: 30, location: 'freezer', createdBy: ownerId });
 		expect(location).toBe(`/make/${id}?made=${balls.id}`);
@@ -391,13 +391,13 @@ describe('Make pages', () => {
 			}
 		};
 		expect(await post('2026-11-23')).toBeNull();
-		const [lot] = db.select().from(lots).all();
+		const [lot] = await db.select().from(lots).all();
 		expect(lot.occurredAt).toBe(Date.UTC(2026, 10, 23, 12));
 		expect(await post('2999-01-01')).toMatchObject({
 			status: 400,
 			data: { message: "Date can't be in the future" }
 		});
-		expect(db.select().from(lots).all()).toHaveLength(1);
+		expect(await db.select().from(lots).all()).toHaveLength(1);
 	});
 
 	it('an amount typed back as shown takes the exact amount, not the rounded one', async () => {
@@ -457,7 +457,8 @@ describe('Make pages', () => {
 		// Using "1.68" kg of it is all of it, and the stop's count typed back as shown is exact.
 		const query = `?from=${dough}&lot=${lotId}:1680`;
 		const plan = session(id, query);
-		const bake = plan.stops.find((s: { stageId: string }) => s.stageId === stageId(id, 'Bake'));
+		const bakeId = await stageId(id, 'Bake');
+		const bake = plan.stops.find((s: { stageId: string }) => s.stageId === bakeId);
 		expect(bake.expectedBase).toBeCloseTo((1675 / 1500) * 7, 9);
 		expect(
 			await post(
@@ -466,11 +467,11 @@ describe('Make pages', () => {
 				query
 			)
 		).toBeNull();
-		expect(getLot(db, lotId)).toMatchObject({ remainingBase: 0, status: 'closed' });
-		const bars = db
+		expect(await getLot(db, lotId)).toMatchObject({ remainingBase: 0, status: 'closed' });
+		const bars = (await db
 			.select()
 			.from(lots)
-			.all()
+			.all())
 			.find((l) => l.unitLabel === 'bar')!;
 		expect(bars.madeBase).toBe(bake.expectedBase);
 	});
@@ -544,16 +545,16 @@ describe('Make pages', () => {
 			});
 		const thrown = await save().catch((e: unknown) => e);
 		expect(isRedirect(thrown)).toBe(true);
-		const saved = db.select().from(makeSessions).all();
+		const saved = await db.select().from(makeSessions).all();
 		expect(saved.map((x) => x.orderId)).toEqual([o.id]);
 		// Saved for an order, it goes back to the order's Kitchen tab with what it stored.
-		const made = db.select().from(lots).where(eq(lots.sessionId, saved[0].id)).all();
+		const made = await db.select().from(lots).where(eq(lots.sessionId, saved[0].id)).all();
 		expect((thrown as { location: string }).location).toBe(
 			`/orders/${o.id}?tab=kitchen&made=${made.map((l) => l.id).join(',')}`
 		);
-		expect(db.select().from(orders).where(eq(orders.id, o.id)).get()!.status).toBe('prepping');
+		expect((await db.select().from(orders).where(eq(orders.id, o.id)).get())!.status).toBe('prepping');
 
-		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
+		await db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
 		expect(session(id, q).order).toBeNull();
 	});
 });

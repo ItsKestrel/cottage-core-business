@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, lockSession, touchSession } from '../../src/lib/server/auth/session';
 import { eq } from 'drizzle-orm';
 import { sessions, settings } from '../../src/lib/core/db/schema';
@@ -14,6 +13,7 @@ import { POST as keepalive } from '../../src/routes/keepalive/+server';
 import { POST as makeKeepalive } from '../../src/routes/make/keepalive/+server';
 import { setRestoring } from '../../src/lib/server/backup/flags';
 import { handle } from '../../src/hooks.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 function call(path: string, token?: string, method = 'GET') {
 	const jar = new Map<string, string>();
@@ -206,7 +206,7 @@ it('renewing a near-expiry session re-sets the cookie with the new expiry', asyn
 		userAgent: '',
 		now: Date.now() - 20 * DAY
 	});
-	db.update(sessions).set({ lastSeenAt: Date.now() }).where(eq(sessions.id, session.id)).run();
+	await db.update(sessions).set({ lastSeenAt: Date.now() }).where(eq(sessions.id, session.id)).run();
 	const before = Date.now();
 	const { res, jar, opts } = call('/', token);
 	await res;
@@ -214,7 +214,7 @@ it('renewing a near-expiry session re-sets the cookie with the new expiry', asyn
 	const expires = opts.get('session').expires as Date;
 	expect(expires.getTime()).toBeGreaterThan(before + 29 * DAY);
 	expect(expires.getTime()).toBe(
-		db.select().from(sessions).where(eq(sessions.id, session.id)).get()!.expiresAt
+		(await db.select().from(sessions).where(eq(sessions.id, session.id)).get())!.expiresAt
 	);
 });
 
@@ -227,16 +227,16 @@ it('a fresh session does not get its cookie re-sent', async () => {
 
 describe('keepalive', () => {
 	const MIN = 60_000;
-	const seen = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).get()!;
+	const seen = async (id: string) => (await db.select().from(sessions).where(eq(sessions.id, id)).get())!;
 
 	it('returns 204 and refreshes lastSeenAt through the hook', async () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 		const old = Date.now() - 2 * MIN;
-		db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+		await db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
 		const { res, resolve } = call('/keepalive', token, 'POST');
 		await res;
 		expect(resolve).toHaveBeenCalled();
-		expect(seen(session.id).lastSeenAt).toBeGreaterThan(old);
+		expect((await seen(session.id)).lastSeenAt).toBeGreaterThan(old);
 		expect((await keepalive({ locals: {} } as never)).status).toBe(204);
 	});
 
@@ -246,12 +246,12 @@ describe('keepalive', () => {
 		lockSession(db, b.session.id, Date.now());
 		touchSession(db, a.session.id, 5_000_000_000_000);
 		touchSession(db, b.session.id, 5_000_000_000_000);
-		expect(seen(a.session.id).lastSeenAt).toBe(5_000_000_000_000);
-		expect(seen(b.session.id).lastSeenAt).toBe(b.session.lastSeenAt);
+		expect((await seen(a.session.id)).lastSeenAt).toBe(5_000_000_000_000);
+		expect((await seen(b.session.id)).lastSeenAt).toBe(b.session.lastSeenAt);
 	});
 
 	it('pings every 15s keep a 1-minute auto-lock session unlocked for minutes', async () => {
-		db.update(settings).set({ autoLockMinutes: 1 }).run();
+		await db.update(settings).set({ autoLockMinutes: 1 }).run();
 		vi.useFakeTimers({ toFake: ['Date'] });
 		try {
 			const start = Date.now();
@@ -282,10 +282,10 @@ describe('keepalive', () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 		const old = Date.now() - 2 * MIN;
 		lockSession(db, session.id, Date.now());
-		db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+		await db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
 		const thrown = await call('/keepalive', token, 'POST').res.catch((e) => e);
 		expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
-		const row = seen(session.id);
+		const row = await seen(session.id);
 		expect(row.lockedAt).not.toBeNull();
 		expect(row.lastSeenAt).toBe(old);
 	});
@@ -303,18 +303,18 @@ it('a locked session whose user has no PIN is signed out and sent to /login', as
 	const { res, jar } = call('/unlock', token);
 	expect(await res.catch((e) => e)).toMatchObject({ status: 303, location: '/login' });
 	expect(jar.has('session')).toBe(false);
-	expect(db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeUndefined();
+	expect(await db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeUndefined();
 });
 
 describe('baking area', () => {
 	const MIN = 60_000;
-	const row = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).get()!;
+	const row = async (id: string) => (await db.select().from(sessions).where(eq(sessions.id, id)).get())!;
 
 	// App activity 10 minutes ago: past the main 5-minute lock, inside the 60-minute baking lock.
-	function idleOwner() {
+	async function idleOwner() {
 		const now = Date.now();
 		const s = createSession(db, ownerId, { userAgent: '', now });
-		db.update(sessions)
+		await db.update(sessions)
 			.set({ lastSeenAt: now - 10 * MIN })
 			.where(eq(sessions.id, s.session.id))
 			.run();
@@ -322,41 +322,41 @@ describe('baking area', () => {
 	}
 
 	it('a /make/<id> request validates with area baking', async () => {
-		const { token, session } = idleOwner();
-		const before = row(session.id).lastSeenAt;
+		const { token, session } = await idleOwner();
+		const before = (await row(session.id)).lastSeenAt;
 		const { res, resolve } = call('/make/abc', token);
 		await res;
 		expect(resolve).toHaveBeenCalled();
-		expect(row(session.id).lockedAt).toBeNull();
-		expect(row(session.id).bakingSeenAt).not.toBeNull();
-		expect(row(session.id).lastSeenAt).toBe(before);
+		expect((await row(session.id)).lockedAt).toBeNull();
+		expect((await row(session.id)).bakingSeenAt).not.toBeNull();
+		expect((await row(session.id)).lastSeenAt).toBe(before);
 	});
 
 	it('a /recipes request validates with area app', async () => {
-		const { token, session } = idleOwner();
+		const { token, session } = await idleOwner();
 		const thrown = await call('/recipes', token).res.catch((e) => e);
 		expect(thrown).toMatchObject({ status: 303, location: '/unlock' });
-		expect(row(session.id).lockedAt).not.toBeNull();
+		expect((await row(session.id)).lockedAt).not.toBeNull();
 	});
 
 	it('the baking data request is in the baking area too', async () => {
-		const { token } = idleOwner();
+		const { token } = await idleOwner();
 		const { res, resolve } = call('/make/abc/__data.json', token);
 		await res;
 		expect(resolve).toHaveBeenCalled();
 	});
 
 	it('uses the baking lock setting', async () => {
-		db.update(settings).set({ bakingLockMinutes: 5 }).run();
-		const { token } = idleOwner();
+		await db.update(settings).set({ bakingLockMinutes: 5 }).run();
+		const { token } = await idleOwner();
 		const thrown = await call('/make/abc', token).res.catch((e) => e);
 		expect(thrown).toMatchObject({ status: 303, location: '/unlock?returnTo=%2Fmake%2Fabc' });
 	});
 
 	it('/make/keepalive refreshes bakingSeenAt only', async () => {
-		const { token, session } = idleOwner();
-		const before = row(session.id).lastSeenAt;
-		db.update(sessions)
+		const { token, session } = await idleOwner();
+		const before = (await row(session.id)).lastSeenAt;
+		await db.update(sessions)
 			.set({ bakingSeenAt: Date.now() - 30_000 })
 			.where(eq(sessions.id, session.id))
 			.run();
@@ -364,8 +364,8 @@ describe('baking area', () => {
 		await res;
 		const t = Date.now();
 		expect((await makeKeepalive(event as never)).status).toBe(204);
-		expect(row(session.id).bakingSeenAt).toBeGreaterThanOrEqual(t);
-		expect(row(session.id).lastSeenAt).toBe(before);
+		expect((await row(session.id)).bakingSeenAt).toBeGreaterThanOrEqual(t);
+		expect((await row(session.id)).lastSeenAt).toBe(before);
 	});
 
 	it('a locked session is sent to /unlock from the baking view and its keepalive', async () => {
@@ -379,7 +379,7 @@ describe('baking area', () => {
 				status: 303,
 				location
 			});
-		expect(row(session.id).bakingSeenAt).toBeNull();
+		expect((await row(session.id)).bakingSeenAt).toBeNull();
 	});
 
 	it('a helper gets 403 from the baking view and its keepalive', async () => {
@@ -395,12 +395,12 @@ describe('baking area', () => {
 });
 
 describe('Selling mode', () => {
-	const selling = (id: string) =>
-		db.update(sessions).set({ sellingAt: Date.now() }).where(eq(sessions.id, id)).run();
+	const selling = async (id: string) =>
+		await db.update(sessions).set({ sellingAt: Date.now() }).where(eq(sessions.id, id)).run();
 
 	it('a selling owner is sent to /sell/exit from any other page, and may use /sell', async () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		selling(session.id);
+		await selling(session.id);
 		expect(await call('/', token).res.catch((e) => e)).toMatchObject({
 			status: 303,
 			location: '/sell/exit?to=%2F'
@@ -417,7 +417,7 @@ describe('Selling mode', () => {
 
 	it('a locked selling owner is sent to /unlock first', async () => {
 		const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		selling(session.id);
+		await selling(session.id);
 		lockSession(db, session.id, Date.now());
 		expect(await call('/', token).res.catch((e) => e)).toMatchObject({
 			status: 303,
@@ -439,12 +439,12 @@ it("a locked session's sync post reaches the endpoint", async () => {
 	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 	const old = Date.now() - 2 * MIN;
 	lockSession(db, session.id, Date.now());
-	db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+	await db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
 	const { res, resolve, event } = call('/sell/sync', token, 'POST');
 	await res;
 	expect(resolve).toHaveBeenCalled();
 	expect((event.locals as { user?: { id: string } }).user?.id).toBe(ownerId);
-	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	const row = (await db.select().from(sessions).where(eq(sessions.id, session.id)).get())!;
 	expect(row.lockedAt).not.toBeNull();
 	expect(row.lastSeenAt).toBe(old);
 });
@@ -468,11 +468,11 @@ it('an idle session syncing is neither locked nor kept awake', async () => {
 	const MIN = 60_000;
 	const { token, session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 	const old = Date.now() - 10 * MIN;
-	db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
+	await db.update(sessions).set({ lastSeenAt: old }).where(eq(sessions.id, session.id)).run();
 	const { res, resolve } = call('/sell/sync', token, 'POST');
 	await res;
 	expect(resolve).toHaveBeenCalled();
-	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	const row = (await db.select().from(sessions).where(eq(sessions.id, session.id)).get())!;
 	expect(row.lockedAt).toBeNull();
 	expect(row.lastSeenAt).toBe(old);
 	// The next real request finds it idle and locks it.

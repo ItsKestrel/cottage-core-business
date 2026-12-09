@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -6,12 +6,13 @@ import { archiveItem, createItem, updateItem } from '../../src/lib/core/inventor
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { createLot, writeOffLot } from '../../src/lib/core/kitchen/lots';
 import { inventoryValue } from '../../src/lib/core/reports/inventory';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
+let db: CoreDb;
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',

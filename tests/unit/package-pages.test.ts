@@ -1,7 +1,6 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { orderLines, recipes } from '../../src/lib/core/db/schema';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
@@ -35,6 +34,7 @@ import {
 	load as packPageLoad,
 	actions as packPageActions
 } from '../../src/routes/(app)/sessions/pack/[id]/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => any;
 const MONEY = /cents|cost|price|margin|\$/i;
@@ -403,11 +403,11 @@ describe('Package pages', () => {
 			status: 400,
 			data: { message: 'Enter how much Chocolate chip to take' }
 		});
-		expect(listPacks(db)).toHaveLength(1);
+		expect(await listPacks(db)).toHaveLength(1);
 	});
 
 	it('a take typed back as shown is the exact amount', async () => {
-		const shortbread = db.select().from(recipes).where(eq(recipes.name, 'Shortbread')).get()!;
+		const shortbread = (await db.select().from(recipes).where(eq(recipes.name, 'Shortbread')).get())!;
 		await saveSession(db, {
 			recipeId: shortbread.id,
 			stopStageId: (await getRecipe(db, shortbread.id))!.stages[0].id,
@@ -459,7 +459,7 @@ describe('Package pages', () => {
 			status: 400,
 			data: { message: "Can't be before the day it was made" }
 		});
-		expect(listPacks(db)).toHaveLength(1);
+		expect(await listPacks(db)).toHaveLength(1);
 	});
 
 	it('Make history lists packs with sessions, and the pack page voids one', async () => {
@@ -557,7 +557,7 @@ describe('packWord', () => {
 		}
 		// 24 more cookies: 36 on hand, so up to 6 packs.
 		async function moreCookies() {
-			const recipeId = db.select().from(recipes).where(eq(recipes.name, 'Chocolate chip')).get()!
+			const recipeId = (await db.select().from(recipes).where(eq(recipes.name, 'Chocolate chip')).get())!
 				.id;
 			await saveSession(db, {
 				recipeId,
@@ -586,7 +586,7 @@ describe('packWord', () => {
 				packsDefault: 4
 			});
 			expect(load().upTo).toBe(6);
-			db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
+			await db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
 			expect(load().forOrder.packsDefault).toBe(3);
 			// A line that isn't there, or isn't this product's, is no order.
 			expect(view(`?product=${dozen}&order=${o.id}&line=nope`).form.forOrder).toBeNull();
@@ -603,7 +603,7 @@ describe('packWord', () => {
 		it('sets the packs aside on the line and returns to the order', async () => {
 			await moreCookies();
 			const o = await orderOf(4);
-			db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
+			await db.update(orderLines).set({ setAsideQty: 1 }).where(eq(orderLines.id, o.lines[0].id)).run();
 			const jar = cookieJar();
 			const { location } = await pack(
 				dozen,
@@ -667,7 +667,7 @@ describe('packWord', () => {
 				jar
 			);
 			expect(location).toBe(`/orders/${o.id}`);
-			expect(listPacks(db)).toHaveLength(1);
+			expect(await listPacks(db)).toHaveLength(1);
 			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(0);
 			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
 				"Packed 1 · the order can't take more"

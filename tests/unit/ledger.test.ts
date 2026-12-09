@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { ValidationError } from '../../src/lib/core/errors';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createItem, getItem, updateItem } from '../../src/lib/core/inventory/items';
@@ -17,6 +17,7 @@ import {
 	voidPurchases,
 	type LedgerEntry
 } from '../../src/lib/core/inventory/ledger';
+import { openTestDb } from './helpers/db';
 
 let seq = 0;
 function entry(over: Partial<LedgerEntry> & Pick<LedgerEntry, 'type'>): LedgerEntry {
@@ -124,7 +125,7 @@ describe('replayLedger', () => {
 	});
 });
 
-let db: AppDb;
+let db: CoreDb;
 let flourId: string;
 let sugarId: string;
 const mk = async (name: string) =>
@@ -133,7 +134,7 @@ const T = 1_700_000_000_000;
 const day = 86_400_000;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	flourId = await mk('Flour');
 	sugarId = await mk('Sugar');
 });
@@ -153,20 +154,19 @@ describe('ledger writes', () => {
 		expect(item.avgCostCentsPerBase).toBe(0.2);
 	});
 
-	it('validates opening input', () => {
+	it('validates opening input', async () => {
 		const bad = (qtyBase: number, unitCostCents: number) => () =>
 			recordOpening(db, { itemId: flourId, qtyBase, unitCostCents, occurredAt: T, userId: null });
 		expect(bad(0, 1)).toThrow(ValidationError);
 		expect(bad(1, -1)).toThrow(ValidationError);
-		expect(() =>
-			recordOpening(db, {
+		await expect(recordOpening(db, {
 				itemId: 'nope',
 				qtyBase: 1,
 				unitCostCents: 1,
 				occurredAt: T,
 				userId: null
 			})
-		).toThrow(ValidationError);
+		).rejects.toThrow(ValidationError);
 	});
 
 	it('voiding recomputes and requires a reason', async () => {
@@ -184,8 +184,8 @@ describe('ledger writes', () => {
 			occurredAt: T + day,
 			userId: null
 		});
-		expect(() => voidMovement(db, first.id, '  ', T)).toThrow(ValidationError);
-		expect(() => voidMovement(db, first.id, '', T)).toThrow(ValidationError);
+		await expect(voidMovement(db, first.id, '  ', T)).rejects.toThrow(ValidationError);
+		await expect(voidMovement(db, first.id, '', T)).rejects.toThrow(ValidationError);
 		let caught: unknown;
 		try {
 			await voidMovement(db, first.id, '', T);
@@ -221,7 +221,7 @@ describe('ledger writes', () => {
 		expect((await listMovements(db, flourId)).map((m) => m.id)).toEqual([b.id, a.id]);
 		await voidMovement(db, b.id, 'oops', T);
 		expect((await listMovements(db, flourId)).map((m) => m.id)).toEqual([a.id]);
-		expect(listMovements(db, flourId, { includeVoided: true })).toHaveLength(2);
+		expect(await listMovements(db, flourId, { includeVoided: true })).toHaveLength(2);
 	});
 
 	describe('counts', () => {
@@ -242,7 +242,7 @@ describe('ledger writes', () => {
 				counts: [{ itemId: flourId, actualBase: 600, reason: 'count' }]
 			});
 			expect(r.adjusted).toBe(0);
-			expect(listMovements(db, flourId)).toHaveLength(1);
+			expect(await listMovements(db, flourId)).toHaveLength(1);
 		});
 
 		it('adjusts down to zero', async () => {
@@ -366,8 +366,7 @@ describe('ledger writes', () => {
 
 		it('is atomic and requires a reason when adjusting', async () => {
 			await seed(100);
-			expect(() =>
-				recordCount(db, {
+			await expect(recordCount(db, {
 					occurredAt: T + day,
 					userId: null,
 					counts: [
@@ -375,8 +374,8 @@ describe('ledger writes', () => {
 						{ itemId: flourId, actualBase: 10, reason: '' }
 					]
 				})
-			).toThrow(ValidationError);
-			expect(listMovements(db, flourId)).toHaveLength(1);
+			).rejects.toThrow(ValidationError);
+			expect(await listMovements(db, flourId)).toHaveLength(1);
 			expect((await getItem(db, flourId))!.onHandBase).toBe(100);
 		});
 	});
@@ -488,16 +487,14 @@ describe('ledger writes', () => {
 });
 
 describe('window', () => {
-	const seedThree = (id: string) => {
-		[0.2, 0.5, 0.9].forEach((c, i) =>
-			recordOpening(db, {
+	const seedThree = async (id: string) => {
+		for (const [i, c] of [0.2, 0.5, 0.9].entries()) await recordOpening(db, {
 				itemId: id,
 				qtyBase: 10,
 				unitCostCents: c,
 				occurredAt: T + i * day,
 				userId: null
-			})
-		);
+			});
 	};
 	const base = {
 		kind: 'ingredient',
@@ -506,7 +503,7 @@ describe('window', () => {
 	} as const;
 
 	it('item costWindow overrides the business setting and clearing restores it', async () => {
-		seedThree(flourId);
+		await seedThree(flourId);
 		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBeCloseTo(1.6 / 3);
 		await updateItem(db, flourId, { ...base, name: 'Flour', costWindow: 1 });
 		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(0.9);
@@ -515,8 +512,8 @@ describe('window', () => {
 	});
 
 	it('business costWindow change plus recomputeAll updates every item', async () => {
-		seedThree(flourId);
-		seedThree(sugarId);
+		await seedThree(flourId);
+		await seedThree(sugarId);
 		await updateSettings(db, {
 			businessName: 'Test',
 			currency: 'USD',
@@ -570,10 +567,10 @@ describe('purchases', () => {
 		await buy(flourId, 1000, 200, 'line-1');
 		await buy(flourId, 400, 200, 'line-2', T + day);
 		await buy(sugarId, 300, 300, 'line-3');
-		expect(() => voidPurchases(db, ['line-2', 'line-3'], ' ', T)).toThrow(ValidationError);
+		await expect(voidPurchases(db, ['line-2', 'line-3'], ' ', T)).rejects.toThrow(ValidationError);
 		await voidPurchases(db, ['line-2', 'line-3'], 'wrong store', T + 2 * day);
-		expect(getItem(db, flourId)).toMatchObject({ onHandBase: 1000, avgCostCentsPerBase: 0.2 });
-		expect(getItem(db, sugarId)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
+		expect(await getItem(db, flourId)).toMatchObject({ onHandBase: 1000, avgCostCentsPerBase: 0.2 });
+		expect(await getItem(db, sugarId)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
 		expect(
 			(await listMovements(db, flourId, { includeVoided: true })).find((m) => m.expenseLineId === 'line-2')
 		).toMatchObject({ voided: true, voidReason: 'wrong store' });
@@ -625,8 +622,8 @@ describe('cost basis excludes derived rows', () => {
 				userId: null,
 				expenseLineId: `l${d}`
 			});
-		expect(avgCostAt(db, flourId, T + 3 * day)).toBeCloseTo(0.2);
-		expect(avgCostAt(db, flourId, T + 6 * day)).toBeCloseTo(0.3);
+		expect(await avgCostAt(db, flourId, T + 3 * day)).toBeCloseTo(0.2);
+		expect(await avgCostAt(db, flourId, T + 6 * day)).toBeCloseTo(0.3);
 	});
 
 	it('recordDerivedMovement links lines and refuses basis types', async () => {
@@ -643,8 +640,7 @@ describe('cost basis excludes derived rows', () => {
 		expect(m.makeLineId).toBe('ml1');
 		expect(m.lotId).toBe('lot1');
 		expect((await getItem(db, flourId))!.onHandBase).toBe(50);
-		expect(() =>
-			recordDerivedMovement(db, {
+		await expect(recordDerivedMovement(db, {
 				itemId: flourId,
 				type: 'purchase' as never,
 				qtyBase: 1,
@@ -652,7 +648,7 @@ describe('cost basis excludes derived rows', () => {
 				occurredAt: T,
 				createdBy: null
 			})
-		).toThrow();
+		).rejects.toThrow();
 	});
 
 	it('recordDerivedMovement enforces the sign each type needs', () => {
@@ -711,11 +707,11 @@ describe('cost basis excludes derived rows', () => {
 		const makeRow = await derived({ type: 'make', qtyBase: -10, makeLineId: 'ml1' });
 		const packRow = await derived({ type: 'pack', qtyBase: -10, packLineId: 'pl1' });
 		const lotRow = await derived({ type: 'lot_in', qtyBase: 5, lotId: 'lot1' });
-		expect(fieldOf(makeRow.id)).toBe('This came from a make session - void the session instead');
-		expect(fieldOf(packRow.id)).toBe('This came from a pack - void the pack instead');
-		expect(fieldOf(lotRow.id)).toBe('This came from a lot - void the session or lot instead');
+		expect(await fieldOf(makeRow.id)).toBe('This came from a make session - void the session instead');
+		expect(await fieldOf(packRow.id)).toBe('This came from a pack - void the pack instead');
+		expect(await fieldOf(lotRow.id)).toBe('This came from a lot - void the session or lot instead');
 		expect((await getItem(db, flourId))!.onHandBase).toBe(-15);
-		expect(listMovements(db, flourId)).toHaveLength(3);
+		expect(await listMovements(db, flourId)).toHaveLength(3);
 	});
 });
 
@@ -739,7 +735,7 @@ describe('No cost', () => {
 		await updateItem(db, flourId, { ...flourInput, noCost: true });
 		await buy();
 		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(0);
-		expect(avgCostAt(db, flourId, T + 1)).toBe(0);
+		expect(await avgCostAt(db, flourId, T + 1)).toBe(0);
 		expect((await getItem(db, flourId))!.onHandBase).toBe(1000);
 	});
 
@@ -748,6 +744,6 @@ describe('No cost', () => {
 		await buy();
 		await updateItem(db, flourId, { ...flourInput, noCost: false });
 		expect((await getItem(db, flourId))!.avgCostCentsPerBase).toBe(250);
-		expect(avgCostAt(db, flourId, T + 1)).toBe(250);
+		expect(await avgCostAt(db, flourId, T + 1)).toBe(250);
 	});
 });

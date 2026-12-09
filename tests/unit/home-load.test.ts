@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AREAS, type Area } from '../../src/lib/areas';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { products, users } from '../../src/lib/core/db/schema';
 import { writeState } from '../../src/lib/server/backup/state';
 import { updateSettings } from '../../src/lib/core/settings';
@@ -24,7 +24,7 @@ import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 
 const DAY = 86_400_000;
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -42,6 +42,8 @@ vi.mock('../../src/lib/core/orders/set-aside', async (orig) => {
 import { load } from '../../src/routes/(app)/+page.server';
 import { stockByProduct } from '../../src/lib/core/products/stock';
 import { heldByProduct } from '../../src/lib/core/orders/set-aside';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 const runAs = async (areas: readonly Area[]) =>
 	(await (load as unknown as (e: unknown) => unknown)({
@@ -64,7 +66,7 @@ beforeEach(async () => {
 	dataDir = mkdtempSync(join(tmpdir(), 'home-backup-'));
 	process.env.DATA_DIR = dataDir;
 	delete process.env.BACKUP_COPY_DIR;
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'Sam Bakes',
 		currency: 'USD',
@@ -114,9 +116,9 @@ it("counts this month's business expenses and leaves out last month", async () =
 	const dir = mkdtempSync(join(tmpdir(), 'home-'));
 	const spend = async (spentOn: string, amountCents: number) =>
 		await recordExpense(
-			db,
+			db, memoryFiles(),
 			{ spentOn, amountCents, categoryId, payee: 'Target', lines: [], userId: null },
-			{ timeZone: 'UTC', receiptsDir: dir }
+			{ timeZone: 'UTC' }
 		);
 	const t = new Date();
 	const old = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 15));
@@ -145,14 +147,14 @@ describe('business time zone near a month boundary', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'home-tz-'));
 		const spend = async (spentOn: string, amountCents: number) =>
 			await recordExpense(
-				db,
+				db, memoryFiles(),
 				{ spentOn, amountCents, categoryId, payee: 'Target', lines: [], userId: null },
-				{ timeZone: 'America/Los_Angeles', receiptsDir: dir }
+				{ timeZone: 'America/Los_Angeles' }
 			);
 		await spend('2026-11-30', 700);
 		await spend('2026-11-02', 300);
 		// Dec 1 has not started in the business zone, so it cannot be entered yet.
-		expect(() => spend('2026-12-01', 5000)).toThrow();
+		await expect(spend('2026-12-01', 5000)).rejects.toThrow();
 		rmSync(dir, { recursive: true, force: true });
 		expect(await run()).toMatchObject({ netCents: -1000, netText: '-$10.00' });
 	});
@@ -667,8 +669,8 @@ describe('orders due and upcoming events', () => {
 
 describe('backup warnings', () => {
 	const warnings = async () => ((await run()) as { backupWarnings: string[] }).backupWarnings;
-	const addOwner = (createdAt: number) =>
-		db
+	const addOwner = async (createdAt: number) =>
+		await db
 			.insert(users)
 			.values({
 				id: 'u1',
@@ -681,7 +683,7 @@ describe('backup warnings', () => {
 			.run();
 
 	it('has no warnings after a fresh successful backup', async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		writeState({ lastSuccessAt: Date.now() - 1000, lastSuccessName: 'a.zip' });
 		expect(await warnings()).toEqual([]);
 	});
@@ -691,23 +693,23 @@ describe('backup warnings', () => {
 	});
 
 	it("warns when backups haven't run in over 48 hours", async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		writeState({ lastSuccessAt: Date.UTC(2020, 0, 5, 12) });
 		expect(await warnings()).toEqual(["Backups haven't run since Jan 5, 2020"]);
 	});
 
 	it('warns when no backup ever ran and the owner is over 48 hours old', async () => {
-		addOwner(Date.now() - 3 * DAY);
+		await addOwner(Date.now() - 3 * DAY);
 		expect(await warnings()).toEqual(["Backups haven't run yet"]);
 	});
 
 	it('does not warn about no backup for a brand-new owner', async () => {
-		addOwner(Date.now() - 3_600_000);
+		await addOwner(Date.now() - 3_600_000);
 		expect(await warnings()).toEqual([]);
 	});
 
 	it('warns when the last backup failed, until a later one succeeds', async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		const now = Date.now();
 		writeState({ lastSuccessAt: now - 5000, lastFailureAt: now - 1000, lastFailure: 'disk full' });
 		expect(await warnings()).toEqual(['Last backup failed: disk full']);
@@ -716,7 +718,7 @@ describe('backup warnings', () => {
 	});
 
 	it('warns when the NAS copy failed, only if a copy folder is set', async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		writeState({ lastSuccessAt: Date.now(), copyOk: false, copyError: 'no space' });
 		expect(await warnings()).toEqual([]);
 		process.env.BACKUP_COPY_DIR = join(dataDir, 'nas');
@@ -724,13 +726,13 @@ describe('backup warnings', () => {
 	});
 
 	it('warns when the backup before the last update failed', async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		writeState({ lastSuccessAt: Date.now(), beforeUpdateFailure: 'disk full' });
 		expect(await warnings()).toEqual(['The backup before the last update failed: disk full']);
 	});
 
 	it('tells a failed before-update backup once, not also as the last backup failing', async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		const now = Date.now();
 		writeState({
 			lastSuccessAt: now - 5000,
@@ -742,7 +744,7 @@ describe('backup warnings', () => {
 	});
 
 	it('warns, rather than failing, when the backup state file is unreadable', async () => {
-		addOwner(Date.now() - 10 * DAY);
+		await addOwner(Date.now() - 10 * DAY);
 		mkdirSync(join(dataDir, 'backups'), { recursive: true });
 		writeFileSync(join(dataDir, 'backups', 'state.json'), '{ not json');
 		expect(await warnings()).toEqual(['Backup state file is unreadable']);
@@ -771,7 +773,7 @@ describe('a user with only some areas', () => {
 				lines: [
 					{
 						kind: 'product',
-						productId: db.select().from(products).get()!.id,
+						productId: (await db.select().from(products).get())!.id,
 						qty: 1,
 						discount: null
 					}

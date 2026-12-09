@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { getUser } from '../../src/lib/core/users';
 import { createProduct, setProductForSale } from '../../src/lib/core/products/products';
@@ -20,6 +19,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { load as pageLoad } from '../../src/routes/sell/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let ownerId: string;
 let cookie: string;

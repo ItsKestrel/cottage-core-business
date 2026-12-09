@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import {
 	recordExpense,
@@ -10,10 +10,12 @@ import {
 } from '../../src/lib/core/expenses/expenses';
 import { categoryChanges, monthlyTotals, priceWatch } from '../../src/lib/core/expenses/trends';
 import { addPackage, createItem } from '../../src/lib/core/inventory/items';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 const NOW = Date.UTC(2026, 10, 20, 15);
 
-let db: AppDb;
+let db: CoreDb;
 let dir: string;
 let flour: { id: string; lb25: string; kg5: string; lb5: string };
 
@@ -22,7 +24,7 @@ const cat = async (name: string) =>
 
 async function record(input: Partial<ExpenseInput>) {
 	return await recordExpense(
-		db,
+		db, memoryFiles(),
 		{
 			spentOn: '',
 			amountCents: 1000,
@@ -32,7 +34,7 @@ async function record(input: Partial<ExpenseInput>) {
 			userId: null,
 			...input
 		},
-		{ timeZone: 'UTC', now: NOW, receiptsDir: dir }
+		{ timeZone: 'UTC', now: NOW }
 	);
 }
 
@@ -48,7 +50,7 @@ const spend = async (spentOn: string, categoryName: string, amountCents: number)
 	await record({ spentOn, amountCents, categoryId: await cat(categoryName) });
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = join(mkdtempSync(join(tmpdir(), 'cottage-trends-')), 'receipts');
 	const item = await createItem(db, {
 		name: 'Flour',
@@ -160,15 +162,15 @@ describe('priceWatch', () => {
 				{ kind: 'stock', itemId: flour.id, packageId: flour.lb5, count: 1, priceEachCents: 500 }
 			]
 		});
-		expect(priceWatch(db, range)).toEqual([]);
+		expect(await priceWatch(db, range)).toEqual([]);
 	});
 
 	it('ignores voided expenses and price drops', async () => {
 		await buy('2026-10-01', flour.lb5, 500);
 		const spike = await buy('2026-11-05', flour.lb5, 900);
 		await voidExpense(db, spike.id, 'oops', NOW);
-		expect(priceWatch(db, range)).toEqual([]);
+		expect(await priceWatch(db, range)).toEqual([]);
 		await buy('2026-11-10', flour.lb5, 400); // a drop
-		expect(priceWatch(db, range)).toEqual([]);
+		expect(await priceWatch(db, range)).toEqual([]);
 	});
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createEvent } from '../../src/lib/core/events/events';
 import { setMenuQty } from '../../src/lib/core/events/menu';
 import { eventNeeds } from '../../src/lib/core/events/needs';
@@ -33,7 +33,7 @@ async function meringue(k: VariantKit): Promise<string> {
 	return p.id;
 }
 
-const event12 = async (db: AppDb, productId: string) => {
+const event12 = async (db: CoreDb, productId: string) => {
 	const ev = await createEvent(db, { name: 'Saturday Market', date: '2026-12-13' });
 	await setMenuQty(db, ev.id, productId, 12);
 	return ev.id;
@@ -79,7 +79,7 @@ describe('needs', () => {
 	it('a variant needing its yield can’t be worked out for an order', async () => {
 		const k = await variantKit();
 		const p = await meringue(k);
-		k.db.run(`update item_variants set needs_yield = 1 where id = '${k.yolk}'`);
+		await k.db.run(`update item_variants set needs_yield = 1 where id = '${k.yolk}'`);
 		const o = (await createOrder(
 			k.db,
 			{

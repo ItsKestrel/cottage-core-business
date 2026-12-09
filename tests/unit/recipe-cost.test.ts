@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
@@ -13,6 +13,7 @@ import {
 	recipeWarnings,
 	type WarningLine
 } from '../../src/lib/recipe-cost';
+import { openTestDb } from './helpers/db';
 
 const flour = {
 	kind: 'ingredient',
@@ -138,10 +139,10 @@ describe('qtyBaseOf', () => {
 });
 
 describe('madeItemCost', () => {
-	let db: AppDb;
+	let db: CoreDb;
 	let sugar: string;
 	beforeEach(async () => {
-		db = openDb(':memory:');
+		db = await openTestDb();
 		sugar = (await createItem(db, {
 			name: 'Sugar',
 			kind: 'ingredient',
@@ -168,7 +169,7 @@ describe('madeItemCost', () => {
 	const itemOf = async (id: string) => (await getRecipe(db, id))!.stages[0].outputItem!.id;
 
 	it('costs a never-made item from its recipe', async () => {
-		expect(madeItemCost(db, await itemOf(await icing()))).toEqual({ centsPerBase: 0.5, incomplete: false });
+		expect(await madeItemCost(db, await itemOf(await icing()))).toEqual({ centsPerBase: 0.5, incomplete: false });
 	});
 
 	it('uses the average once lots are made', async () => {
@@ -186,7 +187,7 @@ describe('madeItemCost', () => {
 	});
 
 	it('is incomplete with no amount per batch', async () => {
-		expect(madeItemCost(db, await itemOf(await icing('')))).toEqual({ centsPerBase: 0, incomplete: true });
+		expect(await madeItemCost(db, await itemOf(await icing('')))).toEqual({ centsPerBase: 0, incomplete: true });
 	});
 
 	it('rolls up only to the producing stage', async () => {
@@ -205,7 +206,7 @@ describe('madeItemCost', () => {
 			})
 		);
 		const r = (await getRecipe(db, id))!;
-		expect(madeItemCost(db, r.stages[0].outputItem!.id)).toEqual({
+		expect(await madeItemCost(db, r.stages[0].outputItem!.id)).toEqual({
 			centsPerBase: 100,
 			incomplete: false
 		});

@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { archiveProduct, createProduct, updateProduct } from '../../src/lib/core/products/products';
 import { ValidationError } from '../../src/lib/core/errors';
@@ -14,13 +14,14 @@ import {
 	updateOrder,
 	type OrderInput
 } from '../../src/lib/core/orders/orders';
+import { openTestDb } from './helpers/db';
 
 const BASE = { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' };
 const NOW = Date.UTC(2026, 10, 27, 12);
-let db: AppDb;
+let db: CoreDb;
 let cookie: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { ...BASE, taxMode: 'added', taxRateBps: 700 });
 	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
 });
@@ -98,7 +99,7 @@ describe('createOrder pricing', () => {
 		expect(o.totalCents).toBe(0);
 	});
 
-	it('validates the customer, date and lines', () => {
+	it('validates the customer, date and lines', async () => {
 		const fields = async (i: OrderInput) => {
 			try {
 				await createOrder(db, i, null, NOW);
@@ -107,13 +108,13 @@ describe('createOrder pricing', () => {
 			}
 			return [];
 		};
-		expect(fields(input({ customer: { name: ' ' } }))).toContain('customer');
-		expect(fields(input({ dueDate: '2026-02-30' }))).toContain('dueDate');
+		expect(await fields(input({ customer: { name: ' ' } }))).toContain('customer');
+		expect(await fields(input({ dueDate: '2026-02-30' }))).toContain('dueDate');
 		expect(
-			fields(input({ lines: [{ kind: 'product', productId: cookie, qty: 0, discount: null }] }))
+			await fields(input({ lines: [{ kind: 'product', productId: cookie, qty: 0, discount: null }] }))
 		).toContain('lines');
 		expect(
-			fields(
+			await fields(
 				input({
 					lines: [
 						{
@@ -149,8 +150,8 @@ describe('customers', () => {
 			phone: '555-1234',
 			lastOrderAt: NOW + 1000
 		});
-		expect(searchCustomers(db, 'doe')).toHaveLength(1);
-		expect(searchCustomers(db, 'zzz')).toHaveLength(0);
+		expect(await searchCustomers(db, 'doe')).toHaveLength(1);
+		expect(await searchCustomers(db, 'zzz')).toHaveLength(0);
 	});
 });
 
@@ -164,7 +165,7 @@ describe('updateOrder', () => {
 
 	it('locks lines once picked up, but notes can still change', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
+		await db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
 		let err: ValidationError | null = null;
 		try {
 			await updateOrder(db, o.id, input({ lines: [] }), NOW);
@@ -199,8 +200,8 @@ describe('updateOrder', () => {
 
 	it('asks to reopen a cancelled order', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
-		expect(() => updateOrder(db, o.id, input(), NOW)).toThrow(ValidationError);
+		await db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, o.id)).run();
+		await expect(updateOrder(db, o.id, input(), NOW)).rejects.toThrow(ValidationError);
 		try {
 			await updateOrder(db, o.id, input(), NOW);
 		} catch (e) {
@@ -258,7 +259,7 @@ describe('getOrder and listOrders', () => {
 		const d = (await getOrder(db, o.id, '2026-11-27'))!;
 		expect(d).toMatchObject({ paidCents: 0, balanceCents: 1028, overdue: true });
 		expect((await getOrder(db, o.id, '2026-11-20'))!.overdue).toBe(false);
-		expect(getOrder(db, 'nope', '2026-11-27')).toBeNull();
+		expect(await getOrder(db, 'nope', '2026-11-27')).toBeNull();
 	});
 
 	it('lists open orders by due date and time, then the rest newest-due first', async () => {
@@ -267,8 +268,8 @@ describe('getOrder and listOrders', () => {
 		const c = await createOrder(db, input({ dueDate: '2026-12-02', dueTime: '09:00' }), null, NOW);
 		const d = await createOrder(db, input({ dueDate: '2026-11-01' }), null, NOW);
 		const e = await createOrder(db, input({ dueDate: '2026-11-10' }), null, NOW);
-		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, d.id)).run();
-		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, e.id)).run();
+		await db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, d.id)).run();
+		await db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, e.id)).run();
 		const open = await listOrders(db, { status: 'open', today: '2026-11-27' });
 		expect(open.map((o) => o.id)).toEqual([c.id, b.id, a.id]);
 		const all = await listOrders(db, { today: '2026-11-27' });
@@ -280,24 +281,24 @@ describe('getOrder and listOrders', () => {
 describe('setStatusByHand', () => {
 	it('sets an open status and marks it as set by hand', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		db.update(orders).set({ statusAuto: true }).where(eq(orders.id, o.id)).run();
+		await db.update(orders).set({ statusAuto: true }).where(eq(orders.id, o.id)).run();
 		const r = await setStatusByHand(db, o.id, 'ready');
 		expect(r).toMatchObject({ status: 'ready', statusAuto: false });
 	});
 
 	it('leaves Picked up and Cancelled to their own actions', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		expect(() => setStatusByHand(db, o.id, 'picked_up' as never)).toThrow(ValidationError);
-		expect(() => setStatusByHand(db, o.id, 'cancelled' as never)).toThrow(ValidationError);
-		expect(() => setStatusByHand(db, 'nope', 'new')).toThrow(ValidationError);
+		await expect(setStatusByHand(db, o.id, 'picked_up' as never)).rejects.toThrow(ValidationError);
+		await expect(setStatusByHand(db, o.id, 'cancelled' as never)).rejects.toThrow(ValidationError);
+		await expect(setStatusByHand(db, 'nope', 'new')).rejects.toThrow(ValidationError);
 	});
 
 	it('moves a picked-up order back before setting the status', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		db.update(orders)
+		await db.update(orders)
 			.set({ status: 'picked_up', pickedUpAt: NOW })
 			.where(eq(orders.id, o.id))
 			.run();
-		expect(setStatusByHand(db, o.id, 'new')).toMatchObject({ status: 'new', pickedUpAt: null });
+		expect(await setStatusByHand(db, o.id, 'new')).toMatchObject({ status: 'new', pickedUpAt: null });
 	});
 });

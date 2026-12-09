@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { createProduct, getProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -15,6 +14,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/(app)/products/[id]/edit/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 

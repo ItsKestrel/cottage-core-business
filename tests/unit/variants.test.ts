@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { ValidationError } from '../../src/lib/core/errors';
 import {
 	archiveItem,
@@ -18,12 +18,13 @@ import {
 	updateVariant
 } from '../../src/lib/core/inventory/variants';
 import { UNITS } from '../../src/lib/units';
+import { openTestDb } from './helpers/db';
 
 const T0 = Date.UTC(2026, 11, 7, 12);
 
-function fieldsOf(fn: () => unknown): Record<string, string> {
+async function fieldsOf(fn: () => unknown): Promise<Record<string, string>> {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		expect(e).toBeInstanceOf(ValidationError);
 		return (e as ValidationError).fields;
@@ -45,8 +46,8 @@ const eggInput: ItemInput = {
 	displayUnit: 'each'
 };
 
-async function setup(): Promise<{ db: AppDb; lemon: string; egg: string }> {
-	const db = openDb(':memory:');
+async function setup(): Promise<{ db: CoreDb; lemon: string; egg: string }> {
+	const db = await openTestDb();
 	return { db, lemon: (await createItem(db, lemonInput)).id, egg: (await createItem(db, eggInput)).id };
 }
 
@@ -90,16 +91,16 @@ describe('variants', () => {
 	it('checks the unit and the yield', async () => {
 		const { db, egg } = await setup();
 		expect(
-			fieldsOf(async () => await createVariant(db, egg, { name: 'Egg yolk', unit: 'x' as never, gives: 1 }))
+			(await fieldsOf(async () => await createVariant(db, egg, { name: 'Egg yolk', unit: 'x' as never, gives: 1 })))
 				.unit
 		).toBe('Choose a unit');
 		expect(
-			fieldsOf(async () => await createVariant(db, egg, { name: 'Egg yolk', unit: 'batch', gives: 1 })).unit
+			(await fieldsOf(async () => await createVariant(db, egg, { name: 'Egg yolk', unit: 'batch', gives: 1 }))).unit
 		).toBe('Choose a unit');
 		expect(
-			fieldsOf(async () => await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', gives: 0 })).gives
+			(await fieldsOf(async () => await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', gives: 0 }))).gives
 		).toBe('Must be greater than 0');
-		expect(fieldsOf(async () => await createVariant(db, egg, { name: ' ', unit: 'each', gives: 1 })).name).toBe(
+		expect((await fieldsOf(async () => await createVariant(db, egg, { name: ' ', unit: 'each', gives: 1 }))).name).toBe(
 			'Name must be 1 to 80 characters'
 		);
 	});
@@ -107,15 +108,15 @@ describe('variants', () => {
 	it('a variant can’t share a name with an item or another variant', async () => {
 		const { db, egg, lemon } = await setup();
 		expect(
-			fieldsOf(async () => await createVariant(db, egg, { name: 'lemon', unit: 'each', gives: 1 })).name
+			(await fieldsOf(async () => await createVariant(db, egg, { name: 'lemon', unit: 'each', gives: 1 }))).name
 		).toBe('An item with this name already exists');
 		await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', gives: 1 });
 		expect(
-			fieldsOf(async () => await createVariant(db, lemon, { name: 'EGG YOLK', unit: 'each', gives: 1 })).name
+			(await fieldsOf(async () => await createVariant(db, lemon, { name: 'EGG YOLK', unit: 'each', gives: 1 }))).name
 		).toBe('A variant with this name already exists');
 		const white = await createVariant(db, egg, { name: 'Egg white', unit: 'each', gives: 1 });
 		expect(
-			fieldsOf(async () => await updateVariant(db, white.id, { name: 'Egg yolk', unit: 'each', gives: 1 })).name
+			(await fieldsOf(async () => await updateVariant(db, white.id, { name: 'Egg yolk', unit: 'each', gives: 1 }))).name
 		).toBe('A variant with this name already exists');
 		// Its own name is fine.
 		expect((await updateVariant(db, white.id, { name: 'Egg White', unit: 'each', gives: 2 })).name).toBe(
@@ -126,16 +127,16 @@ describe('variants', () => {
 	it('an item can’t take a variant’s name', async () => {
 		const { db, egg } = await setup();
 		await createVariant(db, egg, { name: 'Egg yolk', unit: 'each', gives: 1 });
-		expect(fieldsOf(async () => await createItem(db, { ...eggInput, name: 'egg yolk' })).name).toBe(
+		expect((await fieldsOf(async () => await createItem(db, { ...eggInput, name: 'egg yolk' }))).name).toBe(
 			'A variant with this name already exists'
 		);
-		expect(fieldsOf(async () => await updateItem(db, egg, { ...eggInput, name: 'Egg Yolk' })).name).toBe(
+		expect((await fieldsOf(async () => await updateItem(db, egg, { ...eggInput, name: 'Egg Yolk' }))).name).toBe(
 			'A variant with this name already exists'
 		);
 	});
 
 	it('only ingredients have variants', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		const box = (await createItem(db, {
 			name: 'Box',
 			kind: 'packaging',
@@ -143,7 +144,7 @@ describe('variants', () => {
 			displayUnit: 'each'
 		})).id;
 		expect(
-			fieldsOf(async () => await createVariant(db, box, { name: 'Lid', unit: 'each', gives: 1 })).item
+			(await fieldsOf(async () => await createVariant(db, box, { name: 'Lid', unit: 'each', gives: 1 }))).item
 		).toBe('Only ingredients have variants');
 	});
 
@@ -154,7 +155,7 @@ describe('variants', () => {
 		expect(v.unit).toBe('tsp');
 		expect(v.yieldBase).toBeCloseTo(3 * UNITS.tsp.toBase, 9);
 		await archiveVariant(db, zest.id);
-		expect(listVariants(db, lemon)).toEqual([]);
+		expect(await listVariants(db, lemon)).toEqual([]);
 		expect((await listVariants(db, lemon, { includeArchived: true }))[0].archived).toBe(true);
 	});
 
@@ -204,9 +205,9 @@ describe('variants', () => {
 		await archiveVariant(db, white.id);
 		const said = "An archived variant has this name - restore it on Egg's page";
 		expect(
-			fieldsOf(async () => await createVariant(db, egg, { name: 'egg white', unit: 'each', gives: 1 })).name
+			(await fieldsOf(async () => await createVariant(db, egg, { name: 'egg white', unit: 'each', gives: 1 }))).name
 		).toBe(said);
-		expect(fieldsOf(async () => await createItem(db, { ...eggInput, name: 'Egg white' })).name).toBe(said);
+		expect((await fieldsOf(async () => await createItem(db, { ...eggInput, name: 'Egg white' }))).name).toBe(said);
 		await restoreVariant(db, white.id);
 		expect((await listVariants(db, egg)).map((v) => v.name)).toEqual(['Egg white']);
 	});

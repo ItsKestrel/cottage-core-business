@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { loginGuard } from '../../src/lib/server/auth/rate-limit';
 import { createSession, validateSessionToken } from '../../src/lib/server/auth/session';
 import { sessions } from '../../src/lib/core/db/schema';
@@ -14,6 +13,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { actions as loginActions } from '../../src/routes/login/+page.server';
 import { actions as logoutActions } from '../../src/routes/logout/+page.server';
 import { actions as unlockActions } from '../../src/routes/unlock/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Action = (e: unknown) => Promise<unknown>;
 
@@ -86,7 +86,7 @@ function unlock(locals: unknown, pin: string) {
 	};
 }
 
-const sessionCount = () => db.select().from(sessions).all().length;
+const sessionCount = async () => (await db.select().from(sessions).all()).length;
 
 beforeEach(async () => {
 	db = openDb(':memory:');
@@ -153,7 +153,7 @@ it('five wrong PINs sign out, then the password still works', async () => {
 		last = await u.out;
 	}
 	expect(last!.redirect).toMatchObject({ status: 303, location: '/login?reason=pin' });
-	expect(sessionCount()).toBe(0);
+	expect(await sessionCount()).toBe(0);
 	expect(jar.has('session')).toBe(false);
 	expect((await login('quinn', 'password123').out).redirect).toMatchObject({ location: '/' });
 });
@@ -164,7 +164,7 @@ it('logout deletes the session and redirects to /login', async () => {
 	jar.set('session', token);
 	const out = await outcome((logoutActions.default as unknown as Action)({ locals, cookies }));
 	expect(out.redirect).toMatchObject({ location: '/login' });
-	expect(sessionCount()).toBe(0);
+	expect(await sessionCount()).toBe(0);
 	expect(jar.has('session')).toBe(false);
 });
 

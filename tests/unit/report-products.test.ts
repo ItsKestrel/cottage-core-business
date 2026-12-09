@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -7,15 +7,16 @@ import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { createOrder } from '../../src/lib/core/orders/orders';
 import { pickUpOrder } from '../../src/lib/core/orders/pickup';
 import { productSales } from '../../src/lib/core/reports/products';
+import { openTestDb } from './helpers/db';
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const week = { from: '2026-11-23', to: '2026-11-29' };
 
-let db: AppDb;
+let db: CoreDb;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
 });

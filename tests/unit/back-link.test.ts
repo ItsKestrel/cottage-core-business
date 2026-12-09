@@ -1,10 +1,11 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { recipes } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createEvent } from '../../src/lib/core/events/events';
 import { createOrder } from '../../src/lib/core/orders/orders';
 import { backLabel } from '../../src/lib/core/back-label';
 import { safeBack, withBack } from '../../src/lib/back-link';
+import { openTestDb } from './helpers/db';
 
 describe('safeBack', () => {
 	it.each(['/recipes/abc', '/orders/x?tab=1', '/'])('accepts %s', (p) => {
@@ -27,9 +28,9 @@ describe('withBack', () => {
 });
 
 describe('backLabel', () => {
-	let db: AppDb;
+	let db: CoreDb;
 	beforeEach(async () => {
-		db = openDb(':memory:');
+		db = await openTestDb();
 		await updateSettings(db, {
 			businessName: 'Bakes',
 			currency: 'USD',
@@ -39,8 +40,8 @@ describe('backLabel', () => {
 		});
 	});
 
-	it('names a recipe', () => {
-		db.insert(recipes)
+	it('names a recipe', async () => {
+		await db.insert(recipes)
 			.values({
 				id: 'r1',
 				name: 'Sugar cookies',
@@ -50,7 +51,7 @@ describe('backLabel', () => {
 				updatedAt: 1
 			})
 			.run();
-		expect(backLabel(db, '/recipes/r1')).toBe('Sugar cookies');
+		expect(await backLabel(db, '/recipes/r1')).toBe('Sugar cookies');
 	});
 	it('names an order', async () => {
 		const o = await createOrder(
@@ -76,22 +77,22 @@ describe('backLabel', () => {
 			null,
 			Date.UTC(2026, 10, 27)
 		);
-		expect(backLabel(db, `/orders/${o.id}`)).toBe(`#${o.number} Jane Doe`);
+		expect(await backLabel(db, `/orders/${o.id}`)).toBe(`#${o.number} Jane Doe`);
 	});
 	it('names an event, ignoring the query string', async () => {
 		const e = await createEvent(db, { name: 'Saturday Farmers Market', date: '2026-12-05' });
-		expect(backLabel(db, `/events/${e.id}?tab=plan`)).toBe('Saturday Farmers Market');
-		expect(backLabel(db, '/events/nope?tab=plan')).toBe('Make');
+		expect(await backLabel(db, `/events/${e.id}?tab=plan`)).toBe('Saturday Farmers Market');
+		expect(await backLabel(db, '/events/nope?tab=plan')).toBe('Make');
 	});
-	it('names fixed pages', () => {
-		expect(backLabel(db, '/')).toBe('Home');
-		expect(backLabel(db, '/calendar')).toBe('Calendar');
-		expect(backLabel(db, '/orders')).toBe('Orders');
-		expect(backLabel(db, '/make')).toBe('Make');
+	it('names fixed pages', async () => {
+		expect(await backLabel(db, '/')).toBe('Home');
+		expect(await backLabel(db, '/calendar')).toBe('Calendar');
+		expect(await backLabel(db, '/orders')).toBe('Orders');
+		expect(await backLabel(db, '/make')).toBe('Make');
 	});
-	it('falls back to Make', () => {
-		expect(backLabel(db, '/nowhere')).toBe('Make');
-		expect(backLabel(db, '/recipes/missing')).toBe('Make');
-		expect(backLabel(db, '/orders/missing')).toBe('Make');
+	it('falls back to Make', async () => {
+		expect(await backLabel(db, '/nowhere')).toBe('Make');
+		expect(await backLabel(db, '/recipes/missing')).toBe('Make');
+		expect(await backLabel(db, '/orders/missing')).toBe('Make');
 	});
 });

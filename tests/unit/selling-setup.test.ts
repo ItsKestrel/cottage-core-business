@@ -1,4 +1,3 @@
-import { openDb } from '../../src/lib/server/db';
 import { ValidationError } from '../../src/lib/core/errors';
 import {
 	archivePaymentType,
@@ -9,41 +8,43 @@ import {
 	savePaymentType,
 	saveSavedDiscount
 } from '../../src/lib/core/selling/setup';
+import { openTestDb } from './helpers/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 
-const labels = async (d: ReturnType<typeof openDb>) => (await listPaymentTypes(d)).map((p) => p.label);
+const labels = async (d: CoreDb) => (await listPaymentTypes(d)).map((p) => p.label);
 
 it('adds, renames, reorders and archives payment types', async () => {
-	const d = openDb(':memory:');
-	expect(labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Other']);
+	const d = await openTestDb();
+	expect(await labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Other']);
 	const zelle = await savePaymentType(d, { label: 'Zelle', isCash: false });
-	expect(labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Other', 'Zelle']);
+	expect(await labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Other', 'Zelle']);
 	await savePaymentType(d, { id: zelle.id, label: 'Zelle Pay', isCash: false });
 	await movePaymentType(d, zelle.id, -1);
-	expect(labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Zelle Pay', 'Other']);
+	expect(await labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Zelle Pay', 'Other']);
 	await archivePaymentType(d, zelle.id);
-	expect(labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Other']);
-	expect(listPaymentTypes(d, { includeArchived: true })).toHaveLength(5);
+	expect(await labels(d)).toEqual(['Cash', 'Card', 'Venmo', 'Other']);
+	expect(await listPaymentTypes(d, { includeArchived: true })).toHaveLength(5);
 	await restorePaymentType(d, zelle.id);
-	expect(labels(d)).toContain('Zelle Pay');
+	expect(await labels(d)).toContain('Zelle Pay');
 });
 
-it('refuses a duplicate payment type name', () => {
-	const d = openDb(':memory:');
-	expect(() => savePaymentType(d, { label: ' card ', isCash: false })).toThrow(
+it('refuses a duplicate payment type name', async () => {
+	const d = await openTestDb();
+	await expect(savePaymentType(d, { label: ' card ', isCash: false })).rejects.toThrow(
 		'A payment type already has this name'
 	);
-	expect(() => savePaymentType(d, { label: '  ', isCash: false })).toThrow('Enter a name');
+	await expect(savePaymentType(d, { label: '  ', isCash: false })).rejects.toThrow('Enter a name');
 });
 
 it('saves a 10% saved discount as 1000 bps', async () => {
-	const d = openDb(':memory:');
+	const d = await openTestDb();
 	const s = await saveSavedDiscount(d, { label: 'Friends', kind: 'percent', value: 1000 });
 	expect(s).toMatchObject({ label: 'Friends', kind: 'percent', value: 1000 });
-	expect(listSavedDiscounts(d)).toHaveLength(1);
+	expect(await listSavedDiscounts(d)).toHaveLength(1);
 });
 
 it('refuses a 0 or over-100 percent', async () => {
-	const d = openDb(':memory:');
+	const d = await openTestDb();
 	for (const value of [0, 10001]) {
 		try {
 			await saveSavedDiscount(d, { label: 'X', kind: 'percent', value });
@@ -55,7 +56,7 @@ it('refuses a 0 or over-100 percent', async () => {
 			);
 		}
 	}
-	expect(() => saveSavedDiscount(d, { label: 'X', kind: 'amount', value: 0 })).toThrow(
+	await expect(saveSavedDiscount(d, { label: 'X', kind: 'amount', value: 0 })).rejects.toThrow(
 		'Amount must be more than 0'
 	);
 });

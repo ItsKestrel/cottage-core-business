@@ -1,5 +1,4 @@
 import { AREAS } from '../../src/lib/areas';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { addExpenseCategory, listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import { createUser, disableUser, setPin } from '../../src/lib/server/users';
 import { getUser, listUsers } from '../../src/lib/core/users';
@@ -25,6 +24,7 @@ import {
 	actions as usersActions,
 	load as usersLoad
 } from '../../src/routes/(app)/settings/users/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Item = { id: string; name: string; detail: string };
 type ListData = { items: Item[]; archived: Item[]; selected: string | null; adding: boolean };
@@ -33,7 +33,7 @@ const call = async (load: unknown, path: string) =>
 		url: new URL(`http://localhost${path}`)
 	})) as ListData;
 
-beforeEach(() => {
+beforeEach(async () => {
 	db = openDb(':memory:');
 });
 

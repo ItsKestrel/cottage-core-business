@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
 import { AREAS, type Area } from '../../src/lib/areas';
-import { openDb } from '../../src/lib/server/db';
 import { sessions, users } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { getSettings } from '../../src/lib/core/settings';
@@ -20,6 +19,7 @@ import {
 	isValidPin,
 	listUsers
 } from '../../src/lib/core/users';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const owner = {
 	username: '  Quinn ',
@@ -38,7 +38,7 @@ it('createOwner normalizes username and writes settings', async () => {
 	expect(u.areas).toEqual([...AREAS]);
 	expect(u.hasPin).toBe(true);
 	expect(u).not.toHaveProperty('passwordHash');
-	expect(getSettings(d)).toMatchObject({ businessName: 'Quinn Bakes', currency: 'USD' });
+	expect(await getSettings(d)).toMatchObject({ businessName: 'Quinn Bakes', currency: 'USD' });
 });
 
 it('second createOwner rejects', async () => {
@@ -55,8 +55,8 @@ it('failed owner creation leaves no settings row', async () => {
 	await expect(createOwner(d, { ...owner, currency: 'ZZ' })).rejects.toBeInstanceOf(
 		ValidationError
 	);
-	expect(getSettings(d)).toBeNull();
-	expect(listUsers(d)).toEqual([]);
+	expect(await getSettings(d)).toBeNull();
+	expect(await listUsers(d)).toEqual([]);
 });
 
 it('authenticate', async () => {
@@ -153,7 +153,7 @@ it('disabling a helper blocks login and deletes sessions', async () => {
 		areas: ['selling']
 	});
 	expect(h.hasPin).toBe(false);
-	d.insert(sessions)
+	await d.insert(sessions)
 		.values({
 			id: 's1',
 			userId: h.id,
@@ -166,9 +166,9 @@ it('disabling a helper blocks login and deletes sessions', async () => {
 		.run();
 	disableUser(d, h.id);
 	expect(await authenticate(d, 'helper', 'password123')).toBeNull();
-	expect(d.select().from(sessions).all()).toEqual([]);
+	expect(await d.select().from(sessions).all()).toEqual([]);
 	expect((await getUser(d, h.id))?.disabled).toBe(true);
-	expect(listUsers(d)).toHaveLength(2);
+	expect(await listUsers(d)).toHaveLength(2);
 });
 
 it('createOwner reports user and settings errors together', async () => {
@@ -181,16 +181,16 @@ it('createOwner reports user and settings errors together', async () => {
 it('a user whose areas are not readable loads with none', async () => {
 	const d = openDb(':memory:');
 	const u = await createOwner(d, owner);
-	d.update(users).set({ areas: 'not json' }).run();
+	await d.update(users).set({ areas: 'not json' }).run();
 	expect((await getUser(d, u.id))?.areas).toEqual([]);
 });
 
 describe('setAreas', () => {
-	const mk = (d: ReturnType<typeof openDb>, username: string, areas: Area[]) =>
+	const mk = (d: AppDb, username: string, areas: Area[]) =>
 		createUser(d, { username, displayName: username, password: 'password123', areas });
-	const msg = (fn: () => unknown) => {
+	const msg = async (fn: () => unknown) => {
 		try {
-			fn();
+			await fn();
 		} catch (e) {
 			return (e as ValidationError).fields;
 		}
@@ -213,30 +213,30 @@ describe('setAreas', () => {
 		const b = createSession(d, v.id, { userAgent: '', now: Date.now() }).session;
 		enterSelling(d, a.id, Date.now());
 		enterSelling(d, b.id, Date.now());
-		const sellingAt = (id: string) =>
-			d.select().from(sessions).where(eq(sessions.id, id)).get()!.sellingAt;
+		const sellingAt = async (id: string) =>
+			(await d.select().from(sessions).where(eq(sessions.id, id)).get())!.sellingAt;
 		setAreas(d, u.id, ['selling', 'orders', 'kitchen']);
-		expect(sellingAt(a.id)).not.toBeNull();
+		expect(await sellingAt(a.id)).not.toBeNull();
 		setAreas(d, u.id, ['orders']);
-		expect(sellingAt(a.id)).toBeNull();
-		expect(sellingAt(b.id)).not.toBeNull();
+		expect(await sellingAt(a.id)).toBeNull();
+		expect(await sellingAt(b.id)).not.toBeNull();
 	});
 
 	it('needs at least one area', async () => {
 		const d = openDb(':memory:');
 		const u = await mk(d, 'sam', ['selling']);
-		expect(msg(() => setAreas(d, u.id, []))).toEqual({ areas: 'Tick at least one area.' });
+		expect(await msg(() => setAreas(d, u.id, []))).toEqual({ areas: 'Tick at least one area.' });
 	});
 
-	it('an unknown user is not found', () => {
+	it('an unknown user is not found', async () => {
 		const d = openDb(':memory:');
-		expect(msg(() => setAreas(d, 'nope', ['selling']))).toEqual({ user: 'User not found' });
+		expect(await msg(() => setAreas(d, 'nope', ['selling']))).toEqual({ user: 'User not found' });
 	});
 
 	it('the only active Admin cannot lose Admin', async () => {
 		const d = openDb(':memory:');
 		const a = await mk(d, 'ann', ['selling', 'admin']);
-		expect(msg(() => setAreas(d, a.id, ['selling']))).toEqual({
+		expect(await msg(() => setAreas(d, a.id, ['selling']))).toEqual({
 			areas: 'Someone else needs Admin first.'
 		});
 		expect((await getUser(d, a.id))?.areas).toEqual(['selling', 'admin']);
@@ -254,7 +254,7 @@ describe('setAreas', () => {
 		const a = await mk(d, 'ann', ['admin']);
 		const b = await mk(d, 'bob', ['admin']);
 		disableUser(d, b.id);
-		expect(msg(() => setAreas(d, a.id, ['selling']))).toEqual({
+		expect(await msg(() => setAreas(d, a.id, ['selling']))).toEqual({
 			areas: 'Someone else needs Admin first.'
 		});
 	});
@@ -264,7 +264,7 @@ describe('creatorNames', () => {
 	it('maps ids to names, and says many only with more than one user row', async () => {
 		const d = openDb(':memory:');
 		const a = await createOwner(d, owner);
-		expect(creatorNames(d)).toEqual({ names: new Map([[a.id, 'Quinn']]), many: false });
+		expect(await creatorNames(d)).toEqual({ names: new Map([[a.id, 'Quinn']]), many: false });
 		const b = await createUser(d, {
 			username: 'cook1',
 			displayName: 'Cook One',

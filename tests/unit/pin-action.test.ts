@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { loginGuard } from '../../src/lib/server/auth/rate-limit';
 import { createOwner } from '../../src/lib/server/users';
 import { getUser, listUsers } from '../../src/lib/core/users';
@@ -13,6 +12,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions } from '../../src/routes/account/pin/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 async function run(fields: Record<string, string>) {
 	const fd = new FormData();
@@ -49,7 +49,7 @@ const good = { pin: '4321', confirm: '4321', password: 'password123' };
 it('changes the PIN with the right password', async () => {
 	const res = await run(good);
 	expect(res.redirect).toMatchObject({ status: 303, location: '/' });
-	const row = db.select().from(users).get()!;
+	const row = (await db.select().from(users).get())!;
 	expect(await verifySecret(row.pinHash!, '4321')).toBe(true);
 });
 

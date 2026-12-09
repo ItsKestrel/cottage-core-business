@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { packLines, productMovements, stockMovements } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem, getItem } from '../../src/lib/core/inventory/items';
@@ -20,20 +20,21 @@ import {
 	voidPack
 } from '../../src/lib/core/products/packing';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 20, 12);
 
-let db: AppDb;
+let db: CoreDb;
 let flour: string;
 let box: string;
 let recipe: string;
 let cookie: string;
 let dozen: string;
 
-function message(fn: () => unknown): string {
+async function message(fn: () => unknown): Promise<string> {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		if (e instanceof ValidationError) return Object.values(e.fields)[0] ?? e.message;
 		throw e;
@@ -69,7 +70,7 @@ const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
 const stock = async () => (await stockByProduct(db)).get(dozen)!;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	flour = (await createItem(db, {
 		name: 'Flour',
 		kind: 'ingredient',
@@ -136,7 +137,7 @@ describe('recordPack', () => {
 			[first, 10],
 			[second, 2]
 		]);
-		const uses = db
+		const uses = await db
 			.select()
 			.from(stockMovements)
 			.where(and(eq(stockMovements.type, 'lot_use'), isNull(stockMovements.voidedAt)))
@@ -177,12 +178,12 @@ describe('recordPack', () => {
 		expect(pack.costIncomplete).toBe(false);
 		const boxLine = pack.lines.find((l) => l.kind === 'packaging')!;
 		expect(boxLine).toMatchObject({ itemId: box, qtyBase: 2, unitCostCents: 50, costCents: 100 });
-		expect(onHand(box)).toBe(8);
-		const move = db
+		expect(await onHand(box)).toBe(8);
+		const move = (await db
 			.select()
 			.from(productMovements)
 			.where(eq(productMovements.packId, packId))
-			.get()!;
+			.get())!;
 		expect(move.type).toBe('pack');
 		expect(move.unitCostCents).toBeCloseTo(400, 6);
 	});
@@ -203,7 +204,7 @@ describe('recordPack', () => {
 			occurredAt: T0 + DAY,
 			userId: null
 		});
-		expect(stock()).toMatchObject({ fresh: 1, frozen: 1 });
+		expect(await stock()).toMatchObject({ fresh: 1, frozen: 1 });
 		expect((await listPacks(db)).map((p) => p.location)).toEqual(['frozen', 'fresh']);
 	});
 
@@ -216,22 +217,22 @@ describe('recordPack', () => {
 			occurredAt: T0 + DAY,
 			userId: null
 		};
-		expect(message(() => recordPack(db, input))).toBe('Only 10 cookies Chocolate chip on hand');
-		expect(message(() => recordPack(db, { ...input, packs: 0 }))).toBe(
+		expect(await message(() => recordPack(db, input))).toBe('Only 10 cookies Chocolate chip on hand');
+		expect(await message(() => recordPack(db, { ...input, packs: 0 }))).toBe(
 			'Packs must be a whole number of 1 or more'
 		);
-		expect(message(() => recordPack(db, { ...input, packs: 1.5 }))).toBe(
+		expect(await message(() => recordPack(db, { ...input, packs: 1.5 }))).toBe(
 			'Packs must be a whole number of 1 or more'
 		);
 		expect((await getLot(db, lot))!.remainingBase).toBe(10);
-		expect(listPacks(db)).toEqual([]);
-		expect(onHand(box)).toBe(10);
+		expect(await listPacks(db)).toEqual([]);
+		expect(await onHand(box)).toBe(10);
 	});
 
 	it('refuses a pack dated before the lot was made', async () => {
 		await bake(12, T0 + DAY);
 		expect(
-			message(() =>
+			await message(() =>
 				recordPack(db, {
 					productId: dozen,
 					packs: 1,
@@ -254,7 +255,7 @@ describe('recordPack', () => {
 			userId: null
 		});
 		expect(warnings).toEqual(['Kraft box is below zero: -2 each']);
-		expect(onHand(box)).toBe(-2);
+		expect(await onHand(box)).toBe(-2);
 		expect((await stock()).fresh).toBe(2);
 	});
 
@@ -271,13 +272,13 @@ describe('recordPack', () => {
 		});
 		const at = T0 + 3_600_000 + 1;
 		expect((await getPack(db, packId))!.occurredAt).toBe(at);
-		const rows = db
+		const rows = await db
 			.select()
 			.from(stockMovements)
 			.where(and(eq(stockMovements.type, 'pack'), isNull(stockMovements.voidedAt)))
 			.all();
 		expect(rows.map((r) => r.occurredAt)).toEqual([at]);
-		const moves = db
+		const moves = await db
 			.select()
 			.from(productMovements)
 			.where(eq(productMovements.packId, packId))
@@ -298,23 +299,23 @@ describe('voidPack', () => {
 		});
 		expect((await getLot(db, lot))!.status).toBe('closed');
 		await voidPack(db, packId, 'Miscounted', T0 + 2 * DAY);
-		expect(getLot(db, lot)).toMatchObject({ remainingBase: 12, status: 'open' });
-		expect(onHand(box)).toBe(10);
-		expect(onHand(cookie)).toBe(12);
-		expect(stock()).toMatchObject({ fresh: 0, frozen: 0 });
-		expect(getPack(db, packId)).toMatchObject({ voided: true, voidReason: 'Miscounted' });
+		expect(await getLot(db, lot)).toMatchObject({ remainingBase: 12, status: 'open' });
+		expect(await onHand(box)).toBe(10);
+		expect(await onHand(cookie)).toBe(12);
+		expect(await stock()).toMatchObject({ fresh: 0, frozen: 0 });
+		expect(await getPack(db, packId)).toMatchObject({ voided: true, voidReason: 'Miscounted' });
 		expect(
-			db
+			await db
 				.select()
 				.from(stockMovements)
 				.innerJoin(packLines, eq(packLines.id, stockMovements.packLineId))
 				.where(and(eq(packLines.packId, packId), isNull(stockMovements.voidedAt)))
 				.all()
 		).toEqual([]);
-		expect(message(() => voidPack(db, packId, 'again', T0 + 3 * DAY))).toBe(
+		expect(await message(() => voidPack(db, packId, 'again', T0 + 3 * DAY))).toBe(
 			'This pack is already voided'
 		);
-		expect(message(() => voidPack(db, packId, ' ', T0 + 3 * DAY))).toBe(
+		expect(await message(() => voidPack(db, packId, ' ', T0 + 3 * DAY))).toBe(
 			'Give a reason for voiding'
 		);
 	});
@@ -329,7 +330,7 @@ describe('voidPack', () => {
 			userId: null
 		});
 		// Stand-in for a sale (Stage 6): one pack leaves stock.
-		db.insert(productMovements)
+		await db.insert(productMovements)
 			.values({
 				id: crypto.randomUUID(),
 				productId: dozen,
@@ -342,7 +343,7 @@ describe('voidPack', () => {
 			})
 			.run();
 		await recomputeProduct(db, dozen);
-		expect(message(() => voidPack(db, packId, 'Oops', T0 + 2 * DAY))).toBe(
+		expect(await message(() => voidPack(db, packId, 'Oops', T0 + 2 * DAY))).toBe(
 			'Some of these packs have already left stock'
 		);
 	});
@@ -356,13 +357,13 @@ describe('voidPack', () => {
 			occurredAt: T0 + DAY,
 			userId: null
 		});
-		expect(message(() => voidSession(db, session.sessionId, 'Wrong', T0 + 2 * DAY))).toBe(
+		expect(await message(() => voidSession(db, session.sessionId, 'Wrong', T0 + 2 * DAY))).toBe(
 			'Void the pack that used this first'
 		);
 		await voidPack(db, packId, 'Wrong', T0 + 2 * DAY);
 		await voidSession(db, session.sessionId, 'Wrong', T0 + 2 * DAY);
 		expect((await getLot(db, session.lotIds[0]))!.voided).toBe(true);
-		expect(onHand(flour)).toBe(10000);
+		expect(await onHand(flour)).toBe(10000);
 	});
 });
 
@@ -451,7 +452,7 @@ describe('packOptions and packPreview', () => {
 				occurredAt: T0 + DAY,
 				userId: null
 			});
-		expect(message(() => pack())).toBe('Enter how much Chocolate chip to take');
+		expect(await message(() => pack())).toBe('Enter how much Chocolate chip to take');
 		expect((await pack({ [cookie]: 12 })).warnings).toEqual([]);
 	});
 });

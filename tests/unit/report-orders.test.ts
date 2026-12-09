@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { orderLines, orders } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -19,15 +19,17 @@ import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { saveProductLines } from '../../src/lib/core/products/contents';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 
-let db: AppDb;
+let db: CoreDb;
 let dir: string;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = mkdtempSync(join(tmpdir(), 'ord-'));
 	await updateSettings(db, {
 		businessName: 'B',
@@ -84,7 +86,7 @@ const pay = async (
 
 const expense = async (orderId: string, amountCents: number) =>
 	await recordExpense(
-		db,
+		db, memoryFiles(),
 		{
 			spentOn: '2026-11-24',
 			amountCents,
@@ -96,16 +98,16 @@ const expense = async (orderId: string, amountCents: number) =>
 			userId: null,
 			orderId
 		},
-		{ timeZone: 'UTC', now: NOON('2026-11-28'), receiptsDir: dir }
+		{ timeZone: 'UTC', now: NOON('2026-11-28') }
 	);
 
 describe('orderProfit', () => {
 	it('final profit after pickup', async () => {
 		const o = await order();
 		await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
-		db.update(orders).set({ costCents: 900 }).where(eq(orders.id, o.id)).run();
+		await db.update(orders).set({ costCents: 900 }).where(eq(orders.id, o.id)).run();
 		await expense(o.id, 200);
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			kind: 'final',
 			salesCents: 2500,
 			refundsCents: 0,
@@ -120,7 +122,7 @@ describe('orderProfit', () => {
 		await pay(o.id, 'payment', 2500, '2026-11-25');
 		await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
 		await pay(o.id, 'refund', 500, '2026-11-26');
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			refundsCents: -500,
 			profitCents: 2000
 		});
@@ -139,7 +141,7 @@ describe('orderProfit', () => {
 		const o = await order([
 			{ kind: 'product', productId: p.id, qty: 2, priceCents: 300, discount: null }
 		]);
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			kind: 'estimate',
 			salesCents: 600,
 			cogsCents: 300,
@@ -150,7 +152,7 @@ describe('orderProfit', () => {
 
 	it('a custom line with no recipe costs nothing and flags missing costs', async () => {
 		const o = await order();
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			kind: 'estimate',
 			cogsCents: 0,
 			costsMissing: true,
@@ -160,7 +162,7 @@ describe('orderProfit', () => {
 
 	it('a custom line with no recipe uses its rough cost', async () => {
 		const o = await order([{ ...line(2500), qty: 2, roughCostCents: 900 }]);
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			cogsCents: 1800,
 			costsMissing: false,
 			missingItems: []
@@ -187,7 +189,7 @@ describe('orderProfit', () => {
 		);
 		const o = await order([{ ...line(2500), recipeId: r, roughCostCents: 900 }]);
 		expect((await orderProfit(db, o.id))!.cogsCents).toBe(300);
-		expect(db.select().from(orderLines).all()[0].roughCostCents).toBeNull();
+		expect((await db.select().from(orderLines).all())[0].roughCostCents).toBeNull();
 	});
 
 	/** A product holding one item from a recipe costing 600¢ per item (Flour at 1¢/g, 600 g). */
@@ -232,7 +234,7 @@ describe('orderProfit', () => {
 		const o = await order([
 			{ kind: 'product', productId: pid, qty: 2, priceCents: 4000, discount: null }
 		]);
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			kind: 'estimate',
 			cogsCents: 1200,
 			costsMissing: false,
@@ -253,7 +255,7 @@ describe('orderProfit', () => {
 		const o = await order([
 			{ kind: 'product', productId: pid, qty: 2, priceCents: 4000, discount: null }
 		]);
-		expect(orderProfit(db, o.id)).toMatchObject({ cogsCents: 1200, costsMissing: false });
+		expect(await orderProfit(db, o.id)).toMatchObject({ cogsCents: 1200, costsMissing: false });
 	});
 
 	it('names the lines with no cost', async () => {
@@ -267,7 +269,7 @@ describe('orderProfit', () => {
 			{ kind: 'product', productId: box.id, qty: 1, priceCents: 500, discount: null },
 			line(2500)
 		]);
-		expect(orderProfit(db, o.id)).toMatchObject({
+		expect(await orderProfit(db, o.id)).toMatchObject({
 			costsMissing: true,
 			missingItems: ['Plain box', 'Cake']
 		});
@@ -276,7 +278,7 @@ describe('orderProfit', () => {
 	it('cancelled gives null', async () => {
 		const o = await order();
 		await cancelOrder(db, o.id, null, null, NOON('2026-11-26'));
-		expect(orderProfit(db, o.id)).toBeNull();
+		expect(await orderProfit(db, o.id)).toBeNull();
 	});
 });
 
@@ -319,6 +321,6 @@ describe('ordersInRange', () => {
 		await pay(o.id, 'refund', 300, '2026-11-24');
 		await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
 		await pay(o.id, 'refund', 500, '2026-11-27');
-		expect(orderProfit(db, o.id)).toMatchObject({ refundsCents: -500, profitCents: 2000 });
+		expect(await orderProfit(db, o.id)).toMatchObject({ refundsCents: -500, profitCents: 2000 });
 	});
 });

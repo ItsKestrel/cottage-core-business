@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
@@ -6,7 +6,7 @@ import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { createEvent } from '../../src/lib/core/events/events';
 import { channelSummary } from '../../src/lib/core/reports/channels';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -14,6 +14,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { actions, load } from '../../src/routes/(app)/reports/sales/booth/+page.server';
 import { tillFigures } from '../../src/lib/core/selling/till';
+import { openTestDb } from './helpers/db';
 
 type Row = { label: string; href: string; amountText: string };
 type Data = {
@@ -47,7 +48,7 @@ let card: string;
 let cash: string;
 let cookie: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	const types = await listPaymentTypes(db);
 	card = types.find((t) => t.label === 'Card')!.id;

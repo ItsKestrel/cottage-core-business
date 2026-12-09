@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { eq, sql } from 'drizzle-orm';
 import {
@@ -28,6 +27,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { actions, load } from '../../src/routes/(app)/inventory/[id]/+page.server';
 import { actions as editActions } from '../../src/routes/(app)/inventory/[id]/edit/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { memoryFiles } from './helpers/memory-files';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -112,7 +113,7 @@ describe('made items have no opening or set cost', () => {
 		const cost = await act('setCost', { cost: '5' }, made);
 		expect(cost.status).toBe(400);
 		expect(cost.data.fields.cost).toBe('A made item costs what went into its lots');
-		expect(getItem(db, made)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
+		expect(await getItem(db, made)).toMatchObject({ onHandBase: 0, avgCostCentsPerBase: 0 });
 	});
 });
 
@@ -200,11 +201,11 @@ describe('item detail', () => {
 	});
 
 	it('stores a chosen opening date as local noon in the business time zone', async () => {
-		db.run(sql`update settings set timezone = 'America/New_York'`);
+		await db.run(sql`update settings set timezone = 'America/New_York'`);
 		await opening({ date: '2026-01-15' });
 		const d = await page();
 		expect(d.movements[0].date).toBe('Jan 15, 2026');
-		const row = db.select().from(stockMovements).get()!;
+		const row = (await db.select().from(stockMovements).get())!;
 		expect(row.occurredAt).toBe(Date.UTC(2026, 0, 15, 17));
 		expect((await opening({ date: '2026-02-30' })).data.fields).toHaveProperty('occurredAt');
 	});
@@ -249,7 +250,7 @@ describe('purchases from an expense', () => {
 		const pkg = (await addPackage(db, itemId, { size: 10, unit: 'lb' })).id;
 		const dir = mkdtempSync(join(tmpdir(), 'item-exp-'));
 		const { id: expenseId } = await recordExpense(
-			db,
+			db, memoryFiles(),
 			{
 				spentOn: '',
 				amountCents: 800,
@@ -258,7 +259,7 @@ describe('purchases from an expense', () => {
 				lines: [{ kind: 'stock', itemId, packageId: pkg, count: 1, priceEachCents: 800 }],
 				userId: ownerId
 			},
-			{ timeZone: 'UTC', receiptsDir: dir }
+			{ timeZone: 'UTC' }
 		);
 		rmSync(dir, { recursive: true, force: true });
 		const data = await page();
@@ -279,8 +280,8 @@ describe('rows from make sessions and packs', () => {
 		const makeLineId = crypto.randomUUID();
 		const packLineId = crypto.randomUUID();
 		// The rows read here only need ids; skip the recipe and product they would point at.
-		db.run(sql`pragma foreign_keys = OFF`);
-		db.insert(makeSessions)
+		await db.run(sql`pragma foreign_keys = OFF`);
+		await db.insert(makeSessions)
 			.values({
 				id: sessionId,
 				recipeId: 'r',
@@ -292,10 +293,10 @@ describe('rows from make sessions and packs', () => {
 				createdAt: 1
 			})
 			.run();
-		db.insert(makeSessionLines)
+		await db.insert(makeSessionLines)
 			.values({ id: makeLineId, sessionId, position: 0, kind: 'ingredient' })
 			.run();
-		db.insert(packs)
+		await db.insert(packs)
 			.values({
 				id: packId,
 				productId: 'p',
@@ -308,7 +309,7 @@ describe('rows from make sessions and packs', () => {
 				createdAt: 1
 			})
 			.run();
-		db.insert(packLines)
+		await db.insert(packLines)
 			.values({
 				id: packLineId,
 				packId,
@@ -319,7 +320,7 @@ describe('rows from make sessions and packs', () => {
 				unit: 'g'
 			})
 			.run();
-		db.run(sql`pragma foreign_keys = ON`);
+		await db.run(sql`pragma foreign_keys = ON`);
 		await recordDerivedMovement(db, {
 			itemId,
 			type: 'make',
@@ -380,7 +381,7 @@ describe('package barcodes', () => {
 		const r = await act('addBarcode', { packageId: pkg, barcode: '036000291452' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.id).toBe('Not found');
-		expect(findByBarcode(db, '0036000291452')).toBeNull();
+		expect(await findByBarcode(db, '0036000291452')).toBeNull();
 	});
 
 	it('addPackage with a barcode attaches it', async () => {
@@ -422,7 +423,7 @@ describe('package barcodes', () => {
 		await attachBarcode(db, pkg, '036000291452');
 		const r = await act('removeBarcode', { packageId: pkg, code: '0036000291452' });
 		expect(r).toEqual({ action: 'removeBarcode', ok: true });
-		expect(findByBarcode(db, '0036000291452')).toBeNull();
+		expect(await findByBarcode(db, '0036000291452')).toBeNull();
 		expect((await page()).packages[0].barcodes).toEqual([]);
 	});
 
@@ -443,7 +444,7 @@ describe('made item page', () => {
 			recipeDraft({ name: 'Cookies', stages: [stageDraft({ countLabel: 'cookie' })] })
 		);
 		const item = (await listItems(db)).find((i) => i.kind === 'made')!;
-		return { itemId: item.id, recipeId, sessionId: insertSession(db, recipeId) };
+		return { itemId: item.id, recipeId, sessionId: await insertSession(db, recipeId) };
 	}
 	const lotOf = async (m: { itemId: string; sessionId: string }, kit = false) =>
 		await createLot(db, {
@@ -601,13 +602,13 @@ describe("add what's on hand", () => {
 			dimension: 'batch',
 			displayUnit: 'batch'
 		})).id;
-	const lotsOf = (id: string) => db.select().from(lots).where(eq(lots.itemId, id)).all();
+	const lotsOf = async (id: string) => await db.select().from(lots).where(eq(lots.itemId, id)).all();
 
 	it('onHand adds a lot in the chosen place', async () => {
 		const id = await dough();
 		const r = await act('onHand', { qty: '2', location: 'freezer', cost: '', date: '' }, id);
 		expect(r).toMatchObject({ action: 'onHand', ok: true });
-		const [lot] = lotsOf(id);
+		const [lot] = await lotsOf(id);
 		expect(lot).toMatchObject({
 			location: 'freezer',
 			remainingBase: 2,
@@ -619,7 +620,7 @@ describe("add what's on hand", () => {
 	it('onHand takes the cost for the whole amount', async () => {
 		const id = await dough();
 		await act('onHand', { qty: '2', location: 'fridge', cost: '6.00', date: '' }, id);
-		expect(lotsOf(id)[0].unitCostCents).toBe(300);
+		expect((await lotsOf(id))[0].unitCostCents).toBe(300);
 	});
 
 	it('onHand checks the amount and cost', async () => {
@@ -628,7 +629,7 @@ describe("add what's on hand", () => {
 		expect(r.status).toBe(400);
 		expect(r.data.fields.qty).toBe('Enter how much is on hand');
 		expect(r.data.fields.cost).toBe('Enter the cost like 4.99, or leave it blank');
-		expect(lotsOf(id)).toHaveLength(0);
+		expect(await lotsOf(id)).toHaveLength(0);
 	});
 
 	it('the made item page offers a cost per unit, a unit label and a place', async () => {
@@ -706,7 +707,7 @@ describe('variants', () => {
 	it('a yield needing re-entry is not offered again', async () => {
 		const lemon = await lemonId();
 		await act('addVariant', { name: 'Lemon zest', unit: 'tbsp', gives: '1' }, lemon);
-		db.run(sql`update item_variants set needs_yield = 1`);
+		await db.run(sql`update item_variants set needs_yield = 1`);
 		expect((await page('', lemon)).variants[0]).toMatchObject({ needsYield: true, givesInput: '' });
 	});
 

@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createEvent } from '../../src/lib/core/events/events';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
@@ -14,6 +13,7 @@ import { tillView } from '../../src/lib/core/selling/till-view';
 import { formatMoney } from '../../src/lib/money';
 import { createOwner } from '../../src/lib/server/users';
 import { tills } from '../../src/lib/core/db/schema';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const NOW = Date.UTC(2026, 11, 7, 18);
 const DAY = '2026-12-07';
@@ -68,7 +68,7 @@ describe('till', () => {
 		await sell(2000);
 		await sell(999, { pay: card });
 		await set('start', 10000);
-		expect(tillFigures(db, fair, DAY)).toMatchObject({
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({
 			startCents: 10000,
 			cashSalesCents: 3250,
 			expectedCents: 13250,
@@ -76,7 +76,7 @@ describe('till', () => {
 			overShortCents: null
 		});
 		await set('counted', 13000);
-		expect(tillFigures(db, fair, DAY)).toMatchObject({ countedCents: 13000, overShortCents: -250 });
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({ countedCents: 13000, overShortCents: -250 });
 	});
 
 	it('a voided sale or one moved to another event leaves the expected figure', async () => {
@@ -86,7 +86,7 @@ describe('till', () => {
 		await set('start', 0);
 		await voidSale(db, a.id, 'Mistake', NOW + 1);
 		await setSaleEvent(db, b.id, market);
-		expect(tillFigures(db, fair, DAY)).toMatchObject({ cashSalesCents: 250, expectedCents: 250 });
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({ cashSalesCents: 250, expectedCents: 250 });
 		expect((await tillFigures(db, market, DAY)).cashSalesCents).toBe(500);
 	});
 
@@ -102,7 +102,7 @@ describe('till', () => {
 	it('with no start, expected and over/short are unknown', async () => {
 		await sell(1500);
 		await set('counted', 1500);
-		expect(tillFigures(db, fair, DAY)).toMatchObject({
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({
 			startCents: null,
 			cashSalesCents: 1500,
 			expectedCents: null,
@@ -117,29 +117,29 @@ describe('till', () => {
 		expect((await tillFigures(db, fair, DAY)).startCents).toBe(500);
 		await set('start', 700, { at: 3000 });
 		expect((await tillFigures(db, fair, DAY)).startCents).toBe(700);
-		expect(db.select().from(tills).all()).toHaveLength(1);
+		expect(await db.select().from(tills).all()).toHaveLength(1);
 	});
 
 	it('records who changed it last, only when the value changes', async () => {
 		await set('start', 500, { at: 1000, userId: 'u1' });
 		await set('start', 500, { at: 2000, userId: 'u2' });
-		expect(tillFigures(db, fair, DAY)).toMatchObject({ updatedBy: 'u1', updatedAt: 1000 });
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({ updatedBy: 'u1', updatedAt: 1000 });
 	});
 
-	it('rejects a bad amount, an unknown event and a bad day', () => {
+	it('rejects a bad amount, an unknown event and a bad day', async () => {
 		const msg = 'Enter an amount like 100 or 100.00';
-		expect(() => set('start', -1)).toThrow(msg);
-		expect(() => set('start', 1.5)).toThrow(msg);
-		expect(() => set('start', 100_000_000)).toThrow(msg);
-		expect(() => set('start', 100, { eventId: 'nope' })).toThrow('Event not found');
-		expect(() => set('start', 100, { eventId: null, day: '12/07/2026' })).toThrow('Pick a day');
-		expect(db.select().from(tills).all()).toHaveLength(0);
+		await expect(set('start', -1)).rejects.toThrow(msg);
+		await expect(set('start', 1.5)).rejects.toThrow(msg);
+		await expect(set('start', 100_000_000)).rejects.toThrow(msg);
+		await expect(set('start', 100, { eventId: 'nope' })).rejects.toThrow('Event not found');
+		await expect(set('start', 100, { eventId: null, day: '12/07/2026' })).rejects.toThrow('Pick a day');
+		expect(await db.select().from(tills).all()).toHaveLength(0);
 	});
 
 	it('tillStates says which tills are started', async () => {
 		await set('start', 100);
 		await set('counted', 100, { eventId: market });
-		expect(tillStates(db, [fair, market], DAY)).toEqual([
+		expect(await tillStates(db, [fair, market], DAY)).toEqual([
 			{ key: `event:${fair}`, started: true },
 			{ key: `event:${market}`, started: false },
 			{ key: `day:${DAY}`, started: false }
@@ -154,14 +154,14 @@ describe('till', () => {
 		await sell(34250);
 		await set('start', 10000);
 		await set('counted', 43800);
-		expect(lines()).toEqual([
+		expect(await lines()).toEqual([
 			'Started with $100.00',
 			'+ Cash sales $342.50',
 			'Expected $442.50',
 			'Counted $438.00',
 			'Short −$4.50'
 		]);
-		expect(tillView(db, fair, DAY, money)).toMatchObject({
+		expect(await tillView(db, fair, DAY, money)).toMatchObject({
 			note: null,
 			startInput: '100.00',
 			countedInput: '438.00'
@@ -207,7 +207,7 @@ describe('till', () => {
 			userId: sam,
 			now: NOW + 60_000
 		});
-		expect(tillFigures(db, fair, DAY)).toMatchObject({
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({
 			startCents: 10000,
 			countedCents: null,
 			updatedBy: sam
@@ -225,7 +225,7 @@ describe('till', () => {
 			userId: null,
 			now: NOW + 60_000
 		});
-		expect(tillFigures(db, fair, DAY)).toMatchObject({ startCents: 12000, countedCents: 9000 });
+		expect(await tillFigures(db, fair, DAY)).toMatchObject({ startCents: 12000, countedCents: 9000 });
 		// A count entered on a phone before the correction, synced after it, still counts.
 		await set('counted', 9500, { at: NOW + 30_000 });
 		expect((await tillFigures(db, fair, DAY)).countedCents).toBe(9500);

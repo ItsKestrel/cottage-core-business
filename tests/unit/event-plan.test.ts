@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { lots, orderLines, orders, products } from '../../src/lib/core/db/schema';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
@@ -17,12 +17,13 @@ import { eventPlan } from '../../src/lib/core/events/plan';
 import { updateSettings } from '../../src/lib/core/settings';
 import { withBack } from '../../src/lib/back-link';
 import { insertLot, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 11, 1, 12);
-let db: AppDb;
+let db: CoreDb;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 });
 
@@ -87,12 +88,12 @@ async function order(
 		null,
 		NOW
 	)).id;
-	if (status !== 'new') db.update(orders).set({ status }).where(eq(orders.id, id)).run();
+	if (status !== 'new') await db.update(orders).set({ status }).where(eq(orders.id, id)).run();
 	return id;
 }
 
 async function holdAll(orderId: string) {
-	const rows = db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
+	const rows = await db.select().from(orderLines).where(eq(orderLines.orderId, orderId)).all();
 	for (const l of rows) await setAside(db, orderId, l.id, l.qty, NOW);
 }
 
@@ -146,12 +147,12 @@ describe('eventPlan free stock', () => {
 		const e = await event();
 		await setMenuQty(db, e, p, 30);
 		expect((await eventPlan(db, e)).rows[0].packagedFree).toBe(14);
-		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, held)).run();
+		await db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, held)).run();
 		expect((await eventPlan(db, e)).rows[0]).toMatchObject({
 			packagedFree: 20,
 			heldText: '4 held for #2 Yan'
 		});
-		db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, due)).run();
+		await db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, due)).run();
 		expect((await eventPlan(db, e)).rows[0]).toMatchObject({ packagedFree: 24, heldText: null });
 	});
 
@@ -160,7 +161,7 @@ describe('eventPlan free stock', () => {
 		const p = await product('Cookie', cookie);
 		await stock(p, 24);
 		const o = await order('Lee', '2026-12-20', [productLine(p, 6)]);
-		db.update(orders).set({ number: 16 }).where(eq(orders.id, o)).run();
+		await db.update(orders).set({ number: 16 }).where(eq(orders.id, o)).run();
 		await holdAll(o);
 		const e = await event();
 		await setMenuQty(db, e, p, 10);
@@ -172,7 +173,7 @@ describe('eventPlan what to make', () => {
 	it('package when made covers the shortfall, package and make when it covers part', async () => {
 		const { recipeId, cookie } = await cookies(6);
 		const p = await product('Cookie', cookie);
-		const lot = made(cookie, 24);
+		const lot = await made(cookie, 24);
 		const e = await event();
 		await setMenuQty(db, e, p, 18);
 		let plan = await eventPlan(db, e);
@@ -191,7 +192,7 @@ describe('eventPlan what to make', () => {
 			}
 		]);
 
-		db.update(lots).set({ remainingBase: 10 }).where(eq(lots.id, lot)).run();
+		await db.update(lots).set({ remainingBase: 10 }).where(eq(lots.id, lot)).run();
 		plan = await eventPlan(db, e);
 		expect(plan.rows[0].madeFree).toBe(10);
 		expect(plan.toMake[0].pack).toEqual({
@@ -287,7 +288,7 @@ describe('eventPlan what to make', () => {
 		await setMenuQty(db, e, live, 2);
 		await archiveProduct(db, gone);
 		// Taken off sale after it was put on the menu.
-		db.update(products).set({ forSale: false }).where(eq(products.id, hidden)).run();
+		await db.update(products).set({ forSale: false }).where(eq(products.id, hidden)).run();
 		const plan = await eventPlan(db, e);
 		expect(plan.rows.map((r) => [r.name, r.short])).toEqual([
 			['Old cookie', 4],
@@ -301,7 +302,7 @@ describe('eventPlan what to make', () => {
 	it('custom-line holds come off made, not packaged', async () => {
 		const { recipeId, cookie } = await cookies(6);
 		const p = await product('Cookie', cookie);
-		made(cookie, 24);
+		await made(cookie, 24);
 		const o = await order('Ann', '2026-12-20', [
 			{
 				kind: 'custom',

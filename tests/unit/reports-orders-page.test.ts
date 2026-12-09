@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { orders } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
@@ -7,13 +7,14 @@ import { createOrder } from '../../src/lib/core/orders/orders';
 import { pickUpOrder } from '../../src/lib/core/orders/pickup';
 import { recordPayment } from '../../src/lib/core/orders/payments';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { load } from '../../src/routes/(app)/reports/orders/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Data = {
 	orders: {
@@ -32,7 +33,7 @@ const run = async (query: string) =>
 	})) as Data;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -80,7 +81,7 @@ it('shows Sales before refunds and Refunds as their own negative column', async 
 		});
 	await pay('payment', 2500, '2026-11-25');
 	await pickUpOrder(db, o.id, null, NOON('2026-11-25'));
-	db.update(orders).set({ costCents: 900 }).where(eq(orders.id, o.id)).run();
+	await db.update(orders).set({ costCents: 900 }).where(eq(orders.id, o.id)).run();
 	await pay('refund', 500, '2026-11-26');
 	const data = await run('?p=week&d=2026-11-25');
 	expect(data.orders).toEqual([

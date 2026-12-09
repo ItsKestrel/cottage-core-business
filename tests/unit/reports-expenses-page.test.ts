@@ -1,20 +1,22 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import { recordExpense } from '../../src/lib/core/expenses/expenses';
 import { addPackage, createItem } from '../../src/lib/core/inventory/items';
 import { todayYmd } from '../../src/lib/dates';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { load } from '../../src/routes/(app)/reports/expenses/+page.server';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 type Data = {
 	title: string;
@@ -35,14 +37,14 @@ const cat = async (name: string) =>
 	(await listExpenseCategories(db, { includeArchived: true })).find((c) => c.name === name)!.id;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = mkdtempSync(join(tmpdir(), 'reports-expenses-'));
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const spend = async (input: Parameters<typeof recordExpense>[1]) =>
-	await recordExpense(db, input, { timeZone: 'UTC', now: Date.now(), receiptsDir: dir });
+const spend = async (input: Parameters<typeof recordExpense>[2]) =>
+	await recordExpense(db, memoryFiles(), input, { timeZone: 'UTC', now: Date.now() });
 
 it('groups ingredients by item', async () => {
 	const item = await createItem(db, {

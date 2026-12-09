@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { archiveItem, getItem, listItems } from '../../src/lib/core/inventory/items';
 import { knownBarcode } from '../../src/lib/core/inventory/barcodes';
@@ -18,6 +17,7 @@ import {
 	actions as newActions,
 	load as newLoad
 } from '../../src/routes/(app)/inventory/new/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -86,7 +86,7 @@ describe('add item', () => {
 		const { result } = await create({ displayUnit: 'cup' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.displayUnit).toMatch(/1 cup weighs/);
-		expect(listItems(db)).toHaveLength(0);
+		expect(await listItems(db)).toHaveLength(0);
 	});
 	it('converts "1 cup weighs" into a density', async () => {
 		await create({ displayUnit: 'cup', gramsPerCup: '200', onHand: '', cost: '', minimum: '' });
@@ -96,13 +96,13 @@ describe('add item', () => {
 		const { result } = await create({ onHand: '0' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.onHand).toBeTruthy();
-		expect(listItems(db)).toHaveLength(0);
+		expect(await listItems(db)).toHaveLength(0);
 		const r2 = (await create({ cost: '' })).result;
 		expect(r2.status).toBe(400);
 		expect(r2.data.fields.cost).toBeTruthy();
 		const r3 = (await create({ onHand: '', cost: '-1' })).result;
 		expect(r3.status).toBe(400);
-		expect(listItems(db)).toHaveLength(0);
+		expect(await listItems(db)).toHaveLength(0);
 	});
 	it('keeps sub-cent per-unit cost precision', async () => {
 		await create({ displayUnit: 'g', onHand: '1000', cost: '0.004', minimum: '' });
@@ -169,7 +169,7 @@ describe('add item with a barcode', () => {
 		});
 		expect(redirect!.status).toBe(303);
 		const item = (await listItems(db))[0];
-		expect(knownBarcode(db, CODE)).toEqual({
+		expect(await knownBarcode(db, CODE)).toEqual({
 			itemId: item.id,
 			itemName: 'Flour',
 			packageLabel: '5 lb'
@@ -182,8 +182,8 @@ describe('add item with a barcode', () => {
 			packageUnit: 'lb'
 		});
 		expect(redirect!.status).toBe(303);
-		expect(listItems(db)).toHaveLength(1);
-		expect(knownBarcode(db, CODE)).toBeNull();
+		expect(await listItems(db)).toHaveLength(1);
+		expect(await knownBarcode(db, CODE)).toBeNull();
 		expect(set).toHaveLength(1);
 		expect(set[0].name).toBe('measure-flash');
 		expect(set[0].opts.path).toBe('/inventory');
@@ -205,14 +205,14 @@ describe('add item with a barcode', () => {
 			packageUnit: 'lb'
 		});
 		expect(result.status).toBe(400);
-		expect(listItems(db)).toHaveLength(1);
+		expect(await listItems(db)).toHaveLength(1);
 		expect(result.data.fields.barcode).toMatch(/^This barcode is already on/);
 	});
 	it('a bad package size saves nothing', async () => {
 		const { result } = await createWith({ barcode: CODE, packageSize: '-1', packageUnit: 'lb' });
 		expect(result.status).toBe(400);
 		expect(result.data.fields.packageSize).toBeTruthy();
-		expect(listItems(db)).toHaveLength(0);
+		expect(await listItems(db)).toHaveLength(0);
 	});
 	it('a bad barcode gives BAD_BARCODE', async () => {
 		const { result } = await createWith({
@@ -222,7 +222,7 @@ describe('add item with a barcode', () => {
 		});
 		expect(result.status).toBe(400);
 		expect(result.data.fields.barcode).toBe(BAD_BARCODE);
-		expect(listItems(db)).toHaveLength(0);
+		expect(await listItems(db)).toHaveLength(0);
 	});
 	it('the load with ?barcode= returns scan with known or name', async () => {
 		const stub = vi.fn(async () =>

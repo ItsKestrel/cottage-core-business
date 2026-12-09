@@ -1,7 +1,7 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -13,6 +13,7 @@ vi.mock('../../src/lib/core/reports/products', () => ({
 }));
 
 import { load } from '../../src/routes/(app)/reports/products/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Data = {
 	sort: string;
@@ -27,7 +28,7 @@ const run = async (query: string) =>
 	})) as Data;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	productSales.mockReset();
 	productSales.mockReturnValue([

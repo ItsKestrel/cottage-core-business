@@ -1,5 +1,5 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createEvent, getEvent, listEvents } from '../../src/lib/core/events/events';
 import { addSupply, listSupplies } from '../../src/lib/core/events/supplies';
 import { createItem, getItem } from '../../src/lib/core/inventory/items';
@@ -8,7 +8,7 @@ import { updateSettings } from '../../src/lib/core/settings';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -20,6 +20,7 @@ import {
 	load as pageLoad
 } from '../../src/routes/(app)/events/[id]/+page.server';
 import { actions as editActions } from '../../src/routes/(app)/events/[id]/edit/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (fn: unknown, values: Record<string, string>, id?: string) => {
@@ -40,8 +41,8 @@ const redirected = async (p: Promise<unknown>) => {
 	throw new Error('did not redirect');
 };
 
-beforeEach(() => {
-	db = openDb(':memory:');
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 describe('event actions', () => {
@@ -86,7 +87,7 @@ describe('event actions', () => {
 		expect(
 			await redirected(post(editActions.default, { name: 'New', date: '2026-05-03' }, e.id))
 		).toBe(`/events/${e.id}`);
-		expect(getEvent(db, e.id)).toMatchObject({ name: 'New', taxRateBps: null });
+		expect(await getEvent(db, e.id)).toMatchObject({ name: 'New', taxRateBps: null });
 		await redirected(Promise.resolve().then(() => post(pageActions.archive, {}, e.id)));
 		expect((await getEvent(db, e.id))!.archivedAt).not.toBeNull();
 	});
@@ -126,7 +127,7 @@ describe('supply actions', () => {
 		const ev = await createEvent(db, { name: 'Fair', date: addDays(today, 5) });
 		const r = await act('addSupply', { ...line, itemId: napkins }, ev.id);
 		expect(r).toMatchObject({ action: 'addSupply', ok: true });
-		expect(listSupplies(db, ev.id)).toMatchObject([{ amountText: '2 × 10 each', taken: false }]);
+		expect(await listSupplies(db, ev.id)).toMatchObject([{ amountText: '2 × 10 each', taken: false }]);
 	});
 
 	it('addSupply with errors keeps the values', async () => {
@@ -164,7 +165,7 @@ describe('supply actions', () => {
 		const id = (await listSupplies(db, other.id))[0].id;
 		const r = await act('removeSupply', { supplyId: id }, ev.id);
 		expect(r.status).toBe(400);
-		expect(listSupplies(db, other.id)).toHaveLength(1);
+		expect(await listSupplies(db, other.id)).toHaveLength(1);
 	});
 
 	it("the page takes supplies on the event's day", async () => {

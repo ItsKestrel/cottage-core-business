@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { orders } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem, updateItem } from '../../src/lib/core/inventory/items';
@@ -18,9 +18,10 @@ import { orderNeeds } from '../../src/lib/core/orders/needs';
 import { setAside } from '../../src/lib/core/orders/set-aside';
 import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
-let db: AppDb;
+let db: CoreDb;
 let flour: string;
 let butter: string;
 
@@ -88,7 +89,7 @@ const productLine = (productId: string, qty: number): OrderLineInput => ({
 });
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	flour = await ingredient('Flour', 600);
 	butter = await ingredient('Butter', 1000);
@@ -131,16 +132,16 @@ describe('orderNeeds batches', () => {
 	it('refuses batches that are 0 or have more than 2 decimals', async () => {
 		const r = await sugarCookies();
 		const o = await order([productLine(await product('Cookie', await outputOf(r)), 44)]);
-		expect(() => setOrderBatches(db, o, r, 0)).toThrow(ValidationError);
-		expect(() => setOrderBatches(db, o, r, 1.255)).toThrow(ValidationError);
-		expect(() => setOrderBatches(db, o, r, Number.NaN)).toThrow(ValidationError);
+		await expect(setOrderBatches(db, o, r, 0)).rejects.toThrow(ValidationError);
+		await expect(setOrderBatches(db, o, r, 1.255)).rejects.toThrow(ValidationError);
+		await expect(setOrderBatches(db, o, r, Number.NaN)).rejects.toThrow(ValidationError);
 	});
 
 	it('refuses batches on a picked-up or cancelled order', async () => {
 		const r = await sugarCookies();
 		for (const status of ['picked_up', 'cancelled'] as const) {
 			const o = await order([productLine(await product(`Cookie ${status}`, await outputOf(r)), 44)]);
-			db.update(orders).set({ status }).where(eq(orders.id, o)).run();
+			await db.update(orders).set({ status }).where(eq(orders.id, o)).run();
 			let err: unknown;
 			try {
 				await setOrderBatches(db, o, r, 1.5);
@@ -189,7 +190,7 @@ describe('orderNeeds batches', () => {
 				discount: null
 			}
 		]);
-		expect(orderNeeds(db, o)).toEqual({
+		expect(await orderNeeds(db, o)).toEqual({
 			recipes: [],
 			ingredients: [],
 			warnings: [],

@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { recordSale } from '../../src/lib/core/selling/sales';
@@ -8,15 +8,16 @@ import { cancelOrder, recordPayment } from '../../src/lib/core/orders/payments';
 import { createEvent } from '../../src/lib/core/events/events';
 import { cashFlow } from '../../src/lib/core/reports/cash';
 import { taxSummary } from '../../src/lib/core/reports/tax';
+import { openTestDb } from './helpers/db';
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const week = { from: '2026-11-23', to: '2026-11-29' };
 
-let db: AppDb;
+let db: CoreDb;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -111,7 +112,7 @@ describe('taxSummary', () => {
 
 	it('reports off with nothing collected', async () => {
 		await updateSettings(db, { taxMode: 'off', taxRateBps: 0 });
-		expect(taxSummary(db, week)).toEqual({
+		expect(await taxSummary(db, week)).toEqual({
 			taxOn: false,
 			taxCents: 0,
 			salesBeforeTaxCents: 0,

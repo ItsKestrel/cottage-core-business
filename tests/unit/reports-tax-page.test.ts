@@ -1,16 +1,17 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { recordSale } from '../../src/lib/core/selling/sales';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { load } from '../../src/routes/(app)/reports/tax/+page.server';
+import { openTestDb } from './helpers/db';
 
 const run = async (query: string) =>
 	(await (load as unknown as (e: { url: URL }) => unknown)({
@@ -18,7 +19,7 @@ const run = async (query: string) =>
 	})) as { discountText: string; showOnlyOff: boolean };
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC', taxMode: 'off' });
 });
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
@@ -13,19 +13,20 @@ import { makeFor } from '../../src/lib/core/kitchen/make-for';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 8, 12);
 const TODAY = '2026-12-08';
 
-let db: AppDb;
+let db: CoreDb;
 let napkins: string;
 let cocoa: string;
 let drizzle: string;
 let recipeId: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	napkins = (await createItem(db, {
 		name: 'Napkins',
@@ -181,9 +182,8 @@ describe('made items within made items on the shopping list', () => {
 		expect((await plannedShortfalls(db, TODAY)).find((l) => l.itemId === cocoa)?.shortBase).toBe(100);
 	});
 
-	it("a recipe can't use its own output, so working out made items always ends", () => {
-		expect(() =>
-			saveRecipe(
+	it("a recipe can't use its own output, so working out made items always ends", async () => {
+		await expect(saveRecipe(
 				db,
 				recipeDraft({
 					name: 'Chocolate drizzle',
@@ -203,7 +203,7 @@ describe('made items within made items on the shopping list', () => {
 				}),
 				recipeId
 			)
-		).toThrow(ValidationError);
+		).rejects.toThrow(ValidationError);
 	});
 });
 
@@ -247,6 +247,6 @@ describe('makeFor', () => {
 			dimension: 'volume',
 			displayUnit: 'ml'
 		})).id;
-		expect(makeFor(db, loose, 100)).toBeNull();
+		expect(await makeFor(db, loose, 100)).toBeNull();
 	});
 });

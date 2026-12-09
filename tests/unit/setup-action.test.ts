@@ -1,14 +1,15 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { hasOwner } from '../../src/lib/core/settings';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { actions } from '../../src/routes/setup/+page.server';
+import { openTestDb } from './helpers/db';
 
 const fill = (over: Record<string, string> = {}) => {
 	const fd = new FormData();
@@ -41,8 +42,8 @@ function run(fd: FormData) {
 	return { jar, call };
 }
 
-beforeEach(() => {
-	db = openDb(':memory:');
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 it('valid form redirects to / and sets the session cookie', async () => {
@@ -52,7 +53,7 @@ it('valid form redirects to / and sets the session cookie', async () => {
 	expect(isRedirect(thrown)).toBe(true);
 	expect(thrown).toMatchObject({ status: 303, location: '/' });
 	expect(jar.has('session')).toBe(true);
-	expect(hasOwner(db)).toBe(true);
+	expect(await hasOwner(db)).toBe(true);
 });
 
 it('second submit fails with fields.setup', async () => {

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { sales, writeOffs } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -16,8 +16,10 @@ import { eventSalesByIds, eventsInRange, eventSummary } from '../../src/lib/core
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/supplies';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
-let db: AppDb;
+let db: CoreDb;
 let dir: string;
 let card: string;
 
@@ -25,15 +27,11 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
-vi.mock('../../src/lib/core/expenses/receipts', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/core/expenses/receipts')>()),
-	receiptsDir: () => dir
-}));
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = mkdtempSync(join(tmpdir(), 'ev-'));
 	await updateSettings(db, {
 		businessName: 'B',
@@ -66,7 +64,7 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 		lines: [{ kind: 'product', productId: p.id, qty: 1, discount: null }],
 		userId: null
 	});
-	db.update(sales).set({ costCents: 3500 }).where(eq(sales.id, sale.id)).run();
+	await db.update(sales).set({ costCents: 3500 }).where(eq(sales.id, sale.id)).run();
 	const [g] = await recordGiveaway(db, {
 		id: 'g1',
 		occurredAt: NOON('2026-11-25'),
@@ -74,7 +72,7 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 		lines: [{ productId: p.id, qty: 1 }],
 		userId: null
 	});
-	db.update(writeOffs).set({ costCents: 300 }).where(eq(writeOffs.id, g)).run();
+	await db.update(writeOffs).set({ costCents: 300 }).where(eq(writeOffs.id, g)).run();
 	await recordLeftovers(db, {
 		id: 'l1',
 		eventId: ev.id,
@@ -82,11 +80,11 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 		userId: null,
 		entries: [{ productId: p.id, qty: 1, outcome: 'tossed', reason: 'Stale' }]
 	});
-	db.update(writeOffs).set({ costCents: 200 }).where(eq(writeOffs.kind, 'tossed')).run();
+	await db.update(writeOffs).set({ costCents: 200 }).where(eq(writeOffs.kind, 'tossed')).run();
 	if (opts.recordFee !== false && opts.boothFee !== false)
-		await recordBoothFee(db, ev.id, null, NOON('2026-11-24'));
+		await recordBoothFee(db, memoryFiles(), ev.id, null, NOON('2026-11-24'));
 	await recordExpense(
-		db,
+		db, memoryFiles(),
 		{
 			spentOn: '2026-11-27',
 			amountCents: 500,
@@ -96,7 +94,7 @@ async function setup(opts: { boothFee?: boolean; recordFee?: boolean } = {}) {
 			userId: null,
 			eventId: ev.id
 		},
-		{ timeZone: 'UTC', now: NOON('2026-11-28'), receiptsDir: dir }
+		{ timeZone: 'UTC', now: NOON('2026-11-28') }
 	);
 	return ev;
 }
@@ -185,8 +183,8 @@ describe('eventSummary', () => {
 		expect((await eventSummary(db, ev.id))!.boothFee).toEqual({ recorded: false, cents: null });
 	});
 
-	it('returns null for an unknown event', () => {
-		expect(eventSummary(db, 'nope')).toBeNull();
+	it('returns null for an unknown event', async () => {
+		expect(await eventSummary(db, 'nope')).toBeNull();
 	});
 });
 
@@ -235,7 +233,7 @@ describe('eventSalesByIds', () => {
 		await sell('x1', b.id);
 		await sell('x2', b.id);
 		await sell('x3', a.id);
-		db.update(sales).set({ voidedAt: 1 }).where(eq(sales.id, 'x2')).run();
+		await db.update(sales).set({ voidedAt: 1 }).where(eq(sales.id, 'x2')).run();
 		const ids = [a.id, b.id, none.id];
 		const got = await eventSalesByIds(db, ids);
 		for (const id of ids) expect(got.get(id)).toBe((await eventSummary(db, id))!.salesCents);

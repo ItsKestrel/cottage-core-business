@@ -1,8 +1,8 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { lookupBarcodeName } from '../../src/lib/core/inventory/openfoodfacts';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -10,6 +10,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { GET } from '../../src/routes/(app)/inventory/barcode/+server';
 import { addPackage, createItem } from '../../src/lib/core/inventory/items';
 import { attachBarcode, barcodeAnswer } from '../../src/lib/core/inventory/barcodes';
+import { openTestDb } from './helpers/db';
 
 const URL_OK =
 	'https://world.openfoodfacts.org/api/v2/product/0036000291452.json?fields=product_name,brands';
@@ -71,7 +72,7 @@ describe('lookupBarcodeName', () => {
 describe('barcodeAnswer and GET /inventory/barcode', () => {
 	let flourId: string;
 	beforeEach(async () => {
-		db = openDb(':memory:');
+		db = await openTestDb();
 		await updateSettings(db, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 		const flour = await createItem(db, {
 			name: 'Flour',

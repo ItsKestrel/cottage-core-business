@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { loginGuard } from '../../src/lib/server/auth/rate-limit';
 import { createSession, listSessions } from '../../src/lib/server/auth/session';
 import { authenticate, createOwner } from '../../src/lib/server/users';
@@ -12,6 +11,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions } from '../../src/routes/account/password/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let keep: string;
 

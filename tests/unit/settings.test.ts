@@ -1,15 +1,15 @@
-import { openDb } from '../../src/lib/server/db';
 import { ValidationError } from '../../src/lib/core/errors';
 import { getSettings, hasOwner, updateSettings } from '../../src/lib/core/settings';
+import { openTestDb } from './helpers/db';
 
-const db = () => openDb(':memory:');
-it('starts with no settings and no owner', () => {
-	const d = db();
-	expect(getSettings(d)).toBeNull();
-	expect(hasOwner(d)).toBe(false);
+const db = () => openTestDb();
+it('starts with no settings and no owner', async () => {
+	const d = await db();
+	expect(await getSettings(d)).toBeNull();
+	expect(await hasOwner(d)).toBe(false);
 });
 it('updateSettings creates row with autoLock default 5', async () => {
-	const d = db();
+	const d = await db();
 	const s = await updateSettings(d, {
 		businessName: 'Sam Bakes',
 		currency: 'USD',
@@ -35,7 +35,7 @@ it.each([
 	[{ autoLockMinutes: 61 }, 'autoLockMinutes'],
 	[{ businessName: '   ' }, 'businessName']
 ])('rejects %o', async (patch, field) => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	try {
 		await updateSettings(d, patch as any);
@@ -47,7 +47,7 @@ it.each([
 });
 
 it('updateSettings ignores unknown keys', async () => {
-	const d = db();
+	const d = await db();
 	const s = await updateSettings(d, {
 		businessName: 'X',
 		currency: 'USD',
@@ -66,11 +66,11 @@ it('updateSettings ignores unknown keys', async () => {
 		taxMode: 'off',
 		taxRateBps: 0
 	});
-	expect(getSettings(d)).toEqual(s);
+	expect(await getSettings(d)).toEqual(s);
 });
 
 it('barcodeLookup defaults to false and round-trips', async () => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	expect((await getSettings(d))!.barcodeLookup).toBe(false);
 	await updateSettings(d, { barcodeLookup: true });
@@ -80,19 +80,19 @@ it('barcodeLookup defaults to false and round-trips', async () => {
 });
 
 it('baking lock and margin warning default to 60 and 30', async () => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
-	expect(getSettings(d)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
+	expect(await getSettings(d)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
 });
 
 it.each([0, 240])('accepts bakingLockMinutes %i', async (n) => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	expect((await updateSettings(d, { bakingLockMinutes: n })).bakingLockMinutes).toBe(n);
 });
 
 it.each([-1, 241, 1.5])('refuses bakingLockMinutes %s', async (n) => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	try {
 		await updateSettings(d, { bakingLockMinutes: n });
@@ -105,13 +105,13 @@ it.each([-1, 241, 1.5])('refuses bakingLockMinutes %s', async (n) => {
 });
 
 it.each([0, 100])('accepts marginWarningPercent %i', async (n) => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	expect((await updateSettings(d, { marginWarningPercent: n })).marginWarningPercent).toBe(n);
 });
 
 it.each([-1, 101, 2.5])('refuses marginWarningPercent %s', async (n) => {
-	const d = db();
+	const d = await db();
 	await updateSettings(d, { businessName: 'X', currency: 'USD', timezone: 'UTC' });
 	try {
 		await updateSettings(d, { marginWarningPercent: n });
@@ -123,14 +123,13 @@ it.each([-1, 101, 2.5])('refuses marginWarningPercent %s', async (n) => {
 	}
 });
 
-it('refuses a tax rate over 25%', () => {
-	const d = db();
-	expect(() =>
-		updateSettings(d, {
+it('refuses a tax rate over 25%', async () => {
+	const d = await db();
+	await expect(updateSettings(d, {
 			businessName: 'B',
 			currency: 'USD',
 			timezone: 'UTC',
 			taxRateBps: 2501
 		})
-	).toThrow('Tax rate must be 0 to 25%');
+	).rejects.toThrow('Tax rate must be 0 to 25%');
 });

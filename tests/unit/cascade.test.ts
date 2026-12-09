@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import {
 	lots,
 	makeSessionLines,
@@ -35,11 +35,13 @@ import { orderLines, orders, saleLines, sales } from '../../src/lib/core/db/sche
 import { createOrder } from '../../src/lib/core/orders/orders';
 import { pickUpOrder, undoPickup } from '../../src/lib/core/orders/pickup';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 20, 12);
 
-let db: AppDb;
+let db: CoreDb;
 let flour: string;
 let sugar: string;
 let box: string;
@@ -83,15 +85,15 @@ async function save(recipeId: string, stopStageId: string, count: number, at = T
 	} as SaveInput);
 }
 
-const session = (id: string) =>
-	db.select().from(makeSessions).where(eq(makeSessions.id, id)).get()!;
-const lot = (id: string) => db.select().from(lots).where(eq(lots.id, id)).get()!;
-const lotIn = (lotId: string) =>
-	db
+const session = async (id: string) =>
+	(await db.select().from(makeSessions).where(eq(makeSessions.id, id)).get())!;
+const lot = async (id: string) => (await db.select().from(lots).where(eq(lots.id, id)).get())!;
+const lotIn = async (lotId: string) =>
+	(await db
 		.select()
 		.from(stockMovements)
 		.where(and(eq(stockMovements.lotId, lotId), eq(stockMovements.type, 'lot_in')))
-		.get()!;
+		.get())!;
 
 /** 600 g flour makes 12 cookies: 50 cents a cookie at 1 cent a gram. */
 async function cookies(): Promise<string> {
@@ -180,14 +182,14 @@ async function packed(itemId: string, n = 1) {
 	return { productId, packId };
 }
 
-const pack = (id: string) => db.select().from(packs).where(eq(packs.id, id)).get()!;
-const packIdOf = (productId: string) =>
-	db.select().from(packs).where(eq(packs.productId, productId)).get()!.id;
-const productAvg = (id: string) =>
-	db.select().from(products).where(eq(products.id, id)).get()!.avgCostCents;
+const pack = async (id: string) => (await db.select().from(packs).where(eq(packs.id, id)).get())!;
+const packIdOf = async (productId: string) =>
+	(await db.select().from(packs).where(eq(packs.productId, productId)).get())!.id;
+const productAvg = async (id: string) =>
+	(await db.select().from(products).where(eq(products.id, id)).get())!.avgCostCents;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	flour = await stockItem('Flour', 'ingredient', 1);
 	sugar = await stockItem('Sugar', 'ingredient', 2);
 	box = await stockItem('Kraft box', 'packaging', 50);
@@ -198,30 +200,30 @@ describe('cascadeCosts', () => {
 		const recipe = await cookies();
 		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		const cookie = (await stage(recipe, 'Bake')).outputItem!.id;
-		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
-		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
+		expect((await session(r.sessionId)).costCents).toBeCloseTo(600, 9);
+		expect((await lot(r.lotIds[0])).unitCostCents).toBeCloseTo(50, 9);
 
 		// Flour's average becomes (1 + 4) / 2 = 2.5 cents a gram.
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 0 });
+		expect(await backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 0 });
 
-		const s = session(r.sessionId);
+		const s = await session(r.sessionId);
 		expect(s.costCents).toBeCloseTo(1500, 9);
 		expect(s.costIncomplete).toBe(false);
-		const ing = db
+		const ing = (await db
 			.select()
 			.from(makeSessionLines)
 			.where(eq(makeSessionLines.sessionId, r.sessionId))
-			.get()!;
+			.get())!;
 		expect(ing.unitCostCents).toBeCloseTo(2.5, 9);
 		expect(ing.costCents).toBeCloseTo(1500, 9);
-		const make = db
+		const make = (await db
 			.select()
 			.from(stockMovements)
 			.where(eq(stockMovements.makeLineId, ing.id))
-			.get()!;
+			.get())!;
 		expect(make.unitCostCents).toBeCloseTo(2.5, 9);
-		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(125, 9);
-		expect(lotIn(r.lotIds[0]).unitCostCents).toBeCloseTo(125, 9);
+		expect((await lot(r.lotIds[0])).unitCostCents).toBeCloseTo(125, 9);
+		expect((await lotIn(r.lotIds[0])).unitCostCents).toBeCloseTo(125, 9);
 		expect((await getItem(db, cookie))!.avgCostCentsPerBase).toBeCloseTo(125, 9);
 	});
 
@@ -230,7 +232,7 @@ describe('cascadeCosts', () => {
 		const r = await save(id, (await stage(id, 'Decorate')).id, 24);
 		const cutout = (await stage(id, 'Decorate')).outputItem!.id;
 		const { productId, packId } = await packed(cutout);
-		const children = db
+		const children = await db
 			.select()
 			.from(makeSessions)
 			.where(eq(makeSessions.parentSessionId, r.sessionId))
@@ -239,64 +241,64 @@ describe('cascadeCosts', () => {
 		const icing = children.find((c) => c.recipeId !== dough)!;
 		// Dough 500 + 400 = 900; Cutouts 900 + 20 + 200 g icing (at 1 cent a gram) = 1120.
 		expect(child.costCents).toBeCloseTo(900, 9);
-		expect(session(r.sessionId).costCents).toBeCloseTo(1120, 9);
-		const before = pack(packId);
+		expect((await session(r.sessionId)).costCents).toBeCloseTo(1120, 9);
+		const before = await pack(packId);
 		expect(before.costCents).toBeCloseTo((6 * 1120) / 24 + 50, 9);
-		const avgBefore = productAvg(productId);
+		const avgBefore = await productAvg(productId);
 
-		expect(backdate(flour, 4)).toEqual({ sessions: 2, packs: 1, sales: 0, orders: 0 });
+		expect(await backdate(flour, 4)).toEqual({ sessions: 2, packs: 1, sales: 0, orders: 0 });
 
 		// Flour 2.5: dough 1250 + 400 = 1650; Cutouts 1650 + 50 + 200 = 1900.
-		expect(session(child.id).costCents).toBeCloseTo(1650, 9);
-		expect(session(icing.id).costCents).toBeCloseTo(600, 9);
-		expect(session(r.sessionId).costCents).toBeCloseTo(1900, 9);
-		expect(lot(r.lotIds[0]).unitCostCents).toBeCloseTo(1900 / 24, 9);
-		const after = pack(packId);
+		expect((await session(child.id)).costCents).toBeCloseTo(1650, 9);
+		expect((await session(icing.id)).costCents).toBeCloseTo(600, 9);
+		expect((await session(r.sessionId)).costCents).toBeCloseTo(1900, 9);
+		expect((await lot(r.lotIds[0])).unitCostCents).toBeCloseTo(1900 / 24, 9);
+		const after = await pack(packId);
 		expect(after.costCents).toBeCloseTo((6 * 1900) / 24 + 50, 9);
 		expect(after.perPackCents).toBeCloseTo(after.costCents, 9);
-		const content = db
+		const content = (await db
 			.select()
 			.from(productMovements)
 			.where(eq(productMovements.packId, packId))
-			.get()!;
+			.get())!;
 		expect(content.unitCostCents).toBeCloseTo(after.costCents, 9);
-		expect(productAvg(productId)).not.toBeCloseTo(avgBefore, 6);
-		expect(productAvg(productId)).toBeCloseTo(after.costCents, 9);
+		expect(await productAvg(productId)).not.toBeCloseTo(avgBefore, 6);
+		expect(await productAvg(productId)).toBeCloseTo(after.costCents, 9);
 	});
 
 	it('sessions dated before the purchase are untouched', async () => {
 		const recipe = await cookies();
 		const early = await save(recipe, (await stage(recipe, 'Bake')).id, 12, T0 - 3 * DAY);
 		const late = await save(recipe, (await stage(recipe, 'Bake')).id, 12, T0);
-		expect(backdate(flour, 4, T0 - 2 * DAY)).toEqual({
+		expect(await backdate(flour, 4, T0 - 2 * DAY)).toEqual({
 			sessions: 1,
 			packs: 0,
 			sales: 0,
 			orders: 0
 		});
-		expect(session(early.sessionId).costCents).toBeCloseTo(600, 9);
-		expect(lot(early.lotIds[0]).unitCostCents).toBeCloseTo(50, 9);
-		expect(session(late.sessionId).costCents).toBeCloseTo(1500, 9);
+		expect((await session(early.sessionId)).costCents).toBeCloseTo(600, 9);
+		expect((await lot(early.lotIds[0])).unitCostCents).toBeCloseTo(50, 9);
+		expect((await session(late.sessionId)).costCents).toBeCloseTo(1500, 9);
 	});
 
 	it('a packaging purchase re-costs packs only', async () => {
 		const recipe = await cookies();
 		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		const { productId, packId } = await packed((await stage(recipe, 'Bake')).outputItem!.id);
-		expect(pack(packId).costCents).toBeCloseTo(300 + 50, 9);
+		expect((await pack(packId)).costCents).toBeCloseTo(300 + 50, 9);
 
 		// The box's average becomes (50 + 150) / 2 = 100.
-		expect(backdate(box, 150)).toEqual({ sessions: 0, packs: 1, sales: 0, orders: 0 });
-		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
-		expect(pack(packId).costCents).toBeCloseTo(400, 9);
-		expect(pack(packId).perPackCents).toBeCloseTo(400, 9);
-		const packaging = db
+		expect(await backdate(box, 150)).toEqual({ sessions: 0, packs: 1, sales: 0, orders: 0 });
+		expect((await session(r.sessionId)).costCents).toBeCloseTo(600, 9);
+		expect((await pack(packId)).costCents).toBeCloseTo(400, 9);
+		expect((await pack(packId)).perPackCents).toBeCloseTo(400, 9);
+		const packaging = (await db
 			.select()
 			.from(stockMovements)
 			.where(and(eq(stockMovements.itemId, box), eq(stockMovements.type, 'pack')))
-			.get()!;
+			.get())!;
 		expect(packaging.unitCostCents).toBeCloseTo(100, 9);
-		expect(productAvg(productId)).toBeCloseTo(400, 9);
+		expect(await productAvg(productId)).toBeCloseTo(400, 9);
 	});
 
 	it("a tossed lot's write-off follows its new cost", async () => {
@@ -308,15 +310,15 @@ describe('cascadeCosts', () => {
 			occurredAt: T0,
 			userId: null
 		});
-		const wo = () => db.select().from(writeOffs).where(eq(writeOffs.lotId, r.lotIds[0])).get()!;
-		expect(wo().costCents).toBeCloseTo(600, 9);
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 0 });
-		expect(wo().costCents).toBeCloseTo(12 * 125, 9);
-		const out = db
+		const wo = async () => (await db.select().from(writeOffs).where(eq(writeOffs.lotId, r.lotIds[0])).get())!;
+		expect((await wo()).costCents).toBeCloseTo(600, 9);
+		expect(await backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 0 });
+		expect((await wo()).costCents).toBeCloseTo(12 * 125, 9);
+		const out = (await db
 			.select()
 			.from(stockMovements)
 			.where(and(eq(stockMovements.lotId, r.lotIds[0]), eq(stockMovements.type, 'lot_out')))
-			.get()!;
+			.get())!;
 		expect(out.unitCostCents).toBeCloseTo(125, 9);
 	});
 
@@ -334,21 +336,21 @@ describe('cascadeCosts', () => {
 		);
 		const r = await save(recipe, (await stage(recipe, 'Prep')).id, 1);
 		await returnKitLot(db, r.lotIds[0], { occurredAt: T0, userId: null });
-		const ret = () =>
-			db
+		const ret = async () =>
+			(await db
 				.select()
 				.from(stockMovements)
 				.where(and(eq(stockMovements.itemId, flour), eq(stockMovements.type, 'kit_return')))
-				.get()!;
-		expect(ret().unitCostCents).toBeCloseTo(1, 9);
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 0 });
-		expect(ret().unitCostCents).toBeCloseTo(2.5, 9);
+				.get())!;
+		expect((await ret()).unitCostCents).toBeCloseTo(1, 9);
+		expect(await backdate(flour, 4)).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 0 });
+		expect((await ret()).unitCostCents).toBeCloseTo(2.5, 9);
 	});
 
 	it('changes nothing when no later record used the item', async () => {
 		const recipe = await cookies();
 		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
-		expect(backdate(sugar, 9)).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 0 });
+		expect(await backdate(sugar, 9)).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 0 });
 	});
 });
 
@@ -366,8 +368,8 @@ describe('cascadeCosts: sales', () => {
 		});
 		return id;
 	};
-	const saleRow = (id: string) => db.select().from(sales).where(eq(sales.id, id)).get()!;
-	const lineOf = (id: string) => db.select().from(saleLines).where(eq(saleLines.saleId, id)).get()!;
+	const saleRow = async (id: string) => (await db.select().from(sales).where(eq(sales.id, id)).get())!;
+	const lineOf = async (id: string) => (await db.select().from(saleLines).where(eq(saleLines.saleId, id)).get())!;
 
 	beforeEach(async () => await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' }));
 
@@ -377,17 +379,17 @@ describe('cascadeCosts: sales', () => {
 		const { productId, packId } = await packed((await stage(recipe, 'Bake')).outputItem!.id, 2);
 		const early = await sell(productId, 1, T0 - 1000);
 		const late = await sell(productId, 2, T0 + 1000);
-		expect(lineOf(late).unitCostCents).toBeCloseTo(350, 9);
+		expect((await lineOf(late)).unitCostCents).toBeCloseTo(350, 9);
 
-		expect(backdate(flour, 4)).toEqual({ sessions: 1, packs: 1, sales: 1, orders: 0 });
-		const perPack = pack(packId).perPackCents!;
+		expect(await backdate(flour, 4)).toEqual({ sessions: 1, packs: 1, sales: 1, orders: 0 });
+		const perPack = (await pack(packId)).perPackCents!;
 		expect(perPack).toBeGreaterThan(350);
-		expect(lineOf(late)).toMatchObject({ qty: 2 });
-		expect(lineOf(late).unitCostCents).toBeCloseTo(perPack, 9);
-		expect(lineOf(late).costCents).toBeCloseTo(2 * perPack, 9);
-		expect(saleRow(late).costCents).toBeCloseTo(2 * perPack, 9);
+		expect(await lineOf(late)).toMatchObject({ qty: 2 });
+		expect((await lineOf(late)).unitCostCents).toBeCloseTo(perPack, 9);
+		expect((await lineOf(late)).costCents).toBeCloseTo(2 * perPack, 9);
+		expect((await saleRow(late)).costCents).toBeCloseTo(2 * perPack, 9);
 		// A sale before the pack existed is history.
-		expect(saleRow(early).costCents).toBeCloseTo(0, 9);
+		expect((await saleRow(early)).costCents).toBeCloseTo(0, 9);
 	});
 
 	it('a corrected resale expense re-costs later sales of that product', async () => {
@@ -405,19 +407,19 @@ describe('cascadeCosts: sales', () => {
 			lines: [{ kind: 'resale' as const, productId: mug, count: 10, priceEachCents: price }],
 			userId: null
 		});
-		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = await recordExpense(db, resale(200), opts);
+		const opts = { timeZone: 'UTC', now: T0 };
+		const first = await recordExpense(db, memoryFiles(), resale(200), opts);
 		const id = await sell(mug, 2, T0 + 1000);
-		expect(saleRow(id).costCents).toBeCloseTo(400, 9);
+		expect((await saleRow(id)).costCents).toBeCloseTo(400, 9);
 
 		const fixed = await recordExpense(
-			db,
+			db, memoryFiles(),
 			{ ...resale(300), replaces: { id: first.id, reason: 'wrong price' } },
 			{ ...opts, now: T0 + 5 }
 		);
 		expect(fixed.cascade).toEqual({ sessions: 0, packs: 0, sales: 1, orders: 0 });
-		expect(lineOf(id).unitCostCents).toBeCloseTo(300, 9);
-		expect(saleRow(id).costCents).toBeCloseTo(600, 9);
+		expect((await lineOf(id)).unitCostCents).toBeCloseTo(300, 9);
+		expect((await saleRow(id)).costCents).toBeCloseTo(600, 9);
 	});
 
 	const mugWithResale = async () => {
@@ -435,11 +437,11 @@ describe('cascadeCosts: sales', () => {
 			lines: [{ kind: 'resale' as const, productId: mug, count: 10, priceEachCents: price }],
 			userId: null
 		});
-		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = await recordExpense(db, resale(200), opts);
+		const opts = { timeZone: 'UTC', now: T0 };
+		const first = await recordExpense(db, memoryFiles(), resale(200), opts);
 		const correct = async (price: number) =>
 			await recordExpense(
-				db,
+				db, memoryFiles(),
 				{ ...resale(price), replaces: { id: first.id, reason: 'wrong price' } },
 				{ ...opts, now: T0 + 5 }
 			);
@@ -462,17 +464,17 @@ describe('cascadeCosts: sales', () => {
 			userId: null,
 			entries: [{ productId, qty, outcome: 'tossed', reason: 'Spoiled' }]
 		});
-	const offOf = (productId: string, at: number) => {
-		const w = db
+	const offOf = async (productId: string, at: number) => {
+		const w = (await db
 			.select()
 			.from(writeOffs)
 			.where(and(eq(writeOffs.productId, productId), eq(writeOffs.occurredAt, at)))
-			.get()!;
-		const m = db
+			.get())!;
+		const m = (await db
 			.select()
 			.from(productMovements)
 			.where(eq(productMovements.writeOffId, w.id))
-			.get()!;
+			.get())!;
 		return { cost: w.costCents, unit: m.unitCostCents };
 	};
 
@@ -493,25 +495,25 @@ describe('cascadeCosts: sales', () => {
 			lines: [{ kind: 'resale' as const, productId: mug, count: 10, priceEachCents: price }],
 			userId: null
 		});
-		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = await recordExpense(db, resale(200), opts);
-		const purchaseAt = db
+		const opts = { timeZone: 'UTC', now: T0 };
+		const first = await recordExpense(db, memoryFiles(), resale(200), opts);
+		const purchaseAt = (await db
 			.select()
 			.from(productMovements)
 			.where(eq(productMovements.type, 'purchase'))
-			.get()!.occurredAt;
+			.get())!.occurredAt;
 		const after = purchaseAt + 1000;
 		await toss(mug, 3, after);
-		expect(offOf(mug, after)).toEqual({ cost: 3 * 150, unit: 150 });
+		expect(await offOf(mug, after)).toEqual({ cost: 3 * 150, unit: 150 });
 
 		await recordExpense(
-			db,
+			db, memoryFiles(),
 			{ ...resale(400), replaces: { id: first.id, reason: 'wrong price' } },
 			{ ...opts, now: T0 + 5 }
 		);
 		// The average after the purchase is (100 + 400) / 2 = 250.
-		expect(offOf(mug, after)).toEqual({ cost: 3 * 250, unit: 250 });
-		expect(offOf(mug, T0 - 2 * DAY)).toEqual({ cost: 2 * 100, unit: 100 });
+		expect(await offOf(mug, after)).toEqual({ cost: 3 * 250, unit: 250 });
+		expect(await offOf(mug, T0 - 2 * DAY)).toEqual({ cost: 2 * 100, unit: 100 });
 	});
 
 	it('a voided sale is not re-costed', async () => {
@@ -519,8 +521,8 @@ describe('cascadeCosts: sales', () => {
 		const id = await sell(mug, 2, T0 + 1000);
 		await voidSale(db, id, 'Undone', T0 + 2000);
 		expect((await correct(300)).cascade).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 0 });
-		expect(lineOf(id).unitCostCents).toBeCloseTo(200, 9);
-		expect(saleRow(id).costCents).toBeCloseTo(400, 9);
+		expect((await lineOf(id)).unitCostCents).toBeCloseTo(200, 9);
+		expect((await saleRow(id)).costCents).toBeCloseTo(400, 9);
 	});
 
 	it('a sale whose cost becomes complete counts as changed, even at the same total', async () => {
@@ -541,8 +543,8 @@ describe('cascadeCosts: sales', () => {
 			})),
 			userId: null
 		});
-		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
-		const first = await recordExpense(db, buy([{ productId: mug, price: 200 }]), opts);
+		const opts = { timeZone: 'UTC', now: T0 };
+		const first = await recordExpense(db, memoryFiles(), buy([{ productId: mug, price: 200 }]), opts);
 		// One mug at 200 and one cup with no cost yet: 200, cost incomplete.
 		const id = crypto.randomUUID();
 		await recordSale(db, {
@@ -557,10 +559,10 @@ describe('cascadeCosts: sales', () => {
 			],
 			userId: null
 		});
-		expect(saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: true });
+		expect(await saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: true });
 		// The receipt really was both at 100 each: the same 200, now complete.
 		const fixed = await recordExpense(
-			db,
+			db, memoryFiles(),
 			{
 				...buy([
 					{ productId: mug, price: 100 },
@@ -570,7 +572,7 @@ describe('cascadeCosts: sales', () => {
 			},
 			{ ...opts, now: T0 + 5 }
 		);
-		expect(saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: false });
+		expect(await saleRow(id)).toMatchObject({ costCents: 200, costIncomplete: false });
 		expect(fixed.cascade).toEqual({ sessions: 0, packs: 0, sales: 1, orders: 0 });
 	});
 
@@ -582,7 +584,7 @@ describe('cascadeCosts: sales', () => {
 		await hand(box6, 4, 100, T0 - 5 * DAY);
 		// Sold between the mug's purchase date and the pack, at a non-zero average.
 		const mid = await sell(box6, 1, T0 - DAY / 2);
-		expect(lineOf(mid).unitCostCents).toBeCloseTo(100, 9);
+		expect((await lineOf(mid)).unitCostCents).toBeCloseTo(100, 9);
 		// Stock added by hand, backdated before that sale: no cascade, so the sale keeps 100 while
 		// its date's average is now 250. A re-cost of that sale would show.
 		await hand(box6, 4, 400, T0 - 3 * DAY);
@@ -595,7 +597,7 @@ describe('cascadeCosts: sales', () => {
 		})).id;
 		// One save: flour bought before the pack (its pack re-costs, from T0), and a mug change
 		// two days back.
-		const before = pack(packIdOf(box6)).perPackCents!;
+		const before = (await pack(await packIdOf(box6))).perPackCents!;
 		await recordPurchase(
 			db,
 			{
@@ -610,8 +612,8 @@ describe('cascadeCosts: sales', () => {
 		);
 		const r = await cascadeCosts(db, [flour], T0 - DAY, [{ productId: mug, at: T0 - 2 * DAY }]);
 		expect(r.packs).toBe(1);
-		expect(pack(packIdOf(box6)).perPackCents).toBeGreaterThan(before);
-		expect(lineOf(mid).unitCostCents).toBeCloseTo(100, 9);
+		expect((await pack(await packIdOf(box6))).perPackCents).toBeGreaterThan(before);
+		expect((await lineOf(mid)).unitCostCents).toBeCloseTo(100, 9);
 	});
 
 	it('prices and tax on the sale never change', async () => {
@@ -619,12 +621,12 @@ describe('cascadeCosts: sales', () => {
 		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		const { productId } = await packed((await stage(recipe, 'Bake')).outputItem!.id, 2);
 		const id = await sell(productId, 2, T0 + 1000);
-		const before = { sale: saleRow(id), line: lineOf(id) };
+		const before = { sale: await saleRow(id), line: await lineOf(id) };
 		await backdate(flour, 4);
-		const { costCents: _sc, costIncomplete: _si, ...saleRest } = saleRow(id);
+		const { costCents: _sc, costIncomplete: _si, ...saleRest } = await saleRow(id);
 		const { costCents: _bc, costIncomplete: _bi, ...saleBefore } = before.sale;
 		expect(saleRest).toEqual(saleBefore);
-		const { costCents: _lc, unitCostCents: _lu, ...lineRest } = lineOf(id);
+		const { costCents: _lc, unitCostCents: _lu, ...lineRest } = await lineOf(id);
 		const { costCents: _x, unitCostCents: _y, ...lineBefore } = before.line;
 		expect(lineRest).toEqual(lineBefore);
 	});
@@ -648,9 +650,9 @@ describe('cascadeCosts: orders', () => {
 			occurredAt: T0 - 5 * DAY,
 			userId: null
 		});
-		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
+		const opts = { timeZone: 'UTC', now: T0 };
 		const bought = await recordExpense(
-			db,
+			db, memoryFiles(),
 			{
 				spentOn: '2026-11-20',
 				amountCents: 3000,
@@ -675,20 +677,20 @@ describe('cascadeCosts: orders', () => {
 			T0
 		)).id;
 		await pickUpOrder(db, o, null, T0 + 1000);
-		const line = () => db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!;
-		const row = () => db.select().from(orders).where(eq(orders.id, o)).get()!;
+		const line = async () => (await db.select().from(orderLines).where(eq(orderLines.orderId, o)).get())!;
+		const row = async () => (await db.select().from(orders).where(eq(orders.id, o)).get())!;
 		// The average is (100 + 300) / 2 = 200.
-		expect(line()).toMatchObject({ unitCostCents: 200, costCents: 400 });
+		expect(await line()).toMatchObject({ unitCostCents: 200, costCents: 400 });
 
 		const r = await voidExpense(db, bought.id, 'wrong receipt', T0 + 5000);
 		expect(r.cascade).toEqual({ sessions: 0, packs: 0, sales: 0, orders: 1 });
-		expect(line()).toMatchObject({ unitCostCents: 100, costCents: 200 });
-		expect(row()).toMatchObject({ costCents: 200, costIncomplete: false });
-		const m = db
+		expect(await line()).toMatchObject({ unitCostCents: 100, costCents: 200 });
+		expect(await row()).toMatchObject({ costCents: 200, costIncomplete: false });
+		const m = (await db
 			.select()
 			.from(productMovements)
-			.where(eq(productMovements.orderLineId, line().id))
-			.get()!;
+			.where(eq(productMovements.orderLineId, (await line()).id))
+			.get())!;
 		expect(m.unitCostCents).toBe(100);
 	});
 
@@ -735,22 +737,22 @@ describe('cascadeCosts: orders', () => {
 			userId: null,
 			orderId: o
 		} as SaveInput);
-		const made = db.select().from(lots).where(eq(lots.sessionId, r.sessionId)).get()!;
+		const made = (await db.select().from(lots).where(eq(lots.sessionId, r.sessionId)).get())!;
 		expect(made.unitCostCents).toBeCloseTo(125, 9);
 		await pickUpOrder(db, o, null, T0 + 1000);
-		const line = () => db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!;
-		const row = () => db.select().from(orders).where(eq(orders.id, o)).get()!;
-		expect(line().unitCostCents).toBeCloseTo(125, 9);
-		expect(row().costCents).toBeCloseTo(1500, 9);
+		const line = async () => (await db.select().from(orderLines).where(eq(orderLines.orderId, o)).get())!;
+		const row = async () => (await db.select().from(orders).where(eq(orders.id, o)).get())!;
+		expect((await line()).unitCostCents).toBeCloseTo(125, 9);
+		expect((await row()).costCents).toBeCloseTo(1500, 9);
 
 		// Without it, flour is back to 1 cent a gram: 50 cents a cookie.
 		const result = await voidMovement(db, bought.id, 'typed wrong', T0 + 5000);
 		expect(result).toEqual({ sessions: 1, packs: 0, sales: 0, orders: 1 });
-		expect(lot(made.id).unitCostCents).toBeCloseTo(50, 9);
-		expect(line().unitCostCents).toBeCloseTo(50, 9);
-		expect(line().costCents).toBeCloseTo(600, 9);
-		expect(row()).toMatchObject({ costIncomplete: false });
-		expect(row().costCents).toBeCloseTo(600, 9);
+		expect((await lot(made.id)).unitCostCents).toBeCloseTo(50, 9);
+		expect((await line()).unitCostCents).toBeCloseTo(50, 9);
+		expect((await line()).costCents).toBeCloseTo(600, 9);
+		expect(await row()).toMatchObject({ costIncomplete: false });
+		expect((await row()).costCents).toBeCloseTo(600, 9);
 	});
 
 	it('an order moved back from Picked up is not re-costed', async () => {
@@ -760,9 +762,9 @@ describe('cascadeCosts: orders', () => {
 			taxable: false,
 			forSale: true
 		})).id;
-		const opts = { timeZone: 'UTC', now: T0, receiptsDir: mkdtempSync(join(tmpdir(), 'rc-')) };
+		const opts = { timeZone: 'UTC', now: T0 };
 		const bought = await recordExpense(
-			db,
+			db, memoryFiles(),
 			{
 				spentOn: '2026-11-20',
 				amountCents: 3000,
@@ -791,7 +793,7 @@ describe('cascadeCosts: orders', () => {
 		const r = await voidExpense(db, bought.id, 'wrong receipt', T0 + 5000);
 		expect(r.cascade.orders).toBe(0);
 		expect(
-			db.select().from(orderLines).where(eq(orderLines.orderId, o)).get()!.unitCostCents
+			(await db.select().from(orderLines).where(eq(orderLines.orderId, o)).get())!.unitCostCents
 		).toBeNull();
 	});
 });
@@ -833,14 +835,14 @@ describe('No cost items', () => {
 	it('a make session using a No cost item is not cost incomplete', async () => {
 		const recipe = await withWater(await water());
 		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
-		expect(session(r.sessionId).costIncomplete).toBe(false);
-		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
+		expect((await session(r.sessionId)).costIncomplete).toBe(false);
+		expect((await session(r.sessionId)).costCents).toBeCloseTo(600, 9);
 	});
 
 	it('turning No cost on re-costs earlier make sessions', async () => {
 		const recipe = await cookies();
 		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
-		expect(session(r.sessionId).costCents).toBeCloseTo(600, 9);
+		expect((await session(r.sessionId)).costCents).toBeCloseTo(600, 9);
 		await updateItem(db, flour, {
 			name: 'Flour',
 			kind: 'ingredient',
@@ -848,8 +850,8 @@ describe('No cost items', () => {
 			displayUnit: 'g',
 			noCost: true
 		});
-		expect(session(r.sessionId).costCents).toBe(0);
-		expect(session(r.sessionId).costIncomplete).toBe(false);
+		expect((await session(r.sessionId)).costCents).toBe(0);
+		expect((await session(r.sessionId)).costIncomplete).toBe(false);
 	});
 
 	it('a No cost packaging item leaves the pack complete', async () => {
@@ -863,8 +865,8 @@ describe('No cost items', () => {
 		const recipe = await cookies();
 		await save(recipe, (await stage(recipe, 'Bake')).id, 12);
 		const { packId } = await packed((await stage(recipe, 'Bake')).outputItem!.id);
-		expect(pack(packId).costIncomplete).toBe(false);
-		expect(pack(packId).costCents).toBeCloseTo(300, 9);
+		expect((await pack(packId)).costIncomplete).toBe(false);
+		expect((await pack(packId)).costCents).toBeCloseTo(300, 9);
 	});
 
 	it('a No cost made item makes $0 lots and complete estimates', async () => {
@@ -881,8 +883,8 @@ describe('No cost items', () => {
 			noCost: true
 		});
 		const r = await save(recipe, (await stage(recipe, 'Bake')).id, 12);
-		expect(lot(r.lotIds[0]).unitCostCents).toBe(0);
-		expect(madeItemCost(db, cookie)).toEqual({ centsPerBase: 0, incomplete: false });
+		expect((await lot(r.lotIds[0])).unitCostCents).toBe(0);
+		expect(await madeItemCost(db, cookie)).toEqual({ centsPerBase: 0, incomplete: false });
 	});
 
 	it('turning No cost on and off re-flags past sessions and packs for an unpriced item', async () => {
@@ -925,21 +927,21 @@ describe('No cost items', () => {
 			occurredAt: T0,
 			userId: null
 		});
-		expect(session(r.sessionId).costIncomplete).toBe(true);
-		expect(pack(packId).costIncomplete).toBe(true);
+		expect((await session(r.sessionId)).costIncomplete).toBe(true);
+		expect((await pack(packId)).costIncomplete).toBe(true);
 
 		await set(tap, 'ingredient', true);
 		await set(twine, 'packaging', true);
-		expect(session(r.sessionId).costIncomplete).toBe(false);
-		expect(pack(packId).costIncomplete).toBe(false);
+		expect((await session(r.sessionId)).costIncomplete).toBe(false);
+		expect((await pack(packId)).costIncomplete).toBe(false);
 		// A later cascade through the session keeps it complete.
 		await backdate(flour, 2, T0 - DAY);
-		expect(session(r.sessionId).costIncomplete).toBe(false);
+		expect((await session(r.sessionId)).costIncomplete).toBe(false);
 
 		await set(tap, 'ingredient', false);
 		await set(twine, 'packaging', false);
-		expect(session(r.sessionId).costIncomplete).toBe(true);
-		expect(pack(packId).costIncomplete).toBe(true);
+		expect((await session(r.sessionId)).costIncomplete).toBe(true);
+		expect((await pack(packId)).costIncomplete).toBe(true);
 	});
 
 	it('a made item whose recipe has no ingredients yet has an unknown cost, not $0', async () => {
@@ -952,7 +954,7 @@ describe('No cost items', () => {
 			})
 		);
 		const base = (await stage(id, 'Mix')).outputItem!.id;
-		expect(madeItemCost(db, base)).toEqual({ centsPerBase: 0, incomplete: true });
+		expect(await madeItemCost(db, base)).toEqual({ centsPerBase: 0, incomplete: true });
 		const user = await withWater(base);
 		const line = (await getRecipe(db, user))!.lines.find(
 			(l) => l.kind === 'ingredient' && l.itemId === base

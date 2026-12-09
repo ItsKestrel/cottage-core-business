@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { packs } from '../../src/lib/core/db/schema';
 import { createProduct } from '../../src/lib/core/products/products';
 import { ValidationError } from '../../src/lib/core/errors';
@@ -18,12 +18,14 @@ import {
 } from '../../src/lib/core/products/stock';
 
 import type Database from 'better-sqlite3';
+import { openTestDb } from './helpers/db';
+import { mapSeq } from '../../src/lib/core/async';
 
-let db: AppDb;
+let db: CoreDb;
 const raw = () => (db as unknown as { $client: Database.Database }).$client;
 let pid: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	pid = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
 });
 
@@ -42,8 +44,8 @@ const entry = (n: number, over: Partial<ProductEntry>): ProductEntry => ({
 });
 
 /** A real packs row for pack_id to point at. */
-function packRow(id: string): string {
-	db.insert(packs)
+async function packRow(id: string): Promise<string> {
+	await db.insert(packs)
 		.values({
 			id,
 			productId: pid,
@@ -76,9 +78,8 @@ describe('product stock', () => {
 	it('pack rows add stock and set the average from the last N', async () => {
 		const rows = [20, 30, 40, 50].map((c, i) => entry(i, { freshDelta: 10, unitCostCents: c }));
 		expect(replayProduct(rows, 3)).toEqual({ fresh: 40, frozen: 0, avgCostCents: 40 });
-		const ids = [20, 30, 40, 50].map((_, i) => packRow('b' + i));
-		[20, 30, 40, 50].forEach((c, i) =>
-			recordPackStock(db, {
+		const ids = await mapSeq([20, 30, 40, 50], async (_, i) => await packRow('b' + i));
+		for (const [i, c] of [20, 30, 40, 50].entries()) await recordPackStock(db, {
 				productId: pid,
 				packId: ids[i],
 				fresh: 10,
@@ -86,16 +87,15 @@ describe('product stock', () => {
 				unitCostCents: c,
 				occurredAt: 1000 + i,
 				userId: null
-			})
-		);
+			});
 		expect(columns()).toEqual({ f: 40, z: 0, a: 40 });
 		await voidProductMovementsForPack(db, 'b3', 'oops', 5000);
 		expect(columns()).toEqual({ f: 30, z: 0, a: 30 });
-		expect(listProductMovements(db, pid)).toHaveLength(3);
+		expect(await listProductMovements(db, pid)).toHaveLength(3);
 	});
 
-	it('a pack row refuses a negative cost and fractional counts', () => {
-		const b = packRow('b0');
+	it('a pack row refuses a negative cost and fractional counts', async () => {
+		const b = await packRow('b0');
 		const row = (over: Record<string, unknown>) => () =>
 			recordPackStock(db, {
 				productId: pid,
@@ -117,10 +117,10 @@ describe('product stock', () => {
 		expect(columns()).toMatchObject({ f: -3, z: 3 });
 		await thaw(db, { productId: pid, qty: 5, occurredAt: 2, userId: null });
 		expect(columns()).toMatchObject({ f: 2, z: -2 });
-		expect(() => freeze(db, { productId: pid, qty: 0, occurredAt: 3, userId: null })).toThrow(
+		await expect(freeze(db, { productId: pid, qty: 0, occurredAt: 3, userId: null })).rejects.toThrow(
 			ValidationError
 		);
-		expect(() => thaw(db, { productId: pid, qty: 1.5, occurredAt: 3, userId: null })).toThrow(
+		await expect(thaw(db, { productId: pid, qty: 1.5, occurredAt: 3, userId: null })).rejects.toThrow(
 			ValidationError
 		);
 	});
@@ -132,11 +132,11 @@ describe('product stock', () => {
 		expect(columns()).toEqual({ f: 7, z: 3, a: 50 });
 	});
 
-	it('addStockByHand refuses 0, 1.5 and a negative cost', () => {
-		expect(() => byHand({ qty: 0 })).toThrow(ValidationError);
-		expect(() => byHand({ qty: 1.5 })).toThrow('Quantity must be a whole number of 1 or more');
-		expect(() => byHand({ unitCostCents: -1 })).toThrow('Cost must be 0 or more');
-		expect(listProductMovements(db, pid)).toHaveLength(0);
+	it('addStockByHand refuses 0, 1.5 and a negative cost', async () => {
+		await expect(byHand({ qty: 0 })).rejects.toThrow(ValidationError);
+		await expect(byHand({ qty: 1.5 })).rejects.toThrow('Quantity must be a whole number of 1 or more');
+		await expect(byHand({ unitCostCents: -1 })).rejects.toThrow('Cost must be 0 or more');
+		expect(await listProductMovements(db, pid)).toHaveLength(0);
 	});
 
 	it('a frozen opening goes to frozen', async () => {
@@ -151,14 +151,14 @@ describe('product stock', () => {
 		await freeze(db, { productId: pid, qty: 4, occurredAt: 3, userId: null });
 		await thaw(db, { productId: pid, qty: 1, occurredAt: 4, userId: null });
 		const [thawRow, freezeRow, typo] = await listProductMovements(db, pid);
-		expect(() => voidProductMovement(db, typo.id, ' ', 10)).toThrow('Enter a reason');
+		await expect(voidProductMovement(db, typo.id, ' ', 10)).rejects.toThrow('Enter a reason');
 		await voidProductMovement(db, typo.id, 'Typed 5 for 50', 10);
 		// The average and counts are back to before the typo.
 		expect(columns()).toEqual({ f: 7, z: 3, a: 50 });
 		await voidProductMovement(db, freezeRow.id, 'Not frozen', 11);
 		await voidProductMovement(db, thawRow.id, 'Not thawed', 12);
 		expect(columns()).toEqual({ f: 10, z: 0, a: 50 });
-		expect(listProductMovements(db, pid)).toHaveLength(1);
+		expect(await listProductMovements(db, pid)).toHaveLength(1);
 		const stored = raw()
 			.prepare('select voided_at v, void_reason r from product_movements where id = ?')
 			.get(typo.id);
@@ -166,7 +166,7 @@ describe('product stock', () => {
 		// Voiding again is a no-op; another product's id is not found.
 		await voidProductMovement(db, typo.id, 'again', 13);
 		const other = await createProduct(db, { name: 'Bar', priceCents: 1, taxable: false, forSale: true });
-		expect(() => voidProductMovement(db, thawRow.id, 'x', 14, { productId: other.id })).toThrow(
+		await expect(voidProductMovement(db, thawRow.id, 'x', 14, { productId: other.id })).rejects.toThrow(
 			'Entry not found'
 		);
 	});
@@ -174,7 +174,7 @@ describe('product stock', () => {
 	it('a pack row is voided through its pack', async () => {
 		await recordPackStock(db, {
 			productId: pid,
-			packId: packRow('b0'),
+			packId: await packRow('b0'),
 			fresh: 10,
 			frozen: 0,
 			unitCostCents: 20,
@@ -237,15 +237,14 @@ describe('product stock', () => {
 			frozenDelta: -2,
 			unitCostCents: null
 		});
-		expect(productAvgAt(db, pid, 4000)).toBe(40);
+		expect(await productAvgAt(db, pid, 4000)).toBe(40);
 		expect(raw().prepare('select needs_count_at n from products').get()).toEqual({ n: null });
 		// A count row is never a cost row, even with a cost on it.
 		expect(
 			replayProduct([entry(1, { type: 'count', freshDelta: 3, unitCostCents: 999 })], 3)
 		).toEqual({ fresh: 3, frozen: 0, avgCostCents: 0 });
-		expect(() =>
-			recordCount(db, { productId: pid, fresh: -1, frozen: 1.5, occurredAt: 1, userId: null })
-		).toThrow(ValidationError);
+		await expect(recordCount(db, { productId: pid, fresh: -1, frozen: 1.5, occurredAt: 1, userId: null })
+		).rejects.toThrow(ValidationError);
 	});
 
 	it('productAvgAt replays to a date', async () => {
@@ -265,9 +264,9 @@ describe('product stock', () => {
 			occurredAt: 3000,
 			userId: null
 		});
-		expect(productAvgAt(db, pid, 500)).toBe(0);
-		expect(productAvgAt(db, pid, 2000)).toBe(100);
-		expect(productAvgAt(db, pid, 3000)).toBe(200);
+		expect(await productAvgAt(db, pid, 500)).toBe(0);
+		expect(await productAvgAt(db, pid, 2000)).toBe(100);
+		expect(await productAvgAt(db, pid, 3000)).toBe(200);
 		expect(columns()).toMatchObject({ f: 10, a: 200 });
 	});
 });
@@ -282,9 +281,9 @@ describe('takeStockAt', () => {
 			occurredAt: 1000,
 			userId: null
 		});
-		expect(takeStockAt(db, pid, 2, 2000)).toMatchObject({ freshDelta: -2, note: null });
+		expect(await takeStockAt(db, pid, 2, 2000)).toMatchObject({ freshDelta: -2, note: null });
 		await recordCount(db, { productId: pid, fresh: 3, frozen: 0, occurredAt: 3000, userId: null });
-		expect(takeStockAt(db, pid, 2, 2000)).toEqual({
+		expect(await takeStockAt(db, pid, 2, 2000)).toEqual({
 			freshDelta: 0,
 			frozenDelta: 0,
 			note: 'Counted after this'

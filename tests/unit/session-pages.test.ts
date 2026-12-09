@@ -1,5 +1,4 @@
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { makeSessions } from '../../src/lib/core/db/schema';
 import { createOwner } from '../../src/lib/server/users';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
@@ -15,6 +14,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { load as listLoad } from '../../src/routes/(app)/sessions/+page.server';
 import { actions, load } from '../../src/routes/(app)/sessions/[id]/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 let ownerId: string;
@@ -35,9 +35,9 @@ beforeEach(async () => {
 		})
 	).id;
 	const recipeId = await saveRecipe(db, recipeDraft());
-	parent = insertSession(db, recipeId);
-	child = insertSession(db, recipeId);
-	db.update(makeSessions).set({ parentSessionId: parent }).where(eq(makeSessions.id, child)).run();
+	parent = await insertSession(db, recipeId);
+	child = await insertSession(db, recipeId);
+	await db.update(makeSessions).set({ parentSessionId: parent }).where(eq(makeSessions.id, child)).run();
 });
 
 const post = (id: string, values: Record<string, string>) => {
@@ -80,8 +80,8 @@ describe('sessions pages', () => {
 
 describe('a session with variant lines', () => {
 	it('shows what each variant line took of its parent', async () => {
-		const k = await variantKit();
-		db = k.db;
+		const k = await variantKit({ db: openDb(':memory:') });
+		db = k.db as AppDb;
 		const recipeId = await saveRecipe(
 			db,
 			recipeDraft({

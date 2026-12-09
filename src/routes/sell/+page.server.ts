@@ -26,7 +26,7 @@ export const load: PageServerLoad = async ({ parent, depends }) => {
 	await parent();
 	// The device refreshes this after a sync, so prices and stock follow the server.
 	depends('app:sell');
-	return runExclusive(async () => {
+	return await runExclusive(async () => {
 	const db = getDb();
 	const now = Date.now();
 	const s = await getSettings(db);

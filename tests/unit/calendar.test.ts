@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { archiveEvent, createEvent } from '../../src/lib/core/events/events';
 import { createOrder, type OrderInput } from '../../src/lib/core/orders/orders';
@@ -7,13 +7,14 @@ import { pickUpOrder } from '../../src/lib/core/orders/pickup';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { calendarEntries, monthEntries } from '../../src/lib/core/calendar';
 import { monthGrid, monthTitle, shiftMonth } from '../../src/lib/month-grid';
+import { openTestDb } from './helpers/db';
 
 const TODAY = '2026-11-27';
 const NOW = Date.UTC(2026, 10, 27, 12);
-let db: AppDb;
+let db: CoreDb;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 });
 

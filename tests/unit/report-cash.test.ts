@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { recordSale } from '../../src/lib/core/selling/sales';
@@ -13,17 +13,19 @@ import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import { recordExpense, type ExpenseInput } from '../../src/lib/core/expenses/expenses';
 import { addPackage, createItem } from '../../src/lib/core/inventory/items';
 import { cashFlow, categoryDetail } from '../../src/lib/core/reports/cash';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 const at = (iso: string) => new Date(iso).getTime();
 const NOON = (d: string) => at(`${d}T12:00:00Z`);
 const week = { from: '2026-11-23', to: '2026-11-29' };
 
-let db: AppDb;
+let db: CoreDb;
 let dir: string;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = mkdtempSync(join(tmpdir(), 'cash-'));
 	await updateSettings(db, {
 		businessName: 'B',
@@ -92,7 +94,7 @@ const sellFive = async () => {
 
 const spend = async (input: Partial<ExpenseInput>) =>
 	await recordExpense(
-		db,
+		db, memoryFiles(),
 		{
 			spentOn: '2026-11-25',
 			amountCents: 1000,
@@ -102,7 +104,7 @@ const spend = async (input: Partial<ExpenseInput>) =>
 			userId: null,
 			...input
 		},
-		{ timeZone: 'UTC', now: NOON('2026-11-26'), receiptsDir: dir }
+		{ timeZone: 'UTC', now: NOON('2026-11-26') }
 	);
 
 const stocked = async (name: string) => {
@@ -200,7 +202,7 @@ describe('categoryDetail', () => {
 
 	it('lists other lines by payee', async () => {
 		const ev = await createEvent(db, { name: 'Holiday Market', date: '2026-11-25', boothFeeCents: 4000 });
-		const { expenseId } = await recordBoothFee(db, ev.id, null, NOON('2026-11-24'));
+		const { expenseId } = await recordBoothFee(db, memoryFiles(), ev.id, null, NOON('2026-11-24'));
 		const booth = (await cashFlow(db, week)).byCategory[0].categoryId;
 		const d = (await categoryDetail(db, week, booth))!;
 		expect(d.items).toEqual([]);
@@ -209,7 +211,7 @@ describe('categoryDetail', () => {
 		expect(d.payees[0].lines[0]).toMatchObject({ expenseId, spentOn: '2026-11-25', cents: 4000 });
 	});
 
-	it('is null for an unknown category', () => {
-		expect(categoryDetail(db, week, 'nope')).toBeNull();
+	it('is null for an unknown category', async () => {
+		expect(await categoryDetail(db, week, 'nope')).toBeNull();
 	});
 });

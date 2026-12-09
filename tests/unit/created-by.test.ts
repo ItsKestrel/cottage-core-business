@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner, createUser } from '../../src/lib/server/users';
 import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import { recordExpense } from '../../src/lib/core/expenses/expenses';
@@ -24,6 +23,8 @@ import { load as expensePage } from '../../src/routes/(app)/expenses/[id]/+page.
 import { load as orderList } from '../../src/routes/(app)/orders/+page.server';
 import { load as orderPage } from '../../src/routes/(app)/orders/[id]/+page.server';
 import { load as itemPage } from '../../src/routes/(app)/inventory/[id]/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { memoryFiles } from './helpers/memory-files';
 
 type Fn = (e: unknown) => any;
 const NOW = Date.UTC(2026, 11, 1, 15);
@@ -59,8 +60,8 @@ const addUser = () =>
 
 describe('who made it', () => {
 	it('a make session has byName on the page and in the list rows', async () => {
-		const id = insertSession(db, recipeId);
-		db.update(makeSessions).set({ createdBy: ana }).where(eq(makeSessions.id, id)).run();
+		const id = await insertSession(db, recipeId);
+		await db.update(makeSessions).set({ createdBy: ana }).where(eq(makeSessions.id, id)).run();
 		const page = await (sessionPage as unknown as Fn)({ params: { id } });
 		expect(page.session.byName).toBe('Ana Baker');
 		const solo = await (sessionList as unknown as Fn)({});
@@ -72,7 +73,7 @@ describe('who made it', () => {
 	});
 
 	it('a record with no creator has no name', async () => {
-		const id = insertSession(db, recipeId);
+		const id = await insertSession(db, recipeId);
 		const page = await (sessionPage as unknown as Fn)({ params: { id } });
 		expect(page.session.byName).toBeNull();
 	});
@@ -81,7 +82,7 @@ describe('who made it', () => {
 		const u = await addUser();
 		const cat = (await listExpenseCategories(db))[0].id;
 		const e = await recordExpense(
-			db,
+			db, memoryFiles(),
 			{
 				spentOn: '2026-12-01',
 				amountCents: 500,
@@ -91,7 +92,7 @@ describe('who made it', () => {
 				receipt: null,
 				userId: u.id
 			},
-			{ timeZone: 'UTC', receiptsDir: '.' }
+			{ timeZone: 'UTC' }
 		);
 		const page = await (expensePage as unknown as Fn)({
 			params: { id: e.id },
@@ -150,7 +151,7 @@ describe('who made it', () => {
 			dimension: 'batch',
 			displayUnit: 'batch'
 		})).id;
-		const sessionId = insertSession(db, recipeId);
+		const sessionId = await insertSession(db, recipeId);
 		await createLot(db, {
 			itemId: dough,
 			sessionId,
@@ -174,7 +175,7 @@ describe('who made it', () => {
 	describe('one user, or no creator', () => {
 		const expense = async (userId: string | null) =>
 			await recordExpense(
-				db,
+				db, memoryFiles(),
 				{
 					spentOn: '2026-12-01',
 					amountCents: 500,
@@ -184,7 +185,7 @@ describe('who made it', () => {
 					receipt: null,
 					userId
 				},
-				{ timeZone: 'UTC', receiptsDir: '.' }
+				{ timeZone: 'UTC' }
 			);
 		const order = async (userId: string | null) =>
 			await createOrder(
@@ -260,7 +261,7 @@ describe('who made it', () => {
 			})).id;
 			await createLot(db, {
 				itemId: dough,
-				sessionId: insertSession(db, recipeId),
+				sessionId: await insertSession(db, recipeId),
 				madeBase: 1,
 				basePerBatch: 1,
 				unitLabel: 'batch',

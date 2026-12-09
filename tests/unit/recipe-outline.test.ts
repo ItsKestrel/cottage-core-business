@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { recipeOutline } from '../../src/lib/core/recipes/outline';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
+let db: CoreDb;
 let flour: string;
 let sugar: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	const mass = {
 		kind: 'ingredient' as const,
 		dimension: 'mass' as const,

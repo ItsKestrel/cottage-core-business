@@ -1,4 +1,4 @@
-import type { AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { lots, makeSessions } from '../../src/lib/core/db/schema';
 import type { RecipeDraft, RecipeLineDraft, StageDraft } from '../../src/lib/recipe-draft';
 
@@ -44,14 +44,14 @@ export const recipeDraft = (over: Partial<RecipeDraft> = {}): RecipeDraft => ({
 });
 
 /** An open lot of a made item, inserted directly (Make sessions come in a later task). */
-export function insertLot(
-	db: AppDb,
+export async function insertLot(
+	db: CoreDb,
 	itemId: string,
 	over: Partial<typeof lots.$inferInsert> = {}
-): string {
+): Promise<string> {
 	const id = crypto.randomUUID();
 	const now = Date.now();
-	db.insert(lots)
+	await db.insert(lots)
 		.values({
 			id,
 			itemId,
@@ -70,10 +70,10 @@ export function insertLot(
 }
 
 /** A bare Make session row for a recipe, so lots can name where they came from. */
-export function insertSession(db: AppDb, recipeId: string): string {
+export async function insertSession(db: CoreDb, recipeId: string): Promise<string> {
 	const id = crypto.randomUUID();
 	const now = Date.now();
-	db.insert(makeSessions)
+	await db.insert(makeSessions)
 		.values({
 			id,
 			recipeId,

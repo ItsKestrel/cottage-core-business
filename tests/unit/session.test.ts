@@ -1,6 +1,5 @@
 import { AREAS } from '../../src/lib/areas';
 import { eq } from 'drizzle-orm';
-import { openDb } from '../../src/lib/server/db';
 import { sessions, users } from '../../src/lib/core/db/schema';
 import {
 	LoginRateLimiter,
@@ -21,6 +20,7 @@ import {
 	validateSessionToken
 } from '../../src/lib/server/auth/session';
 import { createOwner, disableUser, createUser } from '../../src/lib/server/users';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -57,26 +57,26 @@ const bake = (now: number, bakingLockMinutes = 60) => ({
 it('create then validate returns user, unlocked; raw token not stored', async () => {
 	const { db, user, token, session } = await setup();
 	expect(session.id).not.toBe(token);
-	expect(db.select().from(sessions).get()!.id).toBe(session.id);
+	expect((await db.select().from(sessions).get())!.id).toBe(session.id);
 	const r = await validateSessionToken(db, token, opts(T0 + 1000));
 	expect(r!.user.id).toBe(user.id);
 	expect(r!.session.locked).toBe(false);
 	expect(r!.session.deviceLabel).toBe('Chrome on Windows');
-	expect(validateSessionToken(db, 'bogus', opts(T0))).toBeNull();
+	expect(await validateSessionToken(db, 'bogus', opts(T0))).toBeNull();
 });
 
 it('auto-locks after idle and stays locked', async () => {
 	const { db, token } = await setup();
 	expect((await validateSessionToken(db, token, opts(T0 + 6 * MIN)))!.session.locked).toBe(true);
 	expect((await validateSessionToken(db, token, opts(T0 + 7 * MIN)))!.session.locked).toBe(true);
-	const row = db.select().from(sessions).get()!;
+	const row = (await db.select().from(sessions).get())!;
 	expect(row.lastSeenAt).toBe(T0);
 });
 
 it('expired session returns null and row is deleted', async () => {
 	const { db, token } = await setup();
-	expect(validateSessionToken(db, token, opts(T0 + 31 * DAY))).toBeNull();
-	expect(db.select().from(sessions).all()).toHaveLength(0);
+	expect(await validateSessionToken(db, token, opts(T0 + 31 * DAY))).toBeNull();
+	expect(await db.select().from(sessions).all()).toHaveLength(0);
 });
 
 it('activity renews expiry when within renew window', async () => {
@@ -90,7 +90,7 @@ it('activity renews expiry when within renew window', async () => {
 it('does not write lastSeenAt more often than every minute', async () => {
 	const { db, token } = await setup();
 	await validateSessionToken(db, token, opts(T0 + 30_000));
-	expect(db.select().from(sessions).get()!.lastSeenAt).toBe(T0);
+	expect((await db.select().from(sessions).get())!.lastSeenAt).toBe(T0);
 });
 
 it('wrong PIN 4 times then signed_out on 5th', async () => {
@@ -98,7 +98,7 @@ it('wrong PIN 4 times then signed_out on 5th', async () => {
 	lockSession(db, session.id, T0);
 	for (let i = 0; i < 4; i++) expect(await unlockWithPin(db, session.id, '0000', T0)).toBe('wrong');
 	expect(await unlockWithPin(db, session.id, '0000', T0)).toBe('signed_out');
-	expect(validateSessionToken(db, token, opts(T0))).toBeNull();
+	expect(await validateSessionToken(db, token, opts(T0))).toBeNull();
 });
 
 it('correct PIN after wrong attempts unlocks and resets counter', async () => {
@@ -106,7 +106,7 @@ it('correct PIN after wrong attempts unlocks and resets counter', async () => {
 	lockSession(db, session.id, T0);
 	for (let i = 0; i < 4; i++) await unlockWithPin(db, session.id, '0000', T0);
 	expect(await unlockWithPin(db, session.id, '1234', T0 + MIN)).toBe('unlocked');
-	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	const row = (await db.select().from(sessions).where(eq(sessions.id, session.id)).get())!;
 	expect(row.failedPinAttempts).toBe(0);
 	expect(row.lockedAt).toBeNull();
 	expect(row.lastSeenAt).toBe(T0 + MIN);
@@ -124,15 +124,15 @@ it('unlockWithPin on missing session or user without PIN is signed_out', async (
 	});
 	const h = createSession(db, helper.id, { userAgent: UA, now: T0 });
 	expect(await unlockWithPin(db, h.session.id, '1234', T0)).toBe('signed_out');
-	expect(validateSessionToken(db, h.token, opts(T0))).toBeNull();
-	expect(db.select().from(sessions).where(eq(sessions.id, h.session.id)).get()).toBeUndefined();
-	expect(db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeDefined();
+	expect(await validateSessionToken(db, h.token, opts(T0))).toBeNull();
+	expect(await db.select().from(sessions).where(eq(sessions.id, h.session.id)).get()).toBeUndefined();
+	expect(await db.select().from(sessions).where(eq(sessions.id, session.id)).get()).toBeDefined();
 });
 
 it('invalidateSession invalidates token', async () => {
 	const { db, token, session } = await setup();
 	invalidateSession(db, session.id);
-	expect(validateSessionToken(db, token, opts(T0))).toBeNull();
+	expect(await validateSessionToken(db, token, opts(T0))).toBeNull();
 });
 
 it('disabling the user invalidates the token', async () => {
@@ -145,7 +145,7 @@ it('disabling the user invalidates the token', async () => {
 	});
 	const { user } = (await validateSessionToken(db, token, opts(T0)))!;
 	disableUser(db, user.id);
-	expect(validateSessionToken(db, token, opts(T0))).toBeNull();
+	expect(await validateSessionToken(db, token, opts(T0))).toBeNull();
 });
 
 it('listSessions returns newest lastSeenAt first with user names', async () => {
@@ -166,7 +166,7 @@ it('listSessions excludes expired sessions and sessions of disabled users', asyn
 	});
 	const gone = createSession(db, helper.id, { userAgent: 'x', now: T0 });
 	// Disabled by direct write so its session row survives (disableUser would delete it).
-	db.update(users).set({ disabledAt: T0 }).where(eq(users.id, helper.id)).run();
+	await db.update(users).set({ disabledAt: T0 }).where(eq(users.id, helper.id)).run();
 	const now = T0 + 31 * DAY;
 	const fresh = createSession(db, user.id, { userAgent: UA, now });
 	const ids = listSessions(db, now).map((s) => s.id);
@@ -256,14 +256,14 @@ it('continuous use with 1 minute auto-lock never locks, idle then locks', async 
 });
 
 describe('baking area', () => {
-	const row = (db: Awaited<ReturnType<typeof setup>>['db']) => db.select().from(sessions).get()!;
+	const row = async (db: Awaited<ReturnType<typeof setup>>['db']) => (await db.select().from(sessions).get())!;
 
 	// App activity 10 min ago (past the 5-minute main lock), baking activity just over 1 min ago
 	// (past the 1-minute write throttle, so the write is due).
 	async function bakingMidway() {
 		const s = await setup();
 		const now = T0 + 10 * MIN;
-		s.db
+		await s.db
 			.update(sessions)
 			.set({ bakingSeenAt: now - MIN - 1000 })
 			.run();
@@ -274,9 +274,9 @@ describe('baking area', () => {
 		const s = await bakingMidway();
 		const r = (await validateSessionToken(s.db, s.token, bake(s.now, 60)))!;
 		expect(r.session.locked).toBe(false);
-		expect(row(s.db).bakingSeenAt).toBe(s.now);
-		expect(row(s.db).lastSeenAt).toBe(T0);
-		expect(row(s.db).lockedAt).toBeNull();
+		expect((await row(s.db)).bakingSeenAt).toBe(s.now);
+		expect((await row(s.db)).lastSeenAt).toBe(T0);
+		expect((await row(s.db)).lockedAt).toBeNull();
 	});
 
 	it('leaving the baking view checks the main auto-lock', async () => {
@@ -288,8 +288,8 @@ describe('baking area', () => {
 		const s = await setup();
 		for (const m of [1, 20, 40])
 			expect((await validateSessionToken(s.db, s.token, bake(T0 + m * MIN)))!.session.locked).toBe(false);
-		expect(row(s.db).bakingSeenAt).toBe(T0 + 40 * MIN);
-		expect(row(s.db).lastSeenAt).toBe(T0);
+		expect((await row(s.db)).bakingSeenAt).toBe(T0 + 40 * MIN);
+		expect((await row(s.db)).lastSeenAt).toBe(T0);
 		expect((await validateSessionToken(s.db, s.token, opts(T0 + 41 * MIN)))!.session.locked).toBe(true);
 	});
 
@@ -297,7 +297,7 @@ describe('baking area', () => {
 		const s = await setup();
 		const now = T0 + 1000 * MIN;
 		expect((await validateSessionToken(s.db, s.token, bake(now, 0)))!.session.locked).toBe(false);
-		expect(row(s.db).bakingSeenAt).toBe(now);
+		expect((await row(s.db)).bakingSeenAt).toBe(now);
 		expect((await validateSessionToken(s.db, s.token, opts(now + 1000)))!.session.locked).toBe(true);
 	});
 
@@ -305,8 +305,8 @@ describe('baking area', () => {
 		const s = await setup();
 		const now = T0 + 31 * MIN;
 		expect((await validateSessionToken(s.db, s.token, bake(now, 30)))!.session.locked).toBe(true);
-		expect(row(s.db).lockedAt).toBe(now);
-		expect(row(s.db).bakingSeenAt).toBeNull();
+		expect((await row(s.db)).lockedAt).toBe(now);
+		expect((await row(s.db)).bakingSeenAt).toBeNull();
 		// Still inside its own time: not locked.
 		const t = await setup();
 		expect((await validateSessionToken(t.db, t.token, bake(T0 + 29 * MIN, 30)))!.session.locked).toBe(
@@ -316,7 +316,7 @@ describe('baking area', () => {
 
 	it('recent app activity also keeps the baking view open', async () => {
 		const s = await setup();
-		s.db
+		await s.db
 			.update(sessions)
 			.set({ bakingSeenAt: T0 - 100 * MIN })
 			.run();
@@ -330,42 +330,42 @@ describe('baking area', () => {
 		lockSession(s.db, s.session.id, T0 + MIN);
 		const r = (await validateSessionToken(s.db, s.token, bake(T0 + 2 * MIN, 0)))!;
 		expect(r.session.locked).toBe(true);
-		expect(row(s.db).bakingSeenAt).toBeNull();
-		expect(row(s.db).lastSeenAt).toBe(T0);
+		expect((await row(s.db)).bakingSeenAt).toBeNull();
+		expect((await row(s.db)).lastSeenAt).toBe(T0);
 	});
 
 	it('baking writes are throttled like lastSeenAt', async () => {
 		const s = await setup();
 		await validateSessionToken(s.db, s.token, bake(T0 + 2 * MIN));
 		await validateSessionToken(s.db, s.token, bake(T0 + 2 * MIN + 30_000));
-		expect(row(s.db).bakingSeenAt).toBe(T0 + 2 * MIN);
+		expect((await row(s.db)).bakingSeenAt).toBe(T0 + 2 * MIN);
 		// With a 1-minute baking lock, a write is due after 30s.
 		await validateSessionToken(s.db, s.token, bake(T0 + 2 * MIN + 31_000, 1));
-		expect(row(s.db).bakingSeenAt).toBe(T0 + 2 * MIN + 31_000);
+		expect((await row(s.db)).bakingSeenAt).toBe(T0 + 2 * MIN + 31_000);
 	});
 
 	it('the baking area still renews expiry and never writes lastSeenAt', async () => {
 		const s = await setup();
 		const now = T0 + 20 * DAY;
-		s.db
+		await s.db
 			.update(sessions)
 			.set({ bakingSeenAt: now - MIN * 2 })
 			.run();
 		const r = (await validateSessionToken(s.db, s.token, bake(now)))!;
 		expect(r.renewed).toBe(true);
 		expect(r.session.expiresAt).toBe(now + 30 * DAY);
-		expect(row(s.db).lastSeenAt).toBe(T0);
+		expect((await row(s.db)).lastSeenAt).toBe(T0);
 	});
 
 	it('touchBakingSession sets bakingSeenAt only, never on a locked session', async () => {
 		const a = await setup();
 		touchBakingSession(a.db, a.session.id, T0 + 3 * MIN);
-		expect(row(a.db).bakingSeenAt).toBe(T0 + 3 * MIN);
-		expect(row(a.db).lastSeenAt).toBe(T0);
+		expect((await row(a.db)).bakingSeenAt).toBe(T0 + 3 * MIN);
+		expect((await row(a.db)).lastSeenAt).toBe(T0);
 		const b = await setup();
 		lockSession(b.db, b.session.id, T0);
 		touchBakingSession(b.db, b.session.id, T0 + 3 * MIN);
-		expect(row(b.db).bakingSeenAt).toBeNull();
+		expect((await row(b.db)).bakingSeenAt).toBeNull();
 	});
 
 	it('isBakingPath', () => {
@@ -389,7 +389,7 @@ it('a passive check of an idle session neither locks it nor moves lastSeenAt', a
 	const r = await validateSessionToken(db, token, { ...opts(now), passive: true });
 	expect(r!.session.locked).toBe(false);
 	expect(r!.renewed).toBe(false);
-	const row = db.select().from(sessions).where(eq(sessions.id, session.id)).get()!;
+	const row = (await db.select().from(sessions).where(eq(sessions.id, session.id)).get())!;
 	expect(row.lockedAt).toBeNull();
 	expect(row.lastSeenAt).toBe(T0);
 	expect(row.bakingSeenAt).toBeNull();

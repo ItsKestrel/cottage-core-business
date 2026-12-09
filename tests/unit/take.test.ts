@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { eventSupplies, lots, stockMovements } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem, getItem } from '../../src/lib/core/inventory/items';
@@ -18,11 +18,13 @@ import {
 	type TakeLink
 } from '../../src/lib/core/inventory/take';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
+import { withTransaction } from '../../src/lib/core/db/transaction';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 5, 12);
 
-let db: AppDb;
+let db: CoreDb;
 let napkins: string;
 let drizzle: string;
 let older: string;
@@ -30,7 +32,7 @@ let newer: string;
 let eventId: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	napkins = (await createItem(db, {
 		name: 'Napkins',
@@ -71,9 +73,9 @@ beforeEach(async () => {
 });
 
 /** A bare supply line to link the rows to. */
-function supply(itemId: string): { eventSupplyId: string } {
+async function supply(itemId: string): Promise<{ eventSupplyId: string }> {
 	const id = crypto.randomUUID();
-	db.insert(eventSupplies)
+	await db.insert(eventSupplies)
 		.values({
 			id,
 			eventId,
@@ -89,48 +91,51 @@ function supply(itemId: string): { eventSupplyId: string } {
 	return { eventSupplyId: id };
 }
 
-const remaining = (id: string) => db.select().from(lots).where(eq(lots.id, id)).get()!;
+const remaining = async (id: string) => (await db.select().from(lots).where(eq(lots.id, id)).get())!;
 const onHand = async (id: string) => (await getItem(db, id))!.onHandBase;
-const take = async (itemId: string, qtyBase: number, link = supply(itemId)) => ({
-	link,
-	r: await db.transaction((tx) =>
-		takeStock(tx as unknown as AppDb, {
-			itemId,
-			qtyBase,
-			link,
-			at: T0,
-			userId: null,
-			note: 'Taken to Saturday Market'
-		})
-	)
-});
+const take = async (itemId: string, qtyBase: number, given?: { eventSupplyId: string }) => {
+	const link = given ?? (await supply(itemId));
+	return {
+		link,
+		r: await withTransaction(db, async (tx) =>
+			takeStock(tx, {
+				itemId,
+				qtyBase,
+				link,
+				at: T0,
+				userId: null,
+				note: 'Taken to Saturday Market'
+			})
+		)
+	};
+};
 const back = async (link: TakeLink, qtyBase: number) =>
-	await db.transaction((tx) => bringBack(tx as unknown as AppDb, link, qtyBase, T0 + 1000, null));
+	withTransaction(db, async (tx) => bringBack(tx, link, qtyBase, T0 + 1000, null));
 
 describe('takeStock', () => {
 	it('takes a bought item at its average cost', async () => {
 		const { r } = await take(napkins, 30);
-		expect(onHand(napkins)).toBe(70);
+		expect(await onHand(napkins)).toBe(70);
 		expect(r).toEqual({ takenBase: 30, costCents: 60, costKnown: true });
-		const row = db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get()!;
+		const row = (await db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get())!;
 		expect(row).toMatchObject({ qtyBase: -30, unitCostCents: 2, note: 'Taken to Saturday Market' });
 	});
 
 	it('takes a made item from its oldest lots first', async () => {
 		const { r } = await take(drizzle, 300);
-		expect(remaining(older)).toMatchObject({ remainingBase: 0, status: 'closed' });
-		expect(remaining(newer).remainingBase).toBe(180);
+		expect(await remaining(older)).toMatchObject({ remainingBase: 0, status: 'closed' });
+		expect((await remaining(newer)).remainingBase).toBe(180);
 		expect(r.takenBase).toBe(300);
 		expect(r.costKnown).toBe(false);
-		expect(onHand(drizzle)).toBe(180);
+		expect(await onHand(drizzle)).toBe(180);
 	});
 
 	it('a made item short in its lots takes what is there', async () => {
 		const { r } = await take(drizzle, 600);
 		expect(r.takenBase).toBe(480);
 		expect(r.costKnown).toBe(false);
-		expect(remaining(older).status).toBe('closed');
-		expect(remaining(newer).status).toBe('closed');
+		expect((await remaining(older)).status).toBe('closed');
+		expect((await remaining(newer)).status).toBe('closed');
 	});
 });
 
@@ -138,8 +143,8 @@ describe('bringBack', () => {
 	it('what comes back goes into the lot it came from', async () => {
 		const { link } = await take(drizzle, 300);
 		await back(link, 120);
-		expect(remaining(newer).remainingBase).toBe(240);
-		expect(remaining(older)).toMatchObject({ remainingBase: 60, status: 'open' });
+		expect((await remaining(newer)).remainingBase).toBe(240);
+		expect(await remaining(older)).toMatchObject({ remainingBase: 60, status: 'open' });
 		expect((await usedCost(db, link)).usedBase).toBe(180);
 	});
 
@@ -147,16 +152,16 @@ describe('bringBack', () => {
 		const { link } = await take(drizzle, 300);
 		await back(link, 120);
 		await back(link, 0);
-		expect(remaining(older).remainingBase).toBe(0);
-		expect(remaining(newer).remainingBase).toBe(180);
+		expect((await remaining(older)).remainingBase).toBe(0);
+		expect((await remaining(newer)).remainingBase).toBe(180);
 		expect((await usedCost(db, link)).usedBase).toBe(300);
 	});
 
 	it('a bought item comes back at the cost it went out at', async () => {
 		const { link } = await take(napkins, 30);
 		await back(link, 10);
-		expect(onHand(napkins)).toBe(80);
-		expect(usedCost(db, link)).toEqual({
+		expect(await onHand(napkins)).toBe(80);
+		expect(await usedCost(db, link)).toEqual({
 			takenBase: 30,
 			usedBase: 20,
 			costCents: 40,
@@ -170,15 +175,15 @@ describe('voidTaken', () => {
 		const { link } = await take(drizzle, 300);
 		await back(link, 50);
 		const n = (await take(napkins, 30)).link;
-		db.transaction((tx) => {
-			voidTaken(tx as unknown as AppDb, link, 'Removed', T0 + 2000);
-			voidTaken(tx as unknown as AppDb, n, 'Removed', T0 + 2000);
+		await withTransaction(db, async (tx) => {
+			await voidTaken(tx, link, 'Removed', T0 + 2000);
+			await voidTaken(tx, n, 'Removed', T0 + 2000);
 		});
-		expect(remaining(older)).toMatchObject({ remainingBase: 240, status: 'open' });
-		expect(remaining(newer).remainingBase).toBe(240);
-		expect(onHand(napkins)).toBe(100);
+		expect(await remaining(older)).toMatchObject({ remainingBase: 240, status: 'open' });
+		expect((await remaining(newer)).remainingBase).toBe(240);
+		expect(await onHand(napkins)).toBe(100);
 		expect(
-			db
+			await db
 				.select()
 				.from(stockMovements)
 				.where(
@@ -192,8 +197,8 @@ describe('voidTaken', () => {
 describe('undoing what a supply touched', () => {
 	it("a supply's rows can't be voided from the item page", async () => {
 		await take(napkins, 30);
-		const row = db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get()!;
-		expect(() => voidMovement(db, row.id, 'oops', T0 + 1000)).toThrow(
+		const row = (await db.select().from(stockMovements).where(eq(stockMovements.type, 'take_out')).get())!;
+		await expect(voidMovement(db, row.id, 'oops', T0 + 1000)).rejects.toThrow(
 			"This came from an event's supplies - change it on the event"
 		);
 	});

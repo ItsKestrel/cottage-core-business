@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRedirect } from '@sveltejs/kit';
 import { count } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { expenses } from '../../src/lib/core/db/schema';
 import { addPackage, createItem } from '../../src/lib/core/inventory/items';
@@ -24,6 +23,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/(app)/expenses/new/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { serverFiles } from '../../src/lib/server/files';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -135,7 +136,7 @@ describe('add expense action', () => {
 			])
 		});
 		expect(location).toMatch(/^\/expenses\/[0-9a-f-]{36}\?saved=1$/);
-		expect(getExpense(db, idFrom(location))).toMatchObject({
+		expect(await getExpense(db, idFrom(location))).toMatchObject({
 			amountCents: 1249,
 			businessCents: 1249
 		});
@@ -212,7 +213,7 @@ describe('add expense action', () => {
 		const r = await post({ amount: '12.50', categoryId: await cat('Equipment'), payee: 'Target' }, big);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.receipt).toBe('Photo must be 10 MB or less');
-		expect(getExpenseCount()).toBe(0);
+		expect(await getExpenseCount()).toBe(0);
 	});
 
 	it('stores a receipt photo and treats an empty file as none', async () => {
@@ -241,7 +242,7 @@ describe('add expense action', () => {
 describe('correcting an expense', () => {
 	async function original(receipt = false) {
 		return (await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '2026-01-05',
 				amountCents: 2000,
@@ -253,7 +254,7 @@ describe('correcting an expense', () => {
 				receipt: receipt ? JPEG : null,
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		)).id;
 	}
 
@@ -285,8 +286,8 @@ describe('correcting an expense', () => {
 		const id = await original(true);
 		const location = await saved(correction(id, 'Wrong price'));
 		const newId = idFrom(location);
-		expect(getExpense(db, id)).toMatchObject({ voided: true, voidReason: 'Wrong price' });
-		expect(getExpense(db, newId)).toMatchObject({
+		expect(await getExpense(db, id)).toMatchObject({ voided: true, voidReason: 'Wrong price' });
+		expect(await getExpense(db, newId)).toMatchObject({
 			spentOn: '2026-01-05',
 			amountCents: 1800,
 			voided: false,
@@ -301,7 +302,7 @@ describe('correcting an expense', () => {
 		expect(r.data.fields.replaceReason).toBe('Give a reason for the correction');
 		expect(r.data.values).toMatchObject({ replaces: id, replaceReason: '' });
 		expect((await getExpense(db, id))!.voided).toBe(false);
-		expect(getExpenseCount()).toBe(1);
+		expect(await getExpenseCount()).toBe(1);
 	});
 
 	it('refuses to replace an expense that was already voided', async () => {
@@ -310,12 +311,12 @@ describe('correcting an expense', () => {
 		const r = await post(correction(id, 'Wrong price'));
 		expect(r.status).toBe(400);
 		expect(r.data.fields.replaces).toBe('This expense was already voided');
-		expect(getExpenseCount()).toBe(1);
+		expect(await getExpenseCount()).toBe(1);
 	});
 });
 
-function getExpenseCount(): number {
-	return db.select({ n: count() }).from(expenses).get()!.n;
+async function getExpenseCount(): Promise<number> {
+	return (await db.select({ n: count() }).from(expenses).get())!.n;
 }
 
 describe('add expense load', () => {
@@ -350,7 +351,7 @@ describe('add expense load', () => {
 
 	it('remembers payees, payment methods and prices', async () => {
 		await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '',
 				amountCents: 1249,
@@ -368,7 +369,7 @@ describe('add expense load', () => {
 				],
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		);
 		const data = await page();
 		expect(data.payees).toEqual([
@@ -385,7 +386,7 @@ describe('add expense load', () => {
 
 	it('prefills from an earlier, voided expense keeping its date', async () => {
 		const { id } = await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '2026-01-05',
 				amountCents: 2000,
@@ -406,7 +407,7 @@ describe('add expense load', () => {
 				],
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		);
 		await voidExpense(db, id, 'Typo', Date.now());
 		const data = await page('?from=' + id);
@@ -428,7 +429,7 @@ describe('add expense load', () => {
 
 	it('prefills a simple expense with its category and no lines', async () => {
 		const { id } = await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '',
 				amountCents: 1250,
@@ -437,7 +438,7 @@ describe('add expense load', () => {
 				lines: [],
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		);
 		const data = await page('?from=' + id);
 		expect(data.prefill).toMatchObject({
@@ -475,7 +476,7 @@ describe('add expense load', () => {
 			])
 		});
 		expect((await barcodesFor(db, [flour.pkg])).get(flour.pkg)).toHaveLength(10);
-		expect(findByBarcode(db, codes[10])).toBeNull();
+		expect(await findByBarcode(db, codes[10])).toBeNull();
 	});
 
 	it('saves a resale line', async () => {
@@ -560,7 +561,7 @@ describe('what an expense is for', () => {
 				for: `order:${o.id}`
 			})
 		);
-		expect(getExpense(db, id)).toMatchObject({ orderId: o.id, eventId: null });
+		expect(await getExpense(db, id)).toMatchObject({ orderId: o.id, eventId: null });
 		expect((await page('?from=' + id)).prefill.for).toBe(`order:${o.id}`);
 	});
 

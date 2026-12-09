@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { isRedirect } from '@sveltejs/kit';
 import { createItem, getItem, listItems } from '../../src/lib/core/inventory/items';
@@ -14,6 +13,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { actions as actionsItemPage } from '../../src/routes/(app)/inventory/[id]/+page.server';
 import { actions, load } from '../../src/routes/(app)/inventory/[id]/edit/+page.server';
 import { load as itemLoad } from '../../src/routes/(app)/inventory/[id]/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -124,7 +124,7 @@ describe('made items', () => {
 			)
 		);
 		expect(isRedirect(r)).toBe(true);
-		expect(getItem(db, made.id)).toMatchObject({ basePerBatch: 48, countLabel: 'cookie' });
+		expect(await getItem(db, made.id)).toMatchObject({ basePerBatch: 48, countLabel: 'cookie' });
 	});
 });
 
@@ -200,7 +200,7 @@ describe('save', () => {
 				m.id
 			)
 		);
-		expect(getItem(db, m.id)).toMatchObject({ kind: 'made', dimension: 'count' });
+		expect(await getItem(db, m.id)).toMatchObject({ kind: 'made', dimension: 'count' });
 	});
 });
 
@@ -262,7 +262,7 @@ describe('change measure', () => {
 		await stock();
 		const r = await redirected({ dimension: 'mass', gramsPerCup: '208', gramsPerEach: '' });
 		expect(r).toMatchObject({ status: 303, location: `/inventory/${vanilla}` });
-		expect(getItem(db, vanilla)).toMatchObject({ dimension: 'mass', displayUnit: 'g' });
+		expect(await getItem(db, vanilla)).toMatchObject({ dimension: 'mass', displayUnit: 'g' });
 		expect((await getItem(db, vanilla))!.needsCountAt).toBeNull();
 		expect((await itemPage(vanilla)).measureFlash).toBe('Vanilla is now measured by weight');
 		expect((await itemPage(vanilla)).measureFlash).toBeNull();
@@ -328,7 +328,7 @@ describe('change measure', () => {
 describe('switches', () => {
 	it('save posts the two switches', async () => {
 		await redirectOf(act('save', saveValues({ noCost: 'on' })));
-		expect(getItem(db, itemId)).toMatchObject({ noCost: true, untracked: false });
+		expect(await getItem(db, itemId)).toMatchObject({ noCost: true, untracked: false });
 		const e = (await page()).edit;
 		expect(e).toMatchObject({ noCost: true, untracked: false });
 	});

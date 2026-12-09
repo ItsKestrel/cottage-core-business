@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { orders } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -7,11 +7,12 @@ import { createOrder } from '../../src/lib/core/orders/orders';
 import { openOrderCount, shellData } from '../../src/lib/core/shell';
 import { AREAS } from '../../src/lib/areas';
 import { businessItems, countText, navFor } from '../../src/lib/nav';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
-let db: AppDb;
+let db: CoreDb;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'Bakes',
 		currency: 'USD',
@@ -41,19 +42,17 @@ async function orderIn(status: string, n: number) {
 		null,
 		NOW
 	);
-	db.update(orders)
+	await db.update(orders)
 		.set({ status: status as 'new' })
 		.where(eq(orders.id, o.id))
 		.run();
 }
 
 describe('openOrderCount', () => {
-	it('counts new, confirmed, prepping and ready only', () => {
-		['new', 'confirmed', 'prepping', 'ready', 'picked_up', 'cancelled'].forEach((s, i) =>
-			orderIn(s, i)
-		);
-		expect(openOrderCount(db)).toBe(4);
-		expect(shellData(db, 'Owner', AREAS)).toEqual({
+	it('counts new, confirmed, prepping and ready only', async () => {
+		for (const [i, s] of ['new', 'confirmed', 'prepping', 'ready', 'picked_up', 'cancelled'].entries()) await orderIn(s, i);
+		expect(await openOrderCount(db)).toBe(4);
+		expect(await shellData(db, 'Owner', AREAS)).toEqual({
 			businessName: 'Bakes',
 			displayName: 'Owner',
 			openOrders: 4,

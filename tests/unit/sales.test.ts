@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct, updateProduct } from '../../src/lib/core/products/products';
 import { addStockByHand, recordCount } from '../../src/lib/core/products/stock';
@@ -16,9 +16,10 @@ import {
 	voidSale,
 	type SaleInput
 } from '../../src/lib/core/selling/sales';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 10, 27, 15);
-let db: AppDb;
+let db: CoreDb;
 let cookie: string;
 let cash: string;
 let card: string;
@@ -46,7 +47,7 @@ async function addStock(productId: string, qty: number, cost: number, frozen = f
 }
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
 	await addStock(cookie, 10, 120);
@@ -134,10 +135,10 @@ describe('sales', () => {
 		const first = await recordSale(db, input);
 		const second = await recordSale(db, input);
 		expect(second).toEqual(first);
-		expect(listSales(db, { from: NOW - 1000, to: NOW + 1000 })).toHaveLength(1);
+		expect(await listSales(db, { from: NOW - 1000, to: NOW + 1000 })).toHaveLength(1);
 		expect(movements('sale')).toBe(1);
 		expect(stock(cookie).f).toBe(9);
-		expect(todaySummary(db, NOW)).toEqual({ count: 1, totalCents: 300 });
+		expect(await todaySummary(db, NOW)).toEqual({ count: 1, totalCents: 300 });
 	});
 
 	it('takes fresh first, then frozen, then goes below zero and flags a count', async () => {
@@ -174,7 +175,7 @@ describe('sales', () => {
 		const s = await recordSale(db, sale());
 		expect(s).toMatchObject({ taxMode: 'added', taxRateBps: 700, taxCents: 21, totalCents: 321 });
 		await updateSettings(db, { taxMode: 'off', taxRateBps: 0 });
-		expect(getSale(db, s.id)).toMatchObject({
+		expect(await getSale(db, s.id)).toMatchObject({
 			taxMode: 'added',
 			taxRateBps: 700,
 			taxCents: 21,
@@ -220,21 +221,21 @@ describe('sales', () => {
 		);
 		expect(stock(cookie).f).toBe(7);
 		await voidSale(db, a.id, 'Undone', NOW + 5);
-		expect(getSale(db, a.id)).toMatchObject({ voidedAt: NOW + 5, voidReason: 'Undone' });
+		expect(await getSale(db, a.id)).toMatchObject({ voidedAt: NOW + 5, voidReason: 'Undone' });
 		expect((await getSale(db, b.id))!.voidedAt).toBeNull();
 		expect(stock(cookie).f).toBe(8);
 		expect(movements('sale')).toBe(1);
-		expect(todaySummary(db, NOW)).toEqual({ count: 1, totalCents: 600 });
+		expect(await todaySummary(db, NOW)).toEqual({ count: 1, totalCents: 600 });
 		expect((await listSales(db, { from: 0, to: NOW + 1 })).map((s) => s.id)).toEqual([b.id]);
-		expect(() => voidSale(db, a.id, 'Undone', NOW + 6)).toThrow('This sale is already voided');
+		await expect(voidSale(db, a.id, 'Undone', NOW + 6)).rejects.toThrow('This sale is already voided');
 	});
 
 	it('changes only the event tag', async () => {
 		const fair = await createEvent(db, { name: 'Fair', date: '2026-11-27' });
 		const s = await recordSale(db, sale());
 		await setSaleEvent(db, s.id, fair.id);
-		expect(getSale(db, s.id)).toMatchObject({ ...s, eventId: fair.id, lines: s.lines });
-		expect(listSales(db, { from: 0, to: NOW + 1, eventId: fair.id })).toHaveLength(1);
+		expect(await getSale(db, s.id)).toMatchObject({ ...s, eventId: fair.id, lines: s.lines });
+		expect(await listSales(db, { from: 0, to: NOW + 1, eventId: fair.id })).toHaveLength(1);
 		await setSaleEvent(db, s.id, null);
 		expect((await getSale(db, s.id))!.eventId).toBeNull();
 	});
@@ -264,13 +265,13 @@ describe('sales', () => {
 		});
 		expect(movements('write_off')).toBe(1);
 		expect(stock(cookie).f).toBe(8);
-		expect(recordGiveaway(db, input)).toEqual(['g1:1']);
+		expect(await recordGiveaway(db, input)).toEqual(['g1:1']);
 		expect(stock(cookie).f).toBe(8);
-		expect(todaySummary(db, NOW)).toEqual({ count: 0, totalCents: 0 });
+		expect(await todaySummary(db, NOW)).toEqual({ count: 0, totalCents: 0 });
 	});
 
 	it('refuses cash received below the total', async () => {
-		expect(() => recordSale(db, sale({ paymentTypeId: cash, cashReceivedCents: 200 }))).toThrow(
+		await expect(recordSale(db, sale({ paymentTypeId: cash, cashReceivedCents: 200 }))).rejects.toThrow(
 			'That is less than the total'
 		);
 		const ok = await recordSale(db, sale({ paymentTypeId: cash, cashReceivedCents: 500 }));
@@ -279,23 +280,21 @@ describe('sales', () => {
 		expect(other.cashReceivedCents).toBeNull();
 	});
 
-	it('refuses an empty sale, a bad quantity or amount, and an unknown or archived payment type', () => {
-		expect(() => recordSale(db, sale({ lines: [] }))).toThrow('Add something to the sale');
-		expect(() =>
-			recordSale(
+	it('refuses an empty sale, a bad quantity or amount, and an unknown or archived payment type', async () => {
+		await expect(recordSale(db, sale({ lines: [] }))).rejects.toThrow('Add something to the sale');
+		await expect(recordSale(
 				db,
 				sale({ lines: [{ kind: 'product', productId: cookie, qty: 1.5, discount: null }] })
 			)
-		).toThrow('Quantity must be a whole number of 1 or more');
-		expect(() =>
-			recordSale(
+		).rejects.toThrow('Quantity must be a whole number of 1 or more');
+		await expect(recordSale(
 				db,
 				sale({
 					lines: [{ kind: 'other', description: '', amountCents: 0, taxable: true, discount: null }]
 				})
 			)
-		).toThrow('Enter an amount');
-		expect(() => recordSale(db, sale({ paymentTypeId: 'nope' }))).toThrow('Choose how they paid');
+		).rejects.toThrow('Enter an amount');
+		await expect(recordSale(db, sale({ paymentTypeId: 'nope' }))).rejects.toThrow('Choose how they paid');
 		expect(stock(cookie).f).toBe(10);
 	});
 
@@ -337,10 +336,9 @@ describe('sales', () => {
 		expect(s.occurredAt).toBeLessThanOrEqual(s.createdAt);
 	});
 
-	it('a bad device price is a ValidationError', () => {
+	it('a bad device price is a ValidationError', async () => {
 		for (const bad of [-1, 1.5]) {
-			expect(() =>
-				recordSale(
+			await expect(recordSale(
 					db,
 					sale({
 						lines: [
@@ -355,16 +353,16 @@ describe('sales', () => {
 						]
 					})
 				)
-			).toThrow(expect.objectContaining({ fields: { price: 'Enter a valid price' } }));
+			).rejects.toThrow(expect.objectContaining({ fields: { price: 'Enter a valid price' } }));
 		}
 	});
 
-	it('a bad device tax is a ValidationError', () => {
+	it('a bad device tax is a ValidationError', async () => {
 		for (const tax of [
 			{ mode: 'x', rateBps: 100 },
 			{ mode: 'added', rateBps: 10001 }
 		]) {
-			expect(() => recordSale(db, sale({ tax: tax as unknown as SaleInput['tax'] }))).toThrow(
+			await expect(recordSale(db, sale({ tax: tax as unknown as SaleInput['tax'] }))).rejects.toThrow(
 				expect.objectContaining({ fields: { tax: 'Check the tax' } })
 			);
 		}
@@ -405,7 +403,7 @@ describe('sales', () => {
 			],
 			userId: null
 		});
-		expect(giveawayIds(db, 'g1')).toEqual(['g1:1', 'g1:2']);
-		expect(giveawayIds(db, 'nope')).toEqual([]);
+		expect(await giveawayIds(db, 'g1')).toEqual(['g1:1', 'g1:2']);
+		expect(await giveawayIds(db, 'nope')).toEqual([]);
 	});
 });

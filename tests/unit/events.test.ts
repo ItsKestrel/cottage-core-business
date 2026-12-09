@@ -1,11 +1,12 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createEvent, eventsOn, listEvents, taxFor } from '../../src/lib/core/events/events';
+import { openTestDb } from './helpers/db';
 
 const BASE = { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' };
-let db: AppDb;
-beforeEach(() => {
-	db = openDb(':memory:');
+let db: CoreDb;
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 const ev = async (name: string, date: string, startTime?: string) =>
@@ -37,8 +38,8 @@ describe('events', () => {
 		await updateSettings(db, { ...BASE, taxMode: 'added', taxRateBps: 700 });
 		const withRate = await createEvent(db, { name: 'Fair', date: '2026-04-04', taxRateBps: 650 });
 		const without = await ev('Market', '2026-04-04');
-		expect(taxFor(db, withRate.id)).toEqual({ mode: 'added', rateBps: 650 });
-		expect(taxFor(db, without.id)).toEqual({ mode: 'added', rateBps: 700 });
-		expect(taxFor(db, null)).toEqual({ mode: 'added', rateBps: 700 });
+		expect(await taxFor(db, withRate.id)).toEqual({ mode: 'added', rateBps: 650 });
+		expect(await taxFor(db, without.id)).toEqual({ mode: 'added', rateBps: 700 });
+		expect(await taxFor(db, null)).toEqual({ mode: 'added', rateBps: 700 });
 	});
 });

@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { applyImport, parseCsv, previewImport } from '../../src/lib/core/inventory/csv';
 import {
 	archiveItem,
@@ -8,10 +8,11 @@ import {
 	getItem
 } from '../../src/lib/core/inventory/items';
 import { listMovements, recordOpening } from '../../src/lib/core/inventory/ledger';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
-beforeEach(() => {
-	db = openDb(':memory:');
+let db: CoreDb;
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 const FILE = [
@@ -92,7 +93,7 @@ describe('previewImport number handling', () => {
 		const a = await one('Honey,1,lb,"4,99",,');
 		expect(a.status).toBe('error');
 		expect(a.errors.join()).toMatch(/Use a dot for decimals, e\.g\. 4\.99/);
-		expect(one('Honey,1,lb,"1,299.00",,')).toMatchObject({ status: 'new', costCents: 129900 });
+		expect(await one('Honey,1,lb,"1,299.00",,')).toMatchObject({ status: 'new', costCents: 129900 });
 		const b = await one('Honey,"1,5",lb,3,,');
 		expect(b.status).toBe('error');
 		expect(b.errors.join()).toMatch(/Use a dot for decimals/);
@@ -150,7 +151,7 @@ describe('applyImport', () => {
 
 	it('imports valid rows, then re-imports as an update', async () => {
 		const now = Date.now();
-		expect(applyImport(db, FILE, null, now)).toEqual({ created: 2, updated: 0, skipped: 3 });
+		expect(await applyImport(db, FILE, null, now)).toEqual({ created: 2, updated: 0, skipped: 3 });
 		const all = await listItems(db);
 		expect(all.map((i) => i.name)).toEqual(['Flour, all-purpose', 'Vanilla']);
 		const flour = all[0];
@@ -164,7 +165,7 @@ describe('applyImport', () => {
 			now + 1000
 		);
 		expect(again).toEqual({ created: 0, updated: 1, skipped: 0 });
-		expect(listPackages(db, flour.id)).toHaveLength(1);
+		expect(await listPackages(db, flour.id)).toHaveLength(1);
 		const after = (await getItem(db, flour.id))!;
 		const opening = (await listMovements(db, flour.id))
 			.filter((m) => m.type === 'cost_override')

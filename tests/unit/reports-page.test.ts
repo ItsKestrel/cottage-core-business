@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -11,13 +11,15 @@ import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import { recordExpense } from '../../src/lib/core/expenses/expenses';
 import { todayYmd } from '../../src/lib/dates';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { load } from '../../src/routes/(app)/reports/+page.server';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 type Data = {
 	period: { kind: string; from: string; to: string };
@@ -43,7 +45,7 @@ let card: string;
 let cookie: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = mkdtempSync(join(tmpdir(), 'reports-page-'));
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;
@@ -114,7 +116,7 @@ it('a day period has rows, not bars', async () => {
 it('category links carry the period', async () => {
 	const ingredients = (await listExpenseCategories(db)).find((c) => c.name === 'Ingredients')!.id;
 	await recordExpense(
-		db,
+		db, memoryFiles(),
 		{
 			spentOn: todayYmd('UTC'),
 			amountCents: 1000,
@@ -123,7 +125,7 @@ it('category links carry the period', async () => {
 			lines: [],
 			userId: null
 		},
-		{ timeZone: 'UTC', now: Date.now(), receiptsDir: dir }
+		{ timeZone: 'UTC', now: Date.now() }
 	);
 	const data = await run();
 	expect(data.cash.categories[0].href).toMatch(/^\/reports\/expenses\?cat=.+&p=week&d=/);

@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, validateSessionToken } from '../../src/lib/server/auth/session';
 import { createOwner } from '../../src/lib/server/users';
 import { listUsers } from '../../src/lib/core/users';
@@ -34,6 +33,7 @@ import {
 	actions as deviceActions,
 	load as devicesLoad
 } from '../../src/routes/(app)/settings/devices/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -89,7 +89,7 @@ describe('settings', () => {
 		const locks = await saveLocks({ bakingLockMinutes: '90' });
 		expect(cost.result).toMatchObject({ saved: true });
 		expect(locks.result).toMatchObject({ saved: true });
-		expect(getSettings(db)).toMatchObject({ marginWarningPercent: 25, bakingLockMinutes: 90 });
+		expect(await getSettings(db)).toMatchObject({ marginWarningPercent: 25, bakingLockMinutes: 90 });
 	});
 	it('rejects blank margin warning and baking lock', async () => {
 		const cost = await saveCost({ marginWarningPercent: '' });
@@ -103,7 +103,7 @@ describe('settings', () => {
 		expect(locks.result.data.fields.bakingLockMinutes).toBe(
 			'Baking view auto-lock must be a whole number of minutes from 0 to 240'
 		);
-		expect(getSettings(db)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
+		expect(await getSettings(db)).toMatchObject({ marginWarningPercent: 30, bakingLockMinutes: 60 });
 	});
 	it('rejects 0 with fields.autoLockMinutes', async () => {
 		const { result } = await saveLocks({ autoLockMinutes: '0' });
@@ -119,7 +119,7 @@ describe('settings', () => {
 	it('saving one card leaves the others alone', async () => {
 		await saveCost({ costWindow: '4', marginWarningPercent: '40' });
 		await saveLocks({ autoLockMinutes: '9' });
-		expect(getSettings(db)).toMatchObject({
+		expect(await getSettings(db)).toMatchObject({
 			costWindow: 4,
 			marginWarningPercent: 40,
 			autoLockMinutes: 9,
@@ -132,12 +132,12 @@ describe('sales tax setting', () => {
 	it('saves included tax at 7.25%', async () => {
 		const { result } = await saveTax({ taxMode: 'included', taxRatePercent: '7.25' });
 		expect(result).toMatchObject({ saved: true });
-		expect(getSettings(db)).toMatchObject({ taxMode: 'included', taxRateBps: 725 });
+		expect(await getSettings(db)).toMatchObject({ taxMode: 'included', taxRateBps: 725 });
 	});
 	it('saves a blank rate as 0%', async () => {
 		const { result } = await saveTax({ taxMode: 'added', taxRatePercent: '' });
 		expect(result).toMatchObject({ saved: true });
-		expect(getSettings(db)).toMatchObject({ taxMode: 'added', taxRateBps: 0 });
+		expect(await getSettings(db)).toMatchObject({ taxMode: 'added', taxRateBps: 0 });
 	});
 	it('refuses an unknown tax mode', async () => {
 		const { result } = await saveTax({ taxMode: 'bogus' });
@@ -257,16 +257,16 @@ describe('resetPassword sessions', () => {
 		const h2 = createSession(db, helper.id, { userAgent: 'B', now: Date.now() });
 		const mine = createSession(db, ownerId, { userAgent: 'C', now: Date.now() });
 		await reset(helper.id, mine.session.id);
-		expect(validateSessionToken(db, h1.token, opts())).toBeNull();
-		expect(validateSessionToken(db, h2.token, opts())).toBeNull();
-		expect(validateSessionToken(db, mine.token, opts())).not.toBeNull();
+		expect(await validateSessionToken(db, h1.token, opts())).toBeNull();
+		expect(await validateSessionToken(db, h2.token, opts())).toBeNull();
+		expect(await validateSessionToken(db, mine.token, opts())).not.toBeNull();
 	});
 	it("keeps the caller's current session when resetting their own password", async () => {
 		const mine = createSession(db, ownerId, { userAgent: 'C', now: Date.now() });
 		const other = createSession(db, ownerId, { userAgent: 'D', now: Date.now() });
 		await reset(ownerId, mine.session.id);
-		expect(validateSessionToken(db, mine.token, opts())).not.toBeNull();
-		expect(validateSessionToken(db, other.token, opts())).toBeNull();
+		expect(await validateSessionToken(db, mine.token, opts())).not.toBeNull();
+		expect(await validateSessionToken(db, other.token, opts())).toBeNull();
 	});
 });
 
@@ -310,8 +310,8 @@ describe('devices', () => {
 			})
 		);
 		expect(result).toMatchObject({ success: true });
-		expect(validateSessionToken(db, b.token, opts)).toBeNull();
-		expect(validateSessionToken(db, a.token, opts)).not.toBeNull();
+		expect(await validateSessionToken(db, b.token, opts)).toBeNull();
+		expect(await validateSessionToken(db, a.token, opts)).not.toBeNull();
 		expect(cookies.delete).not.toHaveBeenCalled();
 	});
 	it('signing out the current device clears the cookie and redirects', async () => {
@@ -357,15 +357,13 @@ describe('settings cost window recompute', () => {
 			dimension: 'mass',
 			displayUnit: 'g'
 		});
-		[0.2, 0.9].forEach((c, i) =>
-			recordOpening(db, {
+		for (const [i, c] of [0.2, 0.9].entries()) await recordOpening(db, {
 				itemId: item.id,
 				qtyBase: 10,
 				unitCostCents: c,
 				occurredAt: 1000 + i,
 				userId: null
-			})
-		);
+			});
 		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBeCloseTo(0.55);
 		const r = await saveCost({ costWindow: '1' });
 		expect(r.result.saved).toBe(true);

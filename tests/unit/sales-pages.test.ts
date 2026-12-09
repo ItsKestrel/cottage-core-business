@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -6,7 +6,7 @@ import { createEvent } from '../../src/lib/core/events/events';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { getSale, recordSale } from '../../src/lib/core/selling/sales';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -15,13 +15,14 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import * as list from '../../src/routes/(app)/sales/+page.server';
 import * as old from '../../src/routes/(app)/sales/[id]/+page.server';
 import * as detail from '../../src/routes/(app)/reports/sales/booth/[id]/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => Promise<any> | any;
 let cookie: string;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })).id;
 	await addStockByHand(db, {
@@ -50,9 +51,9 @@ async function sell(qty: number, eventId: string | null = null) {
 const loadOne = (id: string, url = `http://localhost/reports/sales/booth/${id}`) =>
 	(detail.load as unknown as Fn)({ params: { id }, url: new URL(url) });
 /** The status and target of the redirect a loader throws. */
-const redirectOf = (fn: () => unknown) => {
+const redirectOf = async (fn: () => unknown) => {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		return e as { status: number; location: string };
 	}
@@ -71,24 +72,24 @@ const act = (name: 'void' | 'event', id: string, fields: Record<string, string>)
 };
 
 describe('sales pages', () => {
-	it('the old Sales list redirects to Booth sales, keeping a date', () => {
+	it('the old Sales list redirects to Booth sales, keeping a date', async () => {
 		const go = (url: string) =>
 			redirectOf(() => (list.load as unknown as Fn)({ url: new URL(url) }));
-		expect(go('http://localhost/sales')).toMatchObject({
+		expect(await go('http://localhost/sales')).toMatchObject({
 			status: 308,
 			location: '/reports/sales/booth'
 		});
-		expect(go('http://localhost/sales?date=2026-11-28')).toMatchObject({
+		expect(await go('http://localhost/sales?date=2026-11-28')).toMatchObject({
 			status: 308,
 			location: '/reports/sales/booth?p=day&d=2026-11-28'
 		});
-		expect(go('http://localhost/sales?date=nonsense')).toMatchObject({
+		expect(await go('http://localhost/sales?date=nonsense')).toMatchObject({
 			location: '/reports/sales/booth'
 		});
 	});
 
-	it('the old sale page redirects to the new one', () => {
-		expect(redirectOf(() => (old.load as unknown as Fn)({ params: { id: 'abc' } }))).toMatchObject({
+	it('the old sale page redirects to the new one', async () => {
+		expect(await redirectOf(() => (old.load as unknown as Fn)({ params: { id: 'abc' } }))).toMatchObject({
 			status: 308,
 			location: '/reports/sales/booth/abc'
 		});
@@ -230,7 +231,7 @@ describe('sales pages', () => {
 		expect(refused.status).toBe(400);
 		expect((await getSale(db, s.id))!.voidedAt).toBeNull();
 		await act('void', s.id, { reason: 'Rang up twice' });
-		expect(getSale(db, s.id)).toMatchObject({ voidReason: 'Rang up twice' });
+		expect(await getSale(db, s.id)).toMatchObject({ voidReason: 'Rang up twice' });
 		expect((await getSale(db, s.id))!.voidedAt).not.toBeNull();
 	});
 

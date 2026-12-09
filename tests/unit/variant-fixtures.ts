@@ -1,15 +1,16 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { createVariant } from '../../src/lib/core/inventory/variants';
 import { saveRecipe } from '../../src/lib/core/recipes/recipes';
 import type { RecipeLineDraft } from '../../src/lib/recipe-draft';
 import { ingDraft, recipeDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
 export const T0 = Date.UTC(2026, 11, 1, 12);
 
 export type VariantKit = {
-	db: AppDb;
+	db: CoreDb;
 	egg: string;
 	yolk: string;
 	white: string;
@@ -22,8 +23,10 @@ export type VariantKit = {
  * Eggs at 30¢ each (one yolk and one white per egg) and lemons at 60¢ each (1 tbsp of zest and
  * 3 tbsp of juice per lemon), with `eggs` and `lemons` on hand.
  */
-export async function variantKit(opts: { eggs?: number; lemons?: number } = {}): Promise<VariantKit> {
-	const db = openDb(':memory:');
+export async function variantKit(
+	opts: { eggs?: number; lemons?: number; db?: CoreDb } = {}
+): Promise<VariantKit> {
+	const db = opts.db ?? (await openTestDb());
 	const count = async (name: string, countLabel: string) =>
 		(await createItem(db, {
 			name,
@@ -59,6 +62,6 @@ export const variantLine = (
 ): RecipeLineDraft => ingDraft(`variant:${variantId}`, { amount, unit, ...over });
 
 /** A one-stage recipe of 12 with these lines. */
-export async function recipeOf(db: AppDb, lines: RecipeLineDraft[], name = 'Tart'): Promise<string> {
+export async function recipeOf(db: CoreDb, lines: RecipeLineDraft[], name = 'Tart'): Promise<string> {
 	return await saveRecipe(db, recipeDraft({ name, lines }));
 }

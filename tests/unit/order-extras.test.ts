@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { lots, orders } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem, getItem } from '../../src/lib/core/inventory/items';
@@ -20,17 +20,18 @@ import { addExtra, listExtras, removeExtra } from '../../src/lib/core/orders/ext
 import { orderProfit } from '../../src/lib/core/reports/orders';
 import { plannedShortfalls } from '../../src/lib/core/inventory/shopping';
 import { updateSettings } from '../../src/lib/core/settings';
+import { openTestDb } from './helpers/db';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 8, 12);
 
-let db: AppDb;
+let db: CoreDb;
 let napkins: string;
 let drizzle: string;
 let cake: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	napkins = (await createItem(db, {
 		name: 'Napkins',
@@ -97,10 +98,10 @@ const drizzleLot = async (ml: number, cents: number | null) =>
 		occurredAt: NOW - DAY,
 		userId: null
 	});
-const orderRow = (id: string) => db.select().from(orders).where(eq(orders.id, id)).get()!;
-const fieldsOf = (fn: () => void) => {
+const orderRow = async (id: string) => (await db.select().from(orders).where(eq(orders.id, id)).get())!;
+const fieldsOf = async (fn: () => unknown) => {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		if (e instanceof ValidationError) return e.fields;
 		throw e;
@@ -112,7 +113,7 @@ describe('order extras', () => {
 	it("an extra counts in the order's needs", async () => {
 		const o = await order();
 		await addExtra(db, o, { itemId: drizzle, qty: 4, unit: 'floz' });
-		expect(listExtras(db, o)).toMatchObject([
+		expect(await listExtras(db, o)).toMatchObject([
 			{ name: 'Strawberry drizzle', amountText: '4 fl oz' }
 		]);
 		const need = (await orderNeeds(db, o)).ingredients.find((i) => i.itemId === drizzle)!;
@@ -142,8 +143,8 @@ describe('order extras', () => {
 		await addExtra(db, o, { itemId: drizzle, qty: 100, unit: 'ml' });
 		await pickUpOrder(db, o, null, NOW);
 		expect((await getItem(db, napkins))!.onHandBase).toBe(95);
-		expect(db.select().from(lots).where(eq(lots.id, lot)).get()!.remainingBase).toBe(140);
-		expect(orderRow(o)).toMatchObject({ costCents: 800 + 10 + 100, costIncomplete: false });
+		expect((await db.select().from(lots).where(eq(lots.id, lot)).get())!.remainingBase).toBe(140);
+		expect(await orderRow(o)).toMatchObject({ costCents: 800 + 10 + 100, costIncomplete: false });
 		expect((await orderProfit(db, o))!.cogsCents).toBe(910);
 	});
 
@@ -152,7 +153,7 @@ describe('order extras', () => {
 		const o = await order();
 		await addExtra(db, o, { itemId: drizzle, qty: 100, unit: 'ml' });
 		await pickUpOrder(db, o, null, NOW);
-		expect(orderRow(o).costIncomplete).toBe(true);
+		expect((await orderRow(o)).costIncomplete).toBe(true);
 	});
 
 	it('moving back from picked up returns the extras', async () => {
@@ -161,10 +162,10 @@ describe('order extras', () => {
 		await addExtra(db, o, { itemId: napkins, qty: 5, unit: 'each' });
 		await addExtra(db, o, { itemId: drizzle, qty: 100, unit: 'ml' });
 		await pickUpOrder(db, o, null, NOW);
-		expect(db.select().from(lots).where(eq(lots.id, lot)).get()!.status).toBe('closed');
+		expect((await db.select().from(lots).where(eq(lots.id, lot)).get())!.status).toBe('closed');
 		await undoPickup(db, o, 'Not yet', NOW + 1000);
 		expect((await getItem(db, napkins))!.onHandBase).toBe(100);
-		expect(db.select().from(lots).where(eq(lots.id, lot)).get()).toMatchObject({
+		expect(await db.select().from(lots).where(eq(lots.id, lot)).get()).toMatchObject({
 			remainingBase: 100,
 			status: 'open'
 		});
@@ -176,21 +177,21 @@ describe('order extras', () => {
 		await pickUpOrder(db, o, null, NOW);
 		const id = (await listExtras(db, o))[0].id;
 		const msg = { extra: 'Move the order back from Picked up first' };
-		expect(fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))).toEqual(msg);
-		expect(fieldsOf(async () => await removeExtra(db, id))).toEqual(msg);
+		expect(await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))).toEqual(msg);
+		expect(await fieldsOf(async () => await removeExtra(db, id))).toEqual(msg);
 	});
 
 	it("a cancelled order's extras can't change", async () => {
 		const o = await order();
 		await cancelOrder(db, o, null, null, NOW);
-		expect(fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))).toEqual({
+		expect(await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'each' }))).toEqual({
 			extra: 'Reopen the order first'
 		});
 	});
 
 	it('refuses a unit of another measure', async () => {
 		const o = await order();
-		expect(fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'g' }))).toEqual({
+		expect(await fieldsOf(async () => await addExtra(db, o, { itemId: napkins, qty: 1, unit: 'g' }))).toEqual({
 			unit: 'Pick a count unit for Napkins'
 		});
 	});
@@ -207,7 +208,7 @@ describe('order extras', () => {
 		const o = await order();
 		await addExtra(db, o, { itemId: napkins, qty: 5, unit: 'each' });
 		await pickUpOrder(db, o, null, NOW);
-		expect(orderRow(o).costCents).toBe(810);
+		expect((await orderRow(o)).costCents).toBe(810);
 		// Earlier stock at another cost moves the cake's average on the pickup day.
 		await addStockByHand(db, {
 			productId: cake,
@@ -218,7 +219,7 @@ describe('order extras', () => {
 			userId: null
 		});
 		await cascadeCosts(db, [], NOW - 2 * DAY, [{ productId: cake, at: NOW - 2 * DAY }]);
-		expect(orderRow(o).costCents).toBe(1000 + 10);
+		expect((await orderRow(o)).costCents).toBe(1000 + 10);
 	});
 
 	it("re-costing a made extra's lot re-totals the picked-up order", async () => {
@@ -260,7 +261,7 @@ describe('order extras', () => {
 		await addExtra(db, o, { itemId: stage.outputItem!.id, qty: 10, unit: 'each' });
 		await pickUpOrder(db, o, null, NOW);
 		// The cake at 800 and 10 sprinkles at 20¢.
-		expect(orderRow(o).costCents).toBe(1000);
+		expect((await orderRow(o)).costCents).toBe(1000);
 		// A back-dated flour cost re-costs the sprinkles at 30¢.
 		await overrideAverageCost(db, {
 			itemId: flour,
@@ -268,13 +269,13 @@ describe('order extras', () => {
 			occurredAt: NOW - 4 * DAY,
 			userId: null
 		});
-		expect(orderRow(o).costCents).toBe(800 + 300);
+		expect((await orderRow(o)).costCents).toBe(800 + 300);
 	});
 
 	it('removing an extra drops it', async () => {
 		const o = await order();
 		await addExtra(db, o, { itemId: napkins, qty: 5, unit: 'each' });
 		await removeExtra(db, (await listExtras(db, o))[0].id);
-		expect(listExtras(db, o)).toEqual([]);
+		expect(await listExtras(db, o)).toEqual([]);
 	});
 });

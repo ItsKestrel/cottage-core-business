@@ -1,11 +1,11 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import {
 	listPaymentTypes,
 	listSavedDiscounts,
 	savePaymentType
 } from '../../src/lib/core/selling/setup';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -13,6 +13,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { actions as payActions } from '../../src/routes/(app)/settings/payment-types/+page.server';
 import { actions as discActions } from '../../src/routes/(app)/settings/discounts/+page.server';
+import { openTestDb } from './helpers/db';
 
 const actions = { ...payActions, ...discActions };
 
@@ -25,8 +26,8 @@ const run = (name: string, values: Record<string, string>) => {
 	});
 };
 
-beforeEach(() => {
-	db = openDb(':memory:');
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 describe('saved discount actions', () => {
@@ -51,7 +52,7 @@ describe('saved discount actions', () => {
 		const r = await run('addDiscount', { label: 'Bad', amount: 'ten' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.amount).toBe('Enter an amount like 10% or $2.00');
-		expect(listSavedDiscounts(db)).toHaveLength(0);
+		expect(await listSavedDiscounts(db)).toHaveLength(0);
 	});
 });
 
@@ -68,6 +69,6 @@ describe('payment type actions', () => {
 		const r = await run('archivePayment', { id: live[0].id });
 		expect(r.status).toBe(400);
 		expect(r.data.fields.paymentType).toBe('Keep at least one payment type');
-		expect(listPaymentTypes(db)).toHaveLength(1);
+		expect(await listPaymentTypes(db)).toHaveLength(1);
 	});
 });

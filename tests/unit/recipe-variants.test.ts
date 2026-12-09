@@ -39,7 +39,7 @@ describe('recipe cost', () => {
 			variantLine(k.yolk, '1', 'each'),
 			variantLine(k.white, '3', 'each')
 		]);
-		const rows = k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).all();
+		const rows = await k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).all();
 		// 0.25 yolk per item at 12 a batch is 3 yolks.
 		const perItem = rows.map((r) =>
 			r.variantId === k.yolk ? { ...r, qty: 0.25, per: 'item' as const } : r
@@ -113,14 +113,14 @@ describe('saving', () => {
 	it('a recipe line can use a variant', async () => {
 		const k = await variantKit();
 		const id = await recipeOf(k.db, [variantLine(k.zest, '2', 'tsp')]);
-		const row = k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).get()!;
+		const row = (await k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).get())!;
 		expect(row).toMatchObject({ itemId: k.lemon, variantId: k.zest, qty: 2, unit: 'tsp' });
 		const draft = toDraft((await getRecipe(k.db, id))!);
 		expect(draft.lines[0]).toMatchObject({ itemId: `variant:${k.zest}`, amount: '2', unit: 'tsp' });
 		// Saving the draft again keeps it.
 		await saveRecipe(k.db, draft, id);
 		expect(
-			k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).get()!.variantId
+			(await k.db.select().from(recipeLines).where(eq(recipeLines.recipeId, id)).get())!.variantId
 		).toBe(k.zest);
 	});
 
@@ -181,7 +181,7 @@ describe('the editor', () => {
 		await archiveVariant(k.db, k.white);
 		const ids = async (lines: ReturnType<typeof variantLine>[]) =>
 			(await editorData(k.db, recipeDraft({ lines }))).items.map((i) => i.id);
-		expect(ids([])).not.toContain(`variant:${k.white}`);
-		expect(ids([variantLine(k.white, '1', 'each')])).toContain(`variant:${k.white}`);
+		expect(await ids([])).not.toContain(`variant:${k.white}`);
+		expect(await ids([variantLine(k.white, '1', 'each')])).toContain(`variant:${k.white}`);
 	});
 });

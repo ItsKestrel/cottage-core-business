@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
@@ -9,16 +9,17 @@ import { pickUpOrder } from '../../src/lib/core/orders/pickup';
 import { recordPayment } from '../../src/lib/core/orders/payments';
 import { createEvent } from '../../src/lib/core/events/events';
 import { dayRows, salesSummary } from '../../src/lib/core/reports/sales';
+import { openTestDb } from './helpers/db';
 
 const at = (iso: string) => new Date(iso).getTime();
 const NOON = (d: string) => at(`${d}T12:00:00Z`);
 
-let db: AppDb;
+let db: CoreDb;
 let cookie: string;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: true, forSale: true })).id;
 	card = (await listPaymentTypes(db)).find((t) => t.label === 'Card')!.id;

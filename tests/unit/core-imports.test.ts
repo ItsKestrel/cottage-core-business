@@ -27,8 +27,8 @@ const intoServer = (file: string, spec: string) =>
 	(spec.startsWith('.') &&
 		posix(relative(root, resolve(dirname(file), spec))).startsWith('src/lib/server'));
 
-// Temporary: the two files that still use node:fs and DATA_DIR directly.
-const ALLOW_NODE_AND_PROCESS = ['src/lib/core/photos.ts', 'src/lib/core/expenses/receipts.ts'];
+// Files exempt from the rule below. Must stay empty: the core runs where Node doesn't.
+const ALLOW_NODE_AND_PROCESS: string[] = [];
 
 const CORE_BANNED = [/^node:/, /^better-sqlite3/, /^@sveltejs\/kit/, /^\$app\//, /^\$env\//];
 const BACKEND_BANNED = [/^node:/, /^better-sqlite3/];
@@ -37,6 +37,8 @@ describe('src/lib/core stays portable', () => {
 	const files = tsFiles(join(root, 'src/lib/core'));
 
 	it('has files', () => expect(files.length).toBeGreaterThan(0));
+
+	it('allows no exceptions', () => expect(ALLOW_NODE_AND_PROCESS).toEqual([]));
 
 	it('imports nothing from node, sqlite, kit or lib/server, and never reads process', () => {
 		const problems: string[] = [];

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { getRecipe, saveRecipe } from '../../src/lib/core/recipes/recipes';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -9,13 +9,14 @@ import { setMenuQty } from '../../src/lib/core/events/menu';
 import { eventNeeds, upcomingEvents } from '../../src/lib/core/events/needs';
 import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
+let db: CoreDb;
 let flour: string;
 let bag: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	flour = (await createItem(db, {
 		name: 'Flour',

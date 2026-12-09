@@ -1,8 +1,8 @@
 import { ValidationError } from '../../src/lib/core/errors';
 import { orderFormValues, readOrderForm, toOrderInput } from '../../src/lib/core/orders/form';
-import { openDb } from '../../src/lib/server/db';
 import { createOrder, getOrder } from '../../src/lib/core/orders/orders';
 import { updateSettings } from '../../src/lib/core/settings';
+import { openTestDb } from './helpers/db';
 
 type Line = Record<string, string>;
 const form = (fields: Record<string, string>, lines: Line[] = []) => {
@@ -46,7 +46,7 @@ describe('rough cost', () => {
 		]);
 
 	it('the edit form round-trips the rough cost', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 		const input = toOrderInput(readOrderForm(custom('9.00')));
 		expect(input.lines[0]).toMatchObject({ roughCostCents: 900 });

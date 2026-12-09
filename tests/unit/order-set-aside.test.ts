@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { orders } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem } from '../../src/lib/core/inventory/items';
@@ -28,14 +28,15 @@ import {
 } from '../../src/lib/core/orders/set-aside';
 import { updateSettings } from '../../src/lib/core/settings';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
-let db: AppDb;
+let db: CoreDb;
 let cookie: string;
 let brownie: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	cookie = (await createProduct(db, { name: 'Cookie', priceCents: 300, taxable: false, forSale: true })).id;
 	brownie = (await createProduct(db, {
@@ -66,9 +67,9 @@ const orderInput = (lines: OrderLineInput[]): OrderInput => ({
 const make = async (lines: OrderLineInput[] = [product(cookie, 4)]) =>
 	await createOrder(db, { ...orderInput(lines), status: 'confirmed' }, null, NOW);
 const lines = async (id: string) => (await getOrder(db, id, '2026-11-27'))!.lines;
-const errorOf = (fn: () => void) => {
+const errorOf = async (fn: () => unknown) => {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		return (e as ValidationError).fields;
 	}
@@ -110,15 +111,15 @@ describe('set aside', () => {
 	it('rejects a qty above the line, a fraction, and a closed order', async () => {
 		const o = await make();
 		const lineId = (await lines(o.id))[0].id;
-		expect(errorOf(() => setAside(db, o.id, lineId, 5, NOW))).toEqual({
+		expect(await errorOf(() => setAside(db, o.id, lineId, 5, NOW))).toEqual({
 			setAside: 'Set aside 0 to 4'
 		});
-		expect(errorOf(() => setAside(db, o.id, lineId, 1.5, NOW))).toEqual({
+		expect(await errorOf(() => setAside(db, o.id, lineId, 1.5, NOW))).toEqual({
 			setAside: 'Set aside 0 to 4'
 		});
-		expect(errorOf(() => setAside(db, o.id, 'nope', 1, NOW))).toEqual({ line: 'Line not found' });
+		expect(await errorOf(() => setAside(db, o.id, 'nope', 1, NOW))).toEqual({ line: 'Line not found' });
 		await cancelOrder(db, o.id, null, null, NOW);
-		expect(errorOf(() => setAside(db, o.id, lineId, 1, NOW))).toEqual({
+		expect(await errorOf(() => setAside(db, o.id, lineId, 1, NOW))).toEqual({
 			setAside: 'This order is closed'
 		});
 	});
@@ -166,10 +167,10 @@ describe('set aside', () => {
 		const o = await make();
 		const lineId = (await lines(o.id))[0].id;
 		await setAside(db, o.id, lineId, 3, NOW);
-		expect(addSetAside(db, o.id, lineId, 5, NOW)).toEqual({ added: 1 });
+		expect(await addSetAside(db, o.id, lineId, 5, NOW)).toEqual({ added: 1 });
 		expect((await lines(o.id))[0].setAsideQty).toBe(4);
-		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
-		expect(addSetAside(db, o.id, lineId, 1, NOW)).toEqual({ added: 0 });
+		await db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
+		expect(await addSetAside(db, o.id, lineId, 1, NOW)).toEqual({ added: 0 });
 	});
 
 	it('sums custom-line holds by recipe', async () => {

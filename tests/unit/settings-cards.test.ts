@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { getSettings, updateSettings } from '../../src/lib/core/settings';
 import { saveSettingsCard } from '../../src/lib/server/settings-form';
@@ -12,6 +11,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { load as moneyLoad } from '../../src/routes/(app)/settings/money/+page.server';
 import { load as businessLoad } from '../../src/routes/(app)/settings/business/+page.server';
 import { actions as moneyActions } from '../../src/routes/(app)/settings/money/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const form = (values: Record<string, string>) => {
 	const fd = new FormData();
@@ -53,15 +53,13 @@ describe('settings cards', () => {
 			dimension: 'mass',
 			displayUnit: 'g'
 		});
-		[0.2, 0.9].forEach((c, i) =>
-			recordOpening(db, {
+		for (const [i, c] of [0.2, 0.9].entries()) await recordOpening(db, {
 				itemId: item.id,
 				qtyBase: 10,
 				unitCostCents: c,
 				occurredAt: 1000 + i,
 				userId: null
-			})
-		);
+			});
 		expect((await getItem(db, item.id))!.avgCostCentsPerBase).toBeCloseTo(0.55);
 		const r = await saveSettingsCard(db, 'cost', form({ costWindow: '1', marginWarningPercent: '30' }));
 		expect(r).toEqual({ card: 'cost', saved: true });

@@ -127,7 +127,7 @@ describe('restore on a fresh install', () => {
 	});
 
 	it('lists backups from every install in both folders', async () => {
-		expect(hasOwner(getDb())).toBe(false);
+		expect(await hasOwner(getDb())).toBe(false);
 		expect(readState().installId).not.toBe(oldInstall);
 		const data = (await (load as unknown as Fn)({ locals })) as any;
 		expect(data.rows).toEqual([
@@ -166,14 +166,14 @@ describe('restore on a fresh install', () => {
 
 		const typo = await outcome(() => act('restore', { name: onNas.name, confirmText: 'restore' }));
 		expect(typo.result.status).toBe(400);
-		expect(hasOwner(getDb())).toBe(false);
+		expect(await hasOwner(getDb())).toBe(false);
 
 		const out = await outcome(() => act('restore', { name: onNas.name, confirmText: 'RESTORE' }));
 		expect(out.redirect?.status).toBe(303);
 		expect(out.redirect?.location).toBe(
 			`/login?restored=${encodeURIComponent(new Date(T3).toISOString())}`
 		);
-		expect(hasOwner(getDb())).toBe(true);
+		expect(await hasOwner(getDb())).toBe(true);
 		// the owner signs in with the old username and password
 		expect(await authenticate(getDb(), 'baker', 'password123')).toMatchObject({
 			areas: [...AREAS]
@@ -206,7 +206,7 @@ describe('restore on a fresh install', () => {
 		});
 		const out = await outcome(() => act('restore', { uploadId: id, confirmText: 'RESTORE' }));
 		expect(out.redirect?.location).toMatch(/^\/login\?restored=/);
-		expect(hasOwner(getDb())).toBe(true);
+		expect(await hasOwner(getDb())).toBe(true);
 		expect(existsSync(join(backupsDir(), '.tmp', `upload-${id}.zip`))).toBe(false);
 	});
 

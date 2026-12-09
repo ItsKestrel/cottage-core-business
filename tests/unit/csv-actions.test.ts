@@ -1,12 +1,13 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { actions } from '../../src/routes/(app)/inventory/import/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (values: Record<string, string>) => {
@@ -15,8 +16,8 @@ const post = (values: Record<string, string>) => {
 	return { request: new Request('http://localhost/x', { method: 'POST', body: fd }), locals: {} };
 };
 
-beforeEach(() => {
-	db = openDb(':memory:');
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 it('confirm rejects oversize input with the size message', async () => {

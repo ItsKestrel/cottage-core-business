@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { products } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { updateSettings } from '../../src/lib/core/settings';
@@ -15,13 +15,14 @@ import {
 	setMenuQty,
 	soldByProduct
 } from '../../src/lib/core/events/menu';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
+let db: CoreDb;
 let card: string;
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -100,7 +101,7 @@ describe('setMenuQty', () => {
 		await archiveProduct(db, a.id);
 		await archiveProduct(db, b.id);
 		for (const id of [b.id, c.id])
-			expect(() => setMenuQty(db, e.id, id, 1)).toThrow(ValidationError);
+			await expect(setMenuQty(db, e.id, id, 1)).rejects.toThrow(ValidationError);
 		try {
 			await setMenuQty(db, e.id, b.id, 1);
 		} catch (err) {
@@ -122,7 +123,7 @@ describe('lastSameName', () => {
 		expect((await lastSameName(db, target.id, { withSales: false }))?.id).toBe(prev.id);
 		const a = await prod('A');
 		await sell(old.id, '2026-11-07', [{ productId: a.id, qty: 1 }]);
-		expect(lastSameName(db, target.id, { withSales: true })).toBeNull();
+		expect(await lastSameName(db, target.id, { withSales: true })).toBeNull();
 	});
 });
 
@@ -152,7 +153,7 @@ describe('copyLastTime', () => {
 		]);
 		await setMenuQty(db, e.id, a.id, 12);
 		await setMenuQty(db, e.id, c.id, 8);
-		expect(copyLastTime(db, e.id)).toEqual({ added: 1, updated: 1 });
+		expect(await copyLastTime(db, e.id)).toEqual({ added: 1, updated: 1 });
 		expect((await menuLines(db, e.id)).map((l) => [l.name, l.qty])).toEqual([
 			['A', 31],
 			['C', 8],
@@ -162,7 +163,7 @@ describe('copyLastTime', () => {
 
 	it('does nothing with no earlier event', async () => {
 		const e = await ev('Market', '2026-11-21');
-		expect(copyLastTime(db, e.id)).toEqual({ added: 0, updated: 0 });
+		expect(await copyLastTime(db, e.id)).toEqual({ added: 0, updated: 0 });
 	});
 });
 
@@ -176,7 +177,7 @@ describe('menuProductIds', () => {
 		await setMenuQty(db, e.id, b.id, 1);
 		await setMenuQty(db, e.id, c.id, 1);
 		await archiveProduct(db, b.id);
-		db.update(products).set({ forSale: false }).where(eq(products.id, c.id)).run();
-		expect(menuProductIds(db, e.id)).toEqual([a.id]);
+		await db.update(products).set({ forSale: false }).where(eq(products.id, c.id)).run();
+		expect(await menuProductIds(db, e.id)).toEqual([a.id]);
 	});
 });

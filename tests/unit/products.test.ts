@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { ValidationError } from '../../src/lib/core/errors';
 import {
 	PRODUCT_COLORS,
@@ -12,10 +12,11 @@ import {
 	updateProduct,
 	type ProductInput
 } from '../../src/lib/core/products/products';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
-beforeEach(() => {
-	db = openDb(':memory:');
+let db: CoreDb;
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 const input = (over: Partial<ProductInput> = {}): ProductInput => ({
@@ -26,9 +27,9 @@ const input = (over: Partial<ProductInput> = {}): ProductInput => ({
 	...over
 });
 
-function fieldsOf(fn: () => unknown): Record<string, string> {
+async function fieldsOf(fn: () => unknown): Promise<Record<string, string>> {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		expect(e).toBeInstanceOf(ValidationError);
 		return (e as ValidationError).fields;
@@ -65,30 +66,30 @@ describe('products', () => {
 		expect(u).toMatchObject({ name: 'Big Cookie', priceCents: 450, taxable: false, color: null });
 		await archiveProduct(db, p.id);
 		expect((await getProduct(db, p.id))!.archived).toBe(true);
-		expect(listProducts(db)).toEqual([]);
-		expect(listProducts(db, { includeArchived: true })).toHaveLength(1);
+		expect(await listProducts(db)).toEqual([]);
+		expect(await listProducts(db, { includeArchived: true })).toHaveLength(1);
 		await restoreProduct(db, p.id);
 		expect((await getProduct(db, p.id))!.archived).toBe(false);
-		expect(getProduct(db, 'nope')).toBeNull();
+		expect(await getProduct(db, 'nope')).toBeNull();
 	});
 
 	it('refuses a duplicate name, with archived copy for an archived one', async () => {
 		const p = await createProduct(db, input());
-		expect(fieldsOf(async () => await createProduct(db, input({ name: '  cookie ' })))).toEqual({
+		expect(await fieldsOf(async () => await createProduct(db, input({ name: '  cookie ' })))).toEqual({
 			name: 'A product already has this name'
 		});
-		expect(() => updateProduct(db, p.id, input({ name: 'COOKIE' }))).not.toThrow();
+		await updateProduct(db, p.id, input({ name: 'COOKIE' }));
 		await archiveProduct(db, p.id);
-		expect(fieldsOf(async () => await createProduct(db, input()))).toEqual({
+		expect(await fieldsOf(async () => await createProduct(db, input()))).toEqual({
 			name: 'An archived product has this name - restore it from Archived'
 		});
 	});
 
 	it('refuses a blank name and a negative price', async () => {
-		expect(fieldsOf(async () => await createProduct(db, input({ name: ' ' })))).toEqual({
+		expect(await fieldsOf(async () => await createProduct(db, input({ name: ' ' })))).toEqual({
 			name: 'Enter a name'
 		});
-		expect(fieldsOf(async () => await createProduct(db, input({ priceCents: -1 })))).toEqual({
+		expect(await fieldsOf(async () => await createProduct(db, input({ priceCents: -1 })))).toEqual({
 			price: 'Price must be 0 or more'
 		});
 		expect((await createProduct(db, input({ priceCents: 0 }))).priceCents).toBe(0);
@@ -102,8 +103,8 @@ describe('products', () => {
 	});
 
 	it('only accepts a lowercase hex color or null', async () => {
-		expect(fieldsOf(async () => await createProduct(db, input({ color: 'red' })))).toHaveProperty('color');
-		expect(fieldsOf(async () => await createProduct(db, input({ color: '#ABCDEF' })))).toHaveProperty('color');
+		expect(await fieldsOf(async () => await createProduct(db, input({ color: 'red' })))).toHaveProperty('color');
+		expect(await fieldsOf(async () => await createProduct(db, input({ color: '#ABCDEF' })))).toHaveProperty('color');
 		expect((await createProduct(db, input({ color: '#abcdef' }))).color).toBe('#abcdef');
 		expect(PRODUCT_COLORS).toHaveLength(8);
 		for (const c of PRODUCT_COLORS) expect(c.hex).toMatch(/^#[0-9a-f]{6}$/);

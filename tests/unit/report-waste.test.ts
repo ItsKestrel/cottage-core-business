@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { writeOffs } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -14,13 +14,14 @@ import { createItem } from '../../src/lib/core/inventory/items';
 import { recordCount, recordOpening } from '../../src/lib/core/inventory/ledger';
 import { createLot, writeOffLot } from '../../src/lib/core/kitchen/lots';
 import { wasteSummary } from '../../src/lib/core/reports/waste';
+import { openTestDb } from './helpers/db';
 
-let db: AppDb;
+let db: CoreDb;
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const RANGE = { from: '2026-11-23', to: '2026-11-29' };
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -42,7 +43,7 @@ async function giveaway(id: string, productId: string, eventId: string | null, d
 		lines: [{ productId, qty: 2 }],
 		userId: null
 	});
-	db.update(writeOffs).set({ costCents: 300, retailCents: 2000 }).where(eq(writeOffs.id, w)).run();
+	await db.update(writeOffs).set({ costCents: 300, retailCents: 2000 }).where(eq(writeOffs.id, w)).run();
 	return w;
 }
 
@@ -54,8 +55,8 @@ async function toss(productId: string, eventId: string | null = null) {
 		userId: null,
 		entries: [{ productId, qty: 1, outcome: 'tossed', reason: 'Stale' }]
 	});
-	const row = db.select().from(writeOffs).where(eq(writeOffs.kind, 'tossed')).all().at(-1)!;
-	db.update(writeOffs)
+	const row = (await db.select().from(writeOffs).where(eq(writeOffs.kind, 'tossed')).all()).at(-1)!;
+	await db.update(writeOffs)
 		.set({ costCents: 150, retailCents: 1000 })
 		.where(eq(writeOffs.id, row.id))
 		.run();

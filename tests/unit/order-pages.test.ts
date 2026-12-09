@@ -1,5 +1,5 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { createProduct, updateProduct } from '../../src/lib/core/products/products';
 import { createOrder, getOrder, setStatusByHand } from '../../src/lib/core/orders/orders';
 import { pickUpOrder } from '../../src/lib/core/orders/pickup';
@@ -10,7 +10,7 @@ import { formatMoney } from '../../src/lib/money';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { addStockByHand } from '../../src/lib/core/products/stock';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -33,6 +33,7 @@ import { createItem } from '../../src/lib/core/inventory/items';
 import { recordOpening } from '../../src/lib/core/inventory/ledger';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
 import { GET as customersGet } from '../../src/routes/(app)/orders/customers/+server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => Promise<any>;
 const post = (fn: unknown, fd: FormData, id?: string) =>
@@ -55,7 +56,7 @@ const NOW = Date.UTC(2026, 10, 27, 12);
 const noCookies = { get: () => undefined, delete: () => {} };
 let cookie: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'B', currency: 'USD', timezone: 'UTC' });
 	cookie = (await createProduct(db, {
 		name: 'Cookie',
@@ -81,7 +82,7 @@ describe('order page actions', () => {
 		addLine(fd, { kind: 'product', productId: cookie, qty: '2', price: '3.00', taxable: '0' });
 		const to = await redirected(post(newActions.default, fd));
 		const id = to.split('/').pop()!;
-		expect(getOrder(db, id, '2026-11-27')).toMatchObject({ status: 'confirmed', totalCents: 600 });
+		expect(await getOrder(db, id, '2026-11-27')).toMatchObject({ status: 'confirmed', totalCents: 600 });
 
 		const fd2 = header(new FormData());
 		fd2.set('then', 'deposit');
@@ -155,7 +156,7 @@ describe('order page actions', () => {
 		const fd = new FormData();
 		fd.set('status', 'prepping');
 		expect(await post(orderActions.status, fd, o.id)).toEqual({ success: true });
-		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({
 			status: 'prepping',
 			statusAuto: false
 		});
@@ -170,8 +171,8 @@ describe('order page actions', () => {
 		const back = new FormData();
 		back.set('status', 'ready');
 		expect(await post(orderActions.status, back, o.id)).toEqual({ success: true });
-		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'ready', pickedUpAt: null });
-		expect(() => setStatusByHand(db, o.id, 'confirmed')).not.toThrow();
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'ready', pickedUpAt: null });
+		await setStatusByHand(db, o.id, 'confirmed');
 	});
 
 	it('the Picked up sheet warns of short stock and says Delivered for a delivery', async () => {

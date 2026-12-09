@@ -1,6 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { sales } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -18,7 +18,7 @@ import { addSupply, listSupplies, setCameBack } from '../../src/lib/core/events/
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -33,6 +33,7 @@ import {
 	load as newLoad,
 	actions as newActions
 } from '../../src/routes/(app)/events/new/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => any;
 const page = (id: string, query = '') =>
@@ -68,7 +69,7 @@ const md = (ymd: string) =>
 let today: string;
 let card: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
@@ -93,7 +94,7 @@ async function sell(eventId: string, productId: string, qty = 1, costCents?: num
 		lines: [{ kind: 'product', productId, qty, discount: null }],
 		userId: null
 	});
-	if (costCents !== undefined) db.update(sales).set({ costCents }).where(eq(sales.id, s.id)).run();
+	if (costCents !== undefined) await db.update(sales).set({ costCents }).where(eq(sales.id, s.id)).run();
 	return s;
 }
 
@@ -184,7 +185,7 @@ describe('event page', () => {
 			salesText: '$412.00',
 			changeText: `▲ 8% vs ${md(last.date)}`
 		});
-		expect(eventSaleCount(db, ev.id)).toBe(31);
+		expect(await eventSaleCount(db, ev.id)).toBe(31);
 		expect(d.howItWent).toMatchObject({
 			salesText: '$412.00',
 			saleCountText: '31 sales',
@@ -363,7 +364,7 @@ describe('the Plan tab', () => {
 		const d = page(ev.id, '?tab=plan');
 		expect(d.plan.rows).toMatchObject([{ productId: p.id, bring: 36, short: 36 }]);
 		await post(actions.setQty, { product: p.id, qty: '0' }, ev.id);
-		expect(menuLines(db, ev.id)).toEqual([]);
+		expect(await menuLines(db, ev.id)).toEqual([]);
 	});
 
 	it("a later event's plan counts what an earlier event brings; a past event doesn't", async () => {
@@ -427,12 +428,12 @@ describe('the Plan tab', () => {
 			const r = await post(actions.setQty, { product: p.id, qty }, ev.id);
 			expect(r.status).toBe(400);
 			expect(r.data).toMatchObject({ planError: 'Enter 0 to 9999', product: p.id });
-			expect(saved()).toEqual([[p.id, 12]]);
+			expect(await saved()).toEqual([[p.id, 12]]);
 		}
 		const r = await post(actions.setQty, { product: 'nope', qty: '3' }, ev.id);
 		expect(r.status).toBe(400);
 		expect(r.data.planError).toBe('Product not found');
-		expect(saved()).toEqual([[p.id, 12]]);
+		expect(await saved()).toEqual([[p.id, 12]]);
 	});
 
 	it("copyLast copies last time's amounts", async () => {
@@ -480,7 +481,7 @@ describe('edit and new event', () => {
 			post(editActions.default, { name: 'New', date: '2026-05-03' }, ev.id)
 		);
 		expect(loc).toBe(`/events/${ev.id}`);
-		expect(getEvent(db, ev.id)).toMatchObject({ name: 'New', taxRateBps: null });
+		expect(await getEvent(db, ev.id)).toMatchObject({ name: 'New', taxRateBps: null });
 		const r = await post(editActions.default, { name: 'New', date: '' }, ev.id);
 		expect(r.status).toBe(400);
 		expect(r.data.fields.date).toBe('Enter a date');

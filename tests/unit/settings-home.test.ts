@@ -1,7 +1,6 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession } from '../../src/lib/server/auth/session';
 import { backupsDir, writeState } from '../../src/lib/server/backup/state';
 import { backupStatus } from '../../src/lib/server/backup/status';
@@ -18,6 +17,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/(app)/settings/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Group = {
 	title: string;

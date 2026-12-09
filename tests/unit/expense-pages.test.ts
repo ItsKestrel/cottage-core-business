@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { listExpenseCategories } from '../../src/lib/core/expenses/categories';
 import { getExpense, recordExpense } from '../../src/lib/core/expenses/expenses';
@@ -20,6 +19,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 import { load as listLoad } from '../../src/routes/(app)/expenses/+page.server';
 import { actions, load as detailLoad } from '../../src/routes/(app)/expenses/[id]/+page.server';
 import { GET } from '../../src/routes/(app)/expenses/[id]/receipt/+server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
+import { serverFiles } from '../../src/lib/server/files';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -36,7 +37,7 @@ async function add(
 	receipt?: boolean
 ) {
 	return (await recordExpense(
-		db,
+		db, serverFiles(dataDir),
 		{
 			spentOn,
 			amountCents,
@@ -46,7 +47,7 @@ async function add(
 			receipt: receipt ? JPEG : null,
 			userId: null
 		},
-		{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+		{ timeZone: 'UTC' }
 	)).id;
 }
 
@@ -208,7 +209,7 @@ describe('expenses list', () => {
 		// The tile and cards stay whole-period.
 		expect(found.totalText).toBe('$22.50');
 		const filtered = await list(`${base}&cat=${await cat('Marketing')}`);
-		expect(filtered.cat).toBe(cat('Marketing'));
+		expect(filtered.cat).toBe(await cat('Marketing'));
 		expect(filtered.days.flatMap((d: any) => d.rows.map((r: any) => r.payeeName))).toEqual([
 			'Printer',
 			'Target'
@@ -219,7 +220,7 @@ describe('expenses list', () => {
 
 	it('shows the matching amount and "of" the total for a filtered multi-category expense', async () => {
 		await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '2026-11-10',
 				amountCents: 1550,
@@ -231,7 +232,7 @@ describe('expenses list', () => {
 				],
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		);
 		const base = '?p=month&d=2026-11-01';
 		const plain = (await list(base)).days[0].rows[0];
@@ -255,7 +256,7 @@ describe('expenses list', () => {
 			const pkg = (await addPackage(db, item, { size: 5, unit: 'lb' })).id;
 			const buy = async (spentOn: string, priceEachCents: number) =>
 				await recordExpense(
-					db,
+					db, serverFiles(dataDir),
 					{
 						spentOn,
 						amountCents: null,
@@ -264,7 +265,7 @@ describe('expenses list', () => {
 						lines: [{ kind: 'stock', itemId: item, packageId: pkg, count: 1, priceEachCents }],
 						userId: null
 					},
-					{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+					{ timeZone: 'UTC' }
 				);
 			await buy('2026-10-05', 500); // $1.00 per lb
 			await buy('2026-11-05', 500 + n * 50); // 10% more per step
@@ -311,7 +312,7 @@ describe('expense detail', () => {
 
 	const trip = async (amountCents: number | null) =>
 		(await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '2026-11-28',
 				amountCents,
@@ -323,7 +324,7 @@ describe('expense detail', () => {
 				],
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		)).id;
 
 	it('shows the receipt total only when it differs', async () => {
@@ -371,7 +372,7 @@ describe('expense detail', () => {
 		})).id;
 		const pkg = (await addPackage(db, flour, { size: 1000, unit: 'g' })).id;
 		const id = (await recordExpense(
-			db,
+			db, serverFiles(dataDir),
 			{
 				spentOn: '2026-03-02',
 				amountCents: 1000,
@@ -380,7 +381,7 @@ describe('expense detail', () => {
 				lines: [{ kind: 'stock', itemId: flour, packageId: pkg, count: 1, priceEachCents: 1000 }],
 				userId: null
 			},
-			{ timeZone: 'UTC', receiptsDir: join(dataDir, 'receipts') }
+			{ timeZone: 'UTC' }
 		)).id;
 		const recipe = await saveRecipe(
 			db,

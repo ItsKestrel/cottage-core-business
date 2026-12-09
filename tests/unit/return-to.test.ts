@@ -1,5 +1,4 @@
 import { isRedirect } from '@sveltejs/kit';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createSession, lockSession } from '../../src/lib/server/auth/session';
 import { createOwner, createUser, setPin } from '../../src/lib/server/users';
 import { getUser } from '../../src/lib/core/users';
@@ -13,6 +12,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { actions as unlockActions } from '../../src/routes/unlock/+page.server';
 import { actions as lockActions } from '../../src/routes/lock/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 describe('safeMakeReturn', () => {
 	it.each([

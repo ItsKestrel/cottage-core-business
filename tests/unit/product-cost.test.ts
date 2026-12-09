@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { openDb } from '../../src/lib/server/db';
 import { items } from '../../src/lib/core/db/schema';
 import { createItem } from '../../src/lib/core/inventory/items';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -13,6 +12,7 @@ import {
 } from '../../src/lib/core/products/contents';
 import { packCost, type CostLine } from '../../src/lib/product-cost';
 import { parseAmount } from '../../src/lib/amount';
+import { openTestDb } from './helpers/db';
 
 const countUnits = { dimension: 'count', gramsPerMl: null, gramsPerEach: null, basePerBatch: null };
 const massUnits = { dimension: 'mass', gramsPerMl: null, gramsPerEach: null, basePerBatch: null };
@@ -88,7 +88,7 @@ describe('packCost', () => {
 
 describe('productCost over the server', () => {
 	it('matches packCost built from lineChoices and the lines', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		const pid = (await createProduct(db, {
 			name: 'Box',
 			priceCents: 1800,
@@ -97,7 +97,7 @@ describe('productCost over the server', () => {
 		})).id;
 		const mk = async (name: string, kind: 'made' | 'packaging', cents: number) => {
 			const id = (await createItem(db, { name, kind, dimension: 'count', displayUnit: 'each' })).id;
-			db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
+			await db.update(items).set({ avgCostCentsPerBase: cents }).where(eq(items.id, id)).run();
 			return id;
 		};
 		const cookie = await mk('Cookie', 'made', 10);
@@ -131,7 +131,7 @@ describe('productCost over the server', () => {
 			};
 		});
 		const expected = packCost(built)!;
-		expect(productCost(db, pid)).toEqual({
+		expect(await productCost(db, pid)).toEqual({
 			centsPerPack: expected.cents,
 			incomplete: expected.incomplete
 		});
@@ -141,13 +141,13 @@ describe('productCost over the server', () => {
 	});
 
 	it('productCostLines is empty with no contents', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		const pid = (await createProduct(db, {
 			name: 'Empty',
 			priceCents: 100,
 			taxable: true,
 			forSale: true
 		})).id;
-		expect(productCostLines(db, pid)).toEqual([]);
+		expect(await productCostLines(db, pid)).toEqual([]);
 	});
 });

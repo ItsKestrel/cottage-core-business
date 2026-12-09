@@ -1,4 +1,3 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { addPackage, archiveItem, createItem, getItem } from '../../src/lib/core/inventory/items';
 import { recordOpening, listMovements } from '../../src/lib/core/inventory/ledger';
@@ -15,6 +14,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/(app)/inventory/count/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -120,7 +120,7 @@ describe('stock count action', () => {
 		const r = await save({ [`count:${made}`]: '3', [`count:${flourId}`]: '8' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${made}`]).toBe('Made items are counted by lot');
-		expect(openLots(db, { itemIds: [made] })).toHaveLength(1);
+		expect(await openLots(db, { itemIds: [made] })).toHaveLength(1);
 		expect((await getItem(db, made))!.onHandBase).toBe(1);
 		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
@@ -145,14 +145,14 @@ describe('stock count action', () => {
 		const r = await save({ [`count:${filling}`]: '2000', [`count:${flourId}`]: '8' });
 		expect(r.status).toBe(400);
 		expect(r.data.fields[`count:${filling}`]).toBe(NO_BATCH_SIZE);
-		expect(openLots(db, { itemIds: [filling] })).toHaveLength(0);
+		expect(await openLots(db, { itemIds: [filling] })).toHaveLength(0);
 		expect((await getItem(db, flourId))!.onHandBase).toBeCloseTo(lb(10), 6);
 	});
 
 	it('a count of 0 for a made item with no lots does nothing', async () => {
 		const made = await dough();
 		expect(await save({ [`count:${made}`]: '0' })).toEqual({ adjusted: 0 });
-		expect(openLots(db, { itemIds: [made] })).toHaveLength(0);
+		expect(await openLots(db, { itemIds: [made] })).toHaveLength(0);
 	});
 
 	it('does not adjust when the count matches', async () => {
@@ -217,7 +217,7 @@ describe('count date', () => {
 		return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
 	};
 	it('rejects a date after today in the business time zone', async () => {
-		db.run(sql`update settings set timezone = 'Pacific/Kiritimati'`);
+		await db.run(sql`update settings set timezone = 'Pacific/Kiritimati'`);
 		const tz = 'Pacific/Kiritimati';
 		const r = await save({
 			[`count:${flourId}`]: '8',
@@ -252,7 +252,7 @@ describe('count matches the shown expected amount', () => {
 		expect(shown).toBe('2');
 		expect(await save({ [`count:${id}`]: '2' })).toEqual({ adjusted: 0 });
 		expect(await save({ [`count:${id}`]: '2.00' })).toEqual({ adjusted: 0 });
-		expect(listMovements(db, id)).toHaveLength(1);
+		expect(await listMovements(db, id)).toHaveLength(1);
 		expect(await save({ [`count:${id}`]: '1.99' })).toEqual({ adjusted: 1 });
 	});
 });

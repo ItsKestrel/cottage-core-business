@@ -1,6 +1,5 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { sessions } from '../../src/lib/core/db/schema';
 import {
 	createSession,
@@ -26,6 +25,7 @@ import { actions as sellActions } from '../../src/routes/sell/+page.server';
 import { load as sellLayoutLoad } from '../../src/routes/sell/+layout.server';
 import { GET as enterGet } from '../../src/routes/sell/enter/+server';
 import { actions as unlockActions } from '../../src/routes/unlock/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let ownerId: string;
 let helperId: string;
@@ -53,7 +53,7 @@ beforeEach(async () => {
 	await setPin(db, helperId, '5678');
 });
 
-const row = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).get();
+const row = async (id: string) => await db.select().from(sessions).where(eq(sessions.id, id)).get();
 
 function sellingSession(userId: string) {
 	const { session } = createSession(db, userId, { userAgent: '', now: Date.now() });
@@ -140,28 +140,29 @@ describe('entering Selling mode', () => {
 		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
 		const user = (await getUser(db, ownerId))!;
 		await sellLayoutLoad({ locals: { session, user }, route: { id: '/sell' } } as never);
-		const first = row(session.id)!.sellingAt;
+		const first = (await row(session.id))!.sellingAt;
 		expect(first).not.toBeNull();
 		await sellLayoutLoad({
 			locals: { session: { ...session, selling: true }, user },
 			route: { id: '/sell' }
 		} as never);
-		expect(row(session.id)!.sellingAt).toBe(first);
+		expect((await row(session.id))!.sellingAt).toBe(first);
 	});
 
 	it('a data request (a link preload, say) does not enter: it goes by way of /sell/enter', async () => {
 		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const owner = (await getUser(db, ownerId))!;
 		const thrown = await Promise.resolve()
 			.then(() =>
 				sellLayoutLoad({
-					locals: { session, user: getUser(db, ownerId)! },
+					locals: { session, user: owner },
 					route: { id: '/sell' },
 					isDataRequest: true
 				} as never)
 			)
 			.catch((e) => e);
 		expect(isRedirect(thrown) && thrown.location).toBe('/sell/enter');
-		expect(row(session.id)!.sellingAt).toBeNull();
+		expect((await row(session.id))!.sellingAt).toBeNull();
 		// Already selling: a data request just loads.
 		await sellLayoutLoad({
 			locals: { session: { ...session, selling: true }, user: (await getUser(db, ownerId))! },
@@ -172,16 +173,18 @@ describe('entering Selling mode', () => {
 
 	it('/sell/enter enters Selling mode and goes to /sell', async () => {
 		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
+		const owner = (await getUser(db, ownerId))!;
 		const thrown = await Promise.resolve()
-			.then(() => enterGet({ locals: { session, user: getUser(db, ownerId)! } } as never))
+			.then(() => enterGet({ locals: { session, user: owner } } as never))
 			.catch((e) => e);
 		expect(isRedirect(thrown) && thrown.location).toBe('/sell');
-		expect(row(session.id)!.sellingAt).not.toBeNull();
+		expect((await row(session.id))!.sellingAt).not.toBeNull();
 		const helper = createSession(db, helperId, { userAgent: '', now: Date.now() }).session;
+		const helperUser = (await getUser(db, helperId))!;
 		await Promise.resolve()
-			.then(() => enterGet({ locals: { session: helper, user: getUser(db, helperId)! } } as never))
+			.then(() => enterGet({ locals: { session: helper, user: helperUser } } as never))
 			.catch((e) => e);
-		expect(row(helper.id)!.sellingAt).toBeNull();
+		expect((await row(helper.id))!.sellingAt).toBeNull();
 	});
 
 	it('the exit page itself does not enter Selling mode', async () => {
@@ -190,7 +193,7 @@ describe('entering Selling mode', () => {
 			locals: { session, user: (await getUser(db, ownerId))! },
 			route: { id: '/sell/exit' }
 		} as never);
-		expect(row(session.id)!.sellingAt).toBeNull();
+		expect((await row(session.id))!.sellingAt).toBeNull();
 	});
 
 	it('a helper session is not marked', async () => {
@@ -199,13 +202,13 @@ describe('entering Selling mode', () => {
 			locals: { session, user: (await getUser(db, helperId))! },
 			route: { id: '/sell' }
 		} as never);
-		expect(row(session.id)!.sellingAt).toBeNull();
+		expect((await row(session.id))!.sellingAt).toBeNull();
 	});
 
-	it('leaveSelling clears it', () => {
+	it('leaveSelling clears it', async () => {
 		const s = sellingSession(ownerId);
 		leaveSelling(db, s.id);
-		expect(row(s.id)!.sellingAt).toBeNull();
+		expect((await row(s.id))!.sellingAt).toBeNull();
 	});
 });
 
@@ -213,7 +216,7 @@ describe('/sell/exit', () => {
 	it('exit with the right PIN leaves Selling mode and goes to the safe target', async () => {
 		const s = sellingSession(ownerId);
 		expect(await exit(s, '1234', '/reports')).toEqual({ redirect: '/reports' });
-		expect(row(s.id)!.sellingAt).toBeNull();
+		expect((await row(s.id))!.sellingAt).toBeNull();
 
 		const t = sellingSession(ownerId);
 		expect(await exit(t, '1234', '//evil.com')).toEqual({ redirect: '/' });
@@ -229,8 +232,8 @@ describe('/sell/exit', () => {
 			status: 400,
 			data: { message: 'Wrong PIN', remaining: 4 }
 		});
-		expect(row(s.id)!.sellingAt).not.toBeNull();
-		expect(row(s.id)!.failedPinAttempts).toBe(1);
+		expect((await row(s.id))!.sellingAt).not.toBeNull();
+		expect((await row(s.id))!.failedPinAttempts).toBe(1);
 	});
 
 	it('five wrong PINs at exit sign the device out', async () => {
@@ -238,7 +241,7 @@ describe('/sell/exit', () => {
 		for (let i = 0; i < 4; i++) expect(await exit(s, '0000')).toMatchObject({ status: 400 });
 		const cleared: string[] = [];
 		expect(await exit(s, '0000', '/', cleared)).toEqual({ redirect: '/login?reason=pin' });
-		expect(row(s.id)).toBeUndefined();
+		expect(await row(s.id)).toBeUndefined();
 		expect(cleared).toContain('session');
 	});
 
@@ -271,7 +274,7 @@ describe('/sell/exit', () => {
 		await setPin(db, id, '4321');
 		const s = sellingSession(id);
 		expect(await exit(s, '4321', '/orders')).toEqual({ redirect: '/orders' });
-		expect(row(s.id)!.sellingAt).toBeNull();
+		expect((await row(s.id))!.sellingAt).toBeNull();
 	});
 });
 
@@ -297,7 +300,7 @@ describe('reveal', () => {
 		const s = sellingSession(ownerId);
 		expect(await reveal(s, '1234')).toEqual({ data: { todayTotalText: '$16.75' } });
 		// Nothing is stored for the reveal: the session row is unchanged apart from the counter.
-		expect(row(s.id)!.sellingAt).not.toBeNull();
+		expect((await row(s.id))!.sellingAt).not.toBeNull();
 
 		const { session: h } = createSession(db, helperId, { userAgent: '', now: Date.now() });
 		expect(await reveal(h, '5678')).toEqual({ status: 403 });
@@ -312,7 +315,7 @@ describe('reveal', () => {
 		await reveal(s, '0000');
 		for (let i = 0; i < 2; i++) expect(await exit(s, '0000')).toMatchObject({ status: 400 });
 		expect(await reveal(s, '0000')).toEqual({ redirect: '/login?reason=pin' });
-		expect(row(s.id)).toBeUndefined();
+		expect(await row(s.id)).toBeUndefined();
 	});
 });
 
@@ -327,7 +330,7 @@ describe('unlock while selling', () => {
 			{ pin: '1234' }
 		);
 		expect(out).toEqual({ redirect: '/sell' });
-		expect(row(s.id)!.sellingAt).not.toBeNull();
+		expect((await row(s.id))!.sellingAt).not.toBeNull();
 	});
 	it('a user who lost Selling goes to Home after unlocking, not /sell', async () => {
 		const { id } = await createUser(db, {

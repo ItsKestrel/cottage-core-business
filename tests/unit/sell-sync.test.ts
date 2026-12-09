@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { getUser } from '../../src/lib/core/users';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -22,6 +21,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { POST } from '../../src/routes/sell/sync/+server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let ownerId: string;
 let cookie: string;
@@ -80,14 +80,14 @@ const saleOp = (id: string, qty = 2, over: Partial<Extract<SyncOp, { kind: 'sale
 		...over
 	}) satisfies SyncOp;
 
-const saleCount = () => db.select().from(sales).all().length;
+const saleCount = async () => (await db.select().from(sales).all()).length;
 
 describe('applyOps', () => {
 	it('the same sale posted twice is recorded once and takes stock once', async () => {
 		const op = saleOp('s1', 3);
-		expect(applyOps(db, [op], ctx())).toEqual([{ id: 's1', status: 'ok' }]);
-		expect(applyOps(db, [op], ctx())).toEqual([{ id: 's1', status: 'ok' }]);
-		expect(saleCount()).toBe(1);
+		expect(await applyOps(db, [op], ctx())).toEqual([{ id: 's1', status: 'ok' }]);
+		expect(await applyOps(db, [op], ctx())).toEqual([{ id: 's1', status: 'ok' }]);
+		expect(await saleCount()).toBe(1);
 		expect(fresh(cookie)).toBe(7);
 		const sale = (await getSale(db, 's1'))!;
 		// The device's price is what was charged.
@@ -114,20 +114,20 @@ describe('applyOps', () => {
 	it('undo again after it applied is ok', async () => {
 		const undo = { kind: 'undo', id: 'u1', saleId: 's1' } satisfies SyncOp;
 		await applyOps(db, [saleOp('s1'), undo], ctx());
-		expect(applyOps(db, [undo], ctx())).toEqual([{ id: 'u1', status: 'ok' }]);
+		expect(await applyOps(db, [undo], ctx())).toEqual([{ id: 'u1', status: 'ok' }]);
 		expect(fresh(cookie)).toBe(10);
 	});
 
-	it('undo of a missing sale is rejected', () => {
-		expect(applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 'nope' }], ctx())).toEqual([
+	it('undo of a missing sale is rejected', async () => {
+		expect(await applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 'nope' }], ctx())).toEqual([
 			{ id: 'u1', status: 'rejected', message: 'Sale not found' }
 		]);
 	});
 
 	it('undo of a sale voided for another reason is rejected', async () => {
 		await applyOps(db, [saleOp('s1')], ctx());
-		db.update(sales).set({ voidedAt: Date.now(), voidReason: 'Wrong item' }).run();
-		expect(applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 's1' }], ctx())).toEqual([
+		await db.update(sales).set({ voidedAt: Date.now(), voidReason: 'Wrong item' }).run();
+		expect(await applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 's1' }], ctx())).toEqual([
 			{ id: 'u1', status: 'rejected', message: 'This sale is already voided' }
 		]);
 	});
@@ -136,7 +136,7 @@ describe('applyOps', () => {
 		await applyOps(db, [saleOp('s1')], ctx());
 		const later = Date.now() + UNDO_WINDOW_MS + 1000;
 		expect(
-			applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 's1' }], { userId: ownerId, now: later })
+			await applyOps(db, [{ kind: 'undo', id: 'u1', saleId: 's1' }], { userId: ownerId, now: later })
 		).toEqual([
 			{ id: 'u1', status: 'rejected', message: 'Too late to undo here - void it from Sales' }
 		]);
@@ -147,7 +147,7 @@ describe('applyOps', () => {
 		const t0 = Date.now();
 		await applyOps(db, [saleOp('s1', 2, { occurredAt: t0 })], { userId: ownerId, now: t0 });
 		const undo = { kind: 'undo', id: 'u1', saleId: 's1', at: t0 + 30_000 } satisfies SyncOp;
-		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 10 * 60_000 })).toEqual([
+		expect(await applyOps(db, [undo], { userId: ownerId, now: t0 + 10 * 60_000 })).toEqual([
 			{ id: 'u1', status: 'ok' }
 		]);
 		expect((await getSale(db, 's1'))!.voidReason).toBe('Undone');
@@ -157,7 +157,7 @@ describe('applyOps', () => {
 		const t0 = Date.now();
 		await applyOps(db, [saleOp('s1', 2, { occurredAt: t0 })], { userId: ownerId, now: t0 });
 		const undo = { kind: 'undo', id: 'u1', saleId: 's1', at: t0 + 6 * 60_000 } satisfies SyncOp;
-		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 6 * 60_000 })).toEqual([
+		expect(await applyOps(db, [undo], { userId: ownerId, now: t0 + 6 * 60_000 })).toEqual([
 			{ id: 'u1', status: 'rejected', message: 'Too late to undo here - void it from Sales' }
 		]);
 	});
@@ -167,11 +167,11 @@ describe('applyOps', () => {
 		await applyOps(db, [saleOp('s1', 2, { occurredAt: t0 })], { userId: ownerId, now: t0 });
 		// Tapped "in an hour" by a wrong clock, applied 10 min after the sale: too late.
 		const undo = { kind: 'undo', id: 'u1', saleId: 's1', at: t0 + 60 * 60_000 } satisfies SyncOp;
-		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 10 * 60_000 })).toEqual([
+		expect(await applyOps(db, [undo], { userId: ownerId, now: t0 + 10 * 60_000 })).toEqual([
 			{ id: 'u1', status: 'rejected', message: 'Too late to undo here - void it from Sales' }
 		]);
 		// The same future tap applied promptly is ok.
-		expect(applyOps(db, [undo], { userId: ownerId, now: t0 + 60_000 })).toEqual([
+		expect(await applyOps(db, [undo], { userId: ownerId, now: t0 + 60_000 })).toEqual([
 			{ id: 'u1', status: 'ok' }
 		]);
 	});
@@ -189,7 +189,7 @@ describe('applyOps', () => {
 		await applyOps(db, [give('g1'), give('g2')], { userId: ownerId, now: t0 });
 		const late = { userId: ownerId, now: t0 + 10 * 60_000 };
 		expect(
-			applyOps(
+			await applyOps(
 				db,
 				[
 					{ kind: 'undoGiveaway', id: 'ug1', giveawayId: 'g1', at: t0 + 30_000 },
@@ -218,20 +218,20 @@ describe('applyOps', () => {
 			{ id: 's2', status: 'rejected', message: 'Choose how they paid' },
 			{ id: 's3', status: 'ok' }
 		]);
-		expect(saleCount()).toBe(2);
+		expect(await saleCount()).toBe(2);
 		expect(fresh(cookie)).toBe(7);
 	});
 
-	it('a malformed op is rejected, not thrown', () => {
-		expect(applyOps(db, [{ kind: 'sale', id: 5 }], ctx())).toEqual([
+	it('a malformed op is rejected, not thrown', async () => {
+		expect(await applyOps(db, [{ kind: 'sale', id: 5 }], ctx())).toEqual([
 			{ id: '5', status: 'rejected', message: 'Something went wrong' }
 		]);
-		expect(applyOps(db, [null, 'x', { kind: 'nope', id: 'a' }], ctx())).toEqual([
+		expect(await applyOps(db, [null, 'x', { kind: 'nope', id: 'a' }], ctx())).toEqual([
 			{ id: '', status: 'rejected', message: 'Something went wrong' },
 			{ id: '', status: 'rejected', message: 'Something went wrong' },
 			{ id: 'a', status: 'rejected', message: 'Something went wrong' }
 		]);
-		expect(saleCount()).toBe(0);
+		expect(await saleCount()).toBe(0);
 	});
 
 	it('a thrown error marks that op and the rest retry', async () => {
@@ -255,8 +255,8 @@ describe('applyOps', () => {
 				{ id: 's2', status: 'retry' },
 				{ id: 's3', status: 'retry' }
 			]);
-			expect(getSale(db, 's2')).toBeNull();
-			expect(getSale(db, 's3')).toBeNull();
+			expect(await getSale(db, 's2')).toBeNull();
+			expect(await getSale(db, 's3')).toBeNull();
 			expect(calls).toBe(2);
 			expect(error).toHaveBeenCalled();
 		} finally {
@@ -264,7 +264,7 @@ describe('applyOps', () => {
 		}
 	});
 
-	it('a giveaway posted twice is recorded once; undoGiveaway by giveaway id voids its write-offs', () => {
+	it('a giveaway posted twice is recorded once; undoGiveaway by giveaway id voids its write-offs', async () => {
 		const give = {
 			kind: 'giveaway',
 			id: 'g1',
@@ -272,21 +272,21 @@ describe('applyOps', () => {
 			eventId: null,
 			lines: [{ productId: cookie, qty: 2 }]
 		} satisfies SyncOp;
-		expect(applyOps(db, [give], ctx())).toEqual([{ id: 'g1', status: 'ok' }]);
-		expect(applyOps(db, [give], ctx())).toEqual([{ id: 'g1', status: 'ok' }]);
-		expect(db.select().from(writeOffs).all()).toHaveLength(1);
+		expect(await applyOps(db, [give], ctx())).toEqual([{ id: 'g1', status: 'ok' }]);
+		expect(await applyOps(db, [give], ctx())).toEqual([{ id: 'g1', status: 'ok' }]);
+		expect(await db.select().from(writeOffs).all()).toHaveLength(1);
 		expect(fresh(cookie)).toBe(8);
 
 		const undo = { kind: 'undoGiveaway', id: 'ug1', giveawayId: 'g1' } satisfies SyncOp;
-		expect(applyOps(db, [undo], ctx())).toEqual([{ id: 'ug1', status: 'ok' }]);
-		const w = db.select().from(writeOffs).where(eq(writeOffs.id, 'g1:1')).get()!;
+		expect(await applyOps(db, [undo], ctx())).toEqual([{ id: 'ug1', status: 'ok' }]);
+		const w = (await db.select().from(writeOffs).where(eq(writeOffs.id, 'g1:1')).get())!;
 		expect(w.voidedAt).not.toBeNull();
 		expect(w.voidReason).toBe('Undone');
 		expect(fresh(cookie)).toBe(10);
 		// Again, after it applied.
-		expect(applyOps(db, [undo], ctx())).toEqual([{ id: 'ug1', status: 'ok' }]);
+		expect(await applyOps(db, [undo], ctx())).toEqual([{ id: 'ug1', status: 'ok' }]);
 		// Unknown giveaway.
-		expect(applyOps(db, [{ kind: 'undoGiveaway', id: 'ug2', giveawayId: 'nope' }], ctx())).toEqual([
+		expect(await applyOps(db, [{ kind: 'undoGiveaway', id: 'ug2', giveawayId: 'nope' }], ctx())).toEqual([
 			{ id: 'ug2', status: 'rejected', message: 'Giveaway not found' }
 		]);
 	});
@@ -311,7 +311,7 @@ describe('event ops', () => {
 	});
 
 	it('creates the event with that id, name and date', async () => {
-		expect(applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
+		expect(await applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
 		const e = (await getEvent(db, 'e1'))!;
 		expect(e).toMatchObject({ name: 'Farmers market', date: '2026-11-27', taxRateBps: null });
 	});
@@ -324,23 +324,23 @@ describe('event ops', () => {
 
 	it('the same op again is ok and still makes one event', async () => {
 		await applyOps(db, [eventOp()], ctx());
-		expect(applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
-		expect(db.select().from(events).all()).toHaveLength(1);
+		expect(await applyOps(db, [eventOp()], ctx())).toEqual([{ id: 'e1', status: 'ok' }]);
+		expect(await db.select().from(events).all()).toHaveLength(1);
 	});
 
 	it('a sale for the event in the same batch belongs to it', async () => {
-		expect(applyOps(db, [eventOp(), saleOp('s1', 1, { eventId: 'e1' })], ctx())).toEqual([
+		expect(await applyOps(db, [eventOp(), saleOp('s1', 1, { eventId: 'e1' })], ctx())).toEqual([
 			{ id: 'e1', status: 'ok' },
 			{ id: 's1', status: 'ok' }
 		]);
 		expect((await getSale(db, 's1'))!.eventId).toBe('e1');
 	});
 
-	it('a blank name is rejected', () => {
-		expect(applyOps(db, [eventOp({ name: '  ' })], ctx())).toEqual([
+	it('a blank name is rejected', async () => {
+		expect(await applyOps(db, [eventOp({ name: '  ' })], ctx())).toEqual([
 			{ id: 'e1', status: 'rejected', message: 'Enter a name' }
 		]);
-		expect(getEvent(db, 'e1')).toBeNull();
+		expect(await getEvent(db, 'e1')).toBeNull();
 	});
 });
 
@@ -357,7 +357,7 @@ describe('till ops', () => {
 			at: Date.now() - 1000,
 			...over
 		}) satisfies SyncOp;
-	const rows = () => db.select().from(tills).all();
+	const rows = async () => await db.select().from(tills).all();
 
 	it('parseOp accepts a till op and refuses a bad field', () => {
 		const op = tillOp('t1');
@@ -369,7 +369,7 @@ describe('till ops', () => {
 
 	it('a till op applies once', async () => {
 		const op = tillOp('t1', { at: Date.now() - 60_000 });
-		expect(applyOps(db, [op], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
+		expect(await applyOps(db, [op], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
 		await setTill(db, {
 			eventId: null,
 			day: DAY,
@@ -379,9 +379,9 @@ describe('till ops', () => {
 			userId: ownerId
 		});
 		// A newer op id with an old time would be ignored too; this checks the same id is skipped.
-		expect(applyOps(db, [{ ...op, at: Date.now() }], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
-		expect(rows()).toHaveLength(1);
-		expect(rows()[0].startCents).toBe(12000);
+		expect(await applyOps(db, [{ ...op, at: Date.now() }], ctx())).toEqual([{ id: 't1', status: 'ok' }]);
+		expect(await rows()).toHaveLength(1);
+		expect((await rows())[0].startCents).toBe(12000);
 	});
 
 	it('an older till op does not overwrite a newer value', async () => {
@@ -399,25 +399,25 @@ describe('till ops', () => {
 			ctx()
 		);
 		expect(res).toEqual([{ id: 't2', status: 'ok' }]);
-		expect(rows()[0].countedCents).toBe(500);
+		expect((await rows())[0].countedCents).toBe(500);
 	});
 
 	it("two devices' starts for one event keep one till", async () => {
 		const ev = (await createEvent(db, { name: 'Fair', date: DAY })).id;
 		await applyOps(db, [tillOp('b', { eventId: ev, cents: 7000, at: 2000 })], ctx());
 		await applyOps(db, [tillOp('a', { eventId: ev, cents: 5000, at: 1000 })], ctx());
-		expect(rows()).toHaveLength(1);
-		expect(rows()[0]).toMatchObject({ key: `event:${ev}`, startCents: 7000, updatedBy: ownerId });
+		expect(await rows()).toHaveLength(1);
+		expect((await rows())[0]).toMatchObject({ key: `event:${ev}`, startCents: 7000, updatedBy: ownerId });
 	});
 
 	it('a device clock running ahead is capped at the server time', async () => {
 		const now = Date.now();
 		await applyOps(db, [tillOp('t3', { at: now + 3_600_000 })], { userId: ownerId, now });
-		expect(rows()[0].startSetAt).toBe(now);
+		expect((await rows())[0].startSetAt).toBe(now);
 	});
 
-	it('a till op for an unknown event is rejected', () => {
-		expect(applyOps(db, [tillOp('t4', { eventId: 'nope' })], ctx())).toEqual([
+	it('a till op for an unknown event is rejected', async () => {
+		expect(await applyOps(db, [tillOp('t4', { eventId: 'nope' })], ctx())).toEqual([
 			{ id: 't4', status: 'rejected', message: 'Event not found' }
 		]);
 	});
@@ -446,7 +446,7 @@ describe('POST /sell/sync', () => {
 		expect((await post(JSON.stringify({ ops }))).status).toBe(400);
 		expect((await post(JSON.stringify({ ops: 'x' }))).status).toBe(400);
 		expect((await post('not json')).status).toBe(400);
-		expect(saleCount()).toBe(0);
+		expect(await saleCount()).toBe(0);
 	});
 
 	it('200 with results and no-store', async () => {
@@ -470,6 +470,6 @@ describe('POST /sell/sync', () => {
 			locals: { user: { ...(await getUser(db, ownerId))!, areas: ['kitchen'] }, session: { id: 's' } }
 		} as never);
 		expect(res.status).toBe(403);
-		expect(saleCount()).toBe(0);
+		expect(await saleCount()).toBe(0);
 	});
 });

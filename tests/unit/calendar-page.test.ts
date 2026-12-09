@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { isRedirect } from '@sveltejs/kit';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -12,7 +12,7 @@ import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { todayYmd } from '../../src/lib/dates';
 import { addDays } from '../../src/lib/month-grid';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
@@ -20,6 +20,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 
 import { load } from '../../src/routes/(app)/calendar/+page.server';
 import { load as eventsLoad } from '../../src/routes/(app)/events/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => any;
 const page = (query = '') =>
@@ -27,7 +28,7 @@ const page = (query = '') =>
 
 let today: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 	today = todayYmd('UTC');
 });

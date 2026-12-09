@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3';
-import { openDb, type AppDb } from '../../src/lib/server/db';
 import { createOwner } from '../../src/lib/server/users';
 import { getUser } from '../../src/lib/core/users';
 import { createProduct } from '../../src/lib/core/products/products';
@@ -14,6 +13,7 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions, load } from '../../src/routes/sell/leftovers/+page.server';
+import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let ownerId: string;
 let cookie: string;

@@ -1,12 +1,13 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { actions, load } from '../../src/routes/(app)/settings/categories/+page.server';
+import { openTestDb } from './helpers/db';
 
 type Fn = (e: unknown) => Promise<any>;
 
@@ -21,8 +22,8 @@ const act = (name: string, values: Record<string, string>) =>
 const page = async () =>
 	(load as unknown as Fn)({ url: new URL('http://localhost/settings/categories') });
 
-beforeEach(() => {
-	db = openDb(':memory:');
+beforeEach(async () => {
+	db = await openTestDb();
 });
 
 const find = async (name: string) => {

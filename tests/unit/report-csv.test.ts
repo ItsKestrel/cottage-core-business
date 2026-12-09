@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { writeOffs } from '../../src/lib/core/db/schema';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { recordSale, recordGiveaway, voidSale } from '../../src/lib/core/selling/sales';
@@ -19,13 +19,15 @@ import { channelSummary } from '../../src/lib/core/reports/channels';
 import { CSV_KINDS, csvFor } from '../../src/lib/core/reports/csv';
 import { createLot, writeOffLot } from '../../src/lib/core/kitchen/lots';
 
-let db: AppDb;
+let db: CoreDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
 	...(await orig<typeof import('../../src/lib/server/db')>()),
 	getDb: () => db
 }));
 
 import { GET } from '../../src/routes/(app)/reports/export/[kind]/+server';
+import { openTestDb } from './helpers/db';
+import { memoryFiles } from './helpers/memory-files';
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const week = { from: '2026-11-23', to: '2026-11-29' };
@@ -34,7 +36,7 @@ let dir: string;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	dir = mkdtempSync(join(tmpdir(), 'csv-'));
 	await updateSettings(db, {
 		businessName: 'B',
@@ -118,7 +120,7 @@ const cat = async (name: string) =>
 
 const spend = async (input: Partial<ExpenseInput>) =>
 	await recordExpense(
-		db,
+		db, memoryFiles(),
 		{
 			spentOn: '2026-11-25',
 			amountCents: 1000,
@@ -128,7 +130,7 @@ const spend = async (input: Partial<ExpenseInput>) =>
 			userId: null,
 			...input
 		},
-		{ timeZone: 'UTC', now: NOON('2026-11-26'), receiptsDir: dir }
+		{ timeZone: 'UTC', now: NOON('2026-11-26') }
 	);
 
 describe('csvFor headers and names', () => {
@@ -222,7 +224,7 @@ describe('quoting', () => {
 			lines: [{ productId: p.id, qty: 1 }],
 			userId: null
 		});
-		db.update(writeOffs).set({ reason: 'Stale, old\nbatch' }).where(eq(writeOffs.id, id)).run();
+		await db.update(writeOffs).set({ reason: 'Stale, old\nbatch' }).where(eq(writeOffs.id, id)).run();
 		expect((await csvFor(db, 'waste', week)).body).toContain(',"Stale, old\nbatch",');
 	});
 });

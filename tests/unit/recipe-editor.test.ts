@@ -1,4 +1,3 @@
-import { openDb } from '../../src/lib/server/db';
 import { ValidationError } from '../../src/lib/core/errors';
 import { createItem, findItemByName } from '../../src/lib/core/inventory/items';
 import { editorData } from '../../src/lib/core/recipes/editor';
@@ -22,6 +21,7 @@ import {
 	stageCount,
 	type PreviewStage
 } from '../../src/lib/recipe-stages';
+import { openTestDb } from './helpers/db';
 
 describe('recipe editor errorsByKey', () => {
 	it('puts an error after a skipped blank line on its own line', () => {
@@ -318,7 +318,7 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 		ingDraft('', { newItem, amount: '2', unit: 'tsp' });
 
 	it('buys by weight with a weight per tsp: the item is mass and the line converts', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		const id = await saveRecipe(
 			db,
 			recipeDraft({ lines: [line({ name: 'Cardamom', buyAs: 'mass', grams: '2' })] })
@@ -333,19 +333,19 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 	});
 
 	it('with no weight the item is still mass and the line saves', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		const id = await saveRecipe(
 			db,
 			recipeDraft({ lines: [line({ name: 'Cardamom', buyAs: 'mass', grams: '' })] })
 		);
-		expect(findItemByName(db, 'Cardamom')).toMatchObject({ dimension: 'mass', gramsPerMl: null });
+		expect(await findItemByName(db, 'Cardamom')).toMatchObject({ dimension: 'mass', gramsPerMl: null });
 		const l = (await getRecipe(db, id))!.lines[0];
 		if (l.kind === 'extra') throw new Error('expected an item line');
 		expect(l.qtyBase).toBeNull();
 	});
 
 	it('a weight that is not above 0 is an error on the line', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		try {
 			await saveRecipe(
 				db,
@@ -359,9 +359,9 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 	});
 
 	it('a weight the editor never asked for is ignored: tsp bought each', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		await saveRecipe(db, recipeDraft({ lines: [line({ name: 'Cloves', buyAs: 'count', grams: '0' })] }));
-		expect(findItemByName(db, 'Cloves')).toMatchObject({
+		expect(await findItemByName(db, 'Cloves')).toMatchObject({
 			dimension: 'count',
 			gramsPerMl: null,
 			gramsPerEach: null
@@ -369,7 +369,7 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 	});
 
 	it('a batch unit for a new item asks for a real unit', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		try {
 			await saveRecipe(
 				db,
@@ -385,9 +385,9 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 	});
 
 	it('with no buyAs the recipe unit decides, as before', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		await saveRecipe(db, recipeDraft({ lines: [line({ name: 'Vanilla' })] }));
-		expect(findItemByName(db, 'Vanilla')).toMatchObject({
+		expect(await findItemByName(db, 'Vanilla')).toMatchObject({
 			dimension: 'volume',
 			displayUnit: 'tsp'
 		});
@@ -396,7 +396,7 @@ describe('saving a recipe with a new ingredient and how it is bought', () => {
 
 describe('editorData item switches', () => {
 	it('tells the editor which items are untracked, so it gives them no short warning', async () => {
-		const db = openDb(':memory:');
+		const db = await openTestDb();
 		const water = (await createItem(db, {
 			name: 'Tap water',
 			kind: 'ingredient',

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { orders } from '../../src/lib/core/db/schema';
 import { ValidationError } from '../../src/lib/core/errors';
 import { updateSettings } from '../../src/lib/core/settings';
@@ -14,13 +14,14 @@ import {
 	type OrderInput
 } from '../../src/lib/core/orders/orders';
 import { cancelOrder, recordPayment, voidPayment } from '../../src/lib/core/orders/payments';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 10, 27, 12);
-let db: AppDb;
+let db: CoreDb;
 let cookie: string;
 let cash: string;
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'Bakes',
 		currency: 'USD',
@@ -47,7 +48,7 @@ describe('balance', () => {
 	it('falls as payments come in', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		await pay(o.id, 'deposit', 2000);
-		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({ paidCents: 2000, balanceCents: 2500 });
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({ paidCents: 2000, balanceCents: 2500 });
 		await pay(o.id, 'payment', 2500);
 		expect((await getOrder(db, o.id, '2026-11-27'))!.balanceCents).toBe(0);
 	});
@@ -59,15 +60,15 @@ describe('balance', () => {
 		const d = (await getOrder(db, o.id, '2026-11-27'))!;
 		expect(d.balanceCents).toBe(4500);
 		expect(d.payments[0]).toMatchObject({ voidedAt: NOW, voidReason: 'typed wrong' });
-		expect(() => voidPayment(db, dep.id, 'again', NOW)).toThrow(ValidationError);
-		expect(() => voidPayment(db, dep.id, ' ', NOW)).toThrow(ValidationError);
+		await expect(voidPayment(db, dep.id, 'again', NOW)).rejects.toThrow(ValidationError);
+		await expect(voidPayment(db, dep.id, ' ', NOW)).rejects.toThrow(ValidationError);
 	});
 
 	it('shows overpaid after the order total is lowered', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		await pay(o.id, 'payment', 4500);
 		await updateOrder(db, o.id, input(3000), NOW);
-		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({
 			totalCents: 3000,
 			balanceCents: -1500
 		});
@@ -75,7 +76,7 @@ describe('balance', () => {
 
 	it('snapshots the payment type label', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		expect(pay(o.id, 'deposit', 100)).toMatchObject({ paymentLabel: 'Cash', paymentTypeId: cash });
+		expect(await pay(o.id, 'deposit', 100)).toMatchObject({ paymentLabel: 'Cash', paymentTypeId: cash });
 	});
 });
 
@@ -117,12 +118,12 @@ describe('cancelOrder', () => {
 	it('cancels with no refund', async () => {
 		const o = await createOrder(db, input(), null, NOW);
 		await cancelOrder(db, o.id, null, null, NOW);
-		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'cancelled', payments: [] });
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({ status: 'cancelled', payments: [] });
 	});
 
 	it('rejects a refund of 0 and leaves the order open', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		expect(() => cancelOrder(db, o.id, { amountCents: 0, paymentTypeId: cash }, null, NOW)).toThrow(
+		await expect(cancelOrder(db, o.id, { amountCents: 0, paymentTypeId: cash }, null, NOW)).rejects.toThrow(
 			ValidationError
 		);
 		expect((await getOrder(db, o.id, '2026-11-27'))!.status).toBe('new');
@@ -130,7 +131,7 @@ describe('cancelOrder', () => {
 
 	it('rejects cancelling a picked-up order', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
+		await db.update(orders).set({ status: 'picked_up' }).where(eq(orders.id, o.id)).run();
 		try {
 			await cancelOrder(db, o.id, null, null, NOW);
 			expect.unreachable();
@@ -146,7 +147,7 @@ describe('cancelOrder', () => {
 		await pay(o.id, 'refund', 1000);
 		expect((await getOrder(db, o.id, '2026-11-27'))!.paidCents).toBe(0);
 		await setStatusByHand(db, o.id, 'confirmed');
-		expect(getOrder(db, o.id, '2026-11-27')).toMatchObject({
+		expect(await getOrder(db, o.id, '2026-11-27')).toMatchObject({
 			status: 'confirmed',
 			cancelledAt: null
 		});
@@ -180,9 +181,8 @@ describe('recordPayment validation', () => {
 
 	it('needs an amount over 0 and a real payment type', async () => {
 		const o = await createOrder(db, input(), null, NOW);
-		expect(() => pay(o.id, 'payment', 0)).toThrow(ValidationError);
-		expect(() =>
-			recordPayment(db, {
+		await expect(pay(o.id, 'payment', 0)).rejects.toThrow(ValidationError);
+		await expect(recordPayment(db, {
 				orderId: o.id,
 				kind: 'payment',
 				amountCents: 5,
@@ -190,6 +190,6 @@ describe('recordPayment validation', () => {
 				userId: null,
 				now: NOW
 			})
-		).toThrow(ValidationError);
+		).rejects.toThrow(ValidationError);
 	});
 });

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import {
 	lots,
 	makeSessionLines,
@@ -30,11 +30,13 @@ import {
 } from '../../src/lib/core/kitchen/make';
 import { makeStage, type MakeStage } from '../../src/lib/core/kitchen/make-view';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { openTestDb } from './helpers/db';
+import { mapSeq } from '../../src/lib/core/async';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 20, 12);
 
-let db: AppDb;
+let db: CoreDb;
 let flour: string;
 let sugar: string;
 let butter: string;
@@ -56,7 +58,7 @@ async function ingredient(name: string, cents: number): Promise<string> {
 }
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	flour = await ingredient('Flour', 1);
 	sugar = await ingredient('Sugar', 2);
 	butter = await ingredient('Butter', 3);
@@ -176,20 +178,20 @@ async function save(over: Partial<SaveInput> & Pick<SaveInput, 'recipeId' | 'sto
 }
 
 const lotRows = (ids: string[]) =>
-	ids.map((id) => db.select().from(lots).where(eq(lots.id, id)).get()!);
+	mapSeq(ids, async (id) => (await db.select().from(lots).where(eq(lots.id, id)).get())!);
 
-const sessionMakeItems = (sessionId: string) =>
-	db
+const sessionMakeItems = async (sessionId: string) =>
+	(await db
 		.select({ itemId: stockMovements.itemId })
 		.from(stockMovements)
 		.innerJoin(makeSessionLines, eq(makeSessionLines.id, stockMovements.makeLineId))
 		.where(and(eq(makeSessionLines.sessionId, sessionId), eq(stockMovements.type, 'make')))
-		.all()
+		.all())
 		.map((r) => r.itemId);
 
-function message(fn: () => unknown): string {
+async function message(fn: () => unknown): Promise<string> {
 	try {
-		fn();
+		await fn();
 	} catch (e) {
 		if (e instanceof ValidationError) return Object.values(e.fields)[0] ?? e.message;
 		throw e;
@@ -218,7 +220,8 @@ describe('planSession', () => {
 		const plan = await planSession(db, { recipeId: id, from: { kind: 'scratch', batches: 1.5 } });
 		expect(plan.batches).toBe(1.5);
 		expect(plan.blocks.every((b) => !b.done)).toBe(true);
-		const balls = plan.stops.find((s) => s.stageId === stageId(id, 'Dough balls'))!;
+		const ballsId = await stageId(id, 'Dough balls');
+		const balls = plan.stops.find((s) => s.stageId === ballsId)!;
 		expect(balls).toMatchObject({
 			label: 'Stop here - store Chocolate chip - Dough balls',
 			outputName: 'Chocolate chip - Dough balls',
@@ -259,7 +262,7 @@ describe('planSession', () => {
 	it('carries the actual count forward', async () => {
 		const id = await chocolateChip();
 		const balls = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 46 });
-		expect(lotRows(balls.lotIds)[0]).toMatchObject({ madeBase: 46, basePerBatch: 48 });
+		expect((await lotRows(balls.lotIds))[0]).toMatchObject({ madeBase: 46, basePerBatch: 48 });
 		const plan = await planSession(db, {
 			recipeId: id,
 			from: {
@@ -317,12 +320,12 @@ describe('planSession', () => {
 		const id = await chocolateChip();
 		const bulk = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough') });
 		expect(
-			message(() =>
+			await message(async () =>
 				planSession(db, {
 					recipeId: id,
 					from: {
 						kind: 'lots',
-						stageId: stageId(id, 'Dough balls'),
+						stageId: await stageId(id, 'Dough balls'),
 						lots: [{ lotId: bulk.lotIds[0], qtyBase: 1 }]
 					}
 				})
@@ -355,7 +358,7 @@ describe('saveSession', () => {
 			location: 'pantry',
 			separateKits: true
 		});
-		const made = lotRows(r.lotIds);
+		const made = await lotRows(r.lotIds);
 		expect(made.map((l) => l.madeBase)).toEqual([1, 1, 0.5]);
 		expect(made.every((l) => l.kit && l.location === 'pantry')).toBe(true);
 		// One combined set otherwise.
@@ -365,7 +368,7 @@ describe('saveSession', () => {
 			from: { kind: 'scratch', batches: 2.5 },
 			count: 2.5
 		});
-		expect(lotRows(one.lotIds).map((l) => l.madeBase)).toEqual([2.5]);
+		expect((await lotRows(one.lotIds)).map((l) => l.madeBase)).toEqual([2.5]);
 	});
 
 	it('returns one separate kit set without returning the others', async () => {
@@ -377,15 +380,15 @@ describe('saveSession', () => {
 			count: 2,
 			separateKits: true
 		});
-		expect(onHand(flour)).toBe(9000);
+		expect(await onHand(flour)).toBe(9000);
 		await returnKitLot(db, r.lotIds[0], { occurredAt: T0 + 1000, userId: null });
-		expect(onHand(flour)).toBe(9500);
+		expect(await onHand(flour)).toBe(9500);
 	});
 
 	it('continuing from bulk dough deducts only later stages', async () => {
 		const id = await chocolateChip();
 		const bulk = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough') });
-		expect(new Set(sessionMakeItems(bulk.sessionId))).toEqual(
+		expect(new Set(await sessionMakeItems(bulk.sessionId))).toEqual(
 			new Set([flour, sugar, butter, chips])
 		);
 		const fin = await save({
@@ -398,19 +401,19 @@ describe('saveSession', () => {
 			},
 			count: 48
 		});
-		expect(sessionMakeItems(fin.sessionId)).toEqual([salt]);
-		expect(onHand(flour)).toBe(9500);
-		expect(onHand(salt)).toBe(9995);
-		expect(getLot(db, bulk.lotIds[0])).toMatchObject({ remainingBase: 0, status: 'closed' });
+		expect(await sessionMakeItems(fin.sessionId)).toEqual([salt]);
+		expect(await onHand(flour)).toBe(9500);
+		expect(await onHand(salt)).toBe(9995);
+		expect(await getLot(db, bulk.lotIds[0])).toMatchObject({ remainingBase: 0, status: 'closed' });
 	});
 
 	it('lot cost is the actual cost of what went in', async () => {
 		const id = await chocolateChip();
 		// Prep 500x1 + 200x2 = 900; Bulk 250x3 + 300x4 = 1950.
 		const bulk = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough') });
-		expect(lotRows(bulk.lotIds)[0].unitCostCents).toBeCloseTo(2850, 9);
+		expect((await lotRows(bulk.lotIds))[0].unitCostCents).toBeCloseTo(2850, 9);
 		expect(
-			db.select().from(makeSessions).where(eq(makeSessions.id, bulk.sessionId)).get()
+			await db.select().from(makeSessions).where(eq(makeSessions.id, bulk.sessionId)).get()
 		).toMatchObject({ costCents: 2850, costIncomplete: false, batches: 1 });
 		// The lot used (2850) + salt 5 + gas 40 + bags 48 x 1 = 2943, over 46 cookies.
 		const fin = await save({
@@ -431,7 +434,7 @@ describe('saveSession', () => {
 			['extra', 'Oven gas', 40],
 			['extra', 'Bag', 48]
 		]);
-		expect(lotRows(fin.lotIds)[0].unitCostCents).toBeCloseTo(2943 / 46, 9);
+		expect((await lotRows(fin.lotIds))[0].unitCostCents).toBeCloseTo(2943 / 46, 9);
 	});
 
 	it('marks the cost incomplete for a line it cannot convert, without deducting it', async () => {
@@ -443,7 +446,7 @@ describe('saveSession', () => {
 		await saveRecipe(db, draft, id);
 		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), count: 48 });
 		expect((await getSession(db, r.sessionId))!.costIncomplete).toBe(true);
-		expect(onHand(salt)).toBe(9995);
+		expect(await onHand(salt)).toBe(9995);
 	});
 
 	it('a count of 0 saves the session with no lot', async () => {
@@ -453,7 +456,7 @@ describe('saveSession', () => {
 		const session = (await getSession(db, r.sessionId))!;
 		expect(session.lots).toEqual([]);
 		expect(session.costCents).toBeCloseTo(2850, 9);
-		expect(onHand(butter)).toBe(9750);
+		expect(await onHand(butter)).toBe(9750);
 	});
 
 	it('warns when the count is far from expected, but saves', async () => {
@@ -518,8 +521,8 @@ describe('saveSession', () => {
 		const dough = parent.children.find((c) => c.recipeName === 'Sugar cookie dough')!;
 		expect(dough.lots[0]).toMatchObject({ madeBase: 1, remainingBase: 0, status: 'closed' });
 		// Sugar: dough 200 + icing 300.
-		expect(onHand(sugar)).toBe(9500);
-		expect(onHand(flour)).toBe(10000 - 500 - 20);
+		expect(await onHand(sugar)).toBe(9500);
+		expect(await onHand(flour)).toBe(10000 - 500 - 20);
 	});
 
 	it('makes a linked ingredient in whole batches by default, or as many as asked', async () => {
@@ -555,25 +558,25 @@ describe('saveSession', () => {
 	it('rolls everything back when a later link is refused', async () => {
 		const { id, dough } = await cutouts();
 		const d = await save({ recipeId: dough, stopStageId: await stageId(dough, 'Mix dough') });
-		const sessions = db.select().from(makeSessions).all().length;
-		const moves = db.select().from(stockMovements).all().length;
-		const lines = db.select().from(makeSessionLines).all().length;
+		const sessions = (await db.select().from(makeSessions).all()).length;
+		const moves = (await db.select().from(stockMovements).all()).length;
+		const lines = (await db.select().from(makeSessionLines).all()).length;
 		const key = await linkKey(id, 'Royal icing');
 		expect(
-			message(() =>
+			await message(async () =>
 				save({
 					recipeId: id,
-					stopStageId: stageId(id, 'Decorate'),
+					stopStageId: await stageId(id, 'Decorate'),
 					count: 24,
 					links: { [key]: { kind: 'use', lots: [{ lotId: d.lotIds[0], qtyBase: 1 }] } }
 				})
 			)
 		).toBe('Pick lots of Royal icing');
-		expect(db.select().from(makeSessions).all()).toHaveLength(sessions);
-		expect(db.select().from(makeSessionLines).all()).toHaveLength(lines);
-		expect(db.select().from(stockMovements).all()).toHaveLength(moves);
+		expect(await db.select().from(makeSessions).all()).toHaveLength(sessions);
+		expect(await db.select().from(makeSessionLines).all()).toHaveLength(lines);
+		expect(await db.select().from(stockMovements).all()).toHaveLength(moves);
 		expect((await getLot(db, d.lotIds[0]))!.remainingBase).toBe(1);
-		expect(onHand(flour)).toBe(9500);
+		expect(await onHand(flour)).toBe(9500);
 	});
 
 	it('offers no stops in a sibling chain of the start, and refuses one', async () => {
@@ -601,7 +604,7 @@ describe('saveSession', () => {
 		expect(plan.stops.map((s) => s.label)).toEqual(['Finish - store Sandwich cookies']);
 		// The icing chain comes after the dough chain, so it's a choice.
 		expect(plan.linkChoices.map((c) => [c.itemName, c.neededBase])).toEqual([['Royal icing', 300]]);
-		expect(message(() => save({ recipeId: id, stopStageId: stageId(icing, 'Make'), from }))).toBe(
+		expect(await message(async () => save({ recipeId: id, stopStageId: await stageId(icing, 'Make'), from }))).toBe(
 			'Choose a stage after where you started'
 		);
 		// From scratch both chains are made inline, at exactly what's needed.
@@ -615,7 +618,7 @@ describe('saveSession', () => {
 
 	it('marks the cost incomplete for an extra with no cost', async () => {
 		const id = await chocolateChip();
-		db.update(recipeLines)
+		await db.update(recipeLines)
 			.set({ costCents: null })
 			.where(eq(recipeLines.description, 'Oven gas'))
 			.run();
@@ -641,7 +644,7 @@ describe('saveSession', () => {
 
 	it('stopping inside a linked chain saves only the child', async () => {
 		const { id, dough } = await cutouts();
-		const before = db.select().from(makeSessions).all().length;
+		const before = (await db.select().from(makeSessions).all()).length;
 		const r = await save({
 			recipeId: id,
 			stopStageId: await stageId(dough, 'Mix dough'),
@@ -649,16 +652,16 @@ describe('saveSession', () => {
 			count: 2,
 			location: 'freezer'
 		});
-		const rows = db.select().from(makeSessions).all();
+		const rows = await db.select().from(makeSessions).all();
 		expect(rows.length - before).toBe(1);
-		expect(getSession(db, r.sessionId)).toMatchObject({
+		expect(await getSession(db, r.sessionId)).toMatchObject({
 			recipeName: 'Sugar cookie dough',
 			parentSessionId: null,
 			batches: 2,
 			stopStageName: 'Mix dough'
 		});
-		expect(lotRows(r.lotIds)[0]).toMatchObject({ madeBase: 2, location: 'freezer' });
-		expect(onHand(flour)).toBe(9000);
+		expect((await lotRows(r.lotIds))[0]).toMatchObject({ madeBase: 2, location: 'freezer' });
+		expect(await onHand(flour)).toBe(9000);
 	});
 
 	it('continues Cutouts from dough on hand', async () => {
@@ -733,10 +736,10 @@ describe('saveSession', () => {
 			startStageId: from.stageId
 		});
 		expect(s.children[0].lots[0]).toMatchObject({ madeBase: 1, remainingBase: 0 });
-		expect(getLot(db, kit.lotIds[0])).toMatchObject({ remainingBase: 0, status: 'closed' });
+		expect(await getLot(db, kit.lotIds[0])).toMatchObject({ remainingBase: 0, status: 'closed' });
 		// Flour came out once, with the kit; sugar with the child session.
-		expect(onHand(flour)).toBe(9500);
-		expect(onHand(sugar)).toBe(9800);
+		expect(await onHand(flour)).toBe(9500);
+		expect(await onHand(sugar)).toBe(9800);
 	});
 
 	it("re-syncs a made item's setup when storing after its old lots are gone", async () => {
@@ -748,19 +751,19 @@ describe('saveSession', () => {
 		draft.stages = draft.stages.map((s) => (s.key === ballsId ? { ...s, unit: 'batch' } : s));
 		await saveRecipe(db, draft, id);
 		// Its lot is still open, so the item keeps counting dough balls; a new lot does too.
-		expect(getItem(db, item)).toMatchObject({ dimension: 'count', basePerBatch: 48 });
+		expect(await getItem(db, item)).toMatchObject({ dimension: 'count', basePerBatch: 48 });
 		const stale = await save({ recipeId: id, stopStageId: ballsId, count: 48 });
 		expect(stale.warnings).toEqual([
 			'Chocolate chip - Dough balls is still stored under its old setup - new lots use it too'
 		]);
-		expect(lotRows(stale.lotIds)[0]).toMatchObject({ basePerBatch: 48, unitLabel: 'dough ball' });
+		expect((await lotRows(stale.lotIds))[0]).toMatchObject({ basePerBatch: 48, unitLabel: 'dough ball' });
 		// Once the old lots are gone, storing re-syncs the item from the stage.
 		await countLot(db, first.lotIds[0], { remainingBase: 0, occurredAt: T0 + 1, userId: null });
 		await countLot(db, stale.lotIds[0], { remainingBase: 0, occurredAt: T0 + 1, userId: null });
 		const fresh = await save({ recipeId: id, stopStageId: ballsId, count: 1 });
 		expect(fresh.warnings).toEqual([]);
-		expect(getItem(db, item)).toMatchObject({ dimension: 'batch', basePerBatch: 1 });
-		expect(lotRows(fresh.lotIds)[0]).toMatchObject({ basePerBatch: 1, unitLabel: 'batch' });
+		expect(await getItem(db, item)).toMatchObject({ dimension: 'batch', basePerBatch: 1 });
+		expect((await lotRows(fresh.lotIds))[0]).toMatchObject({ basePerBatch: 1, unitLabel: 'batch' });
 	});
 
 	it('refuses a stop before the start and a negative count', async () => {
@@ -771,23 +774,23 @@ describe('saveSession', () => {
 			stageId: await stageId(id, 'Bulk dough'),
 			lots: [{ lotId: bulk.lotIds[0], qtyBase: 1 }]
 		};
-		expect(message(() => save({ recipeId: id, stopStageId: stageId(id, 'Prep'), from }))).toBe(
+		expect(await message(async () => save({ recipeId: id, stopStageId: await stageId(id, 'Prep'), from }))).toBe(
 			'Choose a stage after where you started'
 		);
-		expect(message(() => save({ recipeId: id, stopStageId: stageId(id, 'Bake'), count: -1 }))).toBe(
+		expect(await message(async () => save({ recipeId: id, stopStageId: await stageId(id, 'Bake'), count: -1 }))).toBe(
 			'Enter how many you made'
 		);
 		expect(
-			message(() =>
+			await message(async () =>
 				save({
 					recipeId: id,
-					stopStageId: stageId(id, 'Bake'),
+					stopStageId: await stageId(id, 'Bake'),
 					from: { kind: 'scratch', batches: 0 }
 				})
 			)
 		).toBe('Enter how many batches');
 		// Nothing was written by the refused saves.
-		expect(db.select().from(makeSessions).all()).toHaveLength(1);
+		expect(await db.select().from(makeSessions).all()).toHaveLength(1);
 	});
 
 	it("doesn't deduct a made item whose stage has no amount per batch, and says why", async () => {
@@ -818,9 +821,9 @@ describe('saveSession', () => {
 			warning: 'Glaze: add how much one batch makes to use it from stock'
 		});
 		const r = await save({ recipeId: buns, stopStageId: await stageId(buns, 'Bake'), count: 12 });
-		expect(sessionMakeItems(r.sessionId)).toEqual([flour]);
+		expect(await sessionMakeItems(r.sessionId)).toEqual([flour]);
 		expect((await getSession(db, r.sessionId))!.costIncomplete).toBe(true);
-		expect(onHand(glazeItem)).toBe(0);
+		expect(await onHand(glazeItem)).toBe(0);
 	});
 
 	it('keeps a backdated session just after a same-day lot it used, and refuses an earlier day', async () => {
@@ -835,8 +838,8 @@ describe('saveSession', () => {
 		// Backdated to the same day (noon), before the dough was stored that afternoon.
 		const balls = await save({ recipeId: id, stopStageId: await stageId(id, 'Dough balls'), from, count: 48 });
 		expect((await getSession(db, balls.sessionId))!.occurredAt).toBe(later + 1);
-		expect(lotRows(balls.lotIds)[0].occurredAt).toBe(later + 1);
-		const moves = db
+		expect((await lotRows(balls.lotIds))[0].occurredAt).toBe(later + 1);
+		const moves = await db
 			.select()
 			.from(stockMovements)
 			.innerJoin(makeSessionLines, eq(makeSessionLines.id, stockMovements.makeLineId))
@@ -846,10 +849,10 @@ describe('saveSession', () => {
 		// The day before the lot was made is refused.
 		const dough = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough'), occurredAt: later });
 		expect(
-			message(() =>
+			await message(async () =>
 				save({
 					recipeId: id,
-					stopStageId: stageId(id, 'Dough balls'),
+					stopStageId: await stageId(id, 'Dough balls'),
 					from: { ...from, lots: [{ lotId: dough.lotIds[0], qtyBase: 1 }] },
 					occurredAt: T0 - DAY
 				})
@@ -870,23 +873,23 @@ describe('voidSession', () => {
 		});
 		const parent = (await getSession(db, r.sessionId))!;
 		const child = parent.children[0];
-		expect(message(() => voidSession(db, child.id, 'oops', T0 + 5))).toBe(
+		expect(await message(() => voidSession(db, child.id, 'oops', T0 + 5))).toBe(
 			'Void the session it was made in'
 		);
 		await voidSession(db, r.sessionId, 'Wrong recipe', T0 + 5);
-		const all = db.select().from(makeSessions).all();
+		const all = await db.select().from(makeSessions).all();
 		expect(all.every((s) => s.voidedAt === T0 + 5 && s.voidReason === 'Wrong recipe')).toBe(true);
 		const ids = [...r.lotIds, ...parent.children.flatMap((c) => c.lots.map((l) => l.id))];
-		expect(lotRows(ids).every((l) => l.voidedAt !== null)).toBe(true);
-		expect(onHand(sugar)).toBe(10000);
-		expect(onHand(flour)).toBe(10000);
-		expect(onHand(await outputOf(icing, 'Make'))).toBe(0);
-		expect(onHand(await outputOf(id, 'Decorate'))).toBe(0);
-		const live = db
+		expect((await lotRows(ids)).every((l) => l.voidedAt !== null)).toBe(true);
+		expect(await onHand(sugar)).toBe(10000);
+		expect(await onHand(flour)).toBe(10000);
+		expect(await onHand(await outputOf(icing, 'Make'))).toBe(0);
+		expect(await onHand(await outputOf(id, 'Decorate'))).toBe(0);
+		const live = (await db
 			.select()
 			.from(stockMovements)
 			.where(inArray(stockMovements.type, ['make', 'lot_in', 'lot_use']))
-			.all()
+			.all())
 			.filter((m) => m.voidedAt === null);
 		expect(live).toEqual([]);
 		expect((await getSession(db, r.sessionId))!.voided).toBe(true);
@@ -905,13 +908,13 @@ describe('voidSession', () => {
 			},
 			count: 24
 		});
-		expect(message(() => voidSession(db, bulk.sessionId, 'oops', T0 + 5))).toBe(
+		expect(await message(() => voidSession(db, bulk.sessionId, 'oops', T0 + 5))).toBe(
 			'Void the session that used this first'
 		);
 		await voidSession(db, fin.sessionId, 'oops', T0 + 5);
 		expect((await getLot(db, bulk.lotIds[0]))!.remainingBase).toBe(1);
 		await voidSession(db, bulk.sessionId, 'oops', T0 + 6);
-		expect(onHand(butter)).toBe(10000);
+		expect(await onHand(butter)).toBe(10000);
 	});
 
 	it("refuses to void a parent when the extra in a child's lot was used elsewhere", async () => {
@@ -932,7 +935,7 @@ describe('voidSession', () => {
 			count: 24,
 			links: { [key]: { kind: 'use', lots: [{ lotId: icingLot, qtyBase: 200 }] } }
 		});
-		expect(message(() => voidSession(db, first.sessionId, 'oops', T0 + 5))).toBe(
+		expect(await message(() => voidSession(db, first.sessionId, 'oops', T0 + 5))).toBe(
 			'Void the session that used this first'
 		);
 	});
@@ -947,13 +950,13 @@ describe('voidSession', () => {
 			occurredAt: T0 + 2,
 			userId: null
 		});
-		expect(message(() => voidSession(db, r.sessionId, 'oops', T0 + 5))).toBe(
+		expect(await message(() => voidSession(db, r.sessionId, 'oops', T0 + 5))).toBe(
 			'Undo the return or toss of its lot first'
 		);
 		await undoLotClose(db, r.lotIds[0], 'Mis-tap', T0 + 3);
 		await voidSession(db, r.sessionId, 'oops', T0 + 5);
-		expect(onHand(await outputOf(id, 'Bulk dough'))).toBe(0);
-		expect(onHand(butter)).toBe(10000);
+		expect(await onHand(await outputOf(id, 'Bulk dough'))).toBe(0);
+		expect(await onHand(butter)).toBe(10000);
 	});
 
 	it('refuses to put stock back into a lot that was since tossed', async () => {
@@ -971,19 +974,19 @@ describe('voidSession', () => {
 			count: 48
 		});
 		await writeOffLot(db, lotId, { kind: 'tossed', reason: 'Dry', occurredAt: T0 + 1, userId: null });
-		expect(message(() => voidSession(db, balls.sessionId, 'Oops', T0 + 2))).toBe(
+		expect(await message(() => voidSession(db, balls.sessionId, 'Oops', T0 + 2))).toBe(
 			'Undo the return or toss of that lot first'
 		);
 		expect((await getSession(db, balls.sessionId))!.voided).toBe(false);
 		await undoLotClose(db, lotId, 'Not dry', T0 + 3);
 		await voidSession(db, balls.sessionId, 'Oops', T0 + 4);
-		expect(getLot(db, lotId)).toMatchObject({ status: 'open', remainingBase: 1.5 });
+		expect(await getLot(db, lotId)).toMatchObject({ status: 'open', remainingBase: 1.5 });
 	});
 
 	it('needs a reason', async () => {
 		const id = await chocolateChip();
 		const r = await save({ recipeId: id, stopStageId: await stageId(id, 'Bulk dough') });
-		expect(message(() => voidSession(db, r.sessionId, ' ', T0 + 5))).toBe(
+		expect(await message(() => voidSession(db, r.sessionId, ' ', T0 + 5))).toBe(
 			'Give a reason for voiding'
 		);
 	});
@@ -1026,6 +1029,6 @@ describe('listSessions', () => {
 		const list = await listSessions(db, { limit: 10 });
 		expect(list.map((s) => s.id)).toEqual([b.sessionId, a.sessionId]);
 		expect(list[0].children).toHaveLength(2);
-		expect(listSessions(db, { limit: 1 })).toHaveLength(1);
+		expect(await listSessions(db, { limit: 1 })).toHaveLength(1);
 	});
 });

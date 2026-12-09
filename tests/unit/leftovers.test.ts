@@ -1,14 +1,15 @@
 import type Database from 'better-sqlite3';
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { addStockByHand } from '../../src/lib/core/products/stock';
 import { createEvent } from '../../src/lib/core/events/events';
 import { recordGiveaway } from '../../src/lib/core/selling/sales';
 import { recordLeftovers, voidWriteOff } from '../../src/lib/core/selling/leftovers';
+import { openTestDb } from './helpers/db';
 
 const NOW = Date.UTC(2026, 10, 27, 15);
-let db: AppDb;
+let db: CoreDb;
 let a: string;
 let b: string;
 let c: string;
@@ -23,7 +24,7 @@ const offs = () =>
 	raw().prepare('select * from write_offs order by kind').all() as Record<string, unknown>[];
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, { businessName: 'Bakes', currency: 'USD', timezone: 'UTC' });
 	const mk = async (name: string, priceCents: number) =>
 		(await createProduct(db, { name, priceCents, taxable: false, forSale: true })).id;
@@ -58,11 +59,10 @@ describe('recordLeftovers', () => {
 		expect(stock(a)).toEqual({ f: 8, z: 2 });
 	});
 
-	it('a blank leftovers id is refused', () => {
+	it('a blank leftovers id is refused', async () => {
 		for (const id of ['', '   ']) {
-			expect(() =>
-				recordLeftovers(db, { id, eventId: null, occurredAt: NOW, userId: null, entries: [] })
-			).toThrow(expect.objectContaining({ fields: { leftovers: expect.any(String) } }));
+			await expect(recordLeftovers(db, { id, eventId: null, occurredAt: NOW, userId: null, entries: [] })
+			).rejects.toThrow(expect.objectContaining({ fields: { leftovers: expect.any(String) } }));
 		}
 	});
 
@@ -137,16 +137,15 @@ describe('recordLeftovers', () => {
 		expect(stock(a)).toEqual({ f: 10, z: 0 });
 	});
 
-	it('rejects a bad quantity', () => {
-		expect(() =>
-			recordLeftovers(db, {
+	it('rejects a bad quantity', async () => {
+		await expect(recordLeftovers(db, {
 				id: crypto.randomUUID(),
 				eventId: null,
 				occurredAt: NOW,
 				userId: null,
 				entries: [{ productId: a, qty: 1.5, outcome: 'frozen' }]
 			})
-		).toThrow('Quantity must be a whole number of 1 or more');
+		).rejects.toThrow('Quantity must be a whole number of 1 or more');
 	});
 
 	it('a write-off keeps cost and regular price at the time', async () => {
@@ -192,8 +191,8 @@ describe('recordLeftovers', () => {
 		expect(stock(c).f).toBe(6);
 		await voidWriteOff(db, id, 'Mistake', NOW + 1);
 		expect(stock(c).f).toBe(10);
-		expect(() => voidWriteOff(db, id, 'again', NOW + 2)).toThrow('This is already voided');
-		expect(() => voidWriteOff(db, id, ' ', NOW + 2)).toThrow();
+		await expect(voidWriteOff(db, id, 'again', NOW + 2)).rejects.toThrow('This is already voided');
+		await expect(voidWriteOff(db, id, ' ', NOW + 2)).rejects.toThrow();
 	});
 
 	it('voids a giveaway write-off from the sell screen', async () => {

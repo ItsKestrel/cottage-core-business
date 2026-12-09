@@ -1,4 +1,4 @@
-import { openDb, type AppDb } from '../../src/lib/server/db';
+import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 import { createProduct } from '../../src/lib/core/products/products';
 import { recordSale, voidSale } from '../../src/lib/core/selling/sales';
@@ -9,15 +9,16 @@ import { recordPayment } from '../../src/lib/core/orders/payments';
 import { createEvent } from '../../src/lib/core/events/events';
 import { salesSummary } from '../../src/lib/core/reports/sales';
 import { channelSummary } from '../../src/lib/core/reports/channels';
+import { openTestDb } from './helpers/db';
 
 const at = (iso: string) => new Date(iso).getTime();
 const NOON = (d: string) => at(`${d}T12:00:00Z`);
 
-let db: AppDb;
+let db: CoreDb;
 let card: string;
 
 beforeEach(async () => {
-	db = openDb(':memory:');
+	db = await openTestDb();
 	await updateSettings(db, {
 		businessName: 'B',
 		currency: 'USD',
