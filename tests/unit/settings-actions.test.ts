@@ -22,9 +22,9 @@ vi.mock('../../src/lib/core/inventory/ledger', async (orig) => {
 	};
 });
 
-import { actions as moneyActions } from '../../src/routes/(app)/settings/money/+page.server';
-import { actions as securityActions } from '../../src/routes/(app)/settings/security/+page.server';
-import { actions as expensesActions } from '../../src/routes/(app)/settings/expenses/+page.server';
+import { actions as moneyActions } from '../../src/routes/(app)/settings/money/page.backend';
+import { actions as securityActions } from '../../src/routes/(app)/settings/security/page.backend';
+import { actions as expensesActions } from '../../src/routes/(app)/settings/expenses/page.backend';
 import {
 	actions as userActions,
 	load as usersLoad
@@ -33,6 +33,7 @@ import {
 	actions as deviceActions,
 	load as devicesLoad
 } from '../../src/routes/(app)/settings/devices/+page.server';
+import { testEvent } from './helpers/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
@@ -70,7 +71,7 @@ beforeEach(async () => {
 });
 
 const post = (action: unknown, values: Record<string, string>) =>
-	outcome((action as Fn)({ request: form(values) }));
+	outcome((action as Fn)(testEvent({ db, url: '/settings/x', formData: values })));
 const saveLocks = (over: Record<string, string> = {}) =>
 	post(securityActions.locks, { autoLockMinutes: '5', bakingLockMinutes: '60', ...over });
 const saveCost = (over: Record<string, string> = {}) =>

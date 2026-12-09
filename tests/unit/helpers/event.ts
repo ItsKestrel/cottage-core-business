@@ -1,9 +1,10 @@
 import { AREAS } from '../../../src/lib/areas';
 import { decodeFlash, encodeFlash } from '../../../src/lib/backend/flash';
-import type { BackendEvent, Flash } from '../../../src/lib/backend/types';
+import type { BackendEvent, Flash, Host } from '../../../src/lib/backend/types';
 import type { CoreDb } from '../../../src/lib/core/db/types';
 import type { Files } from '../../../src/lib/core/files';
 import type { User } from '../../../src/lib/core/users';
+import { serverHost } from '../../../src/lib/backend/server/host';
 import { memoryFiles } from './memory-files';
 
 /**
@@ -54,7 +55,12 @@ type Options = {
 	/** Shared flashes; a fresh store by default. */
 	flash?: MemoryFlash;
 	selling?: boolean;
+	/** Backup and device facts; by default there are no backups to warn about and no devices. */
+	host?: Host;
 };
+
+/** The web server's host over a test database (reads the backup state from DATA_DIR). */
+export const testHost = (db: CoreDb): Host => serverHost(db as never);
 
 /** A backend event for calling a page.backend.ts load or action straight from a test. */
 export function testEvent(o: Options): BackendEvent;
@@ -75,6 +81,11 @@ export function testEvent(
 		user: o.user === undefined ? QUINN : o.user,
 		isDataRequest: o.isDataRequest ?? false,
 		flash: (o.flash ?? memoryFlash()).at(url),
+		host: o.host ?? {
+			backupWarnings: () => [],
+			backupStatus: () => null,
+			signedInDevices: () => 0
+		},
 		selling: {
 			get active() {
 				return selling;

@@ -38,16 +38,17 @@ vi.mock('../../src/lib/core/orders/set-aside', async (orig) => {
 	return { ...m, heldByProduct: vi.fn(m.heldByProduct) };
 });
 
-import { load } from '../../src/routes/(app)/+page.server';
+import { load } from '../../src/routes/(app)/page.backend';
 import { stockByProduct } from '../../src/lib/core/products/stock';
 import { heldByProduct } from '../../src/lib/core/orders/set-aside';
+import { QUINN, testEvent, testHost } from './helpers/event';
 import { memoryFiles } from './helpers/memory-files';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const runAs = async (areas: readonly Area[]) =>
-	(await (load as unknown as (e: unknown) => unknown)({
-		locals: { user: { areas } }
-	})) as Record<string, unknown>;
+	(await load(
+		testEvent({ db, url: '/', user: { ...QUINN, areas: [...areas] }, host: testHost(db) })
+	)) as Record<string, unknown>;
 const run = () => runAs(AREAS);
 
 const savedEnv = { data: process.env.DATA_DIR, copy: process.env.BACKUP_COPY_DIR };

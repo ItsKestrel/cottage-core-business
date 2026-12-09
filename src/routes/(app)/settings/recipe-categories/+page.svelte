@@ -1,11 +1,13 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
 	import ListRows from '../../../../lib/components/ListRows.svelte';
 	import ListSheet from '../../../../lib/components/ListSheet.svelte';
 	import { createListSheet } from '../../../../lib/components/list-sheet.svelte';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	// svelte-ignore state_referenced_locally
 	const sheet = createListSheet({
@@ -90,6 +92,7 @@
 
 <ListRows
 	{sheet}
+	{enhance}
 	items={data.items}
 	archived={data.archived}
 	addLabel="+ add category"

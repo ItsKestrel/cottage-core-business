@@ -12,21 +12,17 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions as payActions } from '../../src/routes/(app)/settings/payment-types/page.backend';
-import { actions as discActions } from '../../src/routes/(app)/settings/discounts/+page.server';
+import { actions as discActions } from '../../src/routes/(app)/settings/discounts/page.backend';
 import { openTestDb } from './helpers/db';
 import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 const run = (name: string, values: Record<string, string>) => {
-	if (Object.hasOwn(payActions, name))
-		return (payActions as unknown as Record<string, Fn>)[name](
-			testEvent({ db, url: `/settings/payment-types?/${name}`, formData: values })
-		);
-	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (discActions as unknown as Record<string, Fn>)[name]({
-		request: new Request('http://localhost/x', { method: 'POST', body: fd })
-	});
+	const actions = Object.hasOwn(payActions, name) ? payActions : discActions;
+	const url = Object.hasOwn(payActions, name) ? '/settings/payment-types' : '/settings/discounts';
+	return (actions as unknown as Record<string, Fn>)[name](
+		testEvent({ db, url: `${url}?/${name}`, formData: values })
+	);
 };
 
 beforeEach(async () => {

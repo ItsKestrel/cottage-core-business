@@ -16,7 +16,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions, load } from '../../src/routes/(app)/settings/+page.server';
+import * as backend from '../../src/routes/(app)/settings/page.backend';
+import { testEvent, testHost } from './helpers/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Group = {
@@ -24,7 +25,11 @@ type Group = {
 	rows: { label: string; value: string; href: string; state?: string }[];
 };
 const home = async () =>
-	((await (load as unknown as () => unknown)()) as { groups: Group[] }).groups;
+	(
+		(await backend.load(testEvent({ db, url: '/settings', host: testHost(db) }))) as {
+			groups: Group[];
+		}
+	).groups;
 const row = (groups: Group[], label: string) =>
 	groups.flatMap((g) => g.rows).find((r) => r.label === label)!;
 
@@ -192,7 +197,7 @@ describe('settings home', () => {
 	});
 
 	it('the old /settings default action is gone', () => {
-		expect((actions as Record<string, unknown>).default).toBeUndefined();
+		expect('actions' in backend).toBe(false);
 	});
 });
 

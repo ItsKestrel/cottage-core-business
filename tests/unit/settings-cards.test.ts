@@ -1,6 +1,6 @@
 import { createOwner } from '../../src/lib/server/users';
 import { getSettings, updateSettings } from '../../src/lib/core/settings';
-import { saveSettingsCard } from '../../src/lib/server/settings-form';
+import { saveSettingsCard } from '../../src/lib/backend/settings-form';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -8,9 +8,10 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { load as moneyLoad } from '../../src/routes/(app)/settings/money/+page.server';
-import { load as businessLoad } from '../../src/routes/(app)/settings/business/+page.server';
-import { actions as moneyActions } from '../../src/routes/(app)/settings/money/+page.server';
+import { load as moneyLoad } from '../../src/routes/(app)/settings/money/page.backend';
+import { load as businessLoad } from '../../src/routes/(app)/settings/business/page.backend';
+import { actions as moneyActions } from '../../src/routes/(app)/settings/money/page.backend';
+import { testEvent } from './helpers/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 const form = (values: Record<string, string>) => {
@@ -157,7 +158,7 @@ describe('settings cards', () => {
 	});
 
 	it("load picks ?edit only for this page's cards", async () => {
-		const ev = (q: string) => ({ url: new URL('http://x/settings/money' + q) }) as any;
+		const ev = (q: string) => testEvent({ db, url: '/settings/money' + q });
 		expect((await (moneyLoad as any)(ev('?edit=tax'))).edit).toBe('tax');
 		expect((await (moneyLoad as any)(ev('?edit=locks'))).edit).toBeNull();
 		expect((await (moneyLoad as any)(ev(''))).edit).toBeNull();

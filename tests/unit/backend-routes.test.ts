@@ -1,0 +1,91 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const routes = resolve(process.cwd(), 'src/routes');
+
+/** Page routes that load and save through the backend, as route ids. */
+const PAGES = [
+	'/(app)',
+	'/(app)/calendar',
+	'/(app)/settings',
+	'/(app)/settings/business',
+	'/(app)/settings/categories',
+	'/(app)/settings/discounts',
+	'/(app)/settings/expenses',
+	'/(app)/settings/money',
+	'/(app)/settings/payment-types',
+	'/(app)/settings/recipe-categories',
+	'/(app)/settings/security',
+	'/(app)/settings/selling'
+];
+
+/** Layouts that load through the backend, as route ids. */
+const LAYOUTS = ['/(app)'];
+
+const folder = (id: string) => join(routes, ...id.split('/').filter(Boolean));
+
+/** The route's own .svelte files (not those of routes below it). */
+function svelteFiles(dir: string): string[] {
+	return readdirSync(dir)
+		.filter((name) => name.endsWith('.svelte'))
+		.map((name) => join(dir, name));
+}
+
+describe('converted page routes', () => {
+	for (const id of PAGES) {
+		describe(id, () => {
+			const dir = folder(id);
+			it('has no +page.server.ts', () => {
+				expect(existsSync(join(dir, '+page.server.ts'))).toBe(false);
+			});
+			it('has page.backend.ts and a +page.ts keyed to its route id', () => {
+				expect(existsSync(join(dir, 'page.backend.ts'))).toBe(true);
+				const file = join(dir, '+page.ts');
+				expect(existsSync(file)).toBe(true);
+				expect(readFileSync(file, 'utf8')).toContain(`'page:${id}'`);
+			});
+			it('takes forms from the backend enhance', () => {
+				const wrong = svelteFiles(dir).filter((file) => {
+					const text = readFileSync(file, 'utf8');
+					const imp = /imports*{[^}]*enhance[^}]*}s*froms*'([^']*)'/.exec(text);
+					return imp !== null && !imp[1].endsWith('backend/enhance');
+				});
+				expect(wrong).toEqual([]);
+			});
+			it('passes its enhance to ListRows', () => {
+				const wrong = svelteFiles(dir).filter((file) => {
+					const text = readFileSync(file, 'utf8');
+					return /<ListRows[^>]*>/.test(text) && !/<ListRows[^>]*{enhance}/.test(text);
+				});
+				expect(wrong).toEqual([]);
+			});
+		});
+	}
+});
+
+describe('converted layouts', () => {
+	for (const id of LAYOUTS) {
+		describe(id, () => {
+			const dir = folder(id);
+			it('has layout.backend.ts and a +layout.ts keyed to its route id, and no +layout.server.ts', () => {
+				expect(existsSync(join(dir, '+layout.server.ts'))).toBe(false);
+				expect(existsSync(join(dir, 'layout.backend.ts'))).toBe(true);
+				const file = join(dir, '+layout.ts');
+				expect(existsSync(file)).toBe(true);
+				expect(readFileSync(file, 'utf8')).toContain(`'layout:${id}'`);
+			});
+		});
+	}
+});
+
+describe('shared components of converted routes', () => {
+	it('SettingsCard uses the backend enhance', () => {
+		const text = readFileSync(
+			resolve(process.cwd(), 'src/lib/components/SettingsCard.svelte'),
+			'utf8'
+		);
+		expect(text).toContain('backend/enhance');
+		expect(text).not.toContain('$app/forms');
+	});
+});

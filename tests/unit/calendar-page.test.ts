@@ -18,13 +18,13 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { load } from '../../src/routes/(app)/calendar/+page.server';
+import { load } from '../../src/routes/(app)/calendar/page.backend';
 import { load as eventsLoad } from '../../src/routes/(app)/events/+page.server';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
-const page = (query = '') =>
-	(load as unknown as Fn)({ url: new URL('http://localhost/calendar' + query) });
+const page = (query = '') => load(testEvent({ db, url: '/calendar' + query })) as Promise<any>;
 
 let today: string;
 beforeEach(async () => {

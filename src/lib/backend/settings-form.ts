@@ -1,12 +1,12 @@
-import { fail, type Actions, type ActionFailure } from '@sveltejs/kit';
-import { getDb, type AppDb } from './db';
+import { fail, type ActionFailure } from '@sveltejs/kit';
 import { ValidationError } from '../core/errors';
 import { recomputeAll } from '../core/inventory/ledger';
+import type { CoreDb } from '../core/db/types';
 import { getSettings, updateSettings, type Settings } from '../core/settings';
 import type { CardId } from '../core/settings-form';
 import { percentToBps } from '../tax-rate';
 import { withTransaction } from '../core/db/transaction';
-import { runExclusive } from '../core/db/lock';
+import type { BackendActions } from './types';
 
 const TAX_MODES = ['off', 'added', 'included'] as const;
 
@@ -26,7 +26,7 @@ type CardFail = ActionFailure<{
 	values: Partial<Settings>;
 }>;
 
-function parseCard(card: CardId, data: FormData): Partial<Settings> {
+export function parseCard(card: CardId, data: FormData): Partial<Settings> {
 	switch (card) {
 		case 'business':
 			return {
@@ -59,7 +59,7 @@ function parseCard(card: CardId, data: FormData): Partial<Settings> {
 }
 
 export async function saveSettingsCard(
-	db: AppDb,
+	db: CoreDb,
 	card: CardId,
 	data: FormData
 ): Promise<CardFail | { card: CardId; saved: true }> {
@@ -79,14 +79,18 @@ export async function saveSettingsCard(
 	return { card, saved: true };
 }
 
-export function cardActions(...cards: CardId[]): Actions {
-	return Object.fromEntries(
-		cards.map((card) => [
-			card,
-			async ({ request }: { request: Request }) => {
-				const form = await request.formData();
-				return runExclusive(async () => saveSettingsCard(getDb(), card, form));
-			}
-		])
-	);
+type CardAction = (e: { db: CoreDb; formData: FormData }) => ReturnType<typeof saveSettingsCard>;
+
+/** One action per card, each saving that card's fields from the form. */
+export function cardActions<C extends CardId>(...cards: C[]) {
+	const actions = Object.fromEntries(
+		cards.map(
+			(card) =>
+				[
+					card,
+					(({ db, formData }) => saveSettingsCard(db, card, formData)) satisfies CardAction
+				] as const
+		)
+	) as Record<C, CardAction>;
+	return actions satisfies BackendActions;
 }

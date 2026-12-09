@@ -6,21 +6,17 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { actions, load } from '../../src/routes/(app)/settings/categories/+page.server';
+import { actions, load } from '../../src/routes/(app)/settings/categories/page.backend';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
 
-function form(values: Record<string, string>) {
-	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return new Request('http://localhost/x', { method: 'POST', body: fd });
-}
-
 const act = (name: string, values: Record<string, string>) =>
-	(actions[name] as unknown as Fn)({ request: form(values) });
-const page = async () =>
-	(load as unknown as Fn)({ url: new URL('http://localhost/settings/categories') });
+	(actions[name as keyof typeof actions] as unknown as Fn)(
+		testEvent({ db, url: `/settings/categories?/${name}`, formData: values })
+	);
+const page = async () => load(testEvent({ db, url: '/settings/categories' })) as Promise<any>;
 
 beforeEach(async () => {
 	db = await openTestDb();

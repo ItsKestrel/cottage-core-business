@@ -17,6 +17,19 @@ export type Flash = {
 /** The session's Selling mode: entered by opening /sell, left only with the PIN. */
 export type SellingSession = { readonly active: boolean; enter(): Promise<void> };
 
+/**
+ * What only the web server knows: its backup folder and the devices signed in. The native app has
+ * neither, so its host answers with nothing to warn about.
+ */
+export type Host = {
+	/** Plain-language warnings for Home's Backups card; empty when backups are healthy. */
+	backupWarnings(timezone: string): string[];
+	/** The last backup's outcome, or null when the state can't be read. */
+	backupStatus(timezone: string): { state: 'ok' | 'failed' | 'never'; text: string } | null;
+	/** How many devices are signed in. */
+	signedInDevices(): number;
+};
+
 /** What a page's backend load or action gets, wherever it runs. */
 export type BackendEvent = {
 	db: CoreDb;
@@ -30,6 +43,7 @@ export type BackendEvent = {
 	isDataRequest: boolean;
 	flash: Flash;
 	selling: SellingSession;
+	host: Host;
 };
 
 export type BackendLoad = (e: BackendEvent) => unknown | Promise<unknown>;

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '../backend/enhance';
 	import { page } from '$app/state';
 	import type { CardId } from '../core/settings-form';
 

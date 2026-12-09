@@ -11,7 +11,6 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { handler } from '../../src/lib/server/form-action';
-import { cardActions } from '../../src/lib/server/settings-form';
 import { POST as sync } from '../../src/routes/sell/sync/+server';
 import { POST as apiAction } from '../../src/routes/api/action/+server';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
@@ -61,15 +60,6 @@ it('a form action waits for its body outside the lock', async () => {
 	release();
 	expect(await pending).toEqual({ action: 'save', ok: true });
 	expect(seen).toEqual(['Quinn']);
-});
-
-it('a settings card waits for its body outside the lock', async () => {
-	const save = cardActions('tax').tax as unknown as (e: unknown) => Promise<unknown>;
-	const { request, release } = slowRequest('http://localhost/x', 'taxRatePercent=8', FORM);
-	const pending = save({ request });
-	expect(await lockState()).toBe('free');
-	release();
-	await pending;
 });
 
 it('a backend action waits for its body outside the lock', async () => {

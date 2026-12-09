@@ -107,14 +107,13 @@ test('tax Off hides the rate; switching back to Added shows the old rate', async
 	}
 });
 
-test('cards save and cancel without JavaScript', async ({ browser }) => {
+test('cards open and cancel by link without JavaScript', async ({ browser }) => {
 	const context = await browser.newContext({ javaScriptEnabled: false });
 	const page = await context.newPage();
 	await signIn(page);
 
 	await page.goto('/settings/money?edit=tax');
-	await tax(page).getByRole('button', { name: 'Save' }).click();
-	await expect(tax(page).getByText('Saved.')).toBeVisible();
+	await expect(tax(page).locator('form')).toHaveCount(1);
 
 	await page.goto('/settings/money?edit=cost');
 	await expect(cost(page).locator('form')).toHaveCount(1);

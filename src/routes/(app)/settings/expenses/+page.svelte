@@ -1,9 +1,13 @@
 <script lang="ts">
 	import SettingsCard from '../../../../lib/components/SettingsCard.svelte';
 	import type { CardId } from '../../../../lib/core/settings-form';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form: result }: PageProps = $props();
+	let {
+		data,
+		form: result
+	}: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } = $props();
 	let seen = $state.raw<unknown>(null);
 	const shown = $derived(result !== seen ? result : null);
 	const dismiss = () => (seen = result);
