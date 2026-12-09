@@ -12,6 +12,7 @@ import {
 	isLoginPage,
 	offlineStart,
 	routeOf,
+	sellDataKey,
 	useCachedInstead
 } from '../lib/offline/sw-policy';
 
@@ -19,7 +20,8 @@ const APP = APP_PREFIX + version;
 const SELL = SELL_PREFIX + version;
 const OFFLINE = '/offline.html';
 const SELL_PAGE = '/sell';
-const SELL_DATA = '/sell/__data.json';
+/** Where an older version kept /sell's data (before /sell loaded through /api/load). */
+const OLD_SELL_DATA = '/sell/__data.json';
 
 const abs = (p: string) => '/' + p.replace(/^\//, '');
 const PRECACHE = [
@@ -107,6 +109,16 @@ async function sell(
 	return outcome;
 }
 
+/**
+ * An older version's /sell, served after an update that activated offline, asks for its data the
+ * old way. Only that version's cache holds an answer it can read (this server's would not fit it),
+ * so the cached copy comes first. Once this version holds /sell, those caches are gone, the old
+ * page is no longer served, and this goes to the network.
+ */
+async function oldSellData(request: Request): Promise<Response> {
+	return (await caches.match(OLD_SELL_DATA)) ?? fetch(request);
+}
+
 /** A redirect, not /sell's HTML at the start page's address, so the router sees the right route. */
 const toSell = () => Response.redirect(new URL(SELL_PAGE, self.location.origin).href, 302);
 
@@ -160,7 +172,8 @@ self.addEventListener('fetch', (event) => {
 	const route = routeOf(url, request, self.location.origin, ASSETS);
 	if (route === 'asset') event.respondWith(asset(request));
 	else if (route === 'sell-page') event.respondWith(sell(event, request, SELL_PAGE, false));
-	else if (route === 'sell-data') event.respondWith(sell(event, request, SELL_DATA, true));
+	else if (route === 'sell-data') event.respondWith(sell(event, request, sellDataKey(url), true));
+	else if (route === 'old-sell-data') event.respondWith(oldSellData(request));
 	else if (route === 'login-data') event.respondWith(loginData(request));
 	else if (route === 'navigate') event.respondWith(navigate(request));
 });

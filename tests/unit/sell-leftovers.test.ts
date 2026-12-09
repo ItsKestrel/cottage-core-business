@@ -7,12 +7,8 @@ import { createEvent } from '../../src/lib/core/events/events';
 import { todayYmd } from '../../src/lib/dates';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { actions, load } from '../../src/routes/sell/leftovers/+page.server';
+import { actions, load } from '../../src/routes/sell/leftovers/page.backend';
+import { memoryFlash, testEvent } from './helpers/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let ownerId: string;
@@ -53,24 +49,26 @@ beforeEach(async () => {
 	});
 });
 
-const locals = async () => ({
-	user: await getUser(db, ownerId),
-	session: { id: 's', selling: true }
+let flash = memoryFlash();
+beforeEach(() => {
+	flash = memoryFlash();
 });
-const cookies = { get: () => undefined, set: vi.fn(), delete: () => {} };
 
 let saveId = 0;
 async function save(fields: Record<string, string>) {
 	const fd = new FormData();
 	if (!('saveId' in fields)) fd.set('saveId', `save-${++saveId}`);
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-	const url = new URL('http://localhost/sell/leftovers?/save');
-	return actions.save({
-		request: new Request(url, { method: 'POST', body: fd }),
-		url,
-		locals: await locals(),
-		cookies
-	} as never);
+	return actions.save(
+		testEvent({
+			db,
+			url: '/sell/leftovers?/save',
+			user: await getUser(db, ownerId),
+			selling: true,
+			flash,
+			formData: fd
+		})
+	);
 }
 
 describe('/sell/leftovers', () => {
@@ -89,7 +87,7 @@ describe('/sell/leftovers', () => {
 	});
 
 	it('lists products with fresh stock and carries no costs', async () => {
-		const data = await load({ cookies } as never);
+		const data = await load(testEvent({ db, url: '/sell/leftovers', selling: true }));
 		expect(data).toMatchObject({
 			rows: [{ id: cookie, name: 'Cookie', fresh: 10 }],
 			events: [],
@@ -99,7 +97,7 @@ describe('/sell/leftovers', () => {
 		expect(JSON.stringify(data)).not.toContain(empty);
 	});
 
-	it('a saved End of day returns saved: true and sets no cookie', async () => {
+	it('a saved End of day returns saved: true and leaves no note', async () => {
 		const r = await save({
 			[`outcome-${cookie}`]: 'tossed',
 			[`qty-${cookie}`]: '1',
@@ -107,7 +105,7 @@ describe('/sell/leftovers', () => {
 		});
 		expect(r).toEqual({ saved: true });
 		expect(stockOf(cookie)).toEqual({ f: 9, z: 0 });
-		expect(cookies.set).not.toHaveBeenCalled();
+		expect(flash.all.size).toBe(0);
 		await save({ [`outcome-${cookie}`]: 'frozen', [`qty-${cookie}`]: '3' });
 		expect(stockOf(cookie)).toEqual({ f: 6, z: 3 });
 	});

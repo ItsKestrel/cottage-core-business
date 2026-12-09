@@ -50,14 +50,30 @@ const PAGES = [
 	'/(app)/events/new',
 	'/(app)/expenses',
 	'/(app)/expenses/[id]',
-	'/(app)/expenses/new'
+	'/(app)/expenses/new',
+	'/(app)/sales',
+	'/(app)/sales/[id]',
+	'/(app)/reports',
+	'/(app)/reports/events',
+	'/(app)/reports/expenses',
+	'/(app)/reports/export',
+	'/(app)/reports/inventory',
+	'/(app)/reports/orders',
+	'/(app)/reports/products',
+	'/(app)/reports/sales',
+	'/(app)/reports/sales/booth',
+	'/(app)/reports/sales/booth/[id]',
+	'/(app)/reports/tax',
+	'/(app)/reports/waste',
+	'/sell',
+	'/sell/leftovers'
 ];
 
 /** Page routes with only actions: a backend file and no load, so no +page.ts. */
 const ACTION_ONLY_PAGES = ['/(app)/inventory/import'];
 
 /** Layouts that load through the backend, as route ids. */
-const LAYOUTS = ['/(app)', '/make'];
+const LAYOUTS = ['/(app)', '/make', '/sell'];
 
 const folder = (id: string) => join(routes, ...id.split('/').filter(Boolean));
 
@@ -99,7 +115,9 @@ describe('converted page routes', () => {
 			it('passes its enhance to TillCard', () => {
 				const wrong = svelteFiles(dir).filter((file) => {
 					const text = readFileSync(file, 'utf8');
-					return /<TillCard/.test(text) && !/<TillCard[^/]*?\{enhance\}[^/]*?\/>/.test(text);
+					// Each <TillCard ... /> tag, attributes and all (an action like "?/till" holds a slash).
+					const tags = text.match(/<TillCard\b[\s\S]*?\/>/g) ?? [];
+					return tags.some((tag) => !tag.includes('{enhance}'));
 				});
 				expect(wrong).toEqual([]);
 			});

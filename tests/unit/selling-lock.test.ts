@@ -21,8 +21,10 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 }));
 
 import { actions as exitActions, load as exitLoad } from '../../src/routes/sell/exit/+page.server';
-import { actions as sellActions } from '../../src/routes/sell/+page.server';
-import { load as sellLayoutLoad } from '../../src/routes/sell/+layout.server';
+import { actions as sellActions, load as sellLoad } from '../../src/routes/sell/page.backend';
+import { load as leftoversLoad } from '../../src/routes/sell/leftovers/page.backend';
+import { load as sellLayoutLoad } from '../../src/routes/sell/layout.backend';
+import { backendEvent } from '../../src/lib/backend/server/event';
 import { GET as enterGet } from '../../src/routes/sell/enter/+server';
 import { actions as unlockActions } from '../../src/routes/unlock/+page.server';
 import { openDb, type AppDb } from '../../src/lib/server/db';
@@ -64,6 +66,25 @@ function sellingSession(userId: string) {
 type Outcome =
 	{ redirect: string } | { status: number; data?: Record<string, unknown> } | { data: unknown };
 
+/** What an action or load did: its data, a failure's status and data, a redirect or an error. */
+async function settle(run: () => unknown): Promise<Outcome> {
+	try {
+		const r = (await run()) as { status?: number; data?: Record<string, unknown> } | undefined;
+		if (r && typeof r.status === 'number') return { status: r.status, data: r.data };
+		return { data: r };
+	} catch (e) {
+		if (isRedirect(e)) return { redirect: e.location };
+		if (isHttpError(e)) return { status: e.status };
+		throw e;
+	}
+}
+
+const cookiesOf = (cleared: string[]) => ({
+	delete: (k: string) => cleared.push(k),
+	set: () => {},
+	get: () => undefined
+});
+
 async function post(
 	action: (e: never) => unknown,
 	path: string,
@@ -74,20 +95,33 @@ async function post(
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 	const url = new URL('http://localhost' + path);
-	try {
-		const r = (await action({
+	const user = await getUser(db, session.userId);
+	return settle(() =>
+		action({
 			request: new Request(url, { method: 'POST', body: fd }),
 			url,
-			locals: { session, user: await getUser(db, session.userId) },
-			cookies: { delete: (k: string) => cleared.push(k), set: () => {}, get: () => undefined }
-		} as never)) as { status?: number; data?: Record<string, unknown> } | undefined;
-		if (r && typeof r.status === 'number') return { status: r.status, data: r.data };
-		return { data: r };
-	} catch (e) {
-		if (isRedirect(e)) return { redirect: e.location };
-		if (isHttpError(e)) return { status: e.status };
-		throw e;
-	}
+			locals: { session, user },
+			cookies: cookiesOf(cleared)
+		} as never)
+	);
+}
+
+/** The backend event the server builds for this session's request for the page at `path`. */
+async function backend(
+	session: SessionInfo,
+	routeId: string,
+	path: string,
+	{ isDataRequest = false, cleared = [] as string[] } = {}
+) {
+	const url = new URL('http://localhost' + path);
+	const user = await getUser(db, session.userId);
+	return backendEvent(
+		{ locals: { session, user }, url, cookies: cookiesOf(cleared) } as never,
+		routeId,
+		{},
+		url,
+		isDataRequest
+	);
 }
 
 const exit = (s: SessionInfo, pin: string, to?: string, cleared?: string[]) =>
@@ -98,8 +132,12 @@ const exit = (s: SessionInfo, pin: string, to?: string, cleared?: string[]) =>
 		{ pin },
 		cleared
 	);
-const reveal = (s: SessionInfo, pin: string) =>
-	post(sellActions.reveal as never, '/sell?/reveal', s, { pin });
+async function reveal(s: SessionInfo, pin: string, cleared: string[] = []) {
+	const formData = new FormData();
+	formData.set('pin', pin);
+	const e = await backend(s, '/sell', '/sell?/reveal', { cleared });
+	return settle(() => sellActions.reveal({ ...e, formData }));
+}
 
 describe('safeExitTarget', () => {
 	it.each([
@@ -136,46 +174,45 @@ describe('safeExitTarget', () => {
 });
 
 describe('entering Selling mode', () => {
-	it('the /sell layout puts an owner session in Selling mode once', async () => {
-		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		const user = (await getUser(db, ownerId))!;
-		await sellLayoutLoad({ locals: { session, user }, route: { id: '/sell' } } as never);
+	const owner = () => createSession(db, ownerId, { userAgent: '', now: Date.now() }).session;
+	const selling = (s: SessionInfo) => ({ ...s, selling: true }) as SessionInfo;
+
+	it('opening /sell puts an owner session in Selling mode once', async () => {
+		const session = owner();
+		await sellLoad(await backend(session, '/sell', '/sell'));
 		const first = (await row(session.id))!.sellingAt;
 		expect(first).not.toBeNull();
-		await sellLayoutLoad({
-			locals: { session: { ...session, selling: true }, user },
-			route: { id: '/sell' }
-		} as never);
+		await sellLoad(await backend(selling(session), '/sell', '/sell'));
 		expect((await row(session.id))!.sellingAt).toBe(first);
 	});
 
+	it('opening End of day enters it too', async () => {
+		const session = owner();
+		await leftoversLoad(await backend(session, '/sell/leftovers', '/sell/leftovers'));
+		expect((await row(session.id))!.sellingAt).not.toBeNull();
+	});
+
 	it('a data request (a link preload, say) does not enter: it goes by way of /sell/enter', async () => {
-		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		const owner = (await getUser(db, ownerId))!;
-		const thrown = await Promise.resolve()
-			.then(() =>
-				sellLayoutLoad({
-					locals: { session, user: owner },
-					route: { id: '/sell' },
-					isDataRequest: true
-				} as never)
-			)
-			.catch((e) => e);
-		expect(isRedirect(thrown) && thrown.location).toBe('/sell/enter');
+		const session = owner();
+		for (const [load, routeId] of [
+			[sellLoad, '/sell'],
+			[leftoversLoad, '/sell/leftovers']
+		] as const) {
+			const e = await backend(session, routeId, routeId, { isDataRequest: true });
+			expect(await settle(() => load(e))).toEqual({ redirect: '/sell/enter' });
+		}
 		expect((await row(session.id))!.sellingAt).toBeNull();
 		// Already selling: a data request just loads.
-		await sellLayoutLoad({
-			locals: { session: { ...session, selling: true }, user: (await getUser(db, ownerId))! },
-			route: { id: '/sell' },
-			isDataRequest: true
-		} as never);
+		const e = await backend(selling(session), '/sell', '/sell', { isDataRequest: true });
+		expect(await settle(() => sellLoad(e))).toMatchObject({ data: { currency: 'USD' } });
 	});
 
 	it('/sell/enter enters Selling mode and goes to /sell', async () => {
-		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		const owner = (await getUser(db, ownerId))!;
+		const session = owner();
 		const thrown = await Promise.resolve()
-			.then(() => enterGet({ locals: { session, user: owner } } as never))
+			.then(async () =>
+				enterGet({ locals: { session, user: await getUser(db, ownerId) } } as never)
+			)
 			.catch((e) => e);
 		expect(isRedirect(thrown) && thrown.location).toBe('/sell');
 		expect((await row(session.id))!.sellingAt).not.toBeNull();
@@ -188,20 +225,25 @@ describe('entering Selling mode', () => {
 	});
 
 	it('the exit page itself does not enter Selling mode', async () => {
-		const { session } = createSession(db, ownerId, { userAgent: '', now: Date.now() });
-		await sellLayoutLoad({
-			locals: { session, user: (await getUser(db, ownerId))! },
-			route: { id: '/sell/exit' }
-		} as never);
+		const session = owner();
+		// The bar's load runs for every selling page, the exit page's included.
+		expect(
+			await settle(async () => sellLayoutLoad(await backend(session, '/sell/exit', '/sell/exit')))
+		).toMatchObject({ data: { sellingOnly: false, canSeeTotal: true } });
+		await exitLoad({ locals: { session, user: await getUser(db, ownerId) } } as never);
+		expect((await row(session.id))!.sellingAt).toBeNull();
+	});
+
+	it("the bar's load never enters it, even on a full visit to /sell", async () => {
+		const session = owner();
+		await sellLayoutLoad(await backend(session, '/sell', '/sell'));
 		expect((await row(session.id))!.sellingAt).toBeNull();
 	});
 
 	it('a helper session is not marked', async () => {
-		const { session } = createSession(db, helperId, { userAgent: '', now: Date.now() });
-		await sellLayoutLoad({
-			locals: { session, user: (await getUser(db, helperId))! },
-			route: { id: '/sell' }
-		} as never);
+		const session = createSession(db, helperId, { userAgent: '', now: Date.now() }).session;
+		await sellLoad(await backend(session, '/sell', '/sell'));
+		await sellLoad(await backend(session, '/sell', '/sell', { isDataRequest: true }));
 		expect((await row(session.id))!.sellingAt).toBeNull();
 	});
 
@@ -314,8 +356,10 @@ describe('reveal', () => {
 		expect(JSON.stringify(wrong)).not.toContain('4.50');
 		await reveal(s, '0000');
 		for (let i = 0; i < 2; i++) expect(await exit(s, '0000')).toMatchObject({ status: 400 });
-		expect(await reveal(s, '0000')).toEqual({ redirect: '/login?reason=pin' });
+		const cleared: string[] = [];
+		expect(await reveal(s, '0000', cleared)).toEqual({ redirect: '/login?reason=pin' });
 		expect(await row(s.id)).toBeUndefined();
+		expect(cleared).toEqual(['session']);
 	});
 });
 

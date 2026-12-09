@@ -8,14 +8,10 @@ import { pickUpOrder } from '../../src/lib/core/orders/pickup';
 import { recordPayment } from '../../src/lib/core/orders/payments';
 
 let db: CoreDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { load } from '../../src/routes/(app)/reports/sales/+page.server';
-import { load as loadOverview } from '../../src/routes/(app)/reports/+page.server';
+import { load } from '../../src/routes/(app)/reports/sales/page.backend';
+import { load as loadOverview } from '../../src/routes/(app)/reports/page.backend';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Data = {
 	tiles: { label: string; value: string; sub: string | null }[];
@@ -29,7 +25,7 @@ type Data = {
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const call = async (fn: unknown, path: string, query: string) =>
-	await (fn as (e: { url: URL }) => unknown)({ url: new URL(`http://localhost${path}${query}`) });
+	await (fn as (e: unknown) => unknown)(testEvent({ db, url: `${path}${query}` }));
 const run = async (query: string) => (await call(load, '/reports/sales', query)) as Data;
 
 let card: string;

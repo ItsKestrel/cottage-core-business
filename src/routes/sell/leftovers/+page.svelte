@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { enhance } from '../../../lib/backend/enhance';
+	import type { ActionDataOf } from '../../../lib/backend/types';
 	import { newId } from '../../../lib/new-id';
 	import { freshAfterPending, waitingSalesText } from '../../../lib/offline/estimate';
 	import { onSynced, seller } from '../../../lib/offline/seller.svelte';
@@ -9,7 +11,8 @@
 	import { sellFlash } from '../flash.svelte';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	const OUTCOMES = [
 		{ value: 'stock', label: 'Back to stock' },
@@ -103,7 +106,7 @@
 	<input type="hidden" name="saveId" value={saveId} />
 	<input type="hidden" name="eventId" value={event?.id ?? ''} />
 	{#if notSaved}<p role="alert">Not saved - check the connection and try again</p>
-	{:else if form?.message}<p role="alert">{form.message}</p>{/if}
+	{:else if form && 'message' in form}<p role="alert">{form.message}</p>{/if}
 	{#if waiting}<p class="warning">{waiting}</p>{/if}
 	{#if rows.length === 0}
 		<p>Nothing is left in fresh stock.</p>

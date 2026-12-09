@@ -4,9 +4,14 @@
 	import PeriodBar from '../../PeriodBar.svelte';
 	import ReportSwitch from '../../ReportSwitch.svelte';
 	import TillCard from '../../../../../lib/components/TillCard.svelte';
+	import { enhance } from '../../../../../lib/backend/enhance';
+	import type { ActionDataOf } from '../../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form: result }: PageProps = $props();
+	let {
+		data,
+		form: result
+	}: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } = $props();
 
 	const trend = (sub: string | null) =>
 		sub?.startsWith('▲') ? 'up' : sub?.startsWith('▼') ? 'down' : '';
@@ -119,8 +124,9 @@
 				till={data.till}
 				title={data.till.title}
 				action="?/till"
-				error={result?.tillError ?? null}
-				saved={!!result?.tillSaved}
+				error={result && 'tillError' in result ? result.tillError : null}
+				saved={!!result && 'tillSaved' in result}
+				{enhance}
 			/>
 		</div>
 	{/if}

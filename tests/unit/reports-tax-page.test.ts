@@ -5,18 +5,14 @@ import { recordSale } from '../../src/lib/core/selling/sales';
 import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 
 let db: CoreDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { load } from '../../src/routes/(app)/reports/tax/+page.server';
+import { load } from '../../src/routes/(app)/reports/tax/page.backend';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 const run = async (query: string) =>
-	(await (load as unknown as (e: { url: URL }) => unknown)({
-		url: new URL(`http://localhost/reports/tax${query}`)
-	})) as { discountText: string; showOnlyOff: boolean };
+	(await (load as unknown as (e: { url: URL }) => unknown)(
+		testEvent({ db, url: `http://localhost/reports/tax${query}` })
+	)) as { discountText: string; showOnlyOff: boolean };
 
 beforeEach(async () => {
 	db = await openTestDb();

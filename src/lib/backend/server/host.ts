@@ -1,7 +1,7 @@
 import { asc } from 'drizzle-orm';
 import { users } from '../../core/db/schema';
 import { businessDate, ymdText } from '../../dates';
-import { listSessions } from '../../server/auth/session';
+import { listSessions, pinAttemptsRemaining, unlockWithPin } from '../../server/auth/session';
 import { copyDir, readState, STATE_UNREADABLE, BackupStateError } from '../../server/backup/state';
 import { backupStatus } from '../../server/backup/status';
 import type { AppDb } from '../../server/db';
@@ -53,10 +53,14 @@ function backupWarnings(db: AppDb, timezone: string): string[] {
 	return out;
 }
 
-/** The web server's view of its backups and signed-in devices. */
+/** The request's session: its id, and how to sign the device out (clear its cookie). */
+export type HostSession = { id: string; signOut(): void };
+
+/** The web server's view of its backups, signed-in devices and the request's session. */
 export function serverHost(
 	db: AppDb,
-	devicePref: (name: string) => string | undefined = () => undefined
+	devicePref: (name: string) => string | undefined = () => undefined,
+	session: HostSession | null = null
 ): Host {
 	return {
 		backupWarnings: (timezone) => backupWarnings(db, timezone),
@@ -69,6 +73,13 @@ export function serverHost(
 			}
 		},
 		signedInDevices: () => listSessions(db).length,
-		devicePref: (name) => (DEVICE_PREF_NAMES.includes(name) ? devicePref(name) : undefined)
+		devicePref: (name) => (DEVICE_PREF_NAMES.includes(name) ? devicePref(name) : undefined),
+		async checkPin(pin) {
+			if (!session) return 'signed_out';
+			const result = await unlockWithPin(db, session.id, pin, Date.now());
+			if (result === 'signed_out') session.signOut();
+			return result === 'unlocked' ? 'ok' : result;
+		},
+		pinTriesLeft: () => (session ? pinAttemptsRemaining(db, session.id) : 0)
 	};
 }

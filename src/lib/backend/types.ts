@@ -18,9 +18,9 @@ export type Flash = {
 export type SellingSession = { readonly active: boolean; enter(): Promise<void> };
 
 /**
- * What only the web server knows: its backup folder, the devices signed in and the preferences
- * a device keeps (the recipe editor's view). The native app has
- * neither, so its host answers with nothing to warn about.
+ * What only the web server knows: its backup folder, the devices signed in, the preferences
+ * a device keeps (the recipe editor's view) and the device's session (its PIN). The native app has
+ * no backup folder or signed-in devices, so its host answers with nothing to warn about.
  */
 export type Host = {
 	/** Plain-language warnings for Home's Backups card; empty when backups are healthy. */
@@ -31,6 +31,13 @@ export type Host = {
 	signedInDevices(): number;
 	/** A preference this device remembers, by name; undefined when it has none. */
 	devicePref(name: string): string | undefined;
+	/**
+	 * Checks the PIN of this device's session, toward the same 5-attempt limit as unlocking. The
+	 * last wrong try ends the session here and answers `signed_out`.
+	 */
+	checkPin(pin: string): Promise<'ok' | 'wrong' | 'signed_out'>;
+	/** How many PIN tries this device's session has left. */
+	pinTriesLeft(): number;
 };
 
 /** What a page's backend load or action gets, wherever it runs. */

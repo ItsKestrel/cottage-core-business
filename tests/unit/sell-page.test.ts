@@ -13,12 +13,8 @@ import { parseDiscountText } from '../../src/lib/discount-text';
 import { todayYmd } from '../../src/lib/dates';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { load as pageLoad } from '../../src/routes/sell/+page.server';
+import { load as pageLoad } from '../../src/routes/sell/page.backend';
+import { testEvent } from './helpers/event';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 let ownerId: string;
@@ -52,13 +48,9 @@ beforeEach(async () => {
 	card = (await listPaymentTypes(db)).find((p) => p.label === 'Card')!.id;
 });
 
-const locals = async () => ({
-	user: await getUser(db, ownerId),
-	session: { id: 's', selling: true }
-});
-/** The page load waits on its layout; here the layout has nothing to say. */
-const load = (event: object) =>
-	pageLoad({ parent: async () => ({}), depends: () => {}, ...event } as never);
+/** An owner's device on the selling screen, already in Selling mode. */
+const load = async () =>
+	pageLoad(testEvent({ db, url: '/sell', user: await getUser(db, ownerId), selling: true }));
 
 describe('/sell page', () => {
 	it('load has no cost fields', async () => {
@@ -68,7 +60,7 @@ describe('/sell page', () => {
 			date: todayYmd('UTC', new Date()),
 			boothFeeCents: 4000
 		});
-		const data = await load({ locals: await locals(), cookies: { get: () => undefined } } as never);
+		const data = await load();
 		const json = JSON.stringify(data);
 		expect(json).not.toMatch(/cost|margin/i);
 		expect(data).toMatchObject({
@@ -90,10 +82,7 @@ describe('/sell page', () => {
 
 	it('a saved 10% discount prices like the server', async () => {
 		const d = await saveSavedDiscount(db, { label: 'Regulars', kind: 'percent', value: 1000 });
-		const loaded = (await load({
-			locals: await locals(),
-			cookies: { get: () => undefined }
-		} as never)) as {
+		const loaded = (await load()) as {
 			savedDiscounts: { kind: string; value: number; label: string }[];
 		};
 		const chip = loaded.savedDiscounts.find((x) => x.label === d.label)!;
@@ -140,7 +129,7 @@ describe('/sell page', () => {
 		const date = todayYmd('UTC', new Date());
 		await createEvent(db, { name: 'Morning market', date, boothFeeCents: 0 });
 		await createEvent(db, { name: 'Evening fair', date, boothFeeCents: 0 });
-		const data = (await load({ locals: await locals() } as never)) as {
+		const data = (await load()) as {
 			events: { name: string }[];
 		};
 		expect(data.events.map((e) => e.name).sort()).toEqual(['Evening fair', 'Morning market']);
@@ -157,7 +146,7 @@ describe('/sell page', () => {
 			at: 1,
 			userId: null
 		});
-		const data = (await load({ locals: await locals() } as never)) as {
+		const data = (await load()) as {
 			tills: { key: string; started: boolean }[];
 		};
 		expect(data.tills).toEqual([
@@ -192,7 +181,7 @@ describe('/sell page', () => {
 		await setMenuQty(db, fair, tin, 2);
 		await setMenuQty(db, fair, cookie, 12);
 		await setProductForSale(db, tin, false);
-		const data = (await load({ locals: await locals() } as never)) as {
+		const data = (await load()) as {
 			events: { id: string; menu: string[] }[];
 		};
 		expect(JSON.stringify(data)).not.toMatch(/cost|margin/i);

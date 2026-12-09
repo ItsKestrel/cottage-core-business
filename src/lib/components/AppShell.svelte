@@ -20,7 +20,7 @@
 		children: Snippet;
 	} = $props();
 
-	// Checkout enters Selling mode, so it is never preloaded: see src/routes/sell/+layout.server.ts.
+	// Checkout enters Selling mode, so it is never preloaded: see src/lib/backend/selling/visit.ts.
 	const preload = (href: string) => (href === '/sell' ? 'off' : undefined);
 	// Read aloud as "Orders, 3 open"; the badge itself is decoration.
 	const ariaLabel = (item: NavItem) =>

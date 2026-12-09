@@ -6,15 +6,11 @@ import { listPaymentTypes } from '../../src/lib/core/selling/setup';
 import { getSale, recordSale } from '../../src/lib/core/selling/sales';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import * as list from '../../src/routes/(app)/sales/+page.server';
-import * as old from '../../src/routes/(app)/sales/[id]/+page.server';
-import * as detail from '../../src/routes/(app)/reports/sales/booth/[id]/+page.server';
+import * as list from '../../src/routes/(app)/sales/page.backend';
+import * as old from '../../src/routes/(app)/sales/[id]/page.backend';
+import * as detail from '../../src/routes/(app)/reports/sales/booth/[id]/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any> | any;
 let cookie: string;
@@ -50,7 +46,7 @@ async function sell(qty: number, eventId: string | null = null) {
 }
 
 const loadOne = (id: string, url = `http://localhost/reports/sales/booth/${id}`) =>
-	(detail.load as unknown as Fn)({ params: { id }, url: new URL(url) });
+	(detail.load as unknown as Fn)(testEvent({ db, params: { id }, url }));
 /** The status and target of the redirect a loader throws. */
 const redirectOf = async (fn: () => unknown) => {
 	try {
@@ -63,19 +59,15 @@ const redirectOf = async (fn: () => unknown) => {
 const act = (name: 'void' | 'event', id: string, fields: Record<string, string>) => {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-	return (detail.actions as Record<string, Fn>)[name]({
-		request: new Request(`http://localhost/reports/sales/booth/${id}`, {
-			method: 'POST',
-			body: fd
-		}),
-		params: { id }
-	});
+	return (detail.actions as Record<string, Fn>)[name](
+		testEvent({ db, url: `/reports/sales/booth/${id}?/${name}`, params: { id }, formData: fd })
+	);
 };
 
 describe('sales pages', () => {
 	it('the old Sales list redirects to Booth sales, keeping a date', async () => {
 		const go = (url: string) =>
-			redirectOf(() => (list.load as unknown as Fn)({ url: new URL(url) }));
+			redirectOf(() => (list.load as unknown as Fn)(testEvent({ db, url })));
 		expect(await go('http://localhost/sales')).toMatchObject({
 			status: 308,
 			location: '/reports/sales/booth'
@@ -91,7 +83,9 @@ describe('sales pages', () => {
 
 	it('the old sale page redirects to the new one', async () => {
 		expect(
-			await redirectOf(() => (old.load as unknown as Fn)({ params: { id: 'abc' } }))
+			await redirectOf(() =>
+				(old.load as unknown as Fn)(testEvent({ db, url: '/sales/abc', params: { id: 'abc' } }))
+			)
 		).toMatchObject({
 			status: 308,
 			location: '/reports/sales/booth/abc'

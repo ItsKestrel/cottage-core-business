@@ -7,14 +7,10 @@ import { createEvent } from '../../src/lib/core/events/events';
 import { channelSummary } from '../../src/lib/core/reports/channels';
 
 let db: CoreDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { actions, load } from '../../src/routes/(app)/reports/sales/booth/+page.server';
+import { actions, load } from '../../src/routes/(app)/reports/sales/booth/page.backend';
 import { tillFigures } from '../../src/lib/core/selling/till';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Row = { label: string; href: string; amountText: string };
 type Data = {
@@ -40,9 +36,9 @@ type Data = {
 
 const NOON = (d: string) => new Date(`${d}T12:00:00Z`).getTime();
 const run = async (query: string) =>
-	(await (load as unknown as (e: { url: URL }) => unknown)({
-		url: new URL(`http://localhost/reports/sales/booth${query}`)
-	})) as Data;
+	(await (load as unknown as (e: { url: URL }) => unknown)(
+		testEvent({ db, url: `http://localhost/reports/sales/booth${query}` })
+	)) as Data;
 
 let card: string;
 let cash: string;
@@ -89,10 +85,9 @@ it('a one-day booth report shows the no-event till and takes a correction', asyn
 	fd.set('day', day);
 	fd.set('start', '50');
 	fd.set('counted', '');
-	const res = await (actions.till as unknown as (e: unknown) => unknown)({
-		request: new Request('http://localhost/reports/sales/booth', { method: 'POST', body: fd }),
-		locals: {}
-	});
+	const res = await actions.till(
+		testEvent({ db, url: '/reports/sales/booth?/till', user: null, formData: fd })
+	);
 	expect(res).toEqual({ tillSaved: true });
 	expect((await tillFigures(db, null, day)).startCents).toBe(5000);
 });

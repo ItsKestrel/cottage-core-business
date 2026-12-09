@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
+	import { applyAction, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
+	import { enhance } from '../../lib/backend/enhance';
 	import { todayYmd } from '../../lib/dates';
 	import type { TodayEvent } from '../../lib/event-pick';
 	import { newId } from '../../lib/new-id';

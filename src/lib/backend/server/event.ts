@@ -1,6 +1,6 @@
 import type { Cookies, RequestEvent } from '@sveltejs/kit';
 import { enterSelling } from '../../server/auth/session';
-import { setFlashCookie, takeFlashCookie } from '../../server/auth/cookies';
+import { clearSessionCookie, setFlashCookie, takeFlashCookie } from '../../server/auth/cookies';
 import { getDb } from '../../server/db';
 import { serverFiles } from '../../server/files';
 import { serverHost } from './host';
@@ -38,7 +38,13 @@ export function backendEvent(
 		user: locals.user,
 		isDataRequest,
 		flash: cookieFlash(event.cookies, event.url, target),
-		host: serverHost(db, (name) => event.cookies.get(name)),
+		host: serverHost(
+			db,
+			(name) => event.cookies.get(name),
+			locals.session
+				? { id: locals.session.id, signOut: () => clearSessionCookie(event.cookies) }
+				: null
+		),
 		selling: {
 			get active() {
 				return !!locals.session?.selling;

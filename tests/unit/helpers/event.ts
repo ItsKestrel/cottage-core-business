@@ -87,7 +87,9 @@ export function testEvent(
 			backupWarnings: () => [],
 			backupStatus: () => null,
 			signedInDevices: () => 0,
-			devicePref: (name) => o.devicePrefs?.[name]
+			devicePref: (name) => o.devicePrefs?.[name],
+			checkPin: () => Promise.resolve('wrong'),
+			pinTriesLeft: () => 0
 		},
 		selling: {
 			get active() {

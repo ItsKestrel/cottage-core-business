@@ -2,18 +2,14 @@ import type { CoreDb } from '../../src/lib/core/db/types';
 import { updateSettings } from '../../src/lib/core/settings';
 
 let db: CoreDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
 const productSales = vi.fn();
 vi.mock('../../src/lib/core/reports/products', () => ({
 	productSales: (...a: unknown[]) => productSales(...a)
 }));
 
-import { load } from '../../src/routes/(app)/reports/products/+page.server';
+import { load } from '../../src/routes/(app)/reports/products/page.backend';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Data = {
 	sort: string;
@@ -23,9 +19,9 @@ type Data = {
 };
 
 const run = async (query: string) =>
-	(await (load as unknown as (e: { url: URL }) => unknown)({
-		url: new URL(`http://localhost/reports/products${query}`)
-	})) as Data;
+	(await (load as unknown as (e: { url: URL }) => unknown)(
+		testEvent({ db, url: `http://localhost/reports/products${query}` })
+	)) as Data;
 
 beforeEach(async () => {
 	db = await openTestDb();

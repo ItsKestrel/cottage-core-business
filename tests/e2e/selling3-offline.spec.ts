@@ -212,7 +212,8 @@ test('End of day: sales still waiting come off the counts, and a lost save keeps
 	// The first save reaches the server, but its answer is lost on the way back.
 	let saves = 0;
 	await page.route(
-		(url) => url.pathname === '/sell/leftovers' && url.search.includes('save'),
+		(url) =>
+			url.pathname === '/api/action' && url.searchParams.get('url') === '/sell/leftovers?/save',
 		async (route) => {
 			if (route.request().method() !== 'POST' || saves++ > 0) return route.continue();
 			await route.fetch();
@@ -391,6 +392,68 @@ test('offline: the app opens to the selling screen when its start page is unreac
 		await expect(page.locator('.grid')).toBeVisible();
 	} finally {
 		await context.unrouteAll({ behavior: 'ignoreErrors' });
+		await context.setOffline(false);
+		try {
+			await page.goto('/sell/exit');
+			if (await page.getByLabel('PIN').isVisible()) {
+				await page.getByLabel('PIN').fill('1234');
+				await page.getByRole('button', { name: 'Leave' }).click();
+				await expect(page).not.toHaveURL(/\/sell/);
+			}
+		} catch (e) {
+			console.error('cleanup: leaving Selling mode failed', e);
+		}
+	}
+});
+
+test('offline: going back to the selling screen from End of day works from the device', async ({
+	page,
+	context
+}) => {
+	test.setTimeout(90_000);
+	try {
+		await signIn(page);
+		await page.goto('/sell');
+		await hydrated(page);
+		await page.evaluate(() => navigator.serviceWorker.ready);
+		if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+		await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+		await page.reload();
+		await hydrated(page);
+		await synced(page);
+		// The screen's own data and its bar's, each kept once whatever the request looked like.
+		for (const key of ['/api/load?key=page%3A%2Fsell', '/api/load?key=layout%3A%2Fsell'])
+			await expect
+				.poll(() => page.evaluate(async (k) => !!(await caches.match(k)), key), { message: key })
+				.toBe(true);
+		const cookieLeft = await leftOf(page, 'So cookie');
+
+		// End of day while there is a signal, then the signal drops.
+		await page.getByRole('banner').getByRole('link', { name: 'End of day' }).click();
+		await expect(page).toHaveURL(/\/sell\/leftovers$/);
+		await expect(page.getByRole('heading', { name: 'End of day' })).toBeVisible();
+		await page.evaluate(() => ((window as unknown as { stay: number }).stay = 1));
+		await context.setOffline(true);
+		await expect(pill(page, 'Offline')).toBeVisible();
+
+		// Back to selling, in the app (not a page load): the screen comes from the device.
+		await page.getByRole('link', { name: 'Back to selling' }).click();
+		await expect(page).toHaveURL(/\/sell$/);
+		await hydrated(page);
+		expect(await page.evaluate(() => (window as unknown as { stay?: number }).stay)).toBe(1);
+		await expect(page.getByRole('heading', { name: 'No connection' })).toHaveCount(0);
+		await expect(tile(page, 'So cookie')).toContainText(`${cookieLeft} left`);
+
+		// And it sells, with the sale waiting on the device.
+		await tile(page, 'So cookie').click();
+		await pay(page, 'Card').click();
+		await expect(saleToast(page)).toContainText(/^Sold 1 So cookie/);
+		await expect(pill(page, 'Offline · 1 waiting')).toBeVisible();
+
+		await context.setOffline(false);
+		await expect(pill(page, 'Online')).toBeVisible({ timeout: 20_000 });
+		await synced(page);
+	} finally {
 		await context.setOffline(false);
 		try {
 			await page.goto('/sell/exit');

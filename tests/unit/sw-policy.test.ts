@@ -5,6 +5,7 @@ import {
 	isLoginPage,
 	offlineStart,
 	routeOf,
+	sellDataKey,
 	useCachedInstead
 } from '../../src/lib/offline/sw-policy';
 
@@ -12,6 +13,9 @@ const origin = 'https://shop.example.com';
 const assets = new Set(['/_app/immutable/x.js', '/offline.html']);
 const at = (path: string, method = 'GET', mode = 'cors', from = origin) =>
 	routeOf(new URL(path, from), { method, mode }, origin, assets);
+/** A backend load request, as the pages make it. */
+const load = (key: string, url: string, data: 0 | 1 = 1) =>
+	`/api/load?${new URLSearchParams({ key, url, params: '{}', data: String(data) })}`;
 
 describe('routeOf', () => {
 	it('passes a POST', () => {
@@ -27,9 +31,26 @@ describe('routeOf', () => {
 	it('a navigate to /sell is the sell page', () => {
 		expect(at('/sell', 'GET', 'navigate')).toBe('sell-page');
 	});
-	it('/sell/__data.json with any query is sell data', () => {
-		expect(at('/sell/__data.json?x-sveltekit-invalidated=01')).toBe('sell-data');
-		expect(at('/sell/__data.json')).toBe('sell-data');
+	it('routeOf caches /api/load for the sell keys', () => {
+		expect(at(load('page:/sell', '/sell'))).toBe('sell-data');
+		expect(at(load('layout:/sell', '/sell'))).toBe('sell-data');
+		expect(at(load('page:/sell', '/sell', 0))).toBe('sell-data');
+		// The layout's answer is the same on every selling page.
+		expect(at(load('layout:/sell', '/sell/leftovers'))).toBe('sell-data');
+		expect(at(load('page:/sell', '/sell'), 'POST')).toBe('pass');
+	});
+	it('routeOf passes /api/load for other keys', () => {
+		expect(at(load('page:/sell/leftovers', '/sell/leftovers'))).toBe('pass');
+		expect(at(load('page:/(app)/reports', '/reports'))).toBe('pass');
+		expect(at(load('layout:/(app)', '/'))).toBe('pass');
+		expect(at(load('page:/sell/', '/sell'))).toBe('pass');
+		expect(at('/api/load')).toBe('pass');
+		expect(at('/api/action?url=%2Fsell%3F%2Freveal')).toBe('pass');
+	});
+	it("an older version's /sell data comes from that version's cache", () => {
+		expect(at('/sell/__data.json?x-sveltekit-invalidated=01')).toBe('old-sell-data');
+		expect(at('/sell/__data.json')).toBe('old-sell-data');
+		expect(at('/sell/__data.json', 'POST')).toBe('pass');
 	});
 	it('any other navigate is navigate', () => {
 		expect(at('/items', 'GET', 'navigate')).toBe('navigate');
@@ -42,12 +63,28 @@ describe('routeOf', () => {
 	});
 });
 
+describe('sellDataKey', () => {
+	const key = (path: string) => sellDataKey(new URL(path, origin));
+	it('keeps only the load key, so any form of the same request hits the same copy', () => {
+		const page = key(load('page:/sell', '/sell'));
+		expect(page).toBe('/api/load?key=page%3A%2Fsell');
+		expect(key(load('page:/sell', '/sell', 0))).toBe(page);
+		expect(key(`/api/load?data=1&params=%7B%7D&url=%2Fsell&key=page%3A%2Fsell`)).toBe(page);
+		expect(key(load('layout:/sell', '/sell/leftovers'))).toBe(key(load('layout:/sell', '/sell')));
+	});
+	it('keeps the layout and the page apart', () => {
+		expect(key(load('layout:/sell', '/sell'))).toBe('/api/load?key=layout%3A%2Fsell');
+		expect(key(load('layout:/sell', '/sell'))).not.toBe(key(load('page:/sell', '/sell')));
+	});
+});
+
 describe('reports are never cached', () => {
 	it('sends reports and CSV downloads to the network, never a sell cache', () => {
 		for (const path of ['/reports', '/reports/export', '/reports/export/sales', '/reports/tax']) {
 			expect(at(path, 'GET', 'navigate')).toBe('navigate');
 			expect(at(path)).toBe('pass');
 			expect(at(`${path}/__data.json`)).toBe('pass');
+			expect(at(load(`page:/(app)${path}`, path))).toBe('pass');
 		}
 	});
 });
@@ -55,6 +92,7 @@ describe('reports are never cached', () => {
 describe('dataIsCacheable', () => {
 	it('only caches a data response', () => {
 		expect(dataIsCacheable({ type: 'data', nodes: [] })).toBe(true);
+		expect(dataIsCacheable({ type: 'data', data: '[{}]' })).toBe(true);
 		expect(dataIsCacheable({ type: 'redirect', location: '/unlock' })).toBe(false);
 		expect(dataIsCacheable({ type: 'error', error: {} })).toBe(false);
 		expect(dataIsCacheable(null)).toBe(false);
