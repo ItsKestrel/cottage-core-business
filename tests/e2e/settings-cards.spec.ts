@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 async function signIn(page: Page) {
 	await page.goto('/login');
@@ -7,6 +9,10 @@ async function signIn(page: Page) {
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).not.toHaveURL(/\/login/);
 }
+const { version } = JSON.parse(
+	readFileSync(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')
+) as { version: string };
+
 const tax = (page: Page) => page.getByRole('region', { name: 'Sales tax', exact: true });
 const cost = (page: Page) => page.getByRole('region', { name: 'Cost and margin', exact: true });
 
@@ -126,7 +132,7 @@ test('Settings shows the version and a Source code link that opens in a new tab'
 	await page.goto('/settings');
 	const about = page.getByRole('region', { name: 'About' });
 	const link = about.getByRole('link', { name: /Source code/ });
-	await expect(link).toContainText('Version 1.0.0');
+	await expect(link).toContainText(`Version ${version}`);
 	await expect(link).toHaveAttribute('href', 'https://github.com/itskestrel/cottage-core-business');
 	await expect(link).toHaveAttribute('target', '_blank');
 	await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
