@@ -997,7 +997,7 @@ test('a unit with no conversion yet saves with a warning, and adding it clears t
 	await expect(page).toHaveURL(/\/inventory\/[0-9a-f-]{36}\/edit$/);
 	await expect(page.getByRole('link', { name: '← Flour, all-purpose' })).toBeVisible();
 	await page.getByLabel('1 cup weighs (g)').fill('120');
-	const saved = page.waitForResponse((r) => r.url().includes('/save') && r.ok());
+	const saved = page.waitForResponse((r) => r.url().includes('/api/action') && r.ok());
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await saved;
 

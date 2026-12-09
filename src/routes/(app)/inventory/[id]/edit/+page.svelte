@@ -1,12 +1,14 @@
 <script lang="ts">
 	import SegRadio from '../../../../../lib/components/SegRadio.svelte';
 	import { actionErrors, actionValues } from '../../../../../lib/item-page';
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../../lib/backend/enhance';
 	import MeasureSheet from './MeasureSheet.svelte';
 	import { UNITS, type Dimension, type UnitId } from '../../../../../lib/units';
+	import type { ActionDataOf } from '../../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	const dimensions: { id: Dimension; label: string }[] = [
 		{ id: 'count', label: 'Count' },

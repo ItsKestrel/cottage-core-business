@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import Pill from '../../../../lib/components/Pill.svelte';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import { actionErrors, actionValues } from '../../../../lib/item-page';
 	import { UNITS, type UnitId } from '../../../../lib/units';
-	import type { ActionData, PageData } from './$types';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
+	import type { PageData } from './$types';
 
-	let { data, form }: { data: PageData; form: ActionData } = $props();
+	let {
+		data,
+		form
+	}: { data: PageData; form: ActionDataOf<typeof import('./page.backend').actions> } = $props();
 
 	type Row = NonNullable<PageData['variants']>[number];
 	const variants = $derived(data.variants ?? []);

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SegRadio from '../../../../lib/components/SegRadio.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 	import type { PageData } from './$types';
 

@@ -17,8 +17,17 @@ const PAGES = [
 	'/(app)/settings/payment-types',
 	'/(app)/settings/recipe-categories',
 	'/(app)/settings/security',
-	'/(app)/settings/selling'
+	'/(app)/settings/selling',
+	'/(app)/inventory',
+	'/(app)/inventory/[id]',
+	'/(app)/inventory/[id]/edit',
+	'/(app)/inventory/count',
+	'/(app)/inventory/new',
+	'/(app)/inventory/shopping'
 ];
+
+/** Page routes with only actions: a backend file and no load, so no +page.ts. */
+const ACTION_ONLY_PAGES = ['/(app)/inventory/import'];
 
 /** Layouts that load through the backend, as route ids. */
 const LAYOUTS = ['/(app)'];
@@ -57,6 +66,29 @@ describe('converted page routes', () => {
 				const wrong = svelteFiles(dir).filter((file) => {
 					const text = readFileSync(file, 'utf8');
 					return /<ListRows[^>]*>/.test(text) && !/<ListRows[^>]*{enhance}/.test(text);
+				});
+				expect(wrong).toEqual([]);
+			});
+		});
+	}
+});
+
+describe('converted page routes with only actions', () => {
+	for (const id of ACTION_ONLY_PAGES) {
+		describe(id, () => {
+			const dir = folder(id);
+			it('has page.backend.ts with actions, and no +page.server.ts or +page.ts', () => {
+				expect(existsSync(join(dir, '+page.server.ts'))).toBe(false);
+				expect(existsSync(join(dir, '+page.ts'))).toBe(false);
+				const text = readFileSync(join(dir, 'page.backend.ts'), 'utf8');
+				expect(text).toContain('export const actions');
+				expect(text).not.toContain('export const load');
+			});
+			it('takes forms from the backend enhance', () => {
+				const wrong = svelteFiles(dir).filter((file) => {
+					const text = readFileSync(file, 'utf8');
+					const imp = /import\s*\{[^}]*\benhance\b[^}]*\}\s*from\s*'([^']*)'/.exec(text);
+					return imp !== null && !imp[1].endsWith('backend/enhance');
 				});
 				expect(wrong).toEqual([]);
 			});

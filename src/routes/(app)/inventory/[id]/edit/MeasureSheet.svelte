@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { deserialize, enhance } from '$app/forms';
+	import { enhance } from '../../../../../lib/backend/enhance';
+	import { callAction } from '../../../../../lib/backend/client';
 	import type { Dimension } from '../../../../../lib/units';
 
 	let {
@@ -53,12 +54,7 @@
 		problem = null;
 		const timer = setTimeout(async () => {
 			try {
-				const res = await fetch('?/measurePreview', {
-					method: 'POST',
-					body,
-					headers: { 'x-sveltekit-action': 'true' }
-				});
-				const result = deserialize(await res.text());
+				const result = await callAction('?/measurePreview', body);
 				if (mine !== seq) return;
 				if (result.type === 'success' && result.data && 'preview' in result.data)
 					preview = result.data.preview as { converted: boolean; text: string };

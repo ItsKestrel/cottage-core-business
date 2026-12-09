@@ -1,20 +1,13 @@
 import type { CoreDb } from '../../src/lib/core/db/types';
 
 let db: CoreDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { actions } from '../../src/routes/(app)/inventory/import/+page.server';
+import { actions } from '../../src/routes/(app)/inventory/import/page.backend';
 import { openTestDb } from './helpers/db';
+import { testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
-const post = (values: Record<string, string>) => {
-	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return { request: new Request('http://localhost/x', { method: 'POST', body: fd }), locals: {} };
-};
+const post = (values: Record<string, string>) =>
+	testEvent({ db, url: 'http://localhost/inventory/import', formData: values });
 
 beforeEach(async () => {
 	db = await openTestDb();
@@ -36,7 +29,7 @@ it('preview returns formatted costs and writes nothing', async () => {
 const upload = (bytes: Uint8Array<ArrayBuffer>) => {
 	const fd = new FormData();
 	fd.set('file', new File([bytes], 'list.csv', { type: 'text/csv' }));
-	return { request: new Request('http://localhost/x', { method: 'POST', body: fd }), locals: {} };
+	return testEvent({ db, url: 'http://localhost/inventory/import', formData: fd });
 };
 
 it('reads a Windows-1252 file from Excel', async () => {

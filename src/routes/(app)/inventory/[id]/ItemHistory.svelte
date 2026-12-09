@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import type { PageData } from './$types';
 
 	let {

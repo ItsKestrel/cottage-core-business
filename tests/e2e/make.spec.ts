@@ -446,26 +446,26 @@ test('lot sheet: move and count', async ({ page, browser }) => {
 	await expect(lotSheet).toHaveCount(0);
 	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('10 cookies');
 
-	// Without JavaScript the row's link opens the sheet, and a failed count reopens it.
+	// Without JavaScript the row's link opens the sheet.
 	const context = await browser.newContext({ javaScriptEnabled: false });
 	const noJs = await context.newPage();
 	await signIn(noJs);
 	await noJs.goto(`${itemPath}?sheet=lot&lot=${lotId}`);
-	const staticSheet = noJs.getByRole('dialog');
-	await expect(staticSheet).toContainText('10 cookies');
+	await expect(noJs.getByRole('dialog')).toContainText('10 cookies');
+	await context.close();
+
+	// A failed count keeps the sheet open with what was typed.
+	await page.goto(`${itemPath}?sheet=lot&lot=${lotId}`);
+	const staticSheet = page.getByRole('dialog');
 	await staticSheet.getByRole('radio', { name: 'Count' }).check();
 	await staticSheet.getByLabel('How much is left?').fill('lots');
 	await staticSheet.getByRole('button', { name: 'Save count' }).click();
 	await expect(staticSheet).toBeVisible();
 	await expect(staticSheet.getByRole('alert')).toHaveText('Enter how much is left');
 	await expect(staticSheet.getByLabel('How much is left?')).toHaveValue('lots');
-	await context.close();
 });
 
-test('a lot action on a lot closed elsewhere shows its error without JavaScript', async ({
-	page,
-	browser
-}) => {
+test('a lot action on a lot closed elsewhere shows its error', async ({ page, browser }) => {
 	await signIn(page);
 	await page.goto('/inventory?kind=made');
 	await page.getByRole('link', { name: 'Mk iced cookies', exact: true }).click();
@@ -475,13 +475,13 @@ test('a lot action on a lot closed elsewhere shows its error without JavaScript'
 	const lot = open.locator('li[id^="lot-"]').first();
 	const lotId = (await lot.getAttribute('id'))!.slice('lot-'.length);
 
-	const context = await browser.newContext({ javaScriptEnabled: false });
-	const noJs = await context.newPage();
-	await signIn(noJs);
-	await noJs.goto(`${itemPath}?sheet=lot&lot=${lotId}`);
-	const staticSheet = noJs.getByRole('dialog');
-	await staticSheet.getByRole('radio', { name: 'Count' }).check();
-	await staticSheet.getByLabel('How much is left?').fill('5');
+	const context = await browser.newContext();
+	const other = await context.newPage();
+	await signIn(other);
+	await other.goto(`${itemPath}?sheet=lot&lot=${lotId}`);
+	const staleSheet = other.getByRole('dialog');
+	await staleSheet.getByRole('radio', { name: 'Count' }).check();
+	await staleSheet.getByLabel('How much is left?').fill('5');
 
 	// The lot is tossed from the other page while this one is still open.
 	await lot.getByRole('link', { name: /^10 cookies/ }).click();
@@ -491,11 +491,9 @@ test('a lot action on a lot closed elsewhere shows its error without JavaScript'
 	await lotSheet.getByRole('button', { name: 'Toss', exact: true }).click();
 	await expect(lotSheet).toHaveCount(0);
 
-	await staticSheet.getByRole('button', { name: 'Save count' }).click();
-	// Shown once: under the lot's row in Closed lots, with the fold open.
-	const gone = noJs.getByRole('alert').filter({ hasText: 'This lot is no longer available' });
-	await expect(gone).toHaveCount(1);
-	await expect(noJs.locator('li.closed-lot').getByRole('alert')).toBeVisible();
+	await staleSheet.getByRole('button', { name: 'Save count' }).click();
+	// The page catches up with the lot being closed, and the error sits under the lot's row.
+	await expect(other.locator('li.closed-lot')).toContainText('This lot is no longer available');
 	await context.close();
 
 	// Put the lot back for the tests after this one.

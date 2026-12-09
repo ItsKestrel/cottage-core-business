@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Pill from '../../../../lib/components/Pill.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
@@ -26,9 +27,11 @@
 	import ItemPackages from './ItemPackages.svelte';
 	import ItemVariants from './ItemVariants.svelte';
 	import LotSheet from './LotSheet.svelte';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	// A backdated opening, a set cost or a void that re-costed later make sessions and packs.
 	$effect(() => {

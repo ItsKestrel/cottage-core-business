@@ -8,21 +8,11 @@ import { attachBarcode } from '../../src/lib/core/inventory/barcodes';
 import { addStartingLot, NO_BATCH_SIZE, openLots } from '../../src/lib/core/kitchen/lots';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { actions, load } from '../../src/routes/(app)/inventory/count/+page.server';
+import { actions, load } from '../../src/routes/(app)/inventory/count/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { QUINN, testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
-
-function form(values: Record<string, string>) {
-	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return new Request('http://localhost/x', { method: 'POST', body: fd });
-}
 
 let ownerId: string;
 let flourId: string;
@@ -66,7 +56,14 @@ beforeEach(async () => {
 });
 
 const save = (values: Record<string, string>) =>
-	(actions.save as unknown as Fn)({ request: form(values), locals: { user: { id: ownerId } } });
+	(actions.save as unknown as Fn)(
+		testEvent({
+			db,
+			url: 'http://localhost/inventory/count',
+			user: { ...QUINN, id: ownerId },
+			formData: values
+		})
+	);
 const dough = async () =>
 	(
 		await createItem(db, {
@@ -77,7 +74,7 @@ const dough = async () =>
 		})
 	).id;
 const page = (query = '') =>
-	(load as unknown as Fn)({ url: new URL('http://localhost/inventory/count' + query) });
+	(load as unknown as Fn)(testEvent({ db, url: 'http://localhost/inventory/count' + query }));
 
 describe('stock count action', () => {
 	it('adjusts only non-blank inputs', async () => {

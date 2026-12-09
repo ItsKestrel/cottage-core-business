@@ -7,25 +7,15 @@ import { BAD_BARCODE } from '../../src/lib/barcodes';
 import { recordDerivedMovement } from '../../src/lib/core/inventory/ledger';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { load as listLoad } from '../../src/routes/(app)/inventory/+page.server';
+import { load as listLoad } from '../../src/routes/(app)/inventory/page.backend';
 import {
 	actions as newActions,
 	load as newLoad
-} from '../../src/routes/(app)/inventory/new/+page.server';
+} from '../../src/routes/(app)/inventory/new/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { QUINN, memoryFlash, testEvent } from './helpers/event';
 
 type Fn = (e: unknown) => Promise<any>;
-
-function form(values: Record<string, string>) {
-	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return new Request('http://localhost/x', { method: 'POST', body: fd });
-}
 
 async function outcome(p: Promise<unknown>) {
 	try {
@@ -53,23 +43,27 @@ beforeEach(async () => {
 
 const create = (over: Record<string, string> = {}) =>
 	outcome(
-		(newActions.default as unknown as Fn)({
-			request: form({
-				name: 'Sugar',
-				kind: 'ingredient',
-				dimension: 'mass',
-				displayUnit: 'lb',
-				minimum: '4',
-				onHand: '10',
-				cost: '0.80',
-				...over
-			}),
-			locals: { user: { id: ownerId } }
-		})
+		(newActions.default as unknown as Fn)(
+			testEvent({
+				db,
+				url: 'http://localhost/inventory/new',
+				user: { ...QUINN, id: ownerId },
+				formData: {
+					name: 'Sugar',
+					kind: 'ingredient',
+					dimension: 'mass',
+					displayUnit: 'lb',
+					minimum: '4',
+					onHand: '10',
+					cost: '0.80',
+					...over
+				}
+			})
+		)
 	);
 
 const list = (query: string) =>
-	(listLoad as unknown as Fn)({ url: new URL('http://localhost/inventory' + query) });
+	(listLoad as unknown as Fn)(testEvent({ db, url: 'http://localhost/inventory' + query }));
 
 describe('add item', () => {
 	it('creates the item with opening stock and redirects', async () => {
@@ -128,10 +122,9 @@ describe('add item', () => {
 		await create({ category: 'Dry goods' });
 		expect(
 			(
-				(await (newLoad as unknown as Fn)({
-					url: new URL('http://localhost/inventory/new'),
-					fetch
-				})) as any
+				(await (newLoad as unknown as Fn)(
+					testEvent({ db, url: 'http://localhost/inventory/new' })
+				)) as any
 			).categories
 		).toEqual(['Dry goods']);
 	});
@@ -140,24 +133,28 @@ describe('add item', () => {
 describe('add item with a barcode', () => {
 	const CODE = '0071012010202';
 	const createWith = (over: Record<string, string>) => {
-		const set: { name: string; value: string; opts: { path: string } }[] = [];
+		const flash = memoryFlash();
 		const p = outcome(
-			(newActions.default as unknown as Fn)({
-				request: form({
-					name: 'Flour',
-					kind: 'ingredient',
-					dimension: 'mass',
-					displayUnit: 'lb',
-					...over
-				}),
-				locals: { user: { id: ownerId } },
-				url: new URL('http://localhost/inventory/new'),
-				cookies: {
-					set: (name: string, value: string, opts: { path: string }) =>
-						set.push({ name, value, opts })
-				}
-			})
+			(newActions.default as unknown as Fn)(
+				testEvent({
+					db,
+					url: 'http://localhost/inventory/new',
+					user: { ...QUINN, id: ownerId },
+					flash,
+					formData: {
+						name: 'Flour',
+						kind: 'ingredient',
+						dimension: 'mass',
+						displayUnit: 'lb',
+						...over
+					}
+				})
+			)
 		);
+		// What the item page, and a page elsewhere, would read from the flash.
+		const note = (path: string) =>
+			flash.at(new URL(path, 'http://localhost')).take('measure-flash');
+		const set = { page: () => note('/inventory/x'), elsewhere: () => note('/orders') };
 		return p.then((r) => ({ ...r, set }));
 	};
 
@@ -175,7 +172,7 @@ describe('add item with a barcode', () => {
 			packageLabel: '5 lb'
 		});
 	});
-	it('blank size with a barcode saves the item only and sets the flash cookie', async () => {
+	it('blank size with a barcode saves the item only and sets the flash for the inventory pages', async () => {
 		const { redirect, set } = await createWith({
 			barcode: CODE,
 			packageSize: '',
@@ -184,17 +181,15 @@ describe('add item with a barcode', () => {
 		expect(redirect!.status).toBe(303);
 		expect(await listItems(db)).toHaveLength(1);
 		expect(await knownBarcode(db, CODE)).toBeNull();
-		expect(set).toHaveLength(1);
-		expect(set[0].name).toBe('measure-flash');
-		expect(set[0].opts.path).toBe('/inventory');
-		expect(set[0].value).toBe(
+		expect(set.elsewhere()).toBeUndefined();
+		expect(set.page()).toBe(
 			"Added Flour. The barcode wasn't saved because the package has no size. Add it on this page."
 		);
 	});
 	it('a size without a barcode is ignored', async () => {
 		const { redirect, set } = await createWith({ packageSize: '5', packageUnit: 'lb' });
 		expect(redirect!.status).toBe(303);
-		expect(set).toHaveLength(0);
+		expect(set.page()).toBeUndefined();
 	});
 	it('a taken barcode saves nothing', async () => {
 		await createWith({ barcode: CODE, packageSize: '5', packageUnit: 'lb' });
@@ -224,15 +219,9 @@ describe('add item with a barcode', () => {
 		expect(result.data.fields.barcode).toBe(BAD_BARCODE);
 		expect(await listItems(db)).toHaveLength(0);
 	});
-	it('the load with ?barcode= returns scan with known or name', async () => {
-		const stub = vi.fn(async () =>
-			Response.json({ status: 1, product: { product_name: 'Looked Up Flour' } })
-		);
+	it('the load with ?barcode= returns the scan, saying whether to look the name up', async () => {
 		const run = (q: string) =>
-			(newLoad as unknown as Fn)({
-				url: new URL('http://localhost/inventory/new' + q),
-				fetch: stub
-			});
+			(newLoad as unknown as Fn)(testEvent({ db, url: 'http://localhost/inventory/new' + q }));
 		expect((await run('')).scan).toBeNull();
 		await createWith({ barcode: CODE, packageSize: '5', packageUnit: 'lb' });
 		const known = (await run('?barcode=' + CODE)).scan;
@@ -240,7 +229,7 @@ describe('add item with a barcode', () => {
 		expect(known.known.itemName).toBe('Flour');
 		await updateSettings(db, { barcodeLookup: true });
 		const fresh = (await run('?barcode=036000291452')).scan;
-		expect(fresh).toEqual({ code: '0036000291452', known: null, name: 'Looked Up Flour' });
+		expect(fresh).toEqual({ code: '0036000291452', known: null, lookUp: true });
 	});
 });
 

@@ -1,9 +1,11 @@
 <script lang="ts">
 	import Pill from '../../../../lib/components/Pill.svelte';
 	import { actionErrors } from '../../../../lib/item-page';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
-	import type { ActionData, PageData } from './$types';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
+	import type { PageData } from './$types';
 
 	let {
 		data,
@@ -11,7 +13,7 @@
 		onsheet
 	}: {
 		data: PageData;
-		form: ActionData;
+		form: ActionDataOf<typeof import('./page.backend').actions>;
 		/** Opens the Add package sheet in place; without JavaScript the link goes to `?sheet=package`. */
 		onsheet: (e: MouseEvent, which: 'package') => void;
 	} = $props();

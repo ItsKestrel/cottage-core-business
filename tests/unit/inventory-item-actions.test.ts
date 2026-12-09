@@ -20,23 +20,13 @@ import { recordExpense } from '../../src/lib/core/expenses/expenses';
 import { attachBarcode, findByBarcode } from '../../src/lib/core/inventory/barcodes';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { actions, load } from '../../src/routes/(app)/inventory/[id]/+page.server';
-import { actions as editActions } from '../../src/routes/(app)/inventory/[id]/edit/+page.server';
+import { actions, load } from '../../src/routes/(app)/inventory/[id]/page.backend';
+import { actions as editActions } from '../../src/routes/(app)/inventory/[id]/edit/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { QUINN, memoryFlash, testEvent } from './helpers/event';
 import { memoryFiles } from './helpers/memory-files';
 
 type Fn = (e: unknown) => Promise<any>;
-
-function form(values: Record<string, string>) {
-	const fd = new FormData();
-	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return new Request('http://localhost/x', { method: 'POST', body: fd });
-}
 
 let ownerId: string;
 let itemId: string;
@@ -63,27 +53,23 @@ beforeEach(async () => {
 	).id;
 });
 
-/** A stand-in for the request's cookies: what an action sets, the next load reads. */
-const jar = new Map<string, string>();
-const cookies = {
-	get: (n: string) => jar.get(n),
-	set: (n: string, v: string) => void jar.set(n, v),
-	delete: (n: string) => void jar.delete(n)
-};
+/** What an action flashes, the next load reads. */
+let flash = memoryFlash();
 const act = (name: string, values: Record<string, string>, id = itemId) =>
-	(actions[name] as unknown as Fn)({
-		request: form(values),
-		params: { id },
-		locals: { user: { id: ownerId } },
-		cookies,
-		url: new URL('http://localhost/inventory/' + id)
-	});
+	((actions as Record<string, unknown>)[name] as Fn)(
+		testEvent({
+			db,
+			url: 'http://localhost/inventory/' + id,
+			params: { id },
+			user: { ...QUINN, id: ownerId },
+			flash,
+			formData: values
+		})
+	);
 const page = async (query = '', id = itemId) =>
-	(load as unknown as Fn)({
-		params: { id },
-		url: new URL('http://localhost/inventory/' + id + query),
-		cookies
-	});
+	(load as unknown as Fn)(
+		testEvent({ db, params: { id }, url: 'http://localhost/inventory/' + id + query, flash })
+	);
 /** Purchases ordered by time need distinct millisecond timestamps. */
 const tick = () => new Promise((r) => setTimeout(r, 3));
 const opening = (over: Record<string, string> = {}) =>
@@ -546,7 +532,7 @@ describe('made item page', () => {
 describe('change measure', () => {
 	let vanilla: string;
 	beforeEach(async () => {
-		jar.clear();
+		flash = memoryFlash();
 		vanilla = (
 			await createItem(db, {
 				name: 'Vanilla',
@@ -559,13 +545,16 @@ describe('change measure', () => {
 	const stock = () => act('opening', { qty: '250', unit: 'ml', cost: '0.05' }, vanilla);
 	const redirected = async (values: Record<string, string>, id = vanilla) => {
 		try {
-			await (editActions.changeMeasure as unknown as Fn)({
-				request: form(values),
-				params: { id },
-				locals: { user: { id: ownerId } },
-				cookies,
-				url: new URL('http://localhost/inventory/' + id)
-			});
+			await (editActions.changeMeasure as unknown as Fn)(
+				testEvent({
+					db,
+					url: 'http://localhost/inventory/' + id,
+					params: { id },
+					user: { ...QUINN, id: ownerId },
+					flash,
+					formData: values
+				})
+			);
 		} catch (e) {
 			return e as { status: number; location: string };
 		}

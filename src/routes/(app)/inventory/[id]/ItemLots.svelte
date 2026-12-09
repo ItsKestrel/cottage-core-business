@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Pill from '../../../../lib/components/Pill.svelte';
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { SubmitFunction } from '$app/forms';
 	import { onMount, tick } from 'svelte';
 	import ItemTiles from './ItemTiles.svelte';
 	import { LOT_ACTIONS } from '../../../../lib/item-page';

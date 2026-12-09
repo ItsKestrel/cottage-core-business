@@ -9,6 +9,7 @@ import { makeSessions } from '../../src/lib/core/db/schema';
 import { updateSettings } from '../../src/lib/core/settings';
 import { eq } from 'drizzle-orm';
 import { insertSession, recipeDraft } from './recipe-fixtures';
+import { testEvent } from './helpers/event';
 
 let db: AppDb;
 vi.mock('../../src/lib/server/db', async (orig) => ({
@@ -22,7 +23,7 @@ import { load as expenseList } from '../../src/routes/(app)/expenses/+page.serve
 import { load as expensePage } from '../../src/routes/(app)/expenses/[id]/+page.server';
 import { load as orderList } from '../../src/routes/(app)/orders/+page.server';
 import { load as orderPage } from '../../src/routes/(app)/orders/[id]/+page.server';
-import { load as itemPage } from '../../src/routes/(app)/inventory/[id]/+page.server';
+import { load as itemPage } from '../../src/routes/(app)/inventory/[id]/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 import { memoryFiles } from './helpers/memory-files';
 
@@ -167,11 +168,9 @@ describe('who made it', () => {
 			occurredAt: NOW,
 			userId: u.id
 		});
-		const page = await (itemPage as unknown as Fn)({
-			params: { id: dough },
-			url: new URL('http://localhost/inventory/' + dough),
-			cookies
-		});
+		const page = await (itemPage as unknown as Fn)(
+			testEvent({ db, params: { id: dough }, url: 'http://localhost/inventory/' + dough })
+		);
 		expect(page.made.lots[0].byName).toBe('Cook One');
 	});
 
@@ -277,11 +276,9 @@ describe('who made it', () => {
 				occurredAt: NOW,
 				userId: null
 			});
-			const page = await (itemPage as unknown as Fn)({
-				params: { id: dough },
-				url: new URL('http://localhost/inventory/' + dough),
-				cookies
-			});
+			const page = await (itemPage as unknown as Fn)(
+				testEvent({ db, params: { id: dough }, url: 'http://localhost/inventory/' + dough })
+			);
 			expect(page.made.lots[0].byName).toBeNull();
 		});
 	});

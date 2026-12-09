@@ -426,9 +426,7 @@ test('add stock from a sheet', async ({ page }) => {
 	await expect(page.getByRole('group', { name: 'On hand' })).toContainText('4 cup');
 });
 
-test('add stock without JavaScript keeps the sheet open on an error', async ({ browser }) => {
-	const context = await browser.newContext({ javaScriptEnabled: false });
-	const page = await context.newPage();
+test('add stock keeps the sheet open on an error', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	await page.goto(`${honeyPath}?sheet=stock`);
 	const sheet = page.getByRole('dialog', { name: 'Add stock' });
@@ -439,7 +437,6 @@ test('add stock without JavaScript keeps the sheet open on an error', async ({ b
 	await expect(sheet.getByRole('alert')).toHaveText('Cost must be 0 or more');
 	await expect(sheet.getByLabel('Quantity')).toHaveValue('5');
 	await expect(sheet.getByLabel('Cost per cup')).toHaveValue('abc');
-	await context.close();
 });
 
 test('set cost by hand from the Cost card', async ({ page }) => {

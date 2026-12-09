@@ -1,8 +1,21 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
 
-	let { form }: PageProps = $props();
+	type Form = NonNullable<ActionDataOf<typeof import('./page.backend').actions>>;
+	type Key<T> = T extends unknown ? keyof T : never;
+	/** Every result's fields, the ones a result lacks being undefined, so any can be read. */
+	type Loose<T> = T extends unknown
+		? T & { [K in Exclude<Key<Form>, keyof T>]?: undefined }
+		: never;
+
+	let {
+		form: result
+	}: PageProps & {
+		form: ActionDataOf<typeof import('./page.backend').actions>;
+	} = $props();
+	const form = $derived(result as Loose<Form> | undefined);
 
 	const preview = $derived(form?.lines ? form : null);
 	const fieldError = $derived(form?.fields?.file);
