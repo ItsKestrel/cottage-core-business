@@ -19,8 +19,8 @@ export type SellingSession = { readonly active: boolean; enter(): Promise<void> 
 
 /**
  * What only the web server knows: its backup folder, the devices signed in, the preferences
- * a device keeps (the recipe editor's view) and the device's session (its PIN). The native app has
- * no backup folder or signed-in devices, so its host answers with nothing to warn about.
+ * a device keeps (the recipe editor's view) and the device's session (its PIN). A host without a
+ * backup folder or sessions answers with nothing to warn about.
  */
 export type Host = {
 	/** Plain-language warnings for Home's Backups card; empty when backups are healthy. */

@@ -330,12 +330,6 @@ npm run test:unit
 npm run test:e2e
 ```
 
-### Code layout
-
-- Business logic lives in `src/lib/core`. It must not import Node, SvelteKit or server code, so it can run anywhere.
-- Pages load and save through `page.backend.ts` (and `layout.backend.ts`) files next to them. The server runs them for the browser through `/api/load` and `/api/action`. Pages that handle sessions, passwords and server backups (login, lock, setup, account, users, devices, backup) still use SvelteKit's `+page.server.ts`.
-- `npm run check` and the unit tests enforce these rules, including the core-imports test.
-
 To build and run the Docker image from source instead of downloading it:
 
 ```
@@ -343,3 +337,9 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 Pushing a tag such as `v1.2.3` builds the image for amd64 and arm64, publishes it to `ghcr.io`, and drafts a GitHub release with the download zip.
+
+### Code layout
+
+- Business logic lives in `src/lib/core`. It must not import Node, SvelteKit or server code, so it can run anywhere.
+- Pages load and save through `page.backend.ts` (and `layout.backend.ts`) files next to them. The server runs them for the browser through `/api/load` and `/api/action`. Pages that handle sessions, passwords and server backups (login, logout, lock, unlock, setup and restore, account password and PIN, no access, leaving Selling mode, and the users, devices and backup settings) still use SvelteKit's `+page.server.ts`.
+- `npm run check` and the unit tests enforce these rules, including the core-imports test.

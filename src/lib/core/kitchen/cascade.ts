@@ -78,7 +78,7 @@ const LOT_COST_TYPES = ['lot_in', 'lot_use', 'lot_adjust', 'lot_out', 'lot_retur
  *
  * Returns how many sessions, packs, sales and orders changed: total moved by more than 1e-6 cents, or cost
  * incomplete flipped. Rows are ordered by their stored timestamp, and re-derivation uses each
- * item's current cost window, as in Stage 5b.
+ * item's current cost window.
  */
 export async function cascadeCosts(
 	db: CoreDb,

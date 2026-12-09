@@ -337,7 +337,7 @@ describe('voidPack', () => {
 			occurredAt: T0 + DAY,
 			userId: null
 		});
-		// Stand-in for a sale (Stage 6): one pack leaves stock.
+		// Stand-in for a sale: one pack leaves stock.
 		await db
 			.insert(productMovements)
 			.values({

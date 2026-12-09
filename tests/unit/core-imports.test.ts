@@ -30,8 +30,9 @@ const intoServer = (file: string, spec: string) =>
 // Files exempt from the rule below. Must stay empty: the core runs where Node doesn't.
 const ALLOW_NODE_AND_PROCESS: string[] = [];
 
-const CORE_BANNED = [/^node:/, /^better-sqlite3/, /^@sveltejs\/kit/, /^\$app\//, /^\$env\//];
-const BACKEND_BANNED = [/^node:/, /^better-sqlite3/];
+// Type-only imports count too: a type from the sqlite driver ties the core to it all the same.
+const CORE_BANNED = [/^node:/, /(^|\/)better-sqlite3/, /^@sveltejs\/kit/, /^\$app\//, /^\$env\//];
+const BACKEND_BANNED = [/^node:/, /(^|\/)better-sqlite3/];
 
 describe('src/lib/core stays portable', () => {
 	const files = tsFiles(join(root, 'src/lib/core'));
@@ -39,6 +40,11 @@ describe('src/lib/core stays portable', () => {
 	it('has files', () => expect(files.length).toBeGreaterThan(0));
 
 	it('allows no exceptions', () => expect(ALLOW_NODE_AND_PROCESS).toEqual([]));
+
+	it('catches type-only imports of the sqlite driver', () => {
+		const spec = specifiers("import type { X } from 'drizzle-orm/better-sqlite3';");
+		expect(spec.some((s) => CORE_BANNED.some((re) => re.test(s)))).toBe(true);
+	});
 
 	it('imports nothing from node, sqlite, kit or lib/server, and never reads process', () => {
 		const problems: string[] = [];

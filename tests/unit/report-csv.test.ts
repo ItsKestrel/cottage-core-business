@@ -145,7 +145,7 @@ const spend = async (input: Partial<ExpenseInput>) =>
 	);
 
 describe('csvFor headers and names', () => {
-	it.each(CSV_KINDS)('%s has the spec header and a dated name', async (kind) => {
+	it.each(CSV_KINDS)('%s has its column header and a dated name', async (kind) => {
 		const { filename, body } = await csvFor(db, kind, week);
 		expect(lines(body)[0]).toBe(HEADERS[kind]);
 		expect(filename).toBe(`${kind}-2026-11-23-to-2026-11-29.csv`);

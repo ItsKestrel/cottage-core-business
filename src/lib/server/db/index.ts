@@ -1,13 +1,14 @@
 import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { accessSync, constants, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { beforeUpdateBackup } from '../backup/create';
 import { hasPendingMigrations } from './migrations';
 import * as schema from '../../core/db/schema';
-import type { AppDb } from '../../core/db/types';
-export type { AppDb };
+
+/** The server's database handle: better-sqlite3, synchronous. */
+export type AppDb = BetterSQLite3Database<typeof schema>;
 
 export function openDb(
 	file: string,
