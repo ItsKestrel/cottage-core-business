@@ -185,6 +185,7 @@ test('continue Cutouts from the dough to Finish; Home shows it ready to package'
 test('pack 2 of a 2-pack product, then see it ready to sell', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Cutouts 2-pack');
 	await page.getByLabel('Price').fill('5.00');
 	const contents = page.getByRole('region', { name: 'Contents' });

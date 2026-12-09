@@ -143,7 +143,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) =>
 			tab,
 			stored,
 			/** Back from packing for this order: what it packed and set aside, once. */
-			packed: takeOrderFlash(cookies),
+			packed: takeOrderFlash(cookies, url.pathname),
 			pay: {
 				today,
 				totalText: money(o.totalCents),

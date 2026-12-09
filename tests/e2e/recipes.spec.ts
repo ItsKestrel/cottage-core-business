@@ -1148,6 +1148,7 @@ test('products get stock by hand, freeze and thaw', async ({ page }) => {
 	await signIn(page, 'Owner', 'correct horse');
 	// Recipes no longer make products (they link to them from the product, a later stage).
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Chocolate chip cookie');
 	await page.getByLabel('Price').fill('3.00');
 	await page.getByRole('button', { name: 'Save product' }).click();
@@ -1223,6 +1224,7 @@ test('a product lists its contents and packaging, and they persist', async ({ pa
 	await expect(page).not.toHaveURL(/\/inventory\/new/);
 
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Shortbread box');
 	await page.getByLabel('Price').fill('9.00');
 	const contents = page.getByRole('region', { name: 'Contents' });

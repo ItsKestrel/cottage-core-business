@@ -28,6 +28,7 @@ test('owner takes a custom order', async ({ page }) => {
 	await signIn(page);
 	// A product not for sale still shows on the order menu, with its fresh stock.
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Or cookie box');
 	await page.getByLabel('Price').fill('12.00');
 	await page.getByText('More: taxable, for sale, colour, sort order').click();
@@ -478,6 +479,7 @@ test('set aside part of a line, then all of it', async ({ page }) => {
 	// More than the free stock can be set aside; the row warns. A product not for sale keeps the
 	// selling grids unchanged.
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Or brownie box');
 	await page.getByLabel('Price').fill('10.00');
 	await page.getByText('More: taxable, for sale, colour, sort order').click();

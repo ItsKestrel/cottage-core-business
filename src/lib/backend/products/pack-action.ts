@@ -1,9 +1,9 @@
-import { error, fail, redirect, type ActionFailure, type Cookies } from '@sveltejs/kit';
+import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../db';
+import type { CoreDb } from '../../core/db/types';
 import { products } from '../../core/db/schema';
 import { ValidationError } from '../../core/errors';
-import { setFlashCookie } from '../auth/cookies';
+import type { BackendEvent } from '../types';
 import { packContents, packLineFor } from '../../core/products/pack-action';
 import { recordPack } from '../../core/products/packing';
 import { ORDER_FLASH_COOKIE, PACK_FLASH_COOKIE } from '../../core/products/pack-view';
@@ -16,8 +16,8 @@ import { safeBack } from '../../back-link';
 
 const round9 = (n: number) => Math.round(n * 1e9) / 1e9;
 
-export function requireProduct(db: AppDb, id: string) {
-	const p = db
+export async function requireProduct(db: CoreDb, id: string) {
+	const p = await db
 		.select({ id: products.id, name: products.name })
 		.from(products)
 		.where(eq(products.id, id))
@@ -31,17 +31,11 @@ export function requireProduct(db: AppDb, id: string) {
  * (to the order for an order line, else back to the same good and product on /package).
  */
 export async function runPack(
-	db: AppDb,
-	args: {
-		productId: string;
-		fd: FormData;
-		userId: string | null;
-		url: URL;
-		cookies: Cookies;
-	}
+	{ db, user, flash }: Pick<BackendEvent, 'db' | 'user' | 'flash'>,
+	args: { productId: string; fd: FormData }
 ): Promise<ActionFailure<{ message: string; field: string }>> {
-	const { fd, url, cookies } = args;
-	const product = requireProduct(db, args.productId);
+	const { fd } = args;
+	const product = await requireProduct(db, args.productId);
 	const packs = parseAmount(String(fd.get('packs') ?? '')) ?? NaN;
 
 	// Each amount is typed in its shown unit (kg for a dough shown in kg); packing takes base.
@@ -69,7 +63,7 @@ export async function runPack(
 			takes,
 			location: String(fd.get('location') ?? '') as 'fresh' | 'frozen',
 			occurredAt,
-			userId: args.userId
+			userId: user?.id ?? null
 		});
 	} catch (e) {
 		if (!(e instanceof ValidationError)) throw e;
@@ -84,9 +78,7 @@ export async function runPack(
 	);
 	if (target) {
 		const { added } = await addSetAside(db, target.order.id, target.line.id, packs, Date.now());
-		setFlashCookie(
-			cookies,
-			url,
+		flash.set(
 			ORDER_FLASH_COOKIE,
 			JSON.stringify({
 				message:
@@ -103,9 +95,7 @@ export async function runPack(
 			`/orders/${target.order.id}${keep ? `?${new URLSearchParams({ back: keep })}` : ''}`
 		);
 	}
-	setFlashCookie(
-		cookies,
-		url,
+	flash.set(
 		PACK_FLASH_COOKIE,
 		JSON.stringify({ message: `Packed ${packs} ${product.name}`, warnings: result.warnings }),
 		'/package'

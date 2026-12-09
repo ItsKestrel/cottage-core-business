@@ -30,7 +30,16 @@ const PAGES = [
 	'/(app)/recipes/new',
 	'/make',
 	'/make/[recipeId]',
-	'/make/[recipeId]/session'
+	'/make/[recipeId]/session',
+	'/(app)/products',
+	'/(app)/products/[id]',
+	'/(app)/products/[id]/edit',
+	'/(app)/products/new',
+	'/(app)/package',
+	'/(app)/package/[productId]',
+	'/(app)/sessions',
+	'/(app)/sessions/[id]',
+	'/(app)/sessions/pack/[id]'
 ];
 
 /** Page routes with only actions: a backend file and no load, so no +page.ts. */

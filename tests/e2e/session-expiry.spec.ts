@@ -45,8 +45,17 @@ async function victim(browser: Browser) {
 test('session expiry mid-page: following a link goes to sign-in', async ({ browser }) => {
 	const { ctx, page } = await victim(browser);
 	// Opening the page renders its data on the server; hydrating reuses it without asking again.
+	// (Links on the page may preload other pages through /api/load; those don't count.)
 	const loads: string[] = [];
-	page.on('request', (r) => void (r.url().includes('/api/load') && loads.push(r.url())));
+	page.on(
+		'request',
+		(r) =>
+			void (
+				r.url().includes('/api/load') &&
+				r.url().includes('payment-types') &&
+				loads.push(r.url())
+			)
+	);
 	await page.goto('/settings/payment-types');
 	await page.waitForLoadState('networkidle');
 	await expect(page.getByRole('heading', { name: 'Payment types' })).toBeVisible();

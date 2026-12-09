@@ -8,18 +8,17 @@ import { addStockByHand } from '../../src/lib/core/products/stock';
 import { createItem } from '../../src/lib/core/inventory/items';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
-import { actions, load } from '../../src/routes/(app)/products/[id]/edit/+page.server';
+let files = memoryFiles();
+import { actions, load } from '../../src/routes/(app)/products/[id]/edit/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
+import { testEvent } from './helpers/event';
+import { memoryFiles } from './helpers/memory-files';
 
 type Fn = (e: unknown) => Promise<any>;
 
 beforeEach(async () => {
 	db = openDb(':memory:');
+	files = memoryFiles();
 	await createOwner(db, {
 		username: 'sam',
 		displayName: 'Sam',
@@ -37,10 +36,9 @@ const make = async () =>
 function post(fn: unknown, values: Record<string, string>, id: string) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(values)) fd.set(k, v);
-	return (fn as Fn)({
-		request: new Request('http://localhost/x', { method: 'POST', body: fd }),
-		params: { id }
-	});
+	return (fn as Fn)(
+		testEvent({ db, url: `/products/${id}/edit?/x`, params: { id }, files, formData: fd })
+	);
 }
 
 async function redirectOf(p: Promise<unknown>): Promise<{ status: number; location: string }> {
@@ -56,7 +54,9 @@ async function redirectOf(p: Promise<unknown>): Promise<{ status: number; locati
 describe('edit product page', () => {
 	it('edit load returns the product, lines and choices', async () => {
 		const p = await make();
-		const d = await (load as unknown as Fn)({ params: { id: p.id } });
+		const d = await (load as unknown as Fn)(
+			testEvent({ db, url: `/products/${p.id}/edit`, params: { id: p.id } })
+		);
 		expect(d.product).toEqual({
 			id: p.id,
 			name: 'Cookie',
@@ -101,7 +101,13 @@ describe('edit product page', () => {
 
 	it('edit load always gives the stock average (null when none), contents or not', async () => {
 		const p = await make();
-		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBeNull();
+		expect(
+			(
+				await (load as unknown as Fn)(
+					testEvent({ db, url: `/products/${p.id}/edit`, params: { id: p.id } })
+				)
+			).stockAvgCents
+		).toBeNull();
 		await addStockByHand(db, {
 			productId: p.id,
 			qty: 10,
@@ -110,7 +116,13 @@ describe('edit product page', () => {
 			occurredAt: Date.now(),
 			userId: null
 		});
-		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBe(50);
+		expect(
+			(
+				await (load as unknown as Fn)(
+					testEvent({ db, url: `/products/${p.id}/edit`, params: { id: p.id } })
+				)
+			).stockAvgCents
+		).toBe(50);
 		const made = await createItem(db, {
 			name: 'Choc',
 			kind: 'made',
@@ -121,7 +133,13 @@ describe('edit product page', () => {
 		await redirectOf(
 			post(actions.save, { name: 'Cookie', price: '3.00', lines: JSON.stringify(lines) }, p.id)
 		);
-		expect((await (load as unknown as Fn)({ params: { id: p.id } })).stockAvgCents).toBe(50);
+		expect(
+			(
+				await (load as unknown as Fn)(
+					testEvent({ db, url: `/products/${p.id}/edit`, params: { id: p.id } })
+				)
+			).stockAvgCents
+		).toBe(50);
 	});
 });
 
@@ -133,10 +151,9 @@ describe('edit product photo', () => {
 		fd.set('name', 'Cookie');
 		fd.set('price', '3.00');
 		fd.set('photo', file);
-		return (actions.save as unknown as Fn)({
-			request: new Request('http://localhost/x', { method: 'POST', body: fd }),
-			params: { id }
-		});
+		return (actions.save as unknown as Fn)(
+			testEvent({ db, url: `/products/${id}/edit?/save`, params: { id }, files, formData: fd })
+		);
 	};
 	beforeEach(() => {
 		process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'edit-photo-'));

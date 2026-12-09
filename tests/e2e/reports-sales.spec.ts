@@ -28,6 +28,7 @@ test('a booth sale and a picked-up order show on the Sales report', async ({ pag
 	const before = dollars(await tile(page, 'Sales').locator('.v').textContent());
 
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Rs bar');
 	await page.getByLabel('Price').fill('3.00');
 	await page.getByRole('button', { name: 'Save product' }).click();

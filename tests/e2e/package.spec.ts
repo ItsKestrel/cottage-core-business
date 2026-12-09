@@ -81,6 +81,7 @@ test('set up cookies, packaging and an assorted dozen', async ({ page }) => {
 	await packagingItem(page, 'Pk label');
 
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Pk assorted dozen');
 	await page.getByLabel('Price').fill('18.00');
 	const contents = page.getByRole('region', { name: 'Contents' });
@@ -269,6 +270,7 @@ test('pack for an order from its page', async ({ page }) => {
 	await signIn(page);
 	// A one-cookie product, not for sale so the selling grids stay as they are.
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Pk single');
 	await page.getByLabel('Price').fill('2.00');
 	await page.getByText('More: taxable, for sale, colour, sort order').click();
@@ -350,6 +352,7 @@ test('Enter on Edit saves and keeps the photo', async ({ page }) => {
 test('a new product whose contents have no cost shows no cost or profit', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Price').fill('5.00');
 	const contents = page.getByRole('region', { name: 'Contents' });
 	await contents.getByRole('button', { name: 'Add contents line' }).click();

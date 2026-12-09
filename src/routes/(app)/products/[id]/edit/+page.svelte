@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '../../../../../lib/backend/enhance';
+	import type { ActionDataOf } from '../../../../../lib/backend/types';
 	import ProductForm from '../../ProductForm.svelte';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 	const v = $derived(form && 'values' in form ? form.values : undefined);
 </script>
 

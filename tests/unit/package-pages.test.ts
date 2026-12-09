@@ -14,41 +14,36 @@ import { packWord } from '../../src/lib/pack-words';
 import { createOrder, getOrder, type OrderInput } from '../../src/lib/core/orders/orders';
 import { pickUpOrder } from '../../src/lib/core/orders/pickup';
 import { ingDraft, recipeDraft, stageDraft } from './recipe-fixtures';
+import { QUINN, memoryFlash, testEvent } from './helpers/event';
 
 let db: AppDb;
-vi.mock('../../src/lib/server/db', async (orig) => ({
-	...(await orig<typeof import('../../src/lib/server/db')>()),
-	getDb: () => db
-}));
-
 import {
 	load as pageLoad,
 	actions as pageActions
-} from '../../src/routes/(app)/package/+page.server';
+} from '../../src/routes/(app)/package/page.backend';
 import {
 	load as oldLoad,
 	actions as packActions
-} from '../../src/routes/(app)/package/[productId]/+page.server';
-import { load as historyLoad } from '../../src/routes/(app)/sessions/+page.server';
+} from '../../src/routes/(app)/package/[productId]/page.backend';
+import { load as historyLoad } from '../../src/routes/(app)/sessions/page.backend';
 import {
 	load as packPageLoad,
 	actions as packPageActions
-} from '../../src/routes/(app)/sessions/pack/[id]/+page.server';
+} from '../../src/routes/(app)/sessions/pack/[id]/page.backend';
 import { openDb, type AppDb } from '../../src/lib/server/db';
 
 type Fn = (e: unknown) => Promise<any>;
 const MONEY = /cents|cost|price|margin|\$/i;
 const T0 = Date.UTC(2026, 10, 22, 12);
 
-function cookieJar(init: Record<string, string> = {}) {
-	const jar = new Map(Object.entries(init));
-	return {
-		jar,
-		get: (k: string) => jar.get(k),
-		set: (k: string, v: string) => void jar.set(k, v),
-		delete: (k: string) => void jar.delete(k)
-	};
-}
+/** A fresh flash store: an action's note is read by the next load given the same one. */
+const cookieJar = () => memoryFlash();
+
+/** What a flash holds (its value, which is JSON), by name. */
+const flashNote = (jar: ReturnType<typeof memoryFlash>, name: string) =>
+	JSON.parse(JSON.parse(jar.all.get(name)!).value);
+
+const asOwner = () => ({ ...QUINN, id: ownerId });
 
 let ownerId: string;
 let cookie: string;
@@ -160,21 +155,23 @@ beforeEach(async () => {
 });
 
 /** The /package load for a query string. */
-const view = (query = '', jar = cookieJar()) =>
-	(pageLoad as unknown as Fn)({ url: new URL(`http://localhost/package${query}`), cookies: jar });
+const view = async (query = '', jar = cookieJar()): Promise<any> =>
+	await pageLoad(testEvent({ db, url: `/package${query}`, flash: jar }));
 
 async function pack(productId: string, fields: Record<string, string>, jar = cookieJar()) {
 	const fd = new FormData();
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-	const url = new URL(`http://localhost/package/${productId}?/pack`);
 	try {
-		const r = await (packActions.pack as unknown as Fn)({
-			params: { productId },
-			url,
-			request: new Request(url, { method: 'POST', body: fd }),
-			locals: { user: { id: ownerId } },
-			cookies: jar
-		});
+		const r = await packActions.pack(
+			testEvent({
+				db,
+				url: `/package/${productId}?/pack`,
+				params: { productId },
+				user: asOwner(),
+				formData: fd,
+				flash: jar
+			})
+		);
 		return { result: r, location: null as string | null };
 	} catch (e) {
 		if (!isRedirect(e)) throw e;
@@ -328,10 +325,9 @@ describe('Package pages', () => {
 	it('the old route redirects to /package with item, product, order and line', async () => {
 		const go = async (productId: string, query = '') => {
 			try {
-				await (oldLoad as unknown as Fn)({
-					params: { productId },
-					url: new URL(`http://localhost/package/${productId}${query}`)
-				});
+				await oldLoad(
+					testEvent({ db, url: `/package/${productId}${query}`, params: { productId } })
+				);
 			} catch (e) {
 				if (isRedirect(e)) return { status: e.status, location: e.location };
 				if (isHttpError(e)) return { status: e.status, location: null };
@@ -360,16 +356,12 @@ describe('Package pages', () => {
 			[`take.${cookie}`]: '6'
 		}))
 			fd.set(k, v);
-		const url = new URL('http://localhost/package?/pack');
 		const jar = cookieJar();
 		let location = '';
 		try {
-			await (pageActions.pack as unknown as Fn)({
-				url,
-				request: new Request(url, { method: 'POST', body: fd }),
-				locals: { user: { id: ownerId } },
-				cookies: jar
-			});
+			await pageActions.pack(
+				testEvent({ db, url: '/package?/pack', user: asOwner(), formData: fd, flash: jar })
+			);
 		} catch (e) {
 			if (!isRedirect(e)) throw e;
 			location = e.location;
@@ -397,7 +389,7 @@ describe('Package pages', () => {
 			message: 'Packed 2 Half dozen',
 			warnings: ['11 items for 2 packs - expected 12']
 		});
-		expect(jar.jar.has('package-flash')).toBe(false);
+		expect(jar.all.has('package-flash')).toBe(false);
 		expect(list.picked.products).toEqual([{ productId: dozen, name: 'Half dozen', upTo: 0 }]);
 
 		// Unusable input is refused with a message, and nothing is saved.
@@ -484,7 +476,7 @@ describe('Package pages', () => {
 	it('Make history lists packs with sessions, and the pack page voids one', async () => {
 		await pack(dozen, { packs: '1', location: 'fresh', [`take.${cookie}`]: '6' });
 		const [p] = await listPacks(db);
-		const history = await (historyLoad as unknown as Fn)({});
+		const history = await historyLoad(testEvent({ db, url: '/sessions' }));
 		expect(history.entries.map((e: { type: string }) => e.type)).toEqual(['pack', 'session']);
 		expect(history.entries[0]).toMatchObject({
 			href: `/sessions/pack/${p.id}`,
@@ -494,7 +486,9 @@ describe('Package pages', () => {
 			voided: false
 		});
 
-		const page = await (packPageLoad as unknown as Fn)({ params: { id: p.id } });
+		const page = await packPageLoad(
+			testEvent({ db, url: `/sessions/pack/${p.id}`, params: { id: p.id } })
+		);
 		expect(page.pack.lines.map((l: { text: string }) => l.text)).toEqual([
 			'6 cookies Chocolate chip',
 			'1 each Kraft box'
@@ -502,17 +496,22 @@ describe('Package pages', () => {
 		const voidIt = async (reason: string) => {
 			const fd = new FormData();
 			fd.set('reason', reason);
-			return await (packPageActions.void as unknown as Fn)({
-				params: { id: p.id },
-				request: new Request('http://localhost/x', { method: 'POST', body: fd })
-			});
+			return (await packPageActions.void(
+				testEvent({
+					db,
+					url: `/sessions/pack/${p.id}?/void`,
+					params: { id: p.id },
+					formData: fd
+				})
+			)) as any;
 		};
 		expect((await voidIt(' ')).data.fields.reason).toBe('Give a reason for voiding');
 		expect((await voidIt('Wrong')).ok).toBe(true);
 		expect((await stockByProduct(db)).get(dozen)).toMatchObject({ fresh: 0, frozen: 0 });
-		expect((await (packPageLoad as unknown as Fn)({ params: { id: p.id } })).pack.voided).toBe(
-			true
-		);
+		expect(
+			(await packPageLoad(testEvent({ db, url: `/sessions/pack/${p.id}`, params: { id: p.id } })))
+				.pack.voided
+		).toBe(true);
 	});
 });
 
@@ -647,10 +646,8 @@ describe('packWord', () => {
 			);
 			expect(location).toBe(`/orders/${o.id}`);
 			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(4);
-			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
-				`Packed 3 · 3 set aside for #${o.number}`
-			);
-			expect(jar.jar.has('package-flash')).toBe(false);
+			expect(flashNote(jar, 'order-flash').message).toBe(`Packed 3 · 3 set aside for #${o.number}`);
+			expect(jar.all.has('package-flash')).toBe(false);
 			// More than the line takes: the pack is recorded, the hold stops at the line.
 			const more = await pack(
 				dozen,
@@ -658,9 +655,7 @@ describe('packWord', () => {
 				jar
 			);
 			expect(more.location).toBe(`/orders/${o.id}`);
-			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
-				"Packed 1 · the order can't take more"
-			);
+			expect(flashNote(jar, 'order-flash').message).toBe("Packed 1 · the order can't take more");
 			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(4);
 		});
 
@@ -675,15 +670,11 @@ describe('packWord', () => {
 				...forOrder(o)
 			}))
 				fd.set(k, v);
-			const url = new URL('http://localhost/package?/pack');
 			let location = '';
 			try {
-				await (pageActions.pack as unknown as Fn)({
-					url,
-					request: new Request(url, { method: 'POST', body: fd }),
-					locals: { user: { id: ownerId } },
-					cookies: cookieJar()
-				});
+				await pageActions.pack(
+					testEvent({ db, url: '/package?/pack', user: asOwner(), formData: fd })
+				);
 			} catch (e) {
 				if (!isRedirect(e)) throw e;
 				location = e.location;
@@ -704,9 +695,7 @@ describe('packWord', () => {
 			expect(location).toBe(`/orders/${o.id}`);
 			expect(await listPacks(db)).toHaveLength(1);
 			expect((await getOrder(db, o.id, '2026-11-22'))!.lines[0].setAsideQty).toBe(0);
-			expect(JSON.parse(jar.jar.get('order-flash')!).message).toBe(
-				"Packed 1 · the order can't take more"
-			);
+			expect(flashNote(jar, 'order-flash').message).toBe("Packed 1 · the order can't take more");
 		});
 	});
 });

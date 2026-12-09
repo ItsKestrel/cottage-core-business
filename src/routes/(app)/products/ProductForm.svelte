@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { onMount } from 'svelte';
+	import { enhance } from '../../../lib/backend/enhance';
 	import { parseAmount } from '../../../lib/amount';
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../../../lib/image';
 	import { formatMoney, parseMoney } from '../../../lib/money';
@@ -67,6 +68,9 @@
 	let lines = $state(start.lines.map((l) => ({ ...l })));
 	// svelte-ignore state_referenced_locally
 	let moreOpen = $state(hasMoreError(fields));
+	// Forms post through script, so a test (or a very fast finger) waits for it to be live.
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
 
 	function hasMoreError(f: Record<string, string> | undefined) {
 		return !!(f?.taxable || f?.forSale || f?.sortOrder || f?.color);
@@ -129,6 +133,7 @@
 <form
 	method="post"
 	{action}
+	data-hydrated={hydrated ? 'true' : undefined}
 	enctype="multipart/form-data"
 	use:enhance={async ({ formData, cancel }) => {
 		photoError = null;

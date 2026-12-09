@@ -68,6 +68,7 @@ async function bakeCookies(page: Page, name: string, yieldCount: string): Promis
 
 async function newProduct(page: Page, name: string): Promise<string> {
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill(name);
 	await page.getByLabel('Price').fill('3.00');
 	return name;

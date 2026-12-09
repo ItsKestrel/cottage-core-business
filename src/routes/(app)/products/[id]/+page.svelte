@@ -1,11 +1,14 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { enhance } from '../../../../lib/backend/enhance';
+	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import type { PageProps } from './$types';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 	const stockForm = $derived(form && 'stock' in form ? form : undefined);
 	const errs = (which: string) =>
 		(stockForm?.stock === which && 'fields' in stockForm ? stockForm.fields : {}) as Record<

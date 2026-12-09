@@ -213,6 +213,53 @@ describe('order page actions', () => {
 		expect((await pickup()).shortages).toEqual([]);
 	});
 
+	it('the order page shows what a pack for it left, read from the backend flash, once', async () => {
+		const o = await createOrder(
+			db,
+			{
+				customer: { name: 'Jane Doe' },
+				dueDate: '2026-12-13',
+				fulfilment: 'pickup',
+				discount: null,
+				taxRateOverrideBps: null,
+				lines: [{ kind: 'product', productId: cookie, qty: 3, discount: null }]
+			},
+			null,
+			NOW
+		);
+		// The pack action stores it through the backend: the value carries the path it is for.
+		const note = JSON.stringify({
+			message: 'Packed 2 · 2 set aside',
+			warnings: ['Short on flour']
+		});
+		const jar = new Map([['order-flash', encodeFlash(note, '/orders')]]);
+		const deleted: { name: string; opts: unknown }[] = [];
+		const cookies = {
+			get: (n: string) => jar.get(n),
+			delete: (n: string, opts: unknown) => {
+				jar.delete(n);
+				deleted.push({ name: n, opts });
+			}
+		};
+		const open = async () =>
+			(await (orderLoad as unknown as Fn)({
+				cookies,
+				params: { id: o.id },
+				url: new URL(`http://localhost/orders/${o.id}`)
+			})) as { packed: unknown };
+		expect((await open()).packed).toEqual({
+			message: 'Packed 2 · 2 set aside',
+			warnings: ['Short on flour']
+		});
+		expect(jar.has('order-flash')).toBe(false);
+		expect(deleted).toEqual([{ name: 'order-flash', opts: { path: '/' } }]);
+		expect((await open()).packed).toBeNull();
+		// A note for another part of the app is left for its own page.
+		jar.set('order-flash', encodeFlash(note, '/package'));
+		expect((await open()).packed).toBeNull();
+		expect(jar.has('order-flash')).toBe(true);
+	});
+
 	it('the Kitchen tab shows batches and short ingredients, and saves batches typed', async () => {
 		const flour = (
 			await createItem(db, {

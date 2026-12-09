@@ -794,6 +794,7 @@ test('phone layout: the Sales report fits 360px with four-figure sales and 44px 
 
 	// A booth sale in the thousands, so every figure on the report is wide.
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Ph big');
 	await page.getByLabel('Price').fill('1234.56');
 	await page.getByRole('button', { name: 'Save product' }).click();

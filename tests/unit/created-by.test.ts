@@ -17,8 +17,8 @@ vi.mock('../../src/lib/server/db', async (orig) => ({
 	getDb: () => db
 }));
 
-import { load as sessionList } from '../../src/routes/(app)/sessions/+page.server';
-import { load as sessionPage } from '../../src/routes/(app)/sessions/[id]/+page.server';
+import { load as sessionList } from '../../src/routes/(app)/sessions/page.backend';
+import { load as sessionPage } from '../../src/routes/(app)/sessions/[id]/page.backend';
 import { load as expenseList } from '../../src/routes/(app)/expenses/+page.server';
 import { load as expensePage } from '../../src/routes/(app)/expenses/[id]/+page.server';
 import { load as orderList } from '../../src/routes/(app)/orders/+page.server';
@@ -63,19 +63,23 @@ describe('who made it', () => {
 	it('a make session has byName on the page and in the list rows', async () => {
 		const id = await insertSession(db, recipeId);
 		await db.update(makeSessions).set({ createdBy: ana }).where(eq(makeSessions.id, id)).run();
-		const page = await (sessionPage as unknown as Fn)({ params: { id } });
+		const page = await (sessionPage as unknown as Fn)(
+			testEvent({ db, url: `/sessions/${id}`, params: { id } })
+		);
 		expect(page.session.byName).toBe('Ana Baker');
-		const solo = await (sessionList as unknown as Fn)({});
+		const solo = await (sessionList as unknown as Fn)(testEvent({ db, url: '/sessions' }));
 		expect(solo.showBy).toBe(false);
 		await addUser();
-		const list = await (sessionList as unknown as Fn)({});
+		const list = await (sessionList as unknown as Fn)(testEvent({ db, url: '/sessions' }));
 		expect(list.showBy).toBe(true);
 		expect(list.entries[0].byName).toBe('Ana Baker');
 	});
 
 	it('a record with no creator has no name', async () => {
 		const id = await insertSession(db, recipeId);
-		const page = await (sessionPage as unknown as Fn)({ params: { id } });
+		const page = await (sessionPage as unknown as Fn)(
+			testEvent({ db, url: `/sessions/${id}`, params: { id } })
+		);
 		expect(page.session.byName).toBeNull();
 	});
 

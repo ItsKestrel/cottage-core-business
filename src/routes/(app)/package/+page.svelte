@@ -5,8 +5,10 @@
 	import Sheet from '../../../lib/components/Sheet.svelte';
 	import PackForm from './PackForm.svelte';
 	import type { PageProps } from './$types';
+	import type { ActionDataOf } from '../../../lib/backend/types';
 
-	let { data, form }: PageProps = $props();
+	let { data, form }: PageProps & { form: ActionDataOf<typeof import('./page.backend').actions> } =
+		$props();
 
 	let query = $state('');
 	const shown = $derived(

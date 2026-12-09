@@ -40,6 +40,7 @@ const widthOf = async (line: Locator) => (await line.boundingBox())!.width;
 
 async function product(page: Page, name: string, price: string) {
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill(name);
 	await page.getByLabel('Price').fill(price);
 	await page.getByRole('button', { name: 'Save product' }).click();

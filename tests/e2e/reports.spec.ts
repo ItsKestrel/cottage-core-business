@@ -41,6 +41,7 @@ test('Reports matches Home for this month', async ({ page }) => {
 test("a sale raises today's sales", async ({ page }) => {
 	await signIn(page);
 	await page.goto('/products/new');
+	await expect(page.locator('form[data-hydrated="true"]')).toBeAttached();
 	await page.getByLabel('Name').fill('Rp bar');
 	await page.getByLabel('Price').fill('3.00');
 	await page.getByRole('button', { name: 'Save product' }).click();
