@@ -31,6 +31,16 @@ export default defineConfig({
 					globals: true,
 					include: ['tests/unit/**/*.test.ts']
 				}
+			},
+			{
+				extends: './vite.config.ts',
+				test: {
+					name: 'core-proxy',
+					environment: 'node',
+					globals: true,
+					env: { CORE_DRIVER: 'proxy' },
+					include: ['tests/unit/**/*.test.ts']
+				}
 			}
 		]
 	}

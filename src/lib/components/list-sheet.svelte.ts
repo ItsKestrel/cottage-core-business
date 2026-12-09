@@ -65,7 +65,8 @@ class ListSheetState<T extends ListItem> {
 		this.openId = null;
 		this.adding = false;
 		this.err = null;
-		if (page.url.search) goto(page.url.pathname, { replace: true, reset: false });
+		// navigation errors surface through SvelteKit's own handling; nothing to wait for here
+		if (page.url.search) void goto(page.url.pathname, { replace: true, reset: false });
 	};
 
 	/** A plain click opens the sheet in place (null = the add sheet); modified clicks keep the link. */
