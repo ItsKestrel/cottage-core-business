@@ -5,8 +5,7 @@ import { parseDraft } from '../../core/recipes/editor';
 import { saveRecipe } from '../../core/recipes/recipes';
 
 /** The editor's save: redirects to the recipe, or fails with the field errors and the draft. */
-export async function saveFromForm(db: AppDb, request: Request, id?: string) {
-	const data = await request.formData();
+export async function saveFromForm(db: AppDb, data: FormData, id?: string) {
 	const raw = data.get('recipeJson');
 	const recipeJson = typeof raw === 'string' ? raw : '';
 	const draft = parseDraft(recipeJson);

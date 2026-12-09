@@ -94,11 +94,15 @@ export const actions: Actions = {
 			redirect(303, `/settings/backup/download/${encodeURIComponent(name)}`);
 		}),
 
-	confirm: ({ request }) =>
-		runExclusive(async () => confirmAction(await request.formData(), await own())),
+	confirm: async ({ request }) => {
+		const form = await request.formData();
+		return runExclusive(async () => confirmAction(form, await own()));
+	},
 
-	restore: ({ request, cookies }) =>
-		runExclusive(async () =>
-			restoreAction(await request.formData(), cookies, { ...(await own()), freshInstall: false })
-		)
+	restore: async ({ request, cookies }) => {
+		const form = await request.formData();
+		return runExclusive(async () =>
+			restoreAction(form, cookies, { ...(await own()), freshInstall: false })
+		);
+	}
 };

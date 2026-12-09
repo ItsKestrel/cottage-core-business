@@ -33,10 +33,10 @@ export const load: PageServerLoad = () =>
 
 export const actions: Actions = {
 	/** Fields are `outcome-<productId>`, `qty-<productId>` and `reason-<productId>`. */
-	save: ({ request, locals }) =>
-		runExclusive(async () => {
+	save: async ({ request, locals }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
 			if (!locals.session || !locals.user) redirect(303, '/login');
-			const form = await request.formData();
 			const db = getDb();
 			const now = Date.now();
 			const stock = await stockByProduct(db);
@@ -76,5 +76,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { saved: true };
-		})
+		});
+	}
 };

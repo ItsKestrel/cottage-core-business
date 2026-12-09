@@ -13,9 +13,9 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: ({ request, cookies, url }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request, cookies, url }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const values = {
 				businessName: str(data, 'businessName'),
 				displayName: str(data, 'displayName'),
@@ -40,5 +40,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			redirect(303, '/');
-		})
+		});
+	}
 };

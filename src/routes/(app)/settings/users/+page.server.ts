@@ -38,9 +38,9 @@ export const load: PageServerLoad = ({ url, locals }) =>
 	});
 
 export const actions: Actions = {
-	create: ({ request }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	create: async ({ request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const areas = parseAreas(data.getAll('areas'));
 			// Typed values go back as text: the ticked areas joined with commas.
 			const values = {
@@ -61,10 +61,11 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { success: true };
-		}),
-	setAreas: ({ request }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+		});
+	},
+	setAreas: async ({ request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const userId = str(data, 'userId');
 			const areas = parseAreas(data.getAll('areas'));
 			try {
@@ -80,10 +81,11 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { success: true };
-		}),
-	resetPassword: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+		});
+	},
+	resetPassword: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const userId = str(data, 'userId');
 			try {
 				await setPassword(getDb(), userId, str(data, 'password'), {
@@ -95,10 +97,11 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { success: true };
-		}),
-	disable: ({ request }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+		});
+	},
+	disable: async ({ request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const userId = str(data, 'userId');
 			try {
 				disableUser(getDb(), userId);
@@ -108,5 +111,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { success: true };
-		})
+		});
+	}
 };

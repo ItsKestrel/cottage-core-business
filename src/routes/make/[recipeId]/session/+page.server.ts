@@ -211,11 +211,11 @@ function linksOf(raw: FormDataEntryValue | null): Record<string, LinkChoice> | n
 }
 
 export const actions: Actions = {
-	save: ({ params, url, request, locals, cookies }) =>
-		runExclusive(async () => {
+	save: async ({ params, url, request, locals, cookies }) => {
+		const fd = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			requireRecipe(db, params.recipeId);
-			const fd = await request.formData();
 			const stopStageId = String(fd.get('stop') ?? '');
 			const countText = String(fd.get('count') ?? '');
 			if (parseAmount(countText) === null) return fail(400, { message: 'Enter how many you made' });
@@ -275,5 +275,6 @@ export const actions: Actions = {
 					? `/orders/${orderId}?tab=kitchen&made=${made}`
 					: withBackOf(`/make/${params.recipeId}?made=${made}`, url)
 			);
-		})
+		});
+	}
 };

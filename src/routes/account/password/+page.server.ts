@@ -13,12 +13,12 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: ({ request, locals, getClientAddress }) =>
-		runExclusive(async () => {
+	default: async ({ request, locals, getClientAddress }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const user = locals.user;
 			const session = locals.session;
 			if (!user || !session) redirect(303, '/login');
-			const data = await request.formData();
 			const password = str(data, 'password');
 			if (password !== str(data, 'confirm'))
 				return fail(400, { message: 'Passwords do not match' });
@@ -44,5 +44,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { changed: true };
-		})
+		});
+	}
 };

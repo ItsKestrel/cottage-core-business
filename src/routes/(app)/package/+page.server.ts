@@ -24,9 +24,9 @@ export const load: PageServerLoad = ({ url, cookies }) =>
 	});
 
 export const actions: Actions = {
-	pack: ({ url, request, locals, cookies }) =>
-		runExclusive(async () => {
-			const fd = await request.formData();
+	pack: async ({ url, request, locals, cookies }) => {
+		const fd = await request.formData();
+		return runExclusive(async () => {
 			return runPack(getDb(), {
 				productId: String(fd.get('product') ?? ''),
 				fd,
@@ -34,5 +34,6 @@ export const actions: Actions = {
 				url,
 				cookies
 			});
-		})
+		});
+	}
 };

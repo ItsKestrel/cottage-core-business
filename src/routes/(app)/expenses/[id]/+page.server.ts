@@ -124,9 +124,9 @@ export const load: PageServerLoad = ({ params, url }) =>
 	});
 
 export const actions: Actions = {
-	void: ({ request, params }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	void: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			if (!(await getExpense(getDb(), params.id))) error(404, 'Expense not found');
 			const reason = str(data, 'reason');
 			let recosted: string | null;
@@ -140,5 +140,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { action: 'void', ok: true, recosted };
-		})
+		});
+	}
 };

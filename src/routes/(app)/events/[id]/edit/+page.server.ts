@@ -14,12 +14,12 @@ export const load: PageServerLoad = ({ params }) =>
 	});
 
 export const actions: Actions = {
-	default: ({ request, params }) =>
-		runExclusive(async () => {
+	default: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			const e = await getEvent(db, params.id);
 			if (!e || e.archivedAt !== null) error(404, 'Event not found');
-			const data = await request.formData();
 			try {
 				await updateEvent(db, e.id, eventInputFrom(data));
 			} catch (err) {
@@ -28,5 +28,6 @@ export const actions: Actions = {
 				throw err;
 			}
 			redirect(303, `/events/${e.id}`);
-		})
+		});
+	}
 };

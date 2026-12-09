@@ -22,9 +22,9 @@ export const load: PageServerLoad = ({ locals }) =>
 	});
 
 export const actions: Actions = {
-	signOut: ({ request, locals, cookies }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	signOut: async ({ request, locals, cookies }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const id = data.get('sessionId');
 			if (typeof id !== 'string' || id === '') return { success: false };
 			invalidateSession(getDb(), id);
@@ -33,5 +33,6 @@ export const actions: Actions = {
 				redirect(303, '/login');
 			}
 			return { success: true };
-		})
+		});
+	}
 };

@@ -56,11 +56,11 @@ export const load: PageServerLoad = ({ params }) =>
 	});
 
 export const actions: Actions = {
-	save: ({ request, params }) =>
-		runExclusive(async () => {
+	save: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			if (!(await getProduct(db, params.id))) error(404, 'Product not found');
-			const data = await request.formData();
 			const values = readProductForm(data);
 			try {
 				await saveProductForm(db, values, params.id);
@@ -70,7 +70,8 @@ export const actions: Actions = {
 			}
 			const photoOk = await savePhotoFromForm(db, serverFiles(), params.id, data);
 			redirect(303, `/products/${params.id}${photoOk ? '' : '?photoError=1'}`);
-		}),
+		});
+	},
 	removePhoto: ({ params }) =>
 		runExclusive(async () => {
 			const db = getDb();

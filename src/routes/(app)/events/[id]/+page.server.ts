@@ -293,10 +293,10 @@ function supplyAction(
 	action: string,
 	fn: (e: { id: string; today: string }, data: FormData, userId: string | null) => unknown
 ) {
-	return ({ params, request, locals }: SupplyEvent) =>
-		runExclusive(async () => {
+	return async ({ params, request, locals }: SupplyEvent) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const e = await liveEvent(params.id);
-			const data = await request.formData();
 			const values = Object.fromEntries(
 				[...data.entries()].filter((v): v is [string, string] => typeof v[1] === 'string')
 			);
@@ -310,6 +310,7 @@ function supplyAction(
 				throw err;
 			}
 		});
+	};
 }
 
 export const actions: Actions = {
@@ -348,12 +349,12 @@ export const actions: Actions = {
 			}
 			return { boothFeeRecorded: true };
 		}),
-	setQty: ({ params, request }) =>
-		runExclusive(async () => {
+	setQty: async ({ params, request }) => {
+		const fd = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			const e = await getEvent(db, params.id);
 			if (!e || e.archivedAt !== null) error(404, 'Event not found');
-			const fd = await request.formData();
 			const product = String(fd.get('product') ?? '');
 			try {
 				await setMenuQty(db, e.id, product, wholeNumber(fd.get('qty')));
@@ -362,7 +363,8 @@ export const actions: Actions = {
 				throw err;
 			}
 			return { planSaved: true };
-		}),
+		});
+	},
 	copyLast: ({ params }) =>
 		runExclusive(async () => {
 			const db = getDb();
@@ -370,12 +372,13 @@ export const actions: Actions = {
 			if (!e || e.archivedAt !== null) error(404, 'Event not found');
 			return { copied: await copyLastTime(db, e.id) };
 		}),
-	till: ({ params, request, locals }) =>
-		runExclusive(async () => {
+	till: async ({ params, request, locals }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			const e = await getEvent(db, params.id);
 			if (!e || e.archivedAt !== null) error(404, 'Event not found');
-			const amounts = tillAmounts(await request.formData());
+			const amounts = tillAmounts(form);
 			if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
 			try {
 				await correctTill(db, {
@@ -391,7 +394,8 @@ export const actions: Actions = {
 				throw err;
 			}
 			return { tillSaved: true };
-		}),
+		});
+	},
 	archive: ({ params }) =>
 		runExclusive(async () => {
 			await archiveEvent(getDb(), params.id);

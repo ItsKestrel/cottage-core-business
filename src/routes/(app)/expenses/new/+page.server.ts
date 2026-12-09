@@ -325,9 +325,9 @@ function toLine(
 }
 
 export const actions: Actions = {
-	default: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const values = {
 				spentOn: str(data, 'spentOn'),
 				amount: str(data, 'amount'),
@@ -404,5 +404,6 @@ export const actions: Actions = {
 					? `&sessions=${sessions}&packs=${packs}&sales=${sales}&orders=${orders}`
 					: '';
 			redirect(303, `/expenses/${saved.id}?saved=1${recosted}`);
-		})
+		});
+	}
 };

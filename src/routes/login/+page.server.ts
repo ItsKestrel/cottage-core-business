@@ -40,9 +40,9 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: ({ request, cookies, url, getClientAddress }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request, cookies, url, getClientAddress }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const username = str(data, 'username');
 			const name = normalizeUsername(username);
 			const ip = getClientAddress();
@@ -65,5 +65,6 @@ export const actions: Actions = {
 			});
 			setSessionCookie(cookies, url, token, session.expiresAt);
 			redirect(303, landingPath(user.areas));
-		})
+		});
+	}
 };

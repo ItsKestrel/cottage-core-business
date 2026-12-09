@@ -22,9 +22,9 @@ export const load: PageServerLoad = () =>
 	}));
 
 export const actions: Actions = {
-	default: ({ request }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const values = readProductForm(data);
 			const db = getDb();
 			let id: string;
@@ -37,5 +37,6 @@ export const actions: Actions = {
 			// A refused photo never undoes the product: the product page says what happened.
 			const photoOk = await savePhotoFromForm(db, serverFiles(), id, data);
 			redirect(303, `/products/${id}${photoOk ? '' : '?photoError=1'}`);
-		})
+		});
+	}
 };

@@ -11,9 +11,9 @@ export const load: PageServerLoad = () =>
 	runExclusive(async () => await stepsData(getDb(), new Date()));
 
 export const actions: Actions = {
-	default: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const values = readOrderForm(data);
 			let id: string;
 			try {
@@ -33,5 +33,6 @@ export const actions: Actions = {
 				303,
 				data.get('then') === 'deposit' ? `/orders/${id}?tab=payments` : `/orders/${id}`
 			);
-		})
+		});
+	}
 };

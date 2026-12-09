@@ -25,14 +25,16 @@ export const load: PageServerLoad = ({ params, url }) =>
 
 // Kept so a pack page opened before the update still posts successfully.
 export const actions: Actions = {
-	pack: ({ params, url, request, locals, cookies }) =>
-		runExclusive(async () =>
+	pack: async ({ params, url, request, locals, cookies }) => {
+		const form = await request.formData();
+		return runExclusive(async () =>
 			runPack(getDb(), {
 				productId: params.productId,
-				fd: await request.formData(),
+				fd: form,
 				userId: locals.user?.id ?? null,
 				url,
 				cookies
 			})
-		)
+		);
+	}
 };

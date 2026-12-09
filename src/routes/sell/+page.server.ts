@@ -80,11 +80,12 @@ export const actions: Actions = {
 	 * Today's total, for this response only: nothing is stored, and only a user with Money can see it.
 	 * The PIN counts toward the same 5-attempt limit as unlocking.
 	 */
-	reveal: ({ request, locals, cookies }) =>
-		runExclusive(async () => {
+	reveal: async ({ request, locals, cookies }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
 			if (!locals.session || !locals.user) redirect(303, '/login');
 			if (!can(locals.user.areas, 'money')) error(403, 'Not allowed for this account');
-			const pin = (await request.formData()).get('pin');
+			const pin = form.get('pin');
 			const db = getDb();
 			const now = Date.now();
 			const result = await unlockWithPin(
@@ -106,5 +107,6 @@ export const actions: Actions = {
 			return {
 				todayTotalText: formatMoney((await todaySummary(db, now)).totalCents, currency, 'en-US')
 			};
-		})
+		});
+	}
 };

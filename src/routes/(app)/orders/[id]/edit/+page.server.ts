@@ -41,9 +41,10 @@ export const load: PageServerLoad = ({ params, url }) =>
 	});
 
 export const actions: Actions = {
-	default: ({ request, params }) =>
-		runExclusive(async () => {
-			const values = readOrderForm(await request.formData());
+	default: async ({ request, params }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
+			const values = readOrderForm(form);
 			try {
 				await updateOrder(getDb(), params.id, toOrderInput(values), Date.now());
 			} catch (e) {
@@ -51,5 +52,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			redirect(303, `/orders/${params.id}`);
-		})
+		});
+	}
 };

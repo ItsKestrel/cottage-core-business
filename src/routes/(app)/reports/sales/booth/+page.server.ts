@@ -205,9 +205,9 @@ export const load: PageServerLoad = ({ url }) =>
 	});
 
 export const actions: Actions = {
-	till: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	till: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const day = String(data.get('day') ?? '');
 			const amounts = tillAmounts(data);
 			if (!amounts) return fail(400, { tillError: AMOUNT_ERROR });
@@ -225,5 +225,6 @@ export const actions: Actions = {
 				throw err;
 			}
 			return { tillSaved: true };
-		})
+		});
+	}
 };

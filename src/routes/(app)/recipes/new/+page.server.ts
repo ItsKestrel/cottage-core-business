@@ -12,5 +12,8 @@ export const load: PageServerLoad = ({ cookies }) =>
 	}));
 
 export const actions: Actions = {
-	default: ({ request }) => runExclusive(async () => saveFromForm(getDb(), request))
+	default: async ({ request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => saveFromForm(getDb(), data));
+	}
 };

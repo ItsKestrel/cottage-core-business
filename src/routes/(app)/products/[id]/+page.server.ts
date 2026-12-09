@@ -161,7 +161,7 @@ function stockAction(
 	stock: StockAction,
 	run: (data: FormData, id: string, userId: string | null) => unknown
 ) {
-	return ({
+	return async ({
 		request,
 		params,
 		locals
@@ -169,17 +169,19 @@ function stockAction(
 		request: Request;
 		params: { id: string };
 		locals: App.Locals;
-	}) =>
-		runExclusive(async () => {
+	}) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
 			if (!(await getProduct(getDb(), params.id))) error(404, 'Product not found');
 			try {
-				await run(await request.formData(), params.id, locals.user?.id ?? null);
+				await run(form, params.id, locals.user?.id ?? null);
 			} catch (e) {
 				if (e instanceof ValidationError) return fail(400, { stock, fields: e.fields });
 				throw e;
 			}
 			return { stock, saved: true };
 		});
+	};
 }
 
 const text = (data: FormData, key: string) => {
@@ -188,14 +190,15 @@ const text = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	forSale: ({ request, params }) =>
-		runExclusive(async () => {
+	forSale: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			if (!(await getProduct(db, params.id))) error(404, 'Product not found');
-			const data = await request.formData();
 			await setProductForSale(db, params.id, data.get('forSale') === 'on');
 			return { forSaleSaved: true };
-		}),
+		});
+	},
 	freeze: stockAction(
 		'freeze',
 		async (data, productId, userId) =>

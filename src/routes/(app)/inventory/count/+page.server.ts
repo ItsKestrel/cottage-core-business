@@ -75,9 +75,9 @@ export const load: PageServerLoad = ({ url }) =>
 	});
 
 export const actions: Actions = {
-	save: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	save: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			const values = Object.fromEntries(
 				[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
@@ -145,5 +145,6 @@ export const actions: Actions = {
 					return fail(400, { action: 'save', fields: e.fields, values });
 				throw e;
 			}
-		})
+		});
+	}
 };

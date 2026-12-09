@@ -4,9 +4,9 @@ import { runExclusive } from '../core/db/lock';
 
 /** Wraps an action: validation errors become fail(400, { action, id, fields, values }). */
 export function handler(action: string, fn: (data: FormData) => void | Promise<void>) {
-	return ({ request }: { request: Request }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	return async ({ request }: { request: Request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const values = Object.fromEntries(
 				[...data.entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
 			);
@@ -19,6 +19,7 @@ export function handler(action: string, fn: (data: FormData) => void | Promise<v
 				throw e;
 			}
 		});
+	};
 }
 
 /** A text field's value, or '' when missing. */

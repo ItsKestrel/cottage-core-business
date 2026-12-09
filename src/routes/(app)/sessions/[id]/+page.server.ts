@@ -91,9 +91,9 @@ export const load: PageServerLoad = ({ params }) =>
 	});
 
 export const actions: Actions = {
-	void: ({ request, params }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	void: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const reason = typeof data.get('reason') === 'string' ? (data.get('reason') as string) : '';
 			try {
 				await voidSession(getDb(), params.id, reason, Date.now());
@@ -103,5 +103,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { action: 'void', ok: true };
-		})
+		});
+	}
 };

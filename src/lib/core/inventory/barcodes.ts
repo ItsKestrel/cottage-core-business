@@ -122,19 +122,44 @@ export async function knownBarcode(db: CoreDb, code: string): Promise<KnownBarco
 	return row ?? null;
 }
 
+export type BarcodeScan = { code: string | null; known: KnownBarcode | null; lookUp: boolean };
+export type BarcodeAnswer = {
+	code: string | null;
+	known: KnownBarcode | null;
+	name: string | null;
+};
+
+/**
+ * The database part of a scan: the normalised code, the stock item it belongs to, and whether
+ * its name should be looked up.
+ */
+export async function barcodeScan(
+	db: CoreDb,
+	raw: string,
+	opts: { lookup?: boolean } = {}
+): Promise<BarcodeScan> {
+	const code = normalizeBarcode(raw);
+	if (!code) return { code: null, known: null, lookUp: false };
+	const known = await knownBarcode(db, code);
+	const lookUp = !known && opts.lookup !== false && !!(await getSettings(db))?.barcodeLookup;
+	return { code, known, lookUp };
+}
+
+/** The network part of a scan: the looked-up name, when the scan asks for one. No database. */
+export async function scanAnswer(
+	scan: BarcodeScan,
+	fetch: typeof globalThis.fetch
+): Promise<BarcodeAnswer> {
+	const name = scan.lookUp && scan.code ? await lookupBarcodeName(scan.code, { fetch }) : null;
+	return { code: scan.code, known: scan.known, name };
+}
+
 /** Everything a scan needs: the normalised code, the stock item it belongs to, or a looked-up name. */
 export async function barcodeAnswer(
 	db: CoreDb,
 	raw: string,
 	fetch: typeof globalThis.fetch,
 	opts: { lookup?: boolean } = {}
-): Promise<{ code: string | null; known: KnownBarcode | null; name: string | null }> {
-	const code = normalizeBarcode(raw);
-	if (!code) return { code: null, known: null, name: null };
-	const known = await knownBarcode(db, code);
-	const name =
-		!known && opts.lookup !== false && (await getSettings(db))?.barcodeLookup
-			? await lookupBarcodeName(code, { fetch })
-			: null;
-	return { code, known, name };
+): Promise<BarcodeAnswer> {
+	return scanAnswer(await barcodeScan(db, raw, opts), fetch);
 }

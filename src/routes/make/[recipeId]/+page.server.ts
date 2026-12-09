@@ -83,61 +83,60 @@ const LOCATIONS: LotLocation[] = ['pantry', 'fridge', 'freezer'];
 
 const firstMessage = (e: ValidationError) => Object.values(e.fields)[0] ?? e.message;
 
-/** Runs a lot action; a refusal comes back as the form's message, with the lot it was for. */
+/**
+ * Runs a lot action; a refusal comes back as the form's message, with the lot it was for. The
+ * form is read before the database lock, so a slow upload never holds it.
+ */
 async function lotAction(
 	request: Request,
 	run: (lotId: string, fd: FormData, db: AppDb) => unknown
 ) {
 	const fd = await request.formData();
 	const lotId = String(fd.get('lot') ?? '');
-	try {
-		await run(lotId, fd, getDb());
-	} catch (e) {
-		if (e instanceof ValidationError) return fail(400, { lot: lotId, message: firstMessage(e) });
-		throw e;
-	}
-	return { lot: lotId, done: true };
+	return runExclusive(async () => {
+		try {
+			await run(lotId, fd, getDb());
+		} catch (e) {
+			if (e instanceof ValidationError) return fail(400, { lot: lotId, message: firstMessage(e) });
+			throw e;
+		}
+		return { lot: lotId, done: true };
+	});
 }
 
 // Move, count and toss a lot from the starting screen. Give away and return are on Inventory.
 export const actions: Actions = {
 	move: ({ request, locals }) =>
-		runExclusive(async () =>
-			lotAction(request, async (lotId, fd, db) => {
-				const to = String(fd.get('to') ?? '') as LotLocation;
-				if (!LOCATIONS.includes(to))
-					throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
-				await moveLot(db, lotId, { to, occurredAt: Date.now(), userId: locals.user?.id ?? null });
-			})
-		),
+		lotAction(request, async (lotId, fd, db) => {
+			const to = String(fd.get('to') ?? '') as LotLocation;
+			if (!LOCATIONS.includes(to))
+				throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
+			await moveLot(db, lotId, { to, occurredAt: Date.now(), userId: locals.user?.id ?? null });
+		}),
 	count: ({ request, locals }) =>
-		runExclusive(async () =>
-			lotAction(request, async (lotId, fd, db) => {
-				const lot = await getLot(db, lotId);
-				if (!lot) throw new ValidationError({ lot: 'Lot not found' });
-				// What the lot holds typed back as shown (rounded) is no change.
-				const remainingBase = typedBase(
-					String(fd.get('amount') ?? ''),
-					await shownUnit(db, lot.itemId, lot.unitLabel),
-					[lot.remainingBase]
-				);
-				if (remainingBase === null) throw new ValidationError({ qty: 'Enter how much is left' });
-				await countLot(db, lotId, {
-					remainingBase,
-					occurredAt: Date.now(),
-					userId: locals.user?.id ?? null
-				});
-			})
-		),
+		lotAction(request, async (lotId, fd, db) => {
+			const lot = await getLot(db, lotId);
+			if (!lot) throw new ValidationError({ lot: 'Lot not found' });
+			// What the lot holds typed back as shown (rounded) is no change.
+			const remainingBase = typedBase(
+				String(fd.get('amount') ?? ''),
+				await shownUnit(db, lot.itemId, lot.unitLabel),
+				[lot.remainingBase]
+			);
+			if (remainingBase === null) throw new ValidationError({ qty: 'Enter how much is left' });
+			await countLot(db, lotId, {
+				remainingBase,
+				occurredAt: Date.now(),
+				userId: locals.user?.id ?? null
+			});
+		}),
 	toss: ({ request, locals }) =>
-		runExclusive(async () =>
-			lotAction(request, async (lotId, fd, db) => {
-				await writeOffLot(db, lotId, {
-					kind: 'tossed',
-					reason: String(fd.get('reason') ?? ''),
-					occurredAt: Date.now(),
-					userId: locals.user?.id ?? null
-				});
-			})
-		)
+		lotAction(request, async (lotId, fd, db) => {
+			await writeOffLot(db, lotId, {
+				kind: 'tossed',
+				reason: String(fd.get('reason') ?? ''),
+				occurredAt: Date.now(),
+				userId: locals.user?.id ?? null
+			});
+		})
 };

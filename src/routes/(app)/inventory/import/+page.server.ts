@@ -38,9 +38,10 @@ async function readCsv(data: FormData): Promise<{ csv: string; error?: string }>
 }
 
 export const actions: Actions = {
-	preview: ({ request }) =>
-		runExclusive(async () => {
-			const { csv, error } = await readCsv(await request.formData());
+	preview: async ({ request }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
+			const { csv, error } = await readCsv(form);
 			if (error) return fail(400, { action: 'preview', fields: { file: error } });
 			const { lines, headerError } = await previewImport(getDb(), csv);
 			const totals = {
@@ -60,11 +61,12 @@ export const actions: Actions = {
 				minimumText: l.minimum === null ? '' : formatQty(l.minimum)
 			}));
 			return { action: 'preview', csv, lines: rows, headerError, totals };
-		}),
+		});
+	},
 
-	confirm: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	confirm: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const raw = data.get('csv');
 			const csv = typeof raw === 'string' ? raw : '';
 			if (csv.trim() === '') return fail(400, { action: 'preview', fields: { file: EMPTY_ERROR } });
@@ -78,5 +80,6 @@ export const actions: Actions = {
 				return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });
 			}
 			redirect(303, `/inventory?imported=${result.created},${result.updated}`);
-		})
+		});
+	}
 };

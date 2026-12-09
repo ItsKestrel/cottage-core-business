@@ -2,10 +2,10 @@ import { fail, redirect } from '@sveltejs/kit';
 import { BAD_BARCODE, normalizeBarcode } from '../../../../lib/barcodes';
 import { setFlashCookie } from '../../../../lib/server/auth/cookies';
 import { getDb } from '../../../../lib/server/db';
-import type { AppDb } from '../../../../lib/server/db';
 import {
 	attachBarcode,
-	barcodeAnswer,
+	barcodeScan,
+	scanAnswer,
 	barcodeOwnerMessage
 } from '../../../../lib/core/inventory/barcodes';
 import { ITEM_FLASH } from '../../../../lib/core/inventory/flash';
@@ -32,25 +32,27 @@ import type { Actions, PageServerLoad } from './$types';
 import { withTransaction } from '../../../../lib/core/db/transaction';
 import { runExclusive } from '../../../../lib/core/db/lock';
 
-export const load: PageServerLoad = ({ url, fetch }) =>
-	runExclusive(async () => {
+export const load: PageServerLoad = async ({ url, fetch }) => {
+	const raw = url.searchParams.get('barcode');
+	const { categories, scan } = await runExclusive(async () => {
 		const db = getDb();
-		const raw = url.searchParams.get('barcode');
 		return {
 			categories: await listCategories(db),
-			scan: raw ? await scanOf(db, raw, fetch) : null
+			scan: raw ? await barcodeScan(db, raw) : null
 		};
 	});
-
-async function scanOf(db: AppDb, raw: string, fetch: typeof globalThis.fetch) {
-	const { code, known, name } = await barcodeAnswer(db, raw, fetch);
-	return code ? { code, known, name } : null;
-}
+	// The name lookup goes over the network: outside the lock, so other requests don't wait on it.
+	const answer = scan?.code ? await scanAnswer(scan, fetch) : null;
+	return {
+		categories,
+		scan: answer?.code ? { code: answer.code, known: answer.known, name: answer.name } : null
+	};
+};
 
 export const actions: Actions = {
-	default: ({ request, locals, cookies, url }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request, locals, cookies, url }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const values = {
 				name: str(data, 'name'),
 				kind: str(data, 'kind') || 'ingredient',
@@ -177,5 +179,6 @@ export const actions: Actions = {
 				}
 				throw e;
 			}
-		})
+		});
+	}
 };

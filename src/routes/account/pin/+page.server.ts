@@ -18,11 +18,11 @@ const str = (data: FormData, key: string) => {
 };
 
 export const actions: Actions = {
-	default: ({ request, locals, getClientAddress }) =>
-		runExclusive(async () => {
+	default: async ({ request, locals, getClientAddress }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const user = locals.user;
 			if (!user) redirect(303, '/login');
-			const data = await request.formData();
 			const pin = str(data, 'pin');
 			if (!isValidPin(pin)) return fail(400, { message: 'PIN must be 4 to 6 digits' });
 			if (pin !== str(data, 'confirm')) return fail(400, { message: 'PINs do not match' });
@@ -48,5 +48,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			redirect(303, landingPath(user.areas));
-		})
+		});
+	}
 };

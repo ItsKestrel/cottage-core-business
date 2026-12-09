@@ -39,20 +39,22 @@ export const load: PageServerLoad = ({ locals }) =>
 	});
 
 export const actions: Actions = {
-	confirm: ({ request, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	confirm: async ({ request, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			await requireFreshInstall(locals.user);
 			return confirmAction(data, ANY);
-		}),
+		});
+	},
 
-	restore: ({ request, cookies, locals }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	restore: async ({ request, cookies, locals }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			await requireFreshInstall(locals.user);
 			// Called straight after the owner check, with nothing awaited before the swap: a
 			// fresh-install restore checks and swaps synchronously, so setup can't make an owner
 			// in between.
 			return restoreAction(data, cookies, { ...ANY, freshInstall: true });
-		})
+		});
+	}
 };

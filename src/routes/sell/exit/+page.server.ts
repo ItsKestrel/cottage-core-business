@@ -19,11 +19,12 @@ export const load: PageServerLoad = ({ locals }) =>
 	});
 
 export const actions: Actions = {
-	default: ({ request, locals, cookies, url }) =>
-		runExclusive(async () => {
+	default: async ({ request, locals, cookies, url }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
 			if (!locals.session || !locals.user) redirect(303, '/login');
 			if (isSellingOnly(locals.user.areas)) error(403, 'Not allowed for this account');
-			const pin = (await request.formData()).get('pin');
+			const pin = form.get('pin');
 			const db = getDb();
 			// The same counter as /unlock: five wrong PINs sign the device out.
 			const result = await unlockWithPin(
@@ -43,5 +44,6 @@ export const actions: Actions = {
 				});
 			leaveSelling(db, locals.session.id);
 			redirect(303, safeExitTarget(url.searchParams.get('to')) ?? '/');
-		})
+		});
+	}
 };

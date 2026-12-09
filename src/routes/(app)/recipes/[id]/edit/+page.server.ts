@@ -23,10 +23,12 @@ export const load: PageServerLoad = ({ params, cookies }) =>
 	});
 
 export const actions: Actions = {
-	default: ({ request, params }) =>
-		runExclusive(async () => {
+	default: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			if (!(await getRecipe(db, params.id))) error(404, 'Recipe not found');
-			return saveFromForm(db, request, params.id);
-		})
+			return saveFromForm(db, data, params.id);
+		});
+	}
 };

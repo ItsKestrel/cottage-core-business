@@ -22,9 +22,9 @@ export const load: PageServerLoad = ({ url }) =>
 	});
 
 export const actions: Actions = {
-	default: ({ request }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	default: async ({ request }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			let id: string;
 			try {
 				id = (await createEvent(getDb(), eventInputFrom(data))).id;
@@ -34,5 +34,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			redirect(303, `/events/${id}?tab=plan`);
-		})
+		});
+	}
 };

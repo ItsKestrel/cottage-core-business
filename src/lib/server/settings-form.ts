@@ -83,8 +83,10 @@ export function cardActions(...cards: CardId[]): Actions {
 	return Object.fromEntries(
 		cards.map((card) => [
 			card,
-			({ request }: { request: Request }) =>
-				runExclusive(async () => saveSettingsCard(getDb(), card, await request.formData()))
+			async ({ request }: { request: Request }) => {
+				const form = await request.formData();
+				return runExclusive(async () => saveSettingsCard(getDb(), card, form));
+			}
 		])
 	);
 }

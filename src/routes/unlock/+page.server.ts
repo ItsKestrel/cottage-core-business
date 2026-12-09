@@ -13,10 +13,10 @@ export const load: PageServerLoad = ({ locals }) =>
 	}));
 
 export const actions: Actions = {
-	default: ({ request, locals, cookies, url }) =>
-		runExclusive(async () => {
+	default: async ({ request, locals, cookies, url }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			if (!locals.session || !locals.user) redirect(303, '/login');
-			const data = await request.formData();
 			const pin = data.get('pin');
 			const db = getDb();
 			const result = await unlockWithPin(
@@ -42,5 +42,6 @@ export const actions: Actions = {
 				: null;
 			if (back) redirect(303, back);
 			redirect(303, landingPath(locals.user.areas));
-		})
+		});
+	}
 };

@@ -125,9 +125,9 @@ export const load: PageServerLoad = ({ params, url }) =>
 	});
 
 export const actions: Actions = {
-	void: ({ request, params }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+	void: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			if (!(await getSale(getDb(), params.id))) error(404, 'Sale not found');
 			const reason = str(data, 'reason');
 			try {
@@ -138,10 +138,11 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { action: 'void', ok: true };
-		}),
-	event: ({ request, params }) =>
-		runExclusive(async () => {
-			const data = await request.formData();
+		});
+	},
+	event: async ({ request, params }) => {
+		const data = await request.formData();
+		return runExclusive(async () => {
 			if (!(await getSale(getDb(), params.id))) error(404, 'Sale not found');
 			const eventId = str(data, 'eventId') || null;
 			try {
@@ -151,5 +152,6 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { action: 'event', ok: true };
-		})
+		});
+	}
 };

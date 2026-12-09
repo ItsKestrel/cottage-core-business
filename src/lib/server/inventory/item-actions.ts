@@ -31,9 +31,9 @@ export function handler(
 		item: Item
 	) => void | Record<string, unknown> | Promise<void | Record<string, unknown>>
 ) {
-	return (ctx: Ctx) =>
-		runExclusive(async () => {
-			const data = await ctx.request.formData();
+	return async (ctx: Ctx) => {
+		const data = await ctx.request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			const item = await getItem(db, ctx.params.id);
 			if (!item) error(404, 'Item not found');
@@ -49,6 +49,7 @@ export function handler(
 				throw e;
 			}
 		});
+	};
 }
 
 export const parseUnit = (s: string): UnitId =>

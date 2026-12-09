@@ -67,8 +67,9 @@ export const load: PageServerLoad = ({ params, url }) =>
 	});
 
 export const actions: Actions = {
-	photo: ({ request, params }) =>
-		runExclusive(async () => {
+	photo: async ({ request, params }) => {
+		const form = await request.formData();
+		return runExclusive(async () => {
 			const db = getDb();
 			const r = await getRecipe(db, params.id);
 			if (!r) error(404, 'Recipe not found');
@@ -77,7 +78,7 @@ export const actions: Actions = {
 					serverFiles(),
 					'recipe',
 					params.id,
-					await readPhotoUpload(await request.formData())
+					await readPhotoUpload(form)
 				);
 				await setRecipePhoto(db, params.id, file);
 			} catch (e) {
@@ -85,7 +86,8 @@ export const actions: Actions = {
 				throw e;
 			}
 			return { photoSaved: true };
-		}),
+		});
+	},
 	removePhoto: ({ params }) =>
 		runExclusive(async () => {
 			const db = getDb();
