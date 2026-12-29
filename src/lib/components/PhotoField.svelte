@@ -1,5 +1,7 @@
 <script lang="ts">
 	import AppImage from './AppImage.svelte';
+	import PickPhoto from './PickPhoto.svelte';
+	import { platform } from '../impl/platform';
 	import { enhance } from '../backend/enhance';
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../image';
 
@@ -7,6 +9,9 @@
 
 	let clientError = $state<string | null>(null);
 	let saving = $state(false);
+	let input = $state<HTMLInputElement>();
+	/** The chosen file's name, which a hidden file field can't show. */
+	let chosenName = $state('');
 	let version = $state(0);
 </script>
 
@@ -41,8 +46,17 @@
 	>
 		<label>
 			Photo <small>(optional)</small>
-			<input name="photo" type="file" accept="image/*" />
+			<input
+				name="photo"
+				type="file"
+				accept="image/*"
+				hidden={!!platform.pickPhoto}
+				bind:this={input}
+				onchange={() => (chosenName = platform.pickPhoto ? (input?.files?.[0]?.name ?? '') : '')}
+			/>
 		</label>
+		<PickPhoto {input} />
+		{#if chosenName}<small>{chosenName}</small>{/if}
 		{#if clientError ?? error}<p role="alert">{clientError ?? error}</p>{/if}
 		<button type="submit" disabled={saving}>{src ? 'Replace photo' : 'Save photo'}</button>
 	</form>

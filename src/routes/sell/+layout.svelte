@@ -6,7 +6,7 @@
 	import { todayYmd } from '../../lib/dates';
 	import type { TodayEvent } from '../../lib/event-pick';
 	import { newId } from '../../lib/new-id';
-	import { keepAwake } from '../../lib/offline/wake-lock';
+	import { platform } from '../../lib/impl/platform';
 	import { checkConnection, enqueue, seller, syncNow } from '../../lib/offline/seller.svelte';
 	import type { TaxSetup } from '../../lib/sale-math';
 	import { shownEntries, todaySales } from './estimate.svelte';
@@ -82,7 +82,7 @@
 	}
 	onMount(loadPick);
 	// The screen stays on while selling (a no-op without the Wake Lock API or HTTPS).
-	onMount(() => keepAwake());
+	onMount(() => platform.keepAwake());
 	// The event comes from this device's pick, so it works with no signal.
 	const ev = $derived(screen ? currentEvent(screen, shownEntries()) : null);
 	// Sales saved on this device count at once, before they reach the server.

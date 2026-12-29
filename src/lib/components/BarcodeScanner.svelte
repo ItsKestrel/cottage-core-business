@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { flushSync, tick } from 'svelte';
+	import { flushSync, onDestroy, tick } from 'svelte';
 	import { BAD_BARCODE, displayBarcode, normalizeBarcode, type BarcodeFormat } from '../barcodes';
+	import { platform } from '../impl/platform';
 	import { NO_CAMERA_HTTPS, cameraErrorMessage, createDeduper, loadDetector } from '../scanner';
 
 	const MAX_FAILURES = 20;
@@ -53,6 +54,34 @@
 		return Boolean(reply?.keepOpen);
 	}
 
+	/** Takes one code from a camera; returns whether to go on scanning. */
+	function read(raw: string, format: BarcodeFormat | undefined): boolean {
+		const code = normalizeBarcode(raw, format);
+		if (!code || !seen(code, performance.now())) return true;
+		navigator.vibrate?.(50);
+		const keepOpen = accept(code);
+		return continuous && keepOpen;
+	}
+
+	let scanning = false;
+	let destroyed = false;
+	/** Scans with the device's own scanner, which draws over the page until it is done. */
+	async function deviceScan(scan: NonNullable<typeof platform.scan>): Promise<void> {
+		if (scanning) return;
+		scanning = true;
+		status = '';
+		seen.reopen(performance.now());
+		try {
+			await scan((raw, format) => !destroyed && read(raw, format));
+		} catch (e) {
+			if (!destroyed) error = cameraErrorMessage(e);
+		} finally {
+			seen.close(performance.now());
+			scanning = false;
+		}
+	}
+	onDestroy(() => (destroyed = true));
+
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== 'Enter') return;
 		e.preventDefault();
@@ -84,6 +113,7 @@
 
 	export async function openCamera(): Promise<void> {
 		error = '';
+		if (platform.scan) return deviceScan(platform.scan);
 		if (!navigator.mediaDevices?.getUserMedia) {
 			error = NO_CAMERA_HTTPS;
 			return;
@@ -118,11 +148,7 @@
 						if (mine !== session) return;
 						failures = 0;
 						for (const r of results) {
-							const code = normalizeBarcode(r.rawValue, r.format as BarcodeFormat);
-							if (!code || !seen(code, performance.now())) continue;
-							navigator.vibrate?.(50);
-							const keepOpen = accept(code);
-							if (!(continuous && keepOpen)) {
+							if (!read(r.rawValue, r.format as BarcodeFormat)) {
 								stopCamera();
 								return;
 							}

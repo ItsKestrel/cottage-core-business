@@ -3,13 +3,13 @@
 	import AppShell from '../../lib/components/AppShell.svelte';
 	import IdleLock from '../../lib/components/IdleLock.svelte';
 	import Toast from '../../lib/components/Toast.svelte';
-	import { keepAwake } from '../../lib/offline/wake-lock';
+	import { platform } from '../../lib/impl/platform';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 
 	// Keep the screen on where the browser allows.
-	onMount(() => keepAwake());
+	onMount(() => platform.keepAwake());
 </script>
 
 <IdleLock minutes={data.lockMinutes} pingUrl="/make/keepalive" />

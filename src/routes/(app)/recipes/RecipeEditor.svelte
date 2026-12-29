@@ -258,6 +258,7 @@
 	import { shortWarningTag } from '../../../lib/recipe-tags';
 	import RecipeSidePanel from '../../../lib/components/RecipeSidePanel.svelte';
 	import ViewSwitch from '../../../lib/components/ViewSwitch.svelte';
+	import { platform } from '../../../lib/impl/platform';
 	import {
 		legacyViewPref,
 		VIEW_COOKIE,
@@ -402,7 +403,7 @@
 	onMount(() => {
 		hydrated = true;
 		// A choice an older version kept in localStorage moves to the cookie, once.
-		if (!document.cookie.split('; ').some((c) => c.startsWith(`${VIEW_COOKIE}=`))) {
+		if (!platform.hasPref(VIEW_COOKIE)) {
 			if (legacyViewPref() === 'grouped') {
 				writeViewPref('grouped');
 				view = 'grouped';

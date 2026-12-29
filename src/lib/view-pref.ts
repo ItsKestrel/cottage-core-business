@@ -1,3 +1,5 @@
+import { platform } from './impl/platform';
+
 /** The recipe editor's ingredient view, remembered on this device for the whole app. */
 export type ViewPref = 'list' | 'grouped';
 
@@ -12,11 +14,7 @@ export function parseViewPref(v: string | undefined | null): ViewPref {
 
 /** Remembers the view. A blocked cookie is ignored; the view still switches. */
 export function writeViewPref(v: ViewPref): void {
-	try {
-		document.cookie = `${VIEW_COOKIE}=${v}; Max-Age=31536000; Path=/; SameSite=Lax`;
-	} catch {
-		// Not remembered.
-	}
+	platform.setPref(VIEW_COOKIE, v);
 }
 
 /** The view an older version stored in localStorage, or null when there is none. */

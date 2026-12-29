@@ -1,16 +1,29 @@
 <script lang="ts">
+	import PickPhoto from '../../../../lib/components/PickPhoto.svelte';
 	import Sheet from '../../../../lib/components/Sheet.svelte';
+	import { choosePhoto } from '../../../../lib/choose-photo';
+	import { platform } from '../../../../lib/impl/platform';
 
 	let { error = null }: { error?: string | null } = $props();
 
 	let input = $state<HTMLInputElement>();
 	let preview = $state<string | null>(null);
 	let full = $state(false);
+	let failed = $state(false);
 
 	function chose() {
 		if (preview) URL.revokeObjectURL(preview);
 		const file = input?.files?.[0];
 		preview = file ? URL.createObjectURL(file) : null;
+	}
+
+	async function replace() {
+		failed = false;
+		try {
+			if (input) await choosePhoto(input);
+		} catch {
+			failed = true;
+		}
 	}
 
 	/** Clears the file input itself, so no photo is sent. */
@@ -27,14 +40,23 @@
 			<img src={preview} alt="Receipt preview" />
 		</button>
 		<div class="actions">
-			<button type="button" class="alt" onclick={() => input?.click()}>Replace</button>
+			<button type="button" class="alt" onclick={replace}>Replace</button>
 			<button type="button" class="alt" onclick={remove}>Remove</button>
 		</div>
 	{/if}
 	<label class="pick" class:picked={!!preview}>
 		Receipt photo <small>(optional)</small>
-		<input name="receipt" type="file" accept="image/*" bind:this={input} onchange={chose} />
+		<input
+			name="receipt"
+			type="file"
+			accept="image/*"
+			hidden={!!platform.pickPhoto}
+			bind:this={input}
+			onchange={chose}
+		/>
 	</label>
+	{#if !preview}<PickPhoto {input} />{/if}
+	{#if failed}<p role="alert">Couldn't get the photo</p>{/if}
 	{#if error}<p role="alert">{error}</p>{/if}
 </section>
 

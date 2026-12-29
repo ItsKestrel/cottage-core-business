@@ -1,5 +1,7 @@
 <script lang="ts">
 	import AppImage from '../../../lib/components/AppImage.svelte';
+	import PickPhoto from '../../../lib/components/PickPhoto.svelte';
+	import { platform } from '../../../lib/impl/platform';
 	import { onMount } from 'svelte';
 	import { enhance } from '../../../lib/backend/enhance';
 	import { parseAmount } from '../../../lib/amount';
@@ -119,6 +121,7 @@
 		return { cents, percent: priceCents > 0 ? Math.round((cents / priceCents) * 100) : null };
 	});
 
+	let photoInput = $state<HTMLInputElement>();
 	let fileName = $state<string | null>(null);
 	let preview = $state<string | null>(null);
 	let photoError = $state<string | null>(null);
@@ -205,8 +208,16 @@
 					/>{/if}
 				<label class="filebtn">
 					{shownPhoto ? 'Change photo' : 'Add photo'}
-					<input name="photo" type="file" accept="image/*" onchange={chose} />
+					<input
+						name="photo"
+						type="file"
+						accept="image/*"
+						hidden={!!platform.pickPhoto}
+						bind:this={photoInput}
+						onchange={chose}
+					/>
 				</label>
+				<PickPhoto input={photoInput} />
 				{#if fileName}<small class="dim">{fileName}</small>{/if}
 				{#if photoError}<p role="alert">{photoError}</p>{/if}
 			</section>

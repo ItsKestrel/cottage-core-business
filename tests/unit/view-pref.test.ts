@@ -26,9 +26,9 @@ describe('writeViewPref', () => {
 		const doc = { cookie: '' };
 		g.document = doc;
 		writeViewPref('grouped');
-		expect(doc.cookie).toBe('recipeView=grouped; Max-Age=31536000; Path=/; SameSite=Lax');
+		expect(doc.cookie).toBe('recipeView=grouped; Path=/; Max-Age=31536000; SameSite=Lax');
 		writeViewPref('list');
-		expect(doc.cookie).toBe('recipeView=list; Max-Age=31536000; Path=/; SameSite=Lax');
+		expect(doc.cookie).toBe('recipeView=list; Path=/; Max-Age=31536000; SameSite=Lax');
 	});
 
 	it('survives a missing document', () => {
