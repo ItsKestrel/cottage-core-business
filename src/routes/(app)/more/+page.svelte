@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LockButton from '../../../lib/components/LockButton.svelte';
+	import { platform } from '../../../lib/impl/platform';
 	import SignOutForm from '../../../lib/components/SignOutForm.svelte';
 	import ThemeToggle from '../../../lib/components/ThemeToggle.svelte';
 	import type { PageProps } from './$types';
@@ -24,11 +26,13 @@
 		{/each}
 	</ul>
 {/each}
-<p><a class="textlink" href="/account/password">Change password</a></p>
+{#if !platform.singleUser}
+	<p><a class="textlink" href="/account/password">Change password</a></p>
+{/if}
 <div class="acct">
 	<ThemeToggle />
-	<form method="post" action="/lock"><button type="submit">Lock</button></form>
-	<SignOutForm />
+	<LockButton />
+	{#if !platform.singleUser}<SignOutForm />{/if}
 </div>
 
 <style>

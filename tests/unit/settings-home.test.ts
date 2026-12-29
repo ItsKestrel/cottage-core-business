@@ -149,6 +149,23 @@ describe('settings home', () => {
 		]);
 	});
 
+	it('a device with one user has no users, devices or password to manage', async () => {
+		const people = async (singleUser: boolean) => {
+			const host = { ...testHost(db), singleUser };
+			const { groups } = await backend.load(testEvent({ db, url: '/settings', host }));
+			return groups.find((g) => g.title === 'People and security')!.rows.map((r) => r.label);
+		};
+		expect(await people(true)).toEqual(['Auto-lock', 'Change my PIN']);
+		expect(await people(false)).toEqual([
+			'Users',
+			'Auto-lock',
+			'Devices',
+			'Change my PIN',
+			'Change my password'
+		]);
+		expect(testHost(db).singleUser).toBe(false);
+	});
+
 	it('About is last, with the version and a Source code link', async () => {
 		const g = await home();
 		expect(g.at(-1)).toEqual({

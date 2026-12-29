@@ -6,6 +6,7 @@
 	import { todayYmd } from '../../lib/dates';
 	import type { TodayEvent } from '../../lib/event-pick';
 	import { newId } from '../../lib/new-id';
+	import LockButton from '../../lib/components/LockButton.svelte';
 	import { platform } from '../../lib/impl/platform';
 	import { checkConnection, enqueue, seller, syncNow } from '../../lib/offline/seller.svelte';
 	import type { TaxSetup } from '../../lib/sale-math';
@@ -234,9 +235,7 @@
 		<span class="syncslot" class:row2={!!screen}>
 			<SyncPill {now} onopen={() => (syncOpen = true)} />
 		</span>
-		<form method="post" action="/lock" onsubmit={offline}>
-			<button type="submit" class="pill">Lock</button>
-		</form>
+		<LockButton class="pill lock" onsubmit={offline} />
 		{#if !data.sellingOnly}<a class="pill" href="/sell/exit" onclick={offline}>Exit</a>{/if}
 	</header>
 	{#if needsConnection}<p class="needs" role="status">Needs a connection</p>{/if}
@@ -371,10 +370,11 @@
 	.grow {
 		flex: 1;
 	}
-	.bar form {
+	.bar > :global(form) {
 		margin: 0;
 	}
-	.pill {
+	.pill,
+	.bar :global(.pill.lock) {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
@@ -390,7 +390,8 @@
 		border: 0;
 	}
 	a.pill,
-	button.pill {
+	button.pill,
+	.bar :global(.pill.lock) {
 		font-weight: 600;
 		cursor: pointer;
 	}

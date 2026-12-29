@@ -27,6 +27,8 @@ export type Host = {
 	backupWarnings(timezone: string): string[];
 	/** The last backup's outcome, or null when the state can't be read. */
 	backupStatus(timezone: string): { state: 'ok' | 'failed' | 'never'; text: string } | null;
+	/** One person uses this device: no other users, passwords or signed-in devices to manage. */
+	readonly singleUser: boolean;
 	/** How many devices are signed in. */
 	signedInDevices(): number;
 	/** A preference this device remembers, by name; undefined when it has none. */

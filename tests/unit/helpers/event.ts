@@ -86,6 +86,7 @@ export function testEvent(
 		host: o.host ?? {
 			backupWarnings: () => [],
 			backupStatus: () => null,
+			singleUser: false,
 			signedInDevices: () => 0,
 			devicePref: (name) => o.devicePrefs?.[name],
 			checkPin: () => Promise.resolve('wrong'),

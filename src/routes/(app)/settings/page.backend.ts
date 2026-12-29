@@ -63,6 +63,8 @@ export const load = async ({ db, host }: BackendEvent) => {
 							state: 'failed'
 						}
 					: { label: 'Last backup', value: 'Never', href: '/settings/backup' };
+	// Rows about accounts, which a device with one user has none of.
+	const accounts = (row: HomeRow) => (host.singleUser ? [] : [row]);
 	const groups: { title: string; rows: HomeRow[] }[] = [
 		{
 			title: 'Business',
@@ -128,7 +130,7 @@ export const load = async ({ db, host }: BackendEvent) => {
 		{
 			title: 'People and security',
 			rows: [
-				{ label: 'Users', value: usersText(users), href: '/settings/users' },
+				...accounts({ label: 'Users', value: usersText(users), href: '/settings/users' }),
 				{
 					label: 'Auto-lock',
 					value: `${s?.autoLockMinutes ?? 5} min · baking view ${
@@ -136,13 +138,13 @@ export const load = async ({ db, host }: BackendEvent) => {
 					}`,
 					href: '/settings/security'
 				},
-				{
+				...accounts({
 					label: 'Devices',
 					value: `${host.signedInDevices()} signed in`,
 					href: '/settings/devices'
-				},
+				}),
 				{ label: 'Change my PIN', value: '', href: '/account/pin' },
-				{ label: 'Change my password', value: '', href: '/account/password' }
+				...accounts({ label: 'Change my password', value: '', href: '/account/password' })
 			]
 		},
 		{ title: 'Backup', rows: [backupRow] },

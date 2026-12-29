@@ -72,6 +72,7 @@ export function serverHost(
 				throw e;
 			}
 		},
+		singleUser: false,
 		signedInDevices: () => listSessions(db).length,
 		devicePref: (name) => (DEVICE_PREF_NAMES.includes(name) ? devicePref(name) : undefined),
 		async checkPin(pin) {

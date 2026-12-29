@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
+	import { platform } from '../impl/platform';
+	import LockButton from './LockButton.svelte';
 	import SignOutForm from './SignOutForm.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 	import { countText, type Nav, type NavItem } from '../nav';
@@ -88,11 +90,13 @@
 			{#if nav.settings}
 				<a href={nav.settings.href} class:on={active(nav.settings.href)}>{nav.settings.label}</a>
 			{/if}
-			<div class="who">{displayName}</div>
-			<a href="/account/password" class:on={active('/account/password')}>Change password</a>
+			{#if !platform.singleUser}
+				<div class="who">{displayName}</div>
+				<a href="/account/password" class:on={active('/account/password')}>Change password</a>
+			{/if}
 			<ThemeToggle />
-			<form method="post" action="/lock"><button type="submit" class="quiet">Lock</button></form>
-			<SignOutForm quiet />
+			<LockButton class="quiet" />
+			{#if !platform.singleUser}<SignOutForm quiet />{/if}
 		</div>
 	</aside>
 
@@ -258,10 +262,10 @@
 			color: var(--text-dim);
 			padding: 0.5rem;
 		}
-		.sidebar form {
+		.bottom > :global(form) {
 			display: contents;
 		}
-		.quiet {
+		.bottom :global(button.quiet) {
 			width: 100%;
 			text-align: left;
 			background: transparent;

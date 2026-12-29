@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { platform } from '../impl/platform';
 	import { transport } from '../impl/transport';
 	import { lockAction } from '../offline/lock-policy';
 	import { checkConnection, seller } from '../offline/seller.svelte';
@@ -23,6 +24,12 @@
 	let locking = false;
 	async function lock() {
 		if (locking) return;
+		if (platform.lock) {
+			// The device locks itself: no connection to check for, and nothing to wait for.
+			clearTimeout(timer);
+			platform.lock(makeReturnOf(location.pathname, location.search));
+			return;
+		}
 		locking = true;
 		try {
 			const since = lastActivity;
@@ -69,6 +76,7 @@
 	// Tell the server the user is still here, so a long read or form fill is not locked
 	// out from under them. Only real activity calls this, never timers or visibility.
 	function ping() {
+		if (platform.lock) return;
 		const interval = minutes > 0 ? Math.min(60_000, (minutes * 60_000) / 4) : 60_000;
 		if (Date.now() - lastPing < interval) return;
 		lastPing = Date.now();
