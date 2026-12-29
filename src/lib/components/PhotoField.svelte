@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppImage from './AppImage.svelte';
 	import { enhance } from '../backend/enhance';
 	import { MAX_PHOTO_BYTES, downscaleImage } from '../image';
 
@@ -12,7 +13,7 @@
 <section aria-labelledby="photo-h">
 	<h2 id="photo-h">Photo</h2>
 	{#if src}
-		{#key version}<img class="photo" {src} {alt} />{/key}
+		<AppImage class="photo" {src} {alt} {version} />
 	{/if}
 	<form
 		method="post"
@@ -53,7 +54,7 @@
 </section>
 
 <style>
-	.photo {
+	section :global(.photo) {
 		display: block;
 		max-width: 100%;
 		max-height: 20rem;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppImage from '../../../lib/components/AppImage.svelte';
 	import { onMount } from 'svelte';
 	import { enhance } from '../../../lib/backend/enhance';
 	import { parseAmount } from '../../../lib/amount';
@@ -198,7 +199,10 @@
 
 			<section class="photo" aria-labelledby="photo-h">
 				<h2 id="photo-h">Photo</h2>
-				{#if shownPhoto}<img src={shownPhoto} alt="Product" />{/if}
+				{#if preview}<img src={preview} alt="Product" />{:else if photoSrc}<AppImage
+						src={photoSrc}
+						alt="Product"
+					/>{/if}
 				<label class="filebtn">
 					{shownPhoto ? 'Change photo' : 'Add photo'}
 					<input name="photo" type="file" accept="image/*" onchange={chose} />
@@ -407,7 +411,7 @@
 		font-size: 1rem;
 		margin: 0.75rem 0 0.25rem;
 	}
-	.photo img {
+	.photo :global(img) {
 		display: block;
 		max-width: 100%;
 		max-height: 14rem;

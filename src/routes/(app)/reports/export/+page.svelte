@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DownloadLink from '../../../../lib/components/DownloadLink.svelte';
 	import PeriodBar from '../PeriodBar.svelte';
 	import ReportSwitch from '../ReportSwitch.svelte';
 	import type { PageProps } from './$types';
@@ -31,7 +32,7 @@
 
 	<div class="downloads">
 		{#each data.downloads as d (d.kind)}
-			<a class="btn" href={d.href} download>{d.label}</a>
+			<DownloadLink class="btn" href={d.href} download>{d.label}</DownloadLink>
 		{/each}
 	</div>
 </div>
@@ -78,7 +79,7 @@
 		flex-direction: column;
 		gap: 0.5rem;
 	}
-	.btn {
+	.downloads :global(.btn) {
 		display: flex;
 		align-items: center;
 		min-height: 44px;

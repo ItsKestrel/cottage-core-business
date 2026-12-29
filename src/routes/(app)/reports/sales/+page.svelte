@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DownloadLink from '../../../../lib/components/DownloadLink.svelte';
 	import ChannelDayBars from '../../../../lib/components/reports/ChannelDayBars.svelte';
 	import CategoryBars from '../../../../lib/components/reports/CategoryBars.svelte';
 	import { formatMoney } from '../../../../lib/money';
@@ -22,7 +23,7 @@
 		<a class="back" href={data.backHref}>← Reports</a>
 		<span class="end">
 			<ReportSwitch />
-			<a class="csv" href={data.csvHref}>Download CSV</a>
+			<DownloadLink class="csv" href={data.csvHref}>Download CSV</DownloadLink>
 		</span>
 	</div>
 	<div class="top">
@@ -128,7 +129,7 @@
 		gap: 0.5rem;
 	}
 	.back,
-	.csv {
+	.nav :global(.csv) {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;

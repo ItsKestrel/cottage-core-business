@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DownloadLink from '../../../../lib/components/DownloadLink.svelte';
 	import CategoryBars from '../../../../lib/components/reports/CategoryBars.svelte';
 	import PeriodBar from '../PeriodBar.svelte';
 	import ReportSwitch from '../ReportSwitch.svelte';
@@ -14,7 +15,7 @@
 		<a class="back" href={data.backHref}>← Reports</a>
 		<span class="end">
 			<ReportSwitch />
-			<a class="csv" href={data.exportHref}>Download all expenses CSV</a>
+			<DownloadLink class="csv" href={data.exportHref}>Download all expenses CSV</DownloadLink>
 		</span>
 	</div>
 	<div class="top">
@@ -75,7 +76,7 @@
 		gap: 0.5rem;
 	}
 	.back,
-	.csv {
+	.nav :global(.csv) {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;

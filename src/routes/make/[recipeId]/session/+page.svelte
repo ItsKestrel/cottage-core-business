@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppImage from '../../../../lib/components/AppImage.svelte';
 	import { enhance } from '../../../../lib/backend/enhance';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
@@ -415,7 +416,7 @@
 		</p>
 	{/if}
 	{#if data.recipe.photo}
-		<img class="photo" src="/make/{data.recipe.id}/photo" alt="Photo of {data.recipe.name}" />
+		<AppImage class="photo" src="/make/{data.recipe.id}/photo" alt="Photo of {data.recipe.name}" />
 	{/if}
 
 	{#each data.stages as st (st.stageId)}{@render stageBlock(st, 1, false, data.batches)}{/each}
@@ -540,7 +541,7 @@
 		font-size: 20px;
 		line-height: 1.45;
 	}
-	.photo {
+	.making :global(.photo) {
 		display: block;
 		max-width: 100%;
 		max-height: 12rem;

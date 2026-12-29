@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppImage from '../../../../lib/components/AppImage.svelte';
 	import type { SubmitFunction } from '$app/forms';
 	import { enhance } from '../../../../lib/backend/enhance';
 	import type { ActionDataOf } from '../../../../lib/backend/types';
@@ -128,7 +129,7 @@
 <p><a class="textlink" href="/products">&larr; Products</a></p>
 <div class="head">
 	{#if p.hasPhoto}
-		<img class="thumb" src="/products/{p.id}/photo" alt="" width="48" height="48" />
+		<AppImage class="thumb" src="/products/{p.id}/photo" alt="" width="48" height="48" />
 	{/if}
 	<h1>{p.name}</h1>
 	{#if p.archived}<span class="pill">Archived</span>{/if}
@@ -478,7 +479,7 @@
 	.grow {
 		flex: 1;
 	}
-	.thumb {
+	.head :global(.thumb) {
 		width: 48px;
 		height: 48px;
 		border-radius: 8px;

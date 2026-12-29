@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AppImage from '../../../../lib/components/AppImage.svelte';
+	import DownloadLink from '../../../../lib/components/DownloadLink.svelte';
 	import { enhance } from '../../../../lib/backend/enhance';
 	import { untrack } from 'svelte';
 	import type { ActionDataOf } from '../../../../lib/backend/types';
@@ -126,10 +128,14 @@
 			<h2 id="receipt-h">Receipt</h2>
 			{#if data.receipt.inline}
 				<button type="button" class="photo" onclick={() => (receiptOpen = true)}>
-					<img class="receipt" src={data.receipt.src} alt="Paper receipt" />
+					<AppImage class="receipt" src={data.receipt.src} alt="Paper receipt" />
 				</button>
 			{:else}
-				<p><a class="textlink" href={data.receipt.src} download>Download photo</a></p>
+				<p>
+					<DownloadLink class="textlink" href={data.receipt.src} download>
+						Download photo
+					</DownloadLink>
+				</p>
 			{/if}
 		</section>
 	{/if}
@@ -137,7 +143,7 @@
 
 {#if data.receipt?.inline}
 	<Sheet title="Receipt" open={receiptOpen} onclose={() => (receiptOpen = false)}>
-		<img class="full" src={data.receipt.src} alt="Paper receipt" />
+		<div class="fullsize"><AppImage src={data.receipt.src} alt="Paper receipt" /></div>
 		<button type="button" class="alt" onclick={() => (receiptOpen = false)}>Close</button>
 	</Sheet>
 {/if}
@@ -273,14 +279,14 @@
 		padding: 0;
 		background: transparent;
 	}
-	.receipt,
-	.full {
+	.photo :global(.receipt),
+	.fullsize :global(img) {
 		display: block;
 		max-width: 100%;
 		height: auto;
 		margin: 0 auto;
 	}
-	.full {
+	.fullsize :global(img) {
 		margin-bottom: 0.75rem;
 	}
 	@media (min-width: 900px) {
