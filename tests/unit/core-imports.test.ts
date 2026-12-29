@@ -130,7 +130,7 @@ describe('the backend registry stays on the server', () => {
 		const rel = posix(relative(root, f));
 		return (
 			!rel.startsWith('src/lib/backend/server/') &&
-			!rel.startsWith('src/routes/api/') &&
+			!rel.endsWith('/+server.ts') &&
 			rel !== 'src/hooks.server.ts' &&
 			!ENTRY_POINTS.includes(rel)
 		);

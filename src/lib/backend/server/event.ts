@@ -5,6 +5,7 @@ import { getDb } from '../../server/db';
 import { serverFiles } from '../../server/files';
 import { serverHost } from './host';
 import { encodeFlash } from '../flash';
+import type { EndpointContext } from '../endpoints';
 import type { BackendEvent, Flash } from '../types';
 
 /**
@@ -56,5 +57,20 @@ export function backendEvent(
 				session.selling = true;
 			}
 		}
+	};
+}
+
+/** The context for a request to one of the endpoints in `../endpoints`. */
+export function endpointContext(event: RequestEvent): EndpointContext {
+	return {
+		// Read as it is used: a restore may swap the database while a request's body is on its way.
+		get db() {
+			return getDb();
+		},
+		files: serverFiles(),
+		get user() {
+			return event.locals.user;
+		},
+		fetch: event.fetch
 	};
 }
