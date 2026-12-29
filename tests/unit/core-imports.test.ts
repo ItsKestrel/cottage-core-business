@@ -111,7 +111,8 @@ describe('backend code stays portable', () => {
 });
 
 describe('the backend registry stays on the server', () => {
-	// Every file that could end up in browser code: anything in src but the server endpoints.
+	// Every file that could end up in browser code: anything in src but the server endpoints and
+	// the server hook, which SvelteKit never sends to the browser.
 	const all = (dir: string): string[] =>
 		readdirSync(dir).flatMap((name) => {
 			const p = join(dir, name);
@@ -120,10 +121,14 @@ describe('the backend registry stays on the server', () => {
 		});
 	const files = all(join(root, 'src')).filter((f) => {
 		const rel = posix(relative(root, f));
-		return !rel.startsWith('src/lib/backend/server/') && !rel.startsWith('src/routes/api/');
+		return (
+			!rel.startsWith('src/lib/backend/server/') &&
+			!rel.startsWith('src/routes/api/') &&
+			rel !== 'src/hooks.server.ts'
+		);
 	});
 
-	it('is imported only by src/lib/backend/server and src/routes/api', () => {
+	it('is imported only by src/lib/backend/server, src/routes/api and the server hook', () => {
 		const problems: string[] = [];
 		for (const file of files)
 			for (const spec of specifiers(readFileSync(file, 'utf8'))) {

@@ -18,6 +18,7 @@ import {
 import { isRestoring } from './lib/server/backup/flags';
 import { startScheduler } from './lib/server/backup/schedule';
 import { getDb } from './lib/server/db';
+import { answerOutdatedTab } from './lib/backend/server/outdated-tab';
 import { THEME_COOKIE, parseTheme } from './lib/theme';
 import { makeReturnOf, unlockUrl } from './lib/return-to';
 import { getSettings, hasOwner } from './lib/core/settings';
@@ -131,6 +132,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const { message, ...rest } = noAccessError(path, areas);
 		error(403, message, rest);
 	}
+
+	const outdated = await answerOutdatedTab(event, resolve);
+	if (outdated) return outdated;
 
 	return answer(event, resolve, found !== null, theme);
 };
