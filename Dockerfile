@@ -7,7 +7,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY . .
-RUN npm ci && npm run build && npm prune --omit=dev
+# sql.js is only for tests, but npm keeps it because drizzle-orm can use it.
+RUN npm ci && npm run build && npm prune --omit=dev \
+ && rm -rf node_modules/sql.js node_modules/@types/sql.js
 
 FROM node:24-bookworm-slim
 LABEL org.opencontainers.image.title="Cottage Core Business" \
