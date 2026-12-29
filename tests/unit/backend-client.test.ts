@@ -97,3 +97,16 @@ it('a refused load keeps the message the server gave, as JSON or as text', async
 		body: { message: 'Bad Gateway' }
 	});
 });
+
+it("a load goes through the event's own fetch, never the browser's", async () => {
+	const global = vi.fn();
+	vi.stubGlobal('fetch', global);
+	try {
+		const { event, fetch } = loadEvent('/orders?tab=due', {});
+		await backendLoad(event as never, 'page:/(app)/orders');
+		expect(fetch.mock.calls[0][0]).toMatch(/^\/api\/load\?key=page/);
+		expect(global).not.toHaveBeenCalled();
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

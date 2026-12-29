@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { transport } from '../impl/transport';
 	import { lockAction } from '../offline/lock-policy';
 	import { checkConnection, seller } from '../offline/seller.svelte';
 	import { makeReturnOf, unlockUrl } from '../return-to';
@@ -71,7 +72,8 @@
 		const interval = minutes > 0 ? Math.min(60_000, (minutes * 60_000) / 4) : 60_000;
 		if (Date.now() - lastPing < interval) return;
 		lastPing = Date.now();
-		fetch(pingUrl, { method: 'POST', redirect: 'manual' })
+		transport
+			.request(pingUrl, { method: 'POST', redirect: 'manual' })
 			.then((res) => {
 				// Only a redirect (locked or signed out) means the session is gone. Server errors,
 				// e.g. during a restart, are ignored and retried on the next activity.

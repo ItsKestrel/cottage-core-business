@@ -1,9 +1,10 @@
-// How pages reach their backend: a load and a form post, each a request to the server.
+// How pages reach their backend: a load and a form post, each a request through the transport.
 import { error, redirect, type LoadEvent } from '@sveltejs/kit';
 import { deserialize, type ActionResult } from '$app/forms';
 import { browser } from '$app/env';
 import { navigating } from '$app/state';
 import { parse } from 'devalue';
+import { transport } from '../impl/transport';
 import type { BackendLoad, LoadDataOf } from './types';
 
 type Wire =
@@ -44,7 +45,7 @@ export async function backendLoad<L extends BackendLoad>(
 	};
 	let res: Response;
 	try {
-		res = await event.fetch(path);
+		res = await transport.request(path, undefined, event.fetch);
 	} catch (err) {
 		const to = opening();
 		if (to) return openInFull(to);
@@ -79,7 +80,7 @@ export async function callAction(
 	init: { signal?: AbortSignal } = {}
 ): Promise<ActionResult> {
 	const target = new URL(action, location.href);
-	const res = await fetch(
+	const res = await transport.request(
 		`/api/action?${new URLSearchParams({ url: target.pathname + target.search })}`,
 		{ method: 'POST', body: formData, cache: 'no-store', signal: init.signal }
 	);

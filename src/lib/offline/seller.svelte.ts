@@ -1,5 +1,6 @@
 const inBrowser = () => typeof window !== 'undefined' && typeof indexedDB !== 'undefined';
 
+import { transport } from '../impl/transport';
 import type { SyncOp } from '../sync-ops';
 import { idbStore } from './idb-store';
 import type { QueueEntry, QueueStore } from './queue';
@@ -140,7 +141,7 @@ export async function discardEntry(id: string): Promise<void> {
 export async function checkConnection(): Promise<void> {
 	if (!inBrowser()) return;
 	try {
-		await fetch('/health', { cache: 'no-store' });
+		await transport.request('/health', { cache: 'no-store' });
 		if (seller.connection !== 'signed-out') seller.connection = 'online';
 	} catch {
 		seller.connection = 'offline';

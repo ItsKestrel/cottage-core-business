@@ -4,6 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import BarcodeScanner from '../../../../lib/components/BarcodeScanner.svelte';
 	import { displayBarcode } from '../../../../lib/barcodes';
+	import { transport } from '../../../../lib/impl/transport';
 	import { UNITS, type Dimension, type UnitId } from '../../../../lib/units';
 	import type { ActionDataOf } from '../../../../lib/backend/types';
 	import type { PageProps } from './$types';
@@ -107,7 +108,7 @@
 	async function lookup(code: string) {
 		let answer: Scan = { code, known: null, name: null };
 		try {
-			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(code)}`);
+			const res = await transport.request(`/inventory/barcode?code=${encodeURIComponent(code)}`);
 			if (res.ok) {
 				const body = (await res.json()) as Partial<Scan>;
 				answer = { code: body.code ?? code, known: body.known ?? null, name: body.name ?? null };

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { transport } from '../../../../lib/impl/transport';
 	import type { Draft } from '../draft';
 
 	let { draft = $bindable() }: { draft: Draft } = $props();
@@ -30,7 +31,7 @@
 		timer = setTimeout(async () => {
 			const n = ++asked;
 			try {
-				const r = await fetch(`/orders/customers?q=${encodeURIComponent(q)}`);
+				const r = await transport.request(`/orders/customers?q=${encodeURIComponent(q)}`);
 				if (!r.ok) return;
 				const body = (await r.json()) as { customers: Past[] };
 				if (n === asked) found = q === '' ? [] : body.customers;

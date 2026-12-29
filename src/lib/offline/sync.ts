@@ -1,3 +1,4 @@
+import { transport } from '../impl/transport';
 import { type SyncOp, type SyncResult } from '../sync-ops';
 import type { QueueEntry, QueueStore } from './queue';
 
@@ -9,7 +10,7 @@ export type SyncOutcome = SyncCounts &
 const BATCH = 50;
 
 export function defaultPost(ops: SyncOp[]): Promise<Response> {
-	return fetch('/sell/sync', {
+	return transport.request('/sell/sync', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ ops }),

@@ -4,6 +4,7 @@
 	import type { PageProps } from './$types';
 	import BarcodeScanner from '../../../lib/components/BarcodeScanner.svelte';
 	import { BAD_BARCODE } from '../../../lib/barcodes';
+	import { transport } from '../../../lib/impl/transport';
 
 	let { data }: PageProps = $props();
 
@@ -22,7 +23,9 @@
 		scanError = '';
 		let target = `/inventory/new?barcode=${encodeURIComponent(raw)}`;
 		try {
-			const res = await fetch(`/inventory/barcode?code=${encodeURIComponent(raw)}&lookup=0`);
+			const res = await transport.request(
+				`/inventory/barcode?code=${encodeURIComponent(raw)}&lookup=0`
+			);
 			if (res.ok) {
 				const body = (await res.json()) as {
 					code: string | null;
