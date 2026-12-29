@@ -108,6 +108,10 @@ label input {
 	display: block;
 	margin-top: 0.25rem;
 }
+/* The rule above would show it again. */
+label input[hidden] {
+	display: none;
+}
 button {
 	padding: 0.4rem 1rem;
 	border: 0;

@@ -29,6 +29,8 @@ test-results
 .superpowers/
 /data/
 /dist/
+/dist-screens/
+/tests/screens/.svelte-kit/
 
 # Development docs and editor/assistant settings live outside this repo
 /docs/superpowers/

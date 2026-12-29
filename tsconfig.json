@@ -11,5 +11,5 @@
 		"playwright.config.ts",
 		"tests/**/*.ts"
 	],
-	"exclude": ["src/service-worker"]
+	"exclude": ["src/service-worker", "tests/screens/overlay"]
 }

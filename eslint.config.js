@@ -2,7 +2,16 @@ import tseslint from 'typescript-eslint';
 
 // Only promise-safety rules: a missing `await` must not slip through once the database is async.
 export default tseslint.config(
-	{ ignores: ['build/**', '.svelte-kit/**', 'src/service-worker/**', 'node_modules/**'] },
+	{
+		ignores: [
+			'build/**',
+			'.svelte-kit/**',
+			'src/service-worker/**',
+			'node_modules/**',
+			'dist-screens/**',
+			'tests/screens/overlay/**'
+		]
+	},
 	{
 		files: ['src/**/*.ts', 'tests/**/*.ts'],
 		languageOptions: {

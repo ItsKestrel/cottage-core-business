@@ -11,3 +11,5 @@ bun.lockb
 # Generated
 drizzle/
 docs/superpowers/mockups/
+dist-screens/
+tests/screens/.svelte-kit/

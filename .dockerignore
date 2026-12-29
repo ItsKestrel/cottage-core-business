@@ -10,4 +10,6 @@ test-results
 docs
 .env*
 dist
+dist-screens
+**/.svelte-kit
 .github
