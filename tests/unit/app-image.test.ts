@@ -146,5 +146,6 @@ it('a download is a plain link', () => {
 	expect(link()).toContain('href="/reports/export/sales"');
 	expect(link()).toContain('class="csv"');
 	expect(link()).not.toContain('download');
-	expect(link(true)).toContain('download');
+	// Empty: any other value would be the saved file's name.
+	expect(link(true)).toContain('download=""');
 });

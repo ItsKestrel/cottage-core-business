@@ -26,5 +26,6 @@
 		: undefined;
 </script>
 
-<a class={className} {href} {download} {onclick}>{@render children()}</a>
+<!-- `download` is written empty: any other value would be the saved file's name. -->
+<a class={className} {href} download={download ? '' : undefined} {onclick}>{@render children()}</a>
 {#if failed}<span role="alert">Couldn't save the file</span>{/if}
