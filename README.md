@@ -328,6 +328,7 @@ npm run check
 npm run lint
 npm run test:unit
 npm run test:e2e
+npm run test:screens
 ```
 
 To build and run the Docker image from source instead of downloading it:
@@ -342,4 +343,6 @@ Pushing a tag such as `v1.2.3` builds the image for amd64 and arm64, publishes i
 
 - Business logic lives in `src/lib/core`. It must not import Node, SvelteKit or server code, so it can run anywhere.
 - Pages load and save through `page.backend.ts` (and `layout.backend.ts`) files next to them. The server runs them for the browser through `/api/load` and `/api/action`. Pages that handle sessions, passwords and server backups (login, logout, lock, unlock, setup and restore, account password and PIN, no access, leaving Selling mode, and the users, devices and backup settings) still use SvelteKit's `+page.server.ts`.
+- Screens ask for data through `src/lib/impl/transport.ts`, and use the device (camera, screen lock, saved choices) through `src/lib/impl/platform.ts`. Another build of the same screens can replace either file; `types.ts` beside them says what each must do.
+- `node scripts/export-screens.mjs <folder> --overlay <your files>` copies the screens without the web server and lays your files over the copy. The pages listed above that still use `+page.server.ts` are left out, so bring your own `/unlock`, `/sell/enter` and `/sell/exit`, and a root `+layout.ts`. `npm run test:screens` does this with the example in `tests/screens/overlay`, on a database in the browser.
 - `npm run check` and the unit tests enforce these rules, including the core-imports test.
