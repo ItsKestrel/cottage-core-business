@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { allPageRouteIds, pageModules, routeIds } from '../../src/lib/backend/server/registry';
+import { allPageRouteIds, pageModules, routeIds } from '../../src/lib/backend/registry';
 
 /** Every folder under src/routes holding a +page file, as a route id. */
 function pageFolders(dir: string, root: string): string[] {

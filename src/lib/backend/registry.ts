@@ -1,5 +1,6 @@
-// Every page's and layout's backend file, by route id. Server only: the browser never loads this.
-import type { BackendActions, BackendLoad } from '../types';
+// Every page's and layout's backend file, by route id. For hosts that run backends: the web app's
+// own pages never load this in the browser.
+import type { BackendActions, BackendLoad } from './types';
 
 export type BackendModule = { load?: BackendLoad; actions?: BackendActions };
 

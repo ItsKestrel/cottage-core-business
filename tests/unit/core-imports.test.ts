@@ -63,6 +63,9 @@ describe('src/lib/core stays portable', () => {
 	});
 });
 
+/** What a host calls to run a backend: these take the database lock around it. */
+const ENTRY_POINTS = ['src/lib/backend/dispatch.ts', 'src/lib/backend/endpoints.ts'];
+
 describe('backend code stays portable', () => {
 	const backendDir = join(root, 'src/lib/backend');
 	const backend = tsFiles(
@@ -88,15 +91,18 @@ describe('backend code stays portable', () => {
 
 	// The endpoint holds the database lock around the whole backend call, and the lock is not
 	// reentrant: a backend file taking it again would wait on itself forever.
+	// The entry points hosts call take it, so no other backend file may import those either.
 	it('never takes the database lock', () => {
 		const problems: string[] = [];
 		for (const file of [...backend, ...routes]) {
 			const rel = posix(relative(root, file));
+			if (ENTRY_POINTS.includes(rel)) continue;
 			for (const spec of specifiers(readFileSync(file, 'utf8'))) {
 				const target = spec.startsWith('.')
 					? posix(relative(root, resolve(dirname(file), spec)))
 					: spec;
-				if (/(^|\/)core\/db\/lock(\.ts)?$/.test(target)) problems.push(`${rel}: ${spec}`);
+				if (/(^|\/)core\/db\/lock(\.ts)?$/.test(target) || ENTRY_POINTS.includes(`${target}.ts`))
+					problems.push(`${rel}: ${spec}`);
 			}
 			if (/\brunExclusive\b/.test(readFileSync(file, 'utf8')))
 				problems.push(`${rel}: runExclusive`);
@@ -111,8 +117,9 @@ describe('backend code stays portable', () => {
 });
 
 describe('the backend registry stays on the server', () => {
-	// Every file that could end up in browser code: anything in src but the server endpoints and
-	// the server hook, which SvelteKit never sends to the browser.
+	// Every file that could end up in the web app's browser code: anything in src but the server
+	// endpoints, the server hook (SvelteKit never sends either to the browser), and the entry points,
+	// which only those import.
 	const all = (dir: string): string[] =>
 		readdirSync(dir).flatMap((name) => {
 			const p = join(dir, name);
@@ -124,18 +131,21 @@ describe('the backend registry stays on the server', () => {
 		return (
 			!rel.startsWith('src/lib/backend/server/') &&
 			!rel.startsWith('src/routes/api/') &&
-			rel !== 'src/hooks.server.ts'
+			rel !== 'src/hooks.server.ts' &&
+			!ENTRY_POINTS.includes(rel)
 		);
 	});
 
-	it('is imported only by src/lib/backend/server, src/routes/api and the server hook', () => {
+	it('is reached only from src/lib/backend/server, the endpoints and the server hook', () => {
 		const problems: string[] = [];
 		for (const file of files)
 			for (const spec of specifiers(readFileSync(file, 'utf8'))) {
 				const target = spec.startsWith('.')
 					? posix(relative(root, resolve(dirname(file), spec)))
 					: spec.replace(/^\$lib\//, 'src/lib/');
-				if (/(^|\/|#)lib\/backend\/server(\/|$)/.test(target))
+				if (
+					/(^|\/|#)lib\/backend\/(server(\/|$)|(registry|dispatch|endpoints)(\.ts)?$)/.test(target)
+				)
 					problems.push(`${posix(relative(root, file))}: ${spec}`);
 			}
 		expect(problems).toEqual([]);

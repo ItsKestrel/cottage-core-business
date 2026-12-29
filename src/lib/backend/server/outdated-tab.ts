@@ -3,7 +3,7 @@
 // so without help an old tab draws pages with no data and loses what was typed in a form.
 import type { RequestEvent } from '@sveltejs/kit';
 import type { LoadResult } from '../run';
-import { pageModules } from './registry';
+import { pageModules } from '../registry';
 
 const isBackendPage = (routeId: string | null) =>
 	routeId !== null && Object.hasOwn(pageModules, routeId);
