@@ -1,6 +1,8 @@
 import { ValidationError } from '../errors';
 import { businessDate, localNoonUtc } from '../../dates';
 import { clock } from '../action-scope';
+import { cupGramsFromDensity, formatQty, fromBase, type Dimension } from '../../units';
+import type { Item } from './items';
 
 /** Form-parsing helpers shared by the inventory routes. */
 export const str = (data: FormData, key: string) => {
@@ -34,3 +36,16 @@ export function parseOccurredAt(
 
 /** Blank is null; anything unparsable is NaN so validation rejects it. */
 export const num = (s: string) => (s === '' ? null : Number(s));
+
+/** What the edit form shows for an item's measure and options. */
+export const itemEditValues = (item: Item) => ({
+	dimension: item.dimension as Dimension,
+	displayUnit: item.displayUnit,
+	gramsPerCup: item.gramsPerMl === null ? '' : formatQty(cupGramsFromDensity(item.gramsPerMl)),
+	gramsPerEach: item.gramsPerEach === null ? '' : String(item.gramsPerEach),
+	minimum:
+		item.minimumBase === null ? '' : formatQty(fromBase(item.minimumBase, item.displayUnit, item)),
+	costWindow: item.costWindow === null ? '' : String(item.costWindow),
+	noCost: item.noCost,
+	untracked: item.untracked
+});

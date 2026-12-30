@@ -10,13 +10,14 @@ import {
 	setProductPhoto
 } from '../../../../../lib/core/products/products';
 import {
+	productEditLines,
+	productEditValues,
 	readProductForm,
 	saveProductForm,
 	savePhotoFromForm
 } from '../../../../../lib/core/products/form';
-import { lineChoices, productLines } from '../../../../../lib/core/products/contents';
+import { lineChoices } from '../../../../../lib/core/products/contents';
 import { stockByProduct } from '../../../../../lib/core/products/stock';
-import { moneyInput } from '../../../../../lib/money';
 import type { BackendActions, BackendEvent } from '../../../../../lib/backend/types';
 
 export const load = async ({ db, params }: BackendEvent) => {
@@ -26,22 +27,11 @@ export const load = async ({ db, params }: BackendEvent) => {
 	return {
 		product: {
 			id: p.id,
-			name: p.name,
-			priceInput: moneyInput(p.priceCents),
-			taxable: p.taxable,
-			forSale: p.forSale,
-			sortOrder: String(p.sortOrder),
-			color: p.color ?? '',
+			...productEditValues(p),
 			archived: p.archived,
 			hasPhoto: p.photo !== null
 		},
-		lines: (await productLines(db, p.id)).map((l) => ({
-			key: l.id,
-			kind: l.kind,
-			itemId: l.itemId,
-			amount: l.amountText,
-			unit: l.unit
-		})),
+		lines: await productEditLines(db, p.id),
 		colors: PRODUCT_COLORS,
 		...(await lineChoices(db)),
 		currency: (await getSettings(db))?.currency ?? 'USD',

@@ -24,13 +24,11 @@ import {
 	str
 } from '../../../../../lib/backend/inventory/item-actions';
 import type { BackendActions, BackendEvent } from '../../../../../lib/backend/types';
+import { itemEditValues } from '../../../../../lib/core/inventory/form';
 import { ITEM_FLASH } from '../../../../../lib/core/inventory/flash';
 import {
 	UNITS,
-	cupGramsFromDensity,
 	densityFromCupGrams,
-	formatQty,
-	fromBase,
 	unitsFor,
 	type Dimension,
 	type UnitId
@@ -47,7 +45,6 @@ export const load = async ({ db, params }: BackendEvent) => {
 	const item = await getItem(db, params.id);
 	if (!item) error(404, 'Item not found');
 	const { costWindow } = await settingsOrDefault(db);
-	const unit = item.displayUnit;
 	return {
 		item: {
 			id: item.id,
@@ -58,15 +55,8 @@ export const load = async ({ db, params }: BackendEvent) => {
 		},
 		made: item.kind === 'made',
 		edit: {
-			dimension: item.dimension as Dimension,
-			displayUnit: unit,
-			gramsPerCup: item.gramsPerMl === null ? '' : formatQty(cupGramsFromDensity(item.gramsPerMl)),
-			gramsPerEach: item.gramsPerEach === null ? '' : String(item.gramsPerEach),
-			minimum: item.minimumBase === null ? '' : formatQty(fromBase(item.minimumBase, unit, item)),
-			costWindow: item.costWindow === null ? '' : String(item.costWindow),
-			defaultWindow: costWindow,
-			noCost: item.noCost,
-			untracked: item.untracked
+			...itemEditValues(item),
+			defaultWindow: costWindow
 		},
 		units: unitsFor(item).map((u) => ({ id: u, label: UNITS[u].label })),
 		categories: await listCategories(db),

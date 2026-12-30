@@ -1,9 +1,20 @@
 import { ValidationError } from '../errors';
-import { parseMoney } from '../../money';
+import { moneyInput, parseMoney } from '../../money';
 import type { Files } from '../files';
 import { readPhotoUpload, savePhoto } from '../photos';
-import { createProduct, setProductPhoto, updateProduct, type ProductInput } from './products';
-import { checkProductLines, saveProductLines, type ProductLineDraft } from './contents';
+import {
+	createProduct,
+	setProductPhoto,
+	updateProduct,
+	type Product,
+	type ProductInput
+} from './products';
+import {
+	checkProductLines,
+	productLines,
+	saveProductLines,
+	type ProductLineDraft
+} from './contents';
 import type { CoreDb } from '../db/types';
 import { withTransaction } from '../db/transaction';
 import { newId } from '../action-scope';
@@ -23,6 +34,25 @@ const text = (data: FormData, key: string) => {
 	const v = data.get(key);
 	return typeof v === 'string' ? v.trim() : '';
 };
+
+/** What the edit form shows for a product. */
+export const productEditValues = (p: Product) => ({
+	name: p.name,
+	priceInput: moneyInput(p.priceCents),
+	taxable: p.taxable,
+	forSale: p.forSale,
+	sortOrder: String(p.sortOrder),
+	color: p.color ?? ''
+});
+
+export const productEditLines = async (db: CoreDb, id: string) =>
+	(await productLines(db, id)).map((l) => ({
+		key: l.id,
+		kind: l.kind,
+		itemId: l.itemId,
+		amount: l.amountText,
+		unit: l.unit
+	}));
 
 export function readProductForm(data: FormData): ProductFormValues {
 	return {

@@ -3,7 +3,8 @@ import type { CoreDb } from '../db/types';
 import { items, itemVariants } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../../name-key';
-import { toBase, UNITS, type UnitId } from '../../units';
+import { formatQty, fromBase, toBase, UNITS, type UnitId } from '../../units';
+import type { Item } from './items';
 import { variantUnits } from '../../variants';
 import { clock, newId } from '../action-scope';
 
@@ -111,6 +112,10 @@ async function prepare(
 		needsYield: false
 	};
 }
+
+/** How much of the variant one of its item's display unit gives, as typed. */
+export const givesText = (v: Variant, item: Item): string =>
+	formatQty(fromBase(v.yieldBase * toBase(1, item.displayUnit, item), v.unit, variantUnits(v)));
 
 export async function getVariant(db: CoreDb, id: string): Promise<Variant | null> {
 	const row = await db.select().from(itemVariants).where(eq(itemVariants.id, id)).get();

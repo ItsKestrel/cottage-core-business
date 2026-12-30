@@ -40,11 +40,11 @@ import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatUnitPrice } from '../../../../lib/money';
 import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../../../lib/units';
 import { safeBack } from '../../../../lib/back-link';
-import { variantUnits } from '../../../../lib/variants';
 import {
 	archiveVariant,
 	createVariant,
 	getVariant,
+	givesText,
 	listVariants,
 	restoreVariant,
 	updateVariant,
@@ -138,10 +138,9 @@ function unitWord(unit: UnitId, countLabel: string | null): string {
 /** The variants card: only ingredients have one. */
 async function variantRows(db: CoreDb, item: Item) {
 	if (item.kind !== 'ingredient') return null;
-	const perDisplay = toBase(1, item.displayUnit, item);
 	const parentWord = unitWord(item.displayUnit, item.countLabel);
 	return (await listVariants(db, item.id)).map((v: Variant) => {
-		const gives = formatQty(fromBase(v.yieldBase * perDisplay, v.unit, variantUnits(v)));
+		const gives = givesText(v, item);
 		return {
 			id: v.id,
 			name: v.name,
