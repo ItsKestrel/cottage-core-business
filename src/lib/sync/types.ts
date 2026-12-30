@@ -48,3 +48,12 @@ export type RecordForm = {
 	/** An archived record isn't edited until it's restored. */
 	archived?: true;
 };
+
+/** What an add was worked out from: recipes with those they link to, products' contents, prices. */
+export type BasisSpec = {
+	recipes?: string[];
+	products?: string[];
+	order?: { productIds: string[] };
+};
+/** The rows themselves, by table. */
+export type Basis = { spec: BasisSpec; rows: Record<string, Record<string, unknown>[]> };

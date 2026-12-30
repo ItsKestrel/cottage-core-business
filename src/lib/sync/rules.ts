@@ -1,5 +1,5 @@
 // What each page action does to the records, so one done on another device can be performed here.
-import type { Fields, RecordKind, RecordRef } from './types';
+import type { BasisSpec, Fields, RecordKind, RecordRef } from './types';
 
 export type FormInfo = { params: Record<string, string>; fields: Fields };
 
@@ -14,6 +14,8 @@ export type ActionRule =
 	/** Adds to the records, whatever else was added since. */
 	| {
 			class: 'adds';
+			/** What it's worked out from, kept as it was. */
+			basis?: (f: FormInfo) => BasisSpec;
 			/** Turned down when this record is not as it was. */
 			expects?: (f: FormInfo) => RecordRef;
 			/** What it makes needs a name no other has. */
@@ -113,7 +115,16 @@ export const RULES: Record<string, ActionRule> = {
 	'/(app)/inventory/[id]?/undoClose': adds,
 	'/(app)/inventory/[id]?/void': adds,
 
-	'/(app)/orders/new?/default': adds,
+	'/(app)/orders/new?/default': {
+		class: 'adds',
+		basis: (f) => ({
+			order: {
+				productIds: [
+					...new Set(f.fields.flatMap(([n, v]) => (n === 'line.productId' && v ? [v] : [])))
+				]
+			}
+		})
+	},
 	'/(app)/orders/[id]/edit?/default': edits('order', page),
 	'/(app)/orders/[id]?/addExtra': adds,
 	'/(app)/orders/[id]?/removeExtra': adds,
@@ -131,8 +142,14 @@ export const RULES: Record<string, ActionRule> = {
 	},
 	'/(app)/orders/[id]?/cancel': adds,
 
-	'/(app)/package?/pack': adds,
-	'/(app)/package/[productId]?/pack': adds,
+	'/(app)/package?/pack': {
+		class: 'adds',
+		basis: (f) => ({ products: [field(f, 'product')] })
+	},
+	'/(app)/package/[productId]?/pack': {
+		class: 'adds',
+		basis: (f) => ({ products: [f.params.productId] })
+	},
 
 	'/(app)/products/new?/default': named('products'),
 	'/(app)/products/[id]/edit?/save': edits('product', page),
@@ -188,7 +205,10 @@ export const RULES: Record<string, ActionRule> = {
 	'/make/[recipeId]?/move': adds,
 	'/make/[recipeId]?/count': adds,
 	'/make/[recipeId]?/toss': adds,
-	'/make/[recipeId]/session?/save': adds,
+	'/make/[recipeId]/session?/save': {
+		class: 'adds',
+		basis: (f) => ({ recipes: [f.params.recipeId] })
+	},
 
 	'/sell?/reveal': local,
 	'/sell/leftovers?/save': adds
