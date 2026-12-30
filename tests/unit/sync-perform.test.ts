@@ -21,7 +21,7 @@ import { getRecipe, toDraft } from '../../src/lib/core/recipes/recipes';
 import { newScope, runInScope } from '../../src/lib/core/action-scope';
 import { UploadMissing } from '../../src/lib/sync/perform';
 import { recordForm } from '../../src/lib/sync/records';
-import { keepHistory } from '../../src/lib/sync/history';
+import { keepHistory, withHistory } from '../../src/lib/sync/history';
 import type { Answer, DeviceAction, Fields, RecordRef } from '../../src/lib/sync/types';
 import { DAY, jpg, seedBusiness, ymd, type Business } from './helpers/business';
 import { clientOf, openTestDb } from './helpers/db';
@@ -283,6 +283,22 @@ describe('two edits of one product', () => {
 		const theirs = await recordForm(db, files, ref());
 		expect(applied(await send(a)).replaced).toEqual({ form: theirs, at: samAt, byName: 'Sam' });
 		expect(await price()).toBe(700);
+	});
+
+	it("the photo replaced is given where it's kept", async () => {
+		const now = Date.now();
+		const ref = { kind: 'recipe-photo', id: b.cookies } as const;
+		const url = `/recipes/${b.cookies}?/photo`;
+		const a = await d.act(url, [], { at: now - HOUR, sent: { photo: jpg(6) } });
+		await runInScope(newScope({ now: now - 2 * HOUR }), () =>
+			withHistory({ db, files, ref, userId: 'sam' }, () =>
+				actOn(db, files, url, [], { sent: { photo: jpg(5) } })
+			)
+		);
+		const { form } = applied(await send(a)).replaced!;
+		expect(form!.photo!.area).toBe('replaced');
+		expect(await files.read('replaced', form!.photo!.name)).toEqual(jpg(5));
+		expect(await files.read('photos', `recipe-${b.cookies}.jpg`)).toEqual(jpg(6));
 	});
 
 	it("the other is newer: the device's isn't saved, and later edits of it join it", async () => {

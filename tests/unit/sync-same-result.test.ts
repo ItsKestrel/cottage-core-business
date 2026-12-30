@@ -13,18 +13,8 @@ import { clientOf, copyTestDb, openTestDb } from './helpers/db';
 import { memoryFiles } from './helpers/memory-files';
 import { performOn, sendAll, testDevice } from './helpers/sync-device';
 import { OTHER_SCENARIOS, SCENARIOS, type Scenario } from './helpers/sync-scenarios';
+import { synced } from './helpers/synced';
 
-/** Everything a device has a copy of. */
-export function synced(db: CoreDb): Record<string, unknown[]> {
-	return Object.fromEntries(
-		SYNCED.map(({ name, key }) => [
-			name,
-			clientOf(db)
-				.prepare(`select * from "${name}" order by ${key.map((k) => `"${k}"`).join(', ')}`)
-				.all()
-		])
-	);
-}
 async function filesOf(files: Files) {
 	const out: Record<string, number[]> = {};
 	for (const area of ['photos', 'receipts'] as const)

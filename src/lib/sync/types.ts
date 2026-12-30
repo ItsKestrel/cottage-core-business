@@ -173,3 +173,18 @@ export type SendAnswer = {
 	/** Stopped for a file that hasn't arrived. */
 	missing?: { action: string; field: string };
 };
+
+/** A row, by table and its key as a JSON array. */
+export type RowRef = { table: string; key: string };
+/** `row` is null when it's gone. */
+export type ReceivedRow = RowRef & { row: Record<string, unknown> | null };
+/** Enough of a person to say who made something. */
+export type Person = { id: string; displayName: string; active: boolean };
+export type Received = {
+	/** Ask from here next time. */
+	upTo: number;
+	rows: ReceivedRow[];
+	people: Person[];
+};
+export type FileInfo = { area: FileArea; name: string; size: number; sha256: string };
+export type ReceiveAnswer = (Received & { files: FileInfo[] }) | { full: true };

@@ -315,6 +315,14 @@ async function runForm(
 	await (action.basis ? withBasis(db, action.basis, run) : run());
 }
 
+/** The form just replaced, with its photo where that is kept now that another has its place. */
+async function withKeptPhoto(db: CoreDb, ref: RecordRef, form: Edited['form']) {
+	const kept = (await lastEdit(db, ref))?.before.photo;
+	return form?.photo && kept?.area === 'replaced' && kept.sha256 === form.photo.sha256
+		? { ...form, photo: kept }
+		: form;
+}
+
 /** An edit, unless a newer one stands. Answers with the older one it replaced, if any. */
 async function runEdit(
 	ctx: PerformContext,
@@ -342,7 +350,7 @@ async function runEdit(
 	const archivedSince = current.archived && !action.before?.archived;
 	if (!archivedSince && theirs.at !== null && theirs.at < time) {
 		await edit();
-		return theirs;
+		return { ...theirs, form: await withKeptPhoto(db, ref, theirs.form) };
 	}
 	// Theirs stands, unless both ask for the same thing.
 	const lost = new Ended({ outcome: 'newer-edit', theirs });
