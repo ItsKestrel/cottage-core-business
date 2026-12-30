@@ -198,6 +198,16 @@ Open Selling mode once on each phone while it's online. After that, the phone ke
 - If a phone is lost before its sales were sent, those sales are lost with it.
 - On iPhone, the installed app and Safari keep separate copies, so sell from the one you installed.
 
+### Connected devices
+
+A connected device keeps its own copy of your business. It works without signal and syncs with your server when it's back online. When the same thing was changed in both places, the newer change is kept.
+
+- The server needs an `https://` address, and the account needs access to every part of the app.
+- Settings, then Devices lists each connected device and when it last synced. If one is lost, disconnect it there. That stops it from syncing, but doesn't erase what's on it.
+- After a backup is restored, connected devices have to connect again.
+
+Developers: see [how syncing works](docs/sync-api.md).
+
 ### Barcode scanning
 
 Scan barcodes with the camera in Add expense, Inventory and Add item, or type them in. USB and Bluetooth scanners work too, because they type the code and press Enter. The camera needs the `https://` address, or `localhost` on the server itself.
