@@ -45,7 +45,7 @@ import {
 } from '../../units';
 import { producingStage, rollUp, wouldLoop } from './links';
 import { mapSeq } from '../async';
-import { clock, newId } from '../action-scope';
+import { clock, newId, reuseId } from '../action-scope';
 
 export type StageDetail = {
 	id: string;
@@ -323,7 +323,10 @@ async function planOutputs(
 		if (named) {
 			const owner = await producingStage(db, named.id);
 			if (named.kind !== 'made' || (owner && owner.recipeId !== id)) errors[field] = NAME_TAKEN;
-			else out.set(s.key, named.id);
+			else {
+				out.set(s.key, named.id);
+				reuseId('item', k, named.id);
+			}
 			continue;
 		}
 		out.set(s.key, null);
@@ -384,6 +387,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 			if (!found) categoryToCreate = newCategory;
 			else {
 				categoryId = found.id;
+				reuseId('recipe-category', nameKey(newCategory), found.id);
 				// A typed name that matches an archived category brings it back.
 				if (found.archived) categoryToRestore = found.id;
 			}
@@ -472,7 +476,10 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 				if (existing) {
 					if (existing.archivedAt !== null) errors[key('item')] = ARCHIVED_NAME;
 					else if (!allowed.includes(existing.kind)) errors[key('item')] = 'Choose an item';
-					else itemId = existing.id;
+					else {
+						itemId = existing.id;
+						reuseId('item', k, existing.id);
+					}
 				} else {
 					newNames.add(k);
 					const recipeDim = unitOk ? UNITS[line.unit as UnitId].dimension : null;
@@ -665,7 +672,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 				await t.update(recipeStages).set(row).where(eq(recipeStages.id, s.existingId)).run();
 				stageIds.set(s.key, s.existingId);
 			} else {
-				const sid = newId('recipe-stage');
+				const sid = newId('recipe-stage', String(i));
 				await t
 					.insert(recipeStages)
 					.values({ id: sid, recipeId, ...row })

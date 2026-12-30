@@ -267,6 +267,55 @@ describe('updateOrder keeps what each line was saved with', () => {
 	});
 });
 
+describe('order lines saved again', () => {
+	const lines = async (id: string) => (await getOrder(db, id, '2026-11-27'))!.lines;
+
+	it('keep their ids, with their new values', async () => {
+		const o = await createOrder(db, input(), null, NOW);
+		const [a, b] = await lines(o.id);
+		const asked = input().lines;
+		await updateOrder(
+			db,
+			o.id,
+			input({
+				lines: [
+					{ ...asked[1], id: b.id, qty: 4 },
+					{ kind: 'product', productId: cookie, qty: 1, discount: null }
+				]
+			}),
+			NOW
+		);
+		const after = await lines(o.id);
+		expect(after[0]).toMatchObject({ id: b.id, qty: 4, position: 0 });
+		expect(after[1].id).not.toBe(a.id);
+		expect(after).toHaveLength(2);
+	});
+
+	it("another order's line, or the same line twice, gets an id of its own", async () => {
+		const one = await createOrder(db, input(), null, NOW);
+		const two = await createOrder(db, input(), null, NOW);
+		const [theirs] = await lines(one.id);
+		const [mine] = await lines(two.id);
+		const line = input().lines[0];
+		await updateOrder(
+			db,
+			two.id,
+			input({
+				lines: [
+					{ ...line, id: theirs.id },
+					{ ...line, id: mine.id },
+					{ ...line, id: mine.id }
+				]
+			}),
+			NOW
+		);
+		expect((await lines(one.id))[0].id).toBe(theirs.id);
+		const ids = (await lines(two.id)).map((l) => l.id);
+		expect(ids[1]).toBe(mine.id);
+		expect(new Set([...ids, theirs.id]).size).toBe(4);
+	});
+});
+
 describe('getOrder and listOrders', () => {
 	it('computes balance and overdue', async () => {
 		const o = await createOrder(db, input({ dueDate: '2026-11-20' }), null, NOW);

@@ -1,6 +1,6 @@
 import { newId as randomId } from '../new-id';
 
-/** Ids by label, in the order they were made. */
+/** Ids by label (`order`) or label and key (`customer:robin`), in the order they were made. */
 export type MadeIds = Record<string, string[]>;
 
 /**
@@ -15,6 +15,8 @@ export type ActionScope = {
 	readonly given: MadeIds;
 	/** Every id made so far. */
 	readonly made: MadeIds;
+	/** Ids given for a new record that is already here, under an id of its own. */
+	readonly reused: { from: string; to: string }[];
 };
 
 // One variable is enough: actions run one at a time, under runExclusive.
@@ -24,7 +26,8 @@ export const newScope = (o: { now: number; replay?: boolean; given?: MadeIds }):
 	now: o.now,
 	replay: o.replay ?? false,
 	given: o.given ?? {},
-	made: {}
+	made: {},
+	reused: []
 });
 
 export const currentScope = (): ActionScope | null => current;
@@ -45,12 +48,21 @@ export const clock = (): number => current?.now ?? Date.now();
 
 /**
  * An id for a new record. `label` names the kind of record and is used at one place only, so an id
- * finds its record again even when the action makes more or fewer of the others.
+ * finds its record again even when the action makes more or fewer of the others. `key` tells apart
+ * records of one kind that may already be here or not: a name, or a place in a list.
  */
-export function newId(label: string): string {
+export function newId(label: string, key?: string): string {
 	if (!current) return randomId();
-	const made = (current.made[label] ??= []);
-	const id = current.given[label]?.[made.length] ?? randomId();
+	const slot = key === undefined ? label : `${label}:${key}`;
+	const made = (current.made[slot] ??= []);
+	const id = current.given[slot]?.[made.length] ?? randomId();
 	made.push(id);
 	return id;
+}
+
+/** Instead of newId, when the record is already here: notes which id it stands in for. */
+export function reuseId(label: string, key: string, existingId: string): void {
+	const from = current?.given[`${label}:${key}`]?.[0];
+	if (from && from !== existingId && !current?.reused.some((r) => r.from === from))
+		current?.reused.push({ from, to: existingId });
 }

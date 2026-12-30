@@ -80,7 +80,7 @@ export async function addRecipeCategory(db: CoreDb, name: string): Promise<Recip
 			.orderBy(asc(recipeCategories.sortOrder))
 			.all()
 	).at(-1);
-	const id = newId('recipe-category');
+	const id = newId('recipe-category', key);
 	await db
 		.insert(recipeCategories)
 		.values({

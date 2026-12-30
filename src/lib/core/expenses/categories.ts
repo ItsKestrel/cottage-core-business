@@ -71,7 +71,7 @@ export async function addExpenseCategory(db: CoreDb, name: string): Promise<Expe
 			.orderBy(asc(expenseCategories.sortOrder))
 			.all()
 	).at(-1);
-	const id = newId('expense-category');
+	const id = newId('expense-category', key);
 	await db
 		.insert(expenseCategories)
 		.values({

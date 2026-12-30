@@ -22,7 +22,7 @@ it('no shared code makes its own ids or reads the time itself', () => {
 });
 
 it('every id has a label of its own', () => {
-	const labels = files.flatMap((f) => [...f.text.matchAll(/\bnewId\(([^)]*)\)/g)].map((m) => m[1]));
+	const labels = files.flatMap((f) => [...f.text.matchAll(/\bnewId\(([^),]*)/g)].map((m) => m[1]));
 	expect(labels.length).toBeGreaterThan(40);
 	expect(labels.filter((l) => !/^'[a-z-]+'$/.test(l))).toEqual([]);
 	expect(labels.filter((l, i) => labels.indexOf(l) !== i)).toEqual([]);

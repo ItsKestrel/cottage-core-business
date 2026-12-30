@@ -16,7 +16,7 @@ import { priceSale, type Discount, type TaxSetup } from '../../sale-math';
 import { findOrCreateCustomer, type CustomerInput } from './customers';
 import { refreshOrderStatus } from './status';
 import { undoPickup } from './pickup';
-import { clock, newId } from '../action-scope';
+import { clock, currentScope, newId } from '../action-scope';
 
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderLineRow = typeof orderLines.$inferSelect;
@@ -89,6 +89,8 @@ function discountError(d: Discount | null): boolean {
 
 /** A line with its price and tax settled, ready to price and store. */
 type ResolvedLine = {
+	/** The stored line it is, so what names it (stock set aside, a pickup) still finds it. */
+	id: string | null;
 	kind: 'product' | 'custom';
 	productId: string | null;
 	recipeId: string | null;
@@ -101,6 +103,16 @@ type ResolvedLine = {
 	discount: Discount | null;
 };
 
+/** A line this order had where the action was first done, that no order here has. */
+async function isFreeId(db: CoreDb, id: string): Promise<boolean> {
+	if (!currentScope()?.replay) return false;
+	return !(await db
+		.select({ id: orderLines.id })
+		.from(orderLines)
+		.where(eq(orderLines.id, id))
+		.get());
+}
+
 async function resolveLines(
 	db: CoreDb,
 	input: OrderInput,
@@ -109,7 +121,11 @@ async function resolveLines(
 	const byId = new Map(stored.map((l) => [l.id, l]));
 	const errors: Record<string, string> = {};
 	const out: ResolvedLine[] = [];
+	const used = new Set<string>();
 	for (const l of input.lines) {
+		const id =
+			l.id && !used.has(l.id) && (byId.has(l.id) || (await isFreeId(db, l.id))) ? l.id : null;
+		if (id) used.add(id);
 		if (!isInt(l.qty) || l.qty < 1 || l.qty > 9999) {
 			errors.lines = 'Quantity must be a whole number from 1 to 9999';
 			continue;
@@ -127,6 +143,7 @@ async function resolveLines(
 			if (kept && kept.kind === 'product' && kept.productId === l.productId) {
 				// An existing line keeps what it was saved with, even if the product changed or is archived.
 				out.push({
+					id,
 					kind: 'product',
 					productId: kept.productId,
 					recipeId: null,
@@ -146,6 +163,7 @@ async function resolveLines(
 				continue;
 			}
 			out.push({
+				id,
 				kind: 'product',
 				productId: p.id,
 				recipeId: null,
@@ -167,6 +185,7 @@ async function resolveLines(
 			const kept = l.id ? byId.get(l.id) : undefined;
 			const keeps = kept && kept.kind === 'custom' && kept.recipeId === recipeId;
 			out.push({
+				id,
 				kind: 'custom',
 				productId: null,
 				recipeId,
@@ -231,7 +250,7 @@ async function insertLines(
 		await tx
 			.insert(orderLines)
 			.values({
-				id: newId('order-line'),
+				id: l.id ?? newId('order-line', String(i)),
 				orderId,
 				position: i,
 				kind: l.kind,

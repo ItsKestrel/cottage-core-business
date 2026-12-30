@@ -9,7 +9,7 @@ import { parseAmount } from '../../amount';
 import { packCost, type CostLine } from '../../product-cost';
 import { UNITS, formatQty, unitsFor, type ItemUnits, type UnitId } from '../../units';
 import { mapSeq } from '../async';
-import { newId } from '../action-scope';
+import { newId, reuseId } from '../action-scope';
 
 export type ProductLineDraft = {
 	key: string;
@@ -71,8 +71,10 @@ export async function checkProductLines(
 			else if (existing?.archivedAt != null) errors[`lines.${i}.item`] = ARCHIVED_NAME;
 			else if (existing && !allowed.includes(existing.kind))
 				errors[`lines.${i}.item`] = 'Choose an item';
-			else if (existing) itemId = existing.id;
-			else if (unitOk && UNITS[l.unit as UnitId].dimension === 'batch')
+			else if (existing) {
+				itemId = existing.id;
+				reuseId('item', existing.nameKey, existing.id);
+			} else if (unitOk && UNITS[l.unit as UnitId].dimension === 'batch')
 				errors[`lines.${i}.unit`] = 'Choose a unit';
 			else newItem = { name, unit: (unitOk ? l.unit : 'each') as UnitId };
 		} else {

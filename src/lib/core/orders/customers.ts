@@ -3,7 +3,7 @@ import type { CoreDb } from '../db/types';
 import { customers } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../../name-key';
-import { clock, newId } from '../action-scope';
+import { clock, newId, reuseId } from '../action-scope';
 
 export type CustomerRow = typeof customers.$inferSelect;
 
@@ -28,6 +28,7 @@ export async function findOrCreateCustomer(
 	const notes = input.notes?.trim() || null;
 	const found = await db.select().from(customers).where(eq(customers.nameKey, key)).get();
 	if (found) {
+		reuseId('customer', key, found.id);
 		const fill = {
 			...(phone ? { phone } : {}),
 			...(email ? { email } : {}),
@@ -38,7 +39,7 @@ export async function findOrCreateCustomer(
 	}
 	return await db
 		.insert(customers)
-		.values({ id: newId('customer'), name, nameKey: key, phone, email, notes, createdAt: now })
+		.values({ id: newId('customer', key), name, nameKey: key, phone, email, notes, createdAt: now })
 		.returning()
 		.get();
 }

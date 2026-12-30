@@ -3,7 +3,7 @@ import type { CoreDb } from '../db/types';
 import { payees } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
-import { clock, newId } from '../action-scope';
+import { clock, newId, reuseId } from '../action-scope';
 
 export type Payee = { id: string; name: string };
 
@@ -14,8 +14,11 @@ export async function findOrCreatePayee(db: CoreDb, name: string): Promise<Payee
 	}
 	const key = nameKey(clean);
 	const found = await db.select().from(payees).where(eq(payees.nameKey, key)).get();
-	if (found) return { id: found.id, name: found.name };
-	const id = newId('payee');
+	if (found) {
+		reuseId('payee', key, found.id);
+		return { id: found.id, name: found.name };
+	}
+	const id = newId('payee', key);
 	await db.insert(payees).values({ id, name: clean, nameKey: key, createdAt: clock() }).run();
 	return { id, name: clean };
 }

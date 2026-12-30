@@ -246,7 +246,7 @@ export async function findItemByName(db: CoreDb, name: string): Promise<Item | n
 
 export async function createItem(db: CoreDb, input: ItemInput): Promise<Item> {
 	const values = await prepare(db, input, null);
-	const id = newId('item');
+	const id = newId('item', values.nameKey);
 	await db
 		.insert(items)
 		.values({ id, ...values, createdAt: clock() })

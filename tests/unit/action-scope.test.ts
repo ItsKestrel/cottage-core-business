@@ -1,4 +1,11 @@
-import { clock, currentScope, newId, newScope, runInScope } from '../../src/lib/core/action-scope';
+import {
+	clock,
+	currentScope,
+	newId,
+	newScope,
+	reuseId,
+	runInScope
+} from '../../src/lib/core/action-scope';
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
@@ -49,5 +56,29 @@ it('a second scope inside one is refused, and the first goes on', async () => {
 			'An action is already running'
 		);
 		expect(clock()).toBe(7);
+	});
+});
+
+describe('records found again by name', () => {
+	const given = { 'customer:robin': [A], 'customer:ana': [B] };
+
+	it('a key keeps the other ids in place when one record is already there', async () => {
+		const scope = newScope({ now: 1, given });
+		const ana = await runInScope(scope, async () => {
+			reuseId('customer', 'robin', C);
+			return newId('customer', 'ana');
+		});
+		expect(ana).toBe(B);
+		expect(scope.reused).toEqual([{ from: A, to: C }]);
+	});
+
+	it('says nothing when no id was given for it, or it is the same one', async () => {
+		const scope = newScope({ now: 1, given });
+		await runInScope(scope, async () => {
+			reuseId('customer', 'quinn', C);
+			reuseId('customer', 'ana', B);
+		});
+		expect(scope.reused).toEqual([]);
+		expect(() => reuseId('customer', 'ana', B)).not.toThrow();
 	});
 });
