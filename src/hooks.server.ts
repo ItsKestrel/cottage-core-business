@@ -6,6 +6,7 @@ import {
 	decideAccess,
 	decodePath,
 	isBackendPath,
+	isSyncPath,
 	isSyncPost
 } from './lib/server/auth/access';
 import { clearSessionCookie, setSessionCookie } from './lib/server/auth/cookies';
@@ -49,6 +50,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Decide on the path SvelteKit routes by, so an encoded path can't dodge an area check.
 	const path = decodePath(target.pathname);
 	if (path === null) error(400, 'Bad request');
+	// Connected devices sign in with a token each endpoint checks; a cookie opens nothing here.
+	if (isSyncPath(path)) {
+		event.locals.user = null;
+		event.locals.session = null;
+		return resolve(event);
+	}
 	const theme = parseTheme(event.cookies.get(THEME_COOKIE));
 	// The database part runs one request at a time; resolve() below stays outside, so a page's
 	// own fetches during rendering can't wait on it.

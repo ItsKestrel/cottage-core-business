@@ -16,6 +16,7 @@ import { backupFileName, filesToPrune, type BackupKind } from '../../backup-rule
 import { getDb, rawClient } from '../db';
 import { appliedLastWhen, rawSettings } from '../db/migrations';
 import { photosDir, receiptsDir } from '../files';
+import { removeTokens } from '../sync/identity';
 import { isRestoring } from './flags';
 import { backupsDir, copyDir, readState, writeState } from './state';
 
@@ -155,6 +156,7 @@ function run(kind: BackupKind, opts: Opts | undefined): Made {
 
 		// VACUUM INTO is synchronous and gives a consistent snapshot, WAL included.
 		sqlite.exec(`VACUUM INTO '${snapshot.replace(/'/g, "''")}'`);
+		removeTokens(snapshot);
 
 		const receipts = filesUnder(receiptsDir());
 		const photos = filesUnder(photosDir());

@@ -105,6 +105,14 @@ export async function pruneSync(db: CoreDb, files: Files, now: number): Promise<
 				)
 			)
 			.run();
+	// A restore leaves pictures behind that its history doesn't know.
+	const named = await db
+		.select({ photo: editHistory.photo })
+		.from(editHistory)
+		.where(isNotNull(editHistory.photo))
+		.all();
+	for (const name of await files.list('replaced'))
+		if (!named.some((h) => h.photo === name)) await files.remove('replaced', name);
 	await db.delete(syncReceipts).where(lt(syncReceipts.at, oldest)).run();
 	const kept = (
 		await db

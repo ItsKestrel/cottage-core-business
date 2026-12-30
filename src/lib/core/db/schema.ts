@@ -944,6 +944,8 @@ export const syncState = sqliteTable('sync_state', {
 	id: integer('id').primaryKey(),
 	/** New after a restore, so a connected device knows its place in `changes` no longer holds. */
 	identity: text('identity').notNull(),
+	/** The same through backups and restores: whose records these are. */
+	business: text('business').notNull(),
 	recording: integer('recording', { mode: 'boolean' }).notNull().default(false)
 });
 

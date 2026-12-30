@@ -27,6 +27,29 @@
 	{/each}
 </ul>
 
+{#if data.connected.length}
+	<h2>Connected devices</h2>
+	<p class="dim">These keep a copy of everything and work without signal.</p>
+	<ul class="card">
+		{#each data.connected as d (d.id)}
+			<li>
+				<div class="who">
+					<strong>{d.label}</strong>
+					<div class="dim">
+						{d.displayName} ({d.username}) · {d.lastSync
+							? `Last synced ${d.lastSync}`
+							: 'Not synced yet'}
+					</div>
+				</div>
+				<form method="post" action="?/disconnect" use:enhance>
+					<input type="hidden" name="deviceId" value={d.id} />
+					<button type="submit" class="secondary">Disconnect</button>
+				</form>
+			</li>
+		{/each}
+	</ul>
+{/if}
+
 <style>
 	.back {
 		display: inline-flex;

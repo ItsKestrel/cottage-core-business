@@ -44,12 +44,13 @@ it('every top-level route is in an area or open, and every open segment is a rou
 			.filter((d) => d.isDirectory() && !d.name.startsWith('('))
 			.map((d) => d.name);
 	// /api/load and /api/action are checked as the page each request acts for, never as /api,
-	// so /api itself stays refused.
+	// so /api itself stays refused. /sync takes a connected device's token and never a session,
+	// so it is refused here too.
 	const pages = [...folders('src/routes'), ...folders('src/routes/(app)')].filter(
-		(p) => p !== 'api'
+		(p) => p !== 'api' && p !== 'sync'
 	);
 	expect(pages.length).toBeGreaterThan(10);
-	expect(areaOfPath('/api') ?? isOpenPath('/api')).toBe(false);
+	for (const p of ['/api', '/sync']) expect(areaOfPath(p) ?? isOpenPath(p)).toBe(false);
 	for (const p of pages) expect(areaOfPath(`/${p}`) !== null || isOpenPath(`/${p}`), p).toBe(true);
 	for (const seg of OPEN_SEGMENTS) {
 		expect(pages, seg).toContain(seg);

@@ -11,6 +11,9 @@ const is = (path: string, base: string) => path === base || path.startsWith(base
 export const isSyncPost = (path: string, method: string) =>
 	path === '/sell/sync' && method === 'POST';
 
+/** Where connected devices sync. */
+export const isSyncPath = (path: string) => is(path, '/sync');
+
 /**
  * The pathname as SvelteKit decodes it to match a route (its `decode_pathname`): access must be
  * decided on the same path, or `/%65xpenses` would slip past the Expenses check. Null when malformed.

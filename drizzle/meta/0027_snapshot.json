@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "57cd4c8f-a15b-4b56-9878-4fe07cd0d1ce",
+  "id": "cb653ce0-f56f-4189-9de6-bdb714a1a010",
   "prevId": "99fe43b5-09fa-438e-b373-3a2c8bb1052d",
   "tables": {
     "changes": {
@@ -5106,6 +5106,13 @@
         },
         "identity": {
           "name": "identity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "business": {
+          "name": "business",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

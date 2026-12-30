@@ -44,7 +44,8 @@ CREATE TABLE `sync_receipts` (
 CREATE TABLE `sync_state` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`identity` text NOT NULL,
+	`business` text NOT NULL,
 	`recording` integer DEFAULT false NOT NULL
 );
 --> statement-breakpoint
-INSERT INTO `sync_state` (`id`, `identity`, `recording`) VALUES (1, lower(hex(randomblob(16))), 0);
+INSERT INTO `sync_state` (`id`, `identity`, `business`, `recording`) VALUES (1, lower(hex(randomblob(16))), lower(hex(randomblob(16))), 0);

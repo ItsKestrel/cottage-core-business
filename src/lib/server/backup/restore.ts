@@ -7,6 +7,7 @@ import { isSafeEntryPath, parseBackupName } from '../../backup-rules';
 import { closeDb, getDb, rawClient } from '../db';
 import { appliedLastWhen, isNewerThanApp } from '../db/migrations';
 import { photosDir, receiptsDir } from '../files';
+import { renewIdentity } from '../sync/identity';
 import { createBackup, isBackupRunning } from './create';
 import { isRestoring, setRestoring } from './flags';
 import { parseManifest, type Manifest } from './list';
@@ -224,7 +225,9 @@ function swap(c: Checked): void {
 			kept.delete(path);
 		}
 		unpack(c);
-		rawClient(getDb()).exec('DELETE FROM sessions');
+		const sqlite = rawClient(getDb());
+		sqlite.exec('DELETE FROM sessions');
+		renewIdentity(sqlite);
 	} catch (e) {
 		const reason = shortMessage(e);
 		try {

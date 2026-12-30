@@ -182,3 +182,9 @@ it('a backup holds no replaced pictures', async () => {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+it('pictures no history names are removed', async () => {
+	await files.write('replaced', 'left-behind.jpg', jpg(1));
+	await pruneSync(db, files, Date.now());
+	expect(await files.list('replaced')).toEqual([]);
+});

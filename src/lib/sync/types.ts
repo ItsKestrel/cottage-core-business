@@ -112,3 +112,43 @@ export type Held = { ids: string[]; records: RecordRef[] };
 
 /** What actions hold. Goes up when that changes; see `upgradeAction`. */
 export const SYNC_VERSION = 1;
+
+/** Both sides must be the same version of the app to sync. */
+export type SyncVersion = {
+	/** The newest database change. */
+	migration: number;
+	/** SYNC_VERSION. */
+	actions: number;
+};
+/** Enough of a business to choose between two. */
+export type Summary = {
+	businessName: string;
+	items: number;
+	recipes: number;
+	orders: number;
+	sales: number;
+	/** When something was last entered. */
+	latestAt: number | null;
+	/** Nothing entered yet beyond the lists every new business starts with. */
+	empty: boolean;
+};
+export type ConnectRequest = {
+	username: string;
+	password: string;
+	deviceId: string;
+	label: string;
+	version: SyncVersion;
+};
+export type ConnectAnswer = {
+	/** For the Authorization header of everything else. */
+	token: string;
+	/** Which copy of the records this is. New after a restore. */
+	identity: string;
+	/** Whose records these are. The same after a restore. */
+	business: string;
+	user: { id: string; displayName: string };
+	summary: Summary;
+};
+/** Why a sync request was refused. */
+export type RefusalCode =
+	'sign-in' | 'wait' | 'access' | 'https' | 'disconnected' | 'version' | 'restored' | 'bad-request';
