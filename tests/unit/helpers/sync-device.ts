@@ -7,12 +7,19 @@ import { withTransaction } from '../../../src/lib/core/db/transaction';
 import { takeDueSupplies } from '../../../src/lib/core/events/supplies';
 import type { Files } from '../../../src/lib/core/files';
 import { applyOp } from '../../../src/lib/core/selling/sync';
+import { setRecording } from '../../../src/lib/sync/tables';
 import type { SyncOp } from '../../../src/lib/sync-ops';
 import { captureBasis } from '../../../src/lib/sync/basis';
 import { perform, type PerformContext } from '../../../src/lib/sync/perform';
 import { recordForm } from '../../../src/lib/sync/records';
 import { RULES, ruleKey } from '../../../src/lib/sync/rules';
-import type { Answer, DeviceAction, Fields, Held } from '../../../src/lib/sync/types';
+import {
+	SYNC_VERSION,
+	type Answer,
+	type DeviceAction,
+	type Fields,
+	type Held
+} from '../../../src/lib/sync/types';
 import { copyTestDb } from './db';
 import { QUINN, testEvent } from './event';
 import { memoryFiles } from './memory-files';
@@ -54,6 +61,7 @@ export type TestDevice = Awaited<ReturnType<typeof testDevice>>;
 
 export async function testDevice(server: CoreDb, serverFiles: Files, id = 'phone-1') {
 	const db = await copyTestDb(server);
+	await setRecording(db, true);
 	const files = memoryFiles();
 	for (const area of ['photos', 'receipts'] as const)
 		for (const name of await serverFiles.list(area))
@@ -96,7 +104,7 @@ export async function testDevice(server: CoreDb, serverFiles: Files, id = 'phone
 			const action = {
 				id: crypto.randomUUID(),
 				at: scope.now,
-				version: 1,
+				version: SYNC_VERSION,
 				made: scope.made,
 				kind: 'form' as const,
 				url,
@@ -121,7 +129,7 @@ export async function testDevice(server: CoreDb, serverFiles: Files, id = 'phone
 			return queued({
 				id: crypto.randomUUID(),
 				at,
-				version: 1,
+				version: SYNC_VERSION,
 				made: scope.made,
 				kind: 'sell',
 				op
@@ -133,7 +141,7 @@ export async function testDevice(server: CoreDb, serverFiles: Files, id = 'phone
 			return queued({
 				id: crypto.randomUUID(),
 				at,
-				version: 1,
+				version: SYNC_VERSION,
 				made: scope.made,
 				kind: 'due-supplies',
 				today
@@ -147,7 +155,7 @@ export async function testDevice(server: CoreDb, serverFiles: Files, id = 'phone
 export async function performOn(
 	server: CoreDb,
 	files: Files,
-	device: TestDevice,
+	device: Pick<TestDevice, 'id' | 'held' | 'uploads'>,
 	action: DeviceAction,
 	over: Partial<PerformContext> = {}
 ): Promise<Answer> {
@@ -171,7 +179,7 @@ export async function performOn(
 export async function sendAll(
 	server: CoreDb,
 	files: Files,
-	device: TestDevice,
+	device: Pick<TestDevice, 'id' | 'held' | 'uploads' | 'queue'>,
 	over: Partial<PerformContext> = {}
 ): Promise<Answer[]> {
 	const answers: Answer[] = [];

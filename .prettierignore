@@ -13,3 +13,4 @@ drizzle/
 docs/superpowers/mockups/
 dist-screens/
 tests/screens/.svelte-kit/
+tests/unit/fixtures/

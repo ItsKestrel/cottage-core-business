@@ -109,3 +109,6 @@ export type Answer = { id: string } & (
 );
 /** What is waiting for the person to look at: records made only on the device, and lost edits. */
 export type Held = { ids: string[]; records: RecordRef[] };
+
+/** What actions hold. Goes up when that changes; see `upgradeAction`. */
+export const SYNC_VERSION = 1;
