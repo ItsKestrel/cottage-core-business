@@ -38,6 +38,12 @@ function shortMessage(e: unknown): string {
 	return msg.length > 200 ? `${msg.slice(0, 197)}...` : msg;
 }
 
+/**
+ * Changes the restored records before anyone sees them; `previous` is the database they replace.
+ * If it throws, everything is put back.
+ */
+export type Prepare = (sqlite: Database.Database, previous: string) => void;
+
 type Entry = { name: string; bytes: number; dir: boolean };
 type Checked = { manifest: Manifest; data: Uint8Array; entries: Entry[] };
 
@@ -198,7 +204,7 @@ function rollBack(previous: string, moved: [string, string][], kept: Set<string>
 	}
 }
 
-function swap(c: Checked): void {
+function swap(c: Checked, prepare?: Prepare): void {
 	const previous = join(backupsDir(), '.previous');
 	if (existsSync(previous)) {
 		// left by a restore that was cut short; it may be the only copy of that data
@@ -228,6 +234,7 @@ function swap(c: Checked): void {
 		const sqlite = rawClient(getDb());
 		sqlite.exec('DELETE FROM sessions');
 		renewIdentity(sqlite);
+		prepare?.(sqlite, join(previous, 'app.db'));
 	} catch (e) {
 		const reason = shortMessage(e);
 		try {
@@ -250,10 +257,12 @@ function swap(c: Checked): void {
 // it ends, so a second restore is told one is running rather than that a backup is.
 let starting = false;
 
-export async function restoreBackup(
-	zipPath: string,
-	opts: { freshInstall: boolean }
-): Promise<Manifest> {
+export type RestoreOptions = {
+	freshInstall: boolean;
+	prepare?: Prepare;
+};
+
+export async function restoreBackup(zipPath: string, opts: RestoreOptions): Promise<Manifest> {
 	if (isRestoring() || starting) throw new RestoreError(RESTORING);
 	starting = true;
 	try {
@@ -263,7 +272,7 @@ export async function restoreBackup(
 	}
 }
 
-async function runRestore(zipPath: string, opts: { freshInstall: boolean }): Promise<Manifest> {
+async function runRestore(zipPath: string, opts: RestoreOptions): Promise<Manifest> {
 	const checked = inspect(zipPath);
 	keepInVolume(zipPath, checked.data);
 	if (!opts.freshInstall) {
@@ -280,7 +289,7 @@ async function runRestore(zipPath: string, opts: { freshInstall: boolean }): Pro
 	if (isBackupRunning()) throw new RestoreError('A backup is already running');
 	setRestoring(true);
 	try {
-		swap(checked);
+		swap(checked, opts.prepare);
 	} finally {
 		setRestoring(false);
 	}
