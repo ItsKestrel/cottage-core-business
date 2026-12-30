@@ -27,6 +27,7 @@ import {
 } from '../../../../lib/units';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
 import { withTransaction } from '../../../../lib/core/db/transaction';
+import { clock } from '../../../../lib/core/action-scope';
 
 /**
  * The database part of a scan. Whether the code's name should be looked up (`lookUp`) is left to
@@ -122,7 +123,7 @@ export const actions = {
 						itemId: item.id,
 						qtyBase: toBase(onHand, item.displayUnit, item),
 						unitCostCents: perBase,
-						occurredAt: Date.now(),
+						occurredAt: clock(),
 						userId: user?.id ?? null
 					});
 				}

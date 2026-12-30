@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { CoreDb } from './db/types';
 import { settings, users } from './db/schema';
 import { ValidationError } from './errors';
+import { clock } from './action-scope';
 
 export type Settings = {
 	businessName: string;
@@ -164,7 +165,7 @@ export async function updateSettings(db: CoreDb, patch: Partial<Settings>): Prom
 		},
 		clean
 	);
-	const row = { id: 1, ...merged, updatedAt: Date.now() };
+	const row = { id: 1, ...merged, updatedAt: clock() };
 	await db.insert(settings).values(row).onConflictDoUpdate({ target: settings.id, set: row }).run();
 	return merged;
 }

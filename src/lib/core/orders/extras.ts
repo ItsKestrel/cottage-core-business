@@ -7,6 +7,7 @@ import { itemAmountErrors } from '../events/supplies';
 import { isNoCost } from '../inventory/ledger';
 import { takeStock, usedCost, voidTaken } from '../inventory/take';
 import { UNITS, formatQty, type UnitId } from '../../units';
+import { clock, newId } from '../action-scope';
 
 // Items given free with an order (a drizzle, a sampler of toppings): item and amount, no price.
 // They count in the order's needs, come out of stock at pickup, and their cost is the order's.
@@ -73,14 +74,14 @@ export async function addExtra(db: CoreDb, orderId: string, input: ExtraInput): 
 		await t
 			.insert(orderExtras)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('order-extra'),
 				orderId,
 				itemId: input.itemId,
 				position: last + 1,
 				qty: input.qty,
 				unit: input.unit,
 				qtyBase: ok.qtyBase,
-				createdAt: Date.now()
+				createdAt: clock()
 			})
 			.run();
 	});

@@ -40,6 +40,7 @@ import { formatMoney } from '../../../../lib/money';
 import { bpsToPercent } from '../../../../lib/tax-rate';
 import { daysAway } from '../../../../lib/order-text';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
+import { clock } from '../../../../lib/core/action-scope';
 
 const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) =>
 	new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(
@@ -49,15 +50,15 @@ const fmt = (ymd: string, opts: Intl.DateTimeFormatOptions) =>
 const shortDay = (ymd: string) => fmt(ymd, { month: 'short', day: 'numeric' });
 
 /** "08:00" as "8 AM", "13:30" as "1:30 PM". */
-function clock(hhmm: string): string {
+function timeText(hhmm: string): string {
 	const [h, m] = hhmm.split(':').map(Number);
 	return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
 function hours(start: string | null, end: string | null): string | null {
-	if (start && end) return `${clock(start)}–${clock(end)}`;
-	if (start) return clock(start);
-	if (end) return `until ${clock(end)}`;
+	if (start && end) return `${timeText(start)}–${timeText(end)}`;
+	if (start) return timeText(start);
+	if (end) return `until ${timeText(end)}`;
 	return null;
 }
 
@@ -130,7 +131,7 @@ export const load = async ({ db, params, url }: BackendEvent) => {
 	const money = (cents: number) => formatMoney(Math.round(cents), currency, 'en-US');
 	const today = todayYmd(s?.timezone ?? 'UTC');
 	// From the event's day on, its supplies are out of stock.
-	if (e.date <= today) await takeDueSupplies(db, today, Date.now());
+	if (e.date <= today) await takeDueSupplies(db, today, clock());
 	const sum = (await eventSummary(db, e.id))!;
 
 	const tab = url.searchParams.get('tab') === 'plan' ? ('plan' as const) : ('overview' as const);
@@ -311,7 +312,7 @@ export const actions = {
 	addSupply: supplyAction(
 		'addSupply',
 		async (e, data, userId, db) =>
-			await addSupply(db, e.id, supplyInput(data), { today: e.today, userId, now: Date.now() })
+			await addSupply(db, e.id, supplyInput(data), { today: e.today, userId, now: clock() })
 	),
 	editSupply: supplyAction(
 		'editSupply',
@@ -320,23 +321,22 @@ export const actions = {
 	),
 	removeSupply: supplyAction(
 		'removeSupply',
-		async (e, data, _userId, db) =>
-			await removeSupply(db, await ownSupply(db, e.id, data), Date.now())
+		async (e, data, _userId, db) => await removeSupply(db, await ownSupply(db, e.id, data), clock())
 	),
 	takeSupplies: supplyAction('takeSupplies', async (e, _data, userId, db) => {
-		await takeSupplies(db, e.id, userId, Date.now());
+		await takeSupplies(db, e.id, userId, clock());
 	}),
 	cameBack: supplyAction('cameBack', async (e, data, userId, db) => {
 		const id = await ownSupply(db, e.id, data);
 		const quarters: number[] = [];
 		for (let i = 0; data.has(`q${i}`); i++) quarters.push(wholeNumber(data.get(`q${i}`)));
-		await setCameBack(db, id, quarters, userId, Date.now());
+		await setCameBack(db, id, quarters, userId, clock());
 	}),
 	boothFee: async ({ db, files, params, user }) => {
 		const e = await getEvent(db, params.id);
 		if (!e || e.archivedAt !== null) error(404, 'Event not found');
 		try {
-			await recordBoothFee(db, files, e.id, user?.id ?? null, Date.now());
+			await recordBoothFee(db, files, e.id, user?.id ?? null, clock());
 		} catch (err) {
 			if (err instanceof ValidationError) return fail(400, { boothFeeError: err.message });
 			throw err;
@@ -371,7 +371,7 @@ export const actions = {
 				day: e.date,
 				...amounts,
 				userId: user?.id ?? null,
-				now: Date.now()
+				now: clock()
 			});
 		} catch (err) {
 			if (err instanceof ValidationError)

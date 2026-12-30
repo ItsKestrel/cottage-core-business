@@ -23,6 +23,7 @@ import { UNITS, formatQty, type Dimension, type UnitId } from '../../units';
 import { listProducts } from './products';
 import { recordPackStock, voidProductMovementsForPack } from './stock';
 import { mapSeq } from '../async';
+import { clock, newId } from '../action-scope';
 
 // Packing turns finished made-item lots (plus packaging) into product stock. packOptions and
 // packPreview are for the Package screen and carry no money; getPack and listPacks are owner reads.
@@ -335,7 +336,7 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 		}
 	}
 
-	const packId = crypto.randomUUID();
+	const packId = newId('pack');
 	await withTransaction(db, async (t) => {
 		await t
 			.insert(packsTable)
@@ -349,7 +350,7 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 				perPackCents: null,
 				costIncomplete: false,
 				occurredAt: occurredAt,
-				createdAt: Date.now(),
+				createdAt: clock(),
 				createdBy: input.userId
 			})
 			.run();
@@ -368,7 +369,7 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 				const lineCost = unitCost === null ? null : qty * unitCost;
 				if (lineCost === null) incomplete = true;
 				else cost += lineCost;
-				const lineId = crypto.randomUUID();
+				const lineId = newId('pack-line-content');
 				await t
 					.insert(packLines)
 					.values({
@@ -405,7 +406,7 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 			// An unconvertible line isn't deducted (warn, don't block); it marks the cost incomplete.
 			if (lineCost === null || !(await costKnown(t, pk.item.id, unitCost))) incomplete = true;
 			if (lineCost !== null) cost += lineCost;
-			const lineId = crypto.randomUUID();
+			const lineId = newId('pack-line-packaging');
 			await t
 				.insert(packLines)
 				.values({

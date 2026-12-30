@@ -1,5 +1,6 @@
 import { ValidationError } from '../errors';
 import { businessDate, localNoonUtc } from '../../dates';
+import { clock } from '../action-scope';
 
 /** Form-parsing helpers shared by the inventory routes. */
 export const str = (data: FormData, key: string) => {
@@ -13,7 +14,7 @@ export const str = (data: FormData, key: string) => {
 export function parseOccurredAt(
 	dateStr: string,
 	timeZone: string,
-	now = Date.now(),
+	now = clock(),
 	opts: { allowFuture?: boolean } = {}
 ): number {
 	if (dateStr === '') return now;

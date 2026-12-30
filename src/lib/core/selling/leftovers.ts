@@ -5,6 +5,7 @@ import { clientSubmissions, writeOffs } from '../db/schema';
 import { ValidationError } from '../errors';
 import { flagIfShort, freeze, recomputeProduct, voidProductMovementsFor } from '../products/stock';
 import { QTY_ERROR, checkEvent, insertProductWriteOff, isInt, undoElapsed } from './sales';
+import { clock, newId } from '../action-scope';
 
 /** 'donated' can be added later as another outcome beside given_away. */
 export type LeftoverOutcome = 'stock' | 'frozen' | 'given_away' | 'tossed';
@@ -53,7 +54,7 @@ export async function recordLeftovers(
 				throw new ValidationError({ reason: 'Choose why it was tossed' });
 			await insertProductWriteOff(t, {
 				...base,
-				id: crypto.randomUUID(),
+				id: newId('leftover-write-off'),
 				kind: e.outcome,
 				eventId: input.eventId,
 				reason: reason || 'Leftover',
@@ -65,7 +66,7 @@ export async function recordLeftovers(
 		}
 		await t
 			.insert(clientSubmissions)
-			.values({ id, kind: 'leftovers', result: JSON.stringify(out), createdAt: Date.now() })
+			.values({ id, kind: 'leftovers', result: JSON.stringify(out), createdAt: clock() })
 			.run();
 		return out;
 	});

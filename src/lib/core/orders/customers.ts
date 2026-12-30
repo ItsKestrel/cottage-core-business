@@ -3,6 +3,7 @@ import type { CoreDb } from '../db/types';
 import { customers } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../../name-key';
+import { clock, newId } from '../action-scope';
 
 export type CustomerRow = typeof customers.$inferSelect;
 
@@ -15,7 +16,7 @@ export type CustomerInput = { name: string; phone?: string; email?: string; note
 export async function findOrCreateCustomer(
 	db: CoreDb,
 	input: CustomerInput,
-	now: number = Date.now()
+	now: number = clock()
 ): Promise<CustomerRow> {
 	const name = input.name.trim().replace(/\s+/g, ' ');
 	if (name.length < 1 || name.length > 60) {
@@ -37,7 +38,7 @@ export async function findOrCreateCustomer(
 	}
 	return await db
 		.insert(customers)
-		.values({ id: crypto.randomUUID(), name, nameKey: key, phone, email, notes, createdAt: now })
+		.values({ id: newId('customer'), name, nameKey: key, phone, email, notes, createdAt: now })
 		.returning()
 		.get();
 }

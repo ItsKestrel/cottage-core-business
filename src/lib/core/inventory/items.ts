@@ -17,6 +17,7 @@ import {
 	type Dimension,
 	type UnitId
 } from '../../units';
+import { clock, newId } from '../action-scope';
 
 export type ItemKind = 'ingredient' | 'packaging' | 'supply' | 'made';
 
@@ -245,10 +246,10 @@ export async function findItemByName(db: CoreDb, name: string): Promise<Item | n
 
 export async function createItem(db: CoreDb, input: ItemInput): Promise<Item> {
 	const values = await prepare(db, input, null);
-	const id = crypto.randomUUID();
+	const id = newId('item');
 	await db
 		.insert(items)
-		.values({ id, ...values, createdAt: Date.now() })
+		.values({ id, ...values, createdAt: clock() })
 		.run();
 	return (await getItem(db, id))!;
 }
@@ -369,7 +370,7 @@ export async function archiveItem(db: CoreDb, id: string): Promise<void> {
 			.where(eq(itemVariants.itemId, id))
 			.get()
 	)?.at;
-	const at = Math.max(Date.now(), (last ?? 0) + 1);
+	const at = Math.max(clock(), (last ?? 0) + 1);
 	await withTransaction(db, async (tx) => {
 		await tx.update(items).set({ archivedAt: at }).where(eq(items.id, id)).run();
 		await tx
@@ -465,9 +466,9 @@ export async function addPackage(
 		}
 	}
 	if (Object.keys(errors).length) throw new ValidationError(errors);
-	const id = crypto.randomUUID();
+	const id = newId('package');
 	const label = input.label?.trim() || `${formatQty(input.size)} ${UNITS[input.unit].label}`;
-	await db.insert(packages).values({ id, itemId, label, sizeBase, createdAt: Date.now() }).run();
+	await db.insert(packages).values({ id, itemId, label, sizeBase, createdAt: clock() }).run();
 	return toPackage((await db.select().from(packages).where(eq(packages.id, id)).get())!);
 }
 
@@ -485,5 +486,5 @@ export async function listPackages(
 }
 
 export async function archivePackage(db: CoreDb, id: string): Promise<void> {
-	await db.update(packages).set({ archivedAt: Date.now() }).where(eq(packages.id, id)).run();
+	await db.update(packages).set({ archivedAt: clock() }).where(eq(packages.id, id)).run();
 }

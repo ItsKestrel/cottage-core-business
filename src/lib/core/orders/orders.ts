@@ -16,6 +16,7 @@ import { priceSale, type Discount, type TaxSetup } from '../../sale-math';
 import { findOrCreateCustomer, type CustomerInput } from './customers';
 import { refreshOrderStatus } from './status';
 import { undoPickup } from './pickup';
+import { clock, newId } from '../action-scope';
 
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderLineRow = typeof orderLines.$inferSelect;
@@ -230,7 +231,7 @@ async function insertLines(
 		await tx
 			.insert(orderLines)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('order-line'),
 				orderId,
 				position: i,
 				kind: l.kind,
@@ -285,7 +286,7 @@ export async function createOrder(
 		const row = await tx
 			.insert(orders)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('order'),
 				number: top + 1,
 				customerId: customer.id,
 				customerName: customer.name,
@@ -474,7 +475,7 @@ export async function setStatusByHand(
 	db: CoreDb,
 	id: string,
 	status: HandStatus,
-	now = Date.now()
+	now = clock()
 ): Promise<OrderRow> {
 	if (!(HAND_STATUSES as readonly string[]).includes(status))
 		throw new ValidationError({ status: 'Choose New, Confirmed, Prepping or Ready' });
@@ -515,7 +516,7 @@ export async function setOrderBatches(
 	const key = and(eq(orderBatches.orderId, orderId), eq(orderBatches.recipeId, recipeId));
 	if (batches === null) {
 		await db.delete(orderBatches).where(key).run();
-		await refreshOrderStatus(db, orderId, Date.now());
+		await refreshOrderStatus(db, orderId, clock());
 		return;
 	}
 	const hundredths = batches * 100;
@@ -533,5 +534,5 @@ export async function setOrderBatches(
 		.values({ orderId, recipeId, batches })
 		.onConflictDoUpdate({ target: [orderBatches.orderId, orderBatches.recipeId], set: { batches } })
 		.run();
-	await refreshOrderStatus(db, orderId, Date.now());
+	await refreshOrderStatus(db, orderId, clock());
 }

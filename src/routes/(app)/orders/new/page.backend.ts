@@ -4,8 +4,9 @@ import { readOrderForm, toOrderInput } from '../../../../lib/core/orders/form';
 import { createOrder } from '../../../../lib/core/orders/orders';
 import { stepsData } from '../../../../lib/core/orders/steps-data';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
+import { clock } from '../../../../lib/core/action-scope';
 
-export const load = async ({ db }: BackendEvent) => await stepsData(db, new Date());
+export const load = async ({ db }: BackendEvent) => await stepsData(db, new Date(clock()));
 
 export const actions = {
 	default: async ({ db, user, formData: data }) => {
@@ -17,7 +18,7 @@ export const actions = {
 					db,
 					{ ...toOrderInput(values), status: values.status },
 					user?.id ?? null,
-					Date.now()
+					clock()
 				)
 			).id;
 		} catch (e) {

@@ -8,6 +8,7 @@ import type { Files } from '../files';
 import { todayYmd } from '../../dates';
 import type { TaxSetup } from '../../sale-math';
 import { mapSeq } from '../async';
+import { clock, newId } from '../action-scope';
 
 export type EventRow = typeof events.$inferSelect;
 
@@ -71,9 +72,9 @@ export async function createEvent(
 	return await db
 		.insert(events)
 		.values({
-			id: opts.id ?? crypto.randomUUID(),
+			id: opts.id ?? newId('event'),
 			...values,
-			createdAt: opts.now ?? Date.now()
+			createdAt: opts.now ?? clock()
 		})
 		.returning()
 		.get();
@@ -87,7 +88,7 @@ export async function updateEvent(db: CoreDb, id: string, input: EventInput): Pr
 }
 
 export async function archiveEvent(db: CoreDb, id: string): Promise<void> {
-	await db.update(events).set({ archivedAt: Date.now() }).where(eq(events.id, id)).run();
+	await db.update(events).set({ archivedAt: clock() }).where(eq(events.id, id)).run();
 }
 
 export async function getEvent(db: CoreDb, id: string): Promise<EventRow | null> {
@@ -100,7 +101,7 @@ const byStart = (a: EventRow, b: EventRow) =>
 /** Live events: today and later (soonest first), then earlier ones (latest first). */
 export async function listEvents(
 	db: CoreDb,
-	now = new Date()
+	now = new Date(clock())
 ): Promise<{ upcoming: EventRow[]; past: EventRow[] }> {
 	const today = todayYmd((await getSettings(db))?.timezone ?? 'UTC', now);
 	const live = await db.select().from(events).where(isNull(events.archivedAt)).all();

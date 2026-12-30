@@ -12,6 +12,7 @@ import type { CoreDb } from '../../../../lib/core/db/types';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
 import { formatQty, fromBase, toBase } from '../../../../lib/units';
 import { withTransaction } from '../../../../lib/core/db/transaction';
+import { clock } from '../../../../lib/core/action-scope';
 
 const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 const MADE_BY_LOT = 'Made items are counted by lot';
@@ -116,7 +117,7 @@ export const actions = {
 				reason
 			});
 		}
-		let occurredAt = Date.now();
+		let occurredAt = clock();
 		try {
 			occurredAt = await occurredAtFrom(db, str(data, 'date'));
 		} catch (e) {

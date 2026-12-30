@@ -43,6 +43,7 @@ import {
 import { STATUS_TEXT, balanceText, daysAway, dueText, ordinal } from '../../../../lib/order-text';
 import { bpsToPercent } from '../../../../lib/tax-rate';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
+import { clock } from '../../../../lib/core/action-scope';
 
 /** A typed dollar amount as cents; blank or not money is a validation error. */
 function typedCents(text: string): number {
@@ -329,7 +330,7 @@ export const actions = {
 				String(fd.get('lineId') ?? ''),
 				// A missing qty is refused, not read as 0.
 				Number(String(fd.get('qty') ?? '').trim() || NaN),
-				Date.now()
+				clock()
 			);
 		} catch (e) {
 			if (e instanceof ValidationError)
@@ -367,7 +368,7 @@ export const actions = {
 				paymentTypeId: String(fd.get('paymentTypeId') ?? ''),
 				paidOn: String(fd.get('paidOn') ?? '') || null,
 				userId: user?.id ?? null,
-				now: Date.now()
+				now: clock()
 			});
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
@@ -381,7 +382,7 @@ export const actions = {
 			const row = await db.select().from(orderPayments).where(eq(orderPayments.id, id)).get();
 			if (!row || row.orderId !== params.id)
 				throw new ValidationError({ payment: 'Payment not found' });
-			await voidPayment(db, id, String(fd.get('reason') ?? ''), Date.now());
+			await voidPayment(db, id, String(fd.get('reason') ?? ''), clock());
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;
@@ -391,7 +392,7 @@ export const actions = {
 	/** Marks it picked up (or delivered): its items come out of stock, even when short. */
 	pickup: async ({ db, params, user }) => {
 		try {
-			await pickUpOrder(db, params.id, user?.id ?? null, Date.now());
+			await pickUpOrder(db, params.id, user?.id ?? null, clock());
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;
@@ -408,7 +409,7 @@ export const actions = {
 							paymentTypeId: String(fd.get('paymentTypeId') ?? '')
 						}
 					: null;
-			await cancelOrder(db, params.id, refund, user?.id ?? null, Date.now());
+			await cancelOrder(db, params.id, refund, user?.id ?? null, clock());
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;

@@ -6,6 +6,7 @@ import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
 import { localNoonUtc, todayYmd } from '../../dates';
 import type { OrderPaymentRow } from './orders';
+import { newId } from '../action-scope';
 
 export type PaymentKind = 'deposit' | 'payment' | 'refund';
 export const PAYMENT_KINDS: readonly PaymentKind[] = ['deposit', 'payment', 'refund'];
@@ -59,7 +60,7 @@ export async function recordPayment(db: CoreDb, input: PaymentInput): Promise<Or
 	return await db
 		.insert(orderPayments)
 		.values({
-			id: crypto.randomUUID(),
+			id: newId('order-payment'),
 			orderId: input.orderId,
 			kind: input.kind,
 			amountCents: input.kind === 'refund' ? -input.amountCents : input.amountCents,

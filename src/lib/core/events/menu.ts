@@ -4,6 +4,7 @@ import { withTransaction } from '../db/transaction';
 import { eventMenuLines, events, products, saleLines, sales } from '../db/schema';
 import { ValidationError } from '../errors';
 import type { EventRow } from './events';
+import { newId } from '../action-scope';
 
 export type MenuLine = {
 	productId: string;
@@ -67,7 +68,7 @@ export async function setMenuQty(
 			.get())!.m;
 		await t
 			.insert(eventMenuLines)
-			.values({ id: crypto.randomUUID(), eventId, productId, position: max + 1, qty })
+			.values({ id: newId('event-menu-line'), eventId, productId, position: max + 1, qty })
 			.run();
 	});
 }

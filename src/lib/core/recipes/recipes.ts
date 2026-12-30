@@ -45,6 +45,7 @@ import {
 } from '../../units';
 import { producingStage, rollUp, wouldLoop } from './links';
 import { mapSeq } from '../async';
+import { clock, newId } from '../action-scope';
 
 export type StageDetail = {
 	id: string;
@@ -560,7 +561,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 
-	const now = Date.now();
+	const now = clock();
 
 	return await withTransaction(db, async (t) => {
 		// A repeated new name is created once, by the first line that uses it.
@@ -602,7 +603,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 			return { ...p, itemId };
 		});
 
-		const recipeId = id ?? crypto.randomUUID();
+		const recipeId = id ?? newId('recipe');
 		if (categoryToRestore) await restoreRecipeCategory(t, categoryToRestore);
 		if (categoryToCreate)
 			categoryId = (
@@ -664,7 +665,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 				await t.update(recipeStages).set(row).where(eq(recipeStages.id, s.existingId)).run();
 				stageIds.set(s.key, s.existingId);
 			} else {
-				const sid = crypto.randomUUID();
+				const sid = newId('recipe-stage');
 				await t
 					.insert(recipeStages)
 					.values({ id: sid, recipeId, ...row })
@@ -675,7 +676,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 
 		const containerIds = new Map<string, string>();
 		for (const [i, c] of draft.containers.entries()) {
-			const cid = crypto.randomUUID();
+			const cid = newId('recipe-container');
 			containerIds.set(c.key, cid);
 			await t
 				.insert(recipeContainers)
@@ -690,7 +691,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 		}
 		for (const [position, p] of resolved.entries()) {
 			const base = {
-				id: crypto.randomUUID(),
+				id: newId('recipe-line'),
 				recipeId,
 				stageId: stageIds.get(p.stage)!,
 				position,
@@ -719,7 +720,7 @@ export async function saveRecipe(db: CoreDb, draft: RecipeDraft, id?: string): P
 			await t
 				.insert(recipeSteps)
 				.values({
-					id: crypto.randomUUID(),
+					id: newId('recipe-step'),
 					recipeId,
 					stageId: stageIds.get(s.stage)!,
 					position,
@@ -1032,7 +1033,7 @@ export async function setRecipePhoto(db: CoreDb, id: string, photo: string | nul
 }
 
 export async function archiveRecipe(db: CoreDb, id: string): Promise<void> {
-	await db.update(recipes).set({ archivedAt: Date.now() }).where(eq(recipes.id, id)).run();
+	await db.update(recipes).set({ archivedAt: clock() }).where(eq(recipes.id, id)).run();
 }
 
 export async function restoreRecipe(db: CoreDb, id: string): Promise<void> {

@@ -3,6 +3,7 @@ import type { CoreDb } from '../db/types';
 import { products } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
+import { clock, newId } from '../action-scope';
 
 export type Product = {
 	id: string;
@@ -92,10 +93,10 @@ async function prepare(db: CoreDb, input: ProductInput, existingId: string | nul
 
 export async function createProduct(db: CoreDb, input: ProductInput): Promise<Product> {
 	const values = await prepare(db, input, null);
-	const id = crypto.randomUUID();
+	const id = newId('product');
 	await db
 		.insert(products)
-		.values({ id, ...values, createdAt: Date.now() })
+		.values({ id, ...values, createdAt: clock() })
 		.run();
 	return (await getProduct(db, id))!;
 }
@@ -144,7 +145,7 @@ export async function listProducts(
 }
 
 export async function archiveProduct(db: CoreDb, id: string): Promise<void> {
-	await db.update(products).set({ archivedAt: Date.now() }).where(eq(products.id, id)).run();
+	await db.update(products).set({ archivedAt: clock() }).where(eq(products.id, id)).run();
 }
 
 export async function restoreProduct(db: CoreDb, id: string): Promise<void> {

@@ -37,6 +37,7 @@ import { findOrCreatePayee, type Payee } from './payees';
 import { copyReceipt, sniffReceipt, writeReceipt } from './receipts';
 import type { Files } from '../files';
 import { mapSeq } from '../async';
+import { clock, newId } from '../action-scope';
 
 export type StockLineInput = {
 	kind: 'stock';
@@ -434,7 +435,7 @@ export async function recordExpense(
 		allowFuture?: boolean;
 	}
 ): Promise<{ id: string; cascade: CascadeResult }> {
-	const now = opts.now ?? Date.now();
+	const now = opts.now ?? clock();
 	const errors: Record<string, string> = {};
 
 	const spentOnInput = input.spentOn?.trim() ?? '';
@@ -635,7 +636,7 @@ export async function recordExpense(
 			return { line, itemId, packageId };
 		});
 
-		const id = crypto.randomUUID();
+		const id = newId('expense');
 		const latest = (
 			await t
 				.select({ v: max(expenses.createdAt) })
@@ -664,7 +665,7 @@ export async function recordExpense(
 			.run();
 
 		for (const [i, { line, itemId, packageId }] of resolved.entries()) {
-			const lineId = crypto.randomUUID();
+			const lineId = newId('expense-line');
 			const allocatedCents = totals.lineTotals[i];
 			const qtyBase = line.stock ? line.stock.count * line.stock.sizeBase : null;
 			const countValue = line.stock?.count ?? line.resale?.count ?? null;

@@ -3,6 +3,7 @@ import type { CoreDb } from '../db/types';
 import { expenseCategories } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey, type BoughtKind } from '../inventory/items';
+import { clock, newId } from '../action-scope';
 
 export type ExpenseCategory = {
 	id: string;
@@ -70,7 +71,7 @@ export async function addExpenseCategory(db: CoreDb, name: string): Promise<Expe
 			.orderBy(asc(expenseCategories.sortOrder))
 			.all()
 	).at(-1);
-	const id = crypto.randomUUID();
+	const id = newId('expense-category');
 	await db
 		.insert(expenseCategories)
 		.values({
@@ -78,7 +79,7 @@ export async function addExpenseCategory(db: CoreDb, name: string): Promise<Expe
 			name: clean,
 			nameKey: key,
 			sortOrder: (last?.sortOrder ?? 0) + 1,
-			createdAt: Date.now()
+			createdAt: clock()
 		})
 		.run();
 	return toCategory(await getRow(db, id));
@@ -108,7 +109,7 @@ export async function archiveExpenseCategory(db: CoreDb, id: string): Promise<vo
 	}
 	await db
 		.update(expenseCategories)
-		.set({ archivedAt: Date.now() })
+		.set({ archivedAt: clock() })
 		.where(and(eq(expenseCategories.id, id), isNull(expenseCategories.archivedAt)))
 		.run();
 }

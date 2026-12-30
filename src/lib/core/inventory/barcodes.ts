@@ -6,6 +6,7 @@ import { items, packageBarcodes, packages } from '../db/schema';
 import { ValidationError } from '../errors';
 import { getSettings } from '../settings';
 import { lookupBarcodeName } from './openfoodfacts';
+import { clock } from '../action-scope';
 
 export type BarcodeHit = { code: string; packageId: string; itemId: string };
 
@@ -73,7 +74,7 @@ export async function attachBarcode(db: CoreDb, packageId: string, raw: string):
 		if (existing?.packageId === packageId) return;
 		// Any remaining row belongs to an archived package or item: move it.
 		if (existing) await t.delete(packageBarcodes).where(eq(packageBarcodes.code, code)).run();
-		await t.insert(packageBarcodes).values({ code, packageId, createdAt: Date.now() }).run();
+		await t.insert(packageBarcodes).values({ code, packageId, createdAt: clock() }).run();
 	});
 	return code;
 }

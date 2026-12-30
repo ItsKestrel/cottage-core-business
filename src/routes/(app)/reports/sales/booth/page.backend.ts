@@ -15,6 +15,7 @@ import { ValidationError } from '../../../../../lib/core/errors';
 import { AMOUNT_ERROR, correctTill } from '../../../../../lib/core/selling/till';
 import { tillAmounts, tillView } from '../../../../../lib/core/selling/till-view';
 import type { BackendActions, BackendEvent } from '../../../../../lib/backend/types';
+import { clock } from '../../../../../lib/core/action-scope';
 
 // Fixed locale so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -203,7 +204,7 @@ export const actions = {
 				day,
 				...amounts,
 				userId: user?.id ?? null,
-				now: Date.now()
+				now: clock()
 			});
 		} catch (err) {
 			if (err instanceof ValidationError)

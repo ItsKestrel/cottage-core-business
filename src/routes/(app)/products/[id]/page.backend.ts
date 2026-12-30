@@ -29,6 +29,7 @@ import { productMovements, products, writeOffs } from '../../../../lib/core/db/s
 import { voidWriteOff } from '../../../../lib/core/selling/leftovers';
 import { eq, inArray } from 'drizzle-orm';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
+import { clock } from '../../../../lib/core/action-scope';
 
 const MOVE_LABEL = {
 	opening: 'Added by hand',
@@ -191,7 +192,7 @@ export const actions = {
 			await freeze(db, {
 				productId,
 				qty: wholeNumber(text(data, 'qty')),
-				occurredAt: Date.now(),
+				occurredAt: clock(),
 				userId
 			})
 	),
@@ -201,7 +202,7 @@ export const actions = {
 			await thaw(db, {
 				productId,
 				qty: wholeNumber(text(data, 'qty')),
-				occurredAt: Date.now(),
+				occurredAt: clock(),
 				userId
 			})
 	),
@@ -218,7 +219,7 @@ export const actions = {
 			if (!(e instanceof RangeError)) throw e;
 			errors.unitCost = e.message;
 		}
-		let occurredAt = Date.now();
+		let occurredAt = clock();
 		try {
 			occurredAt = parseOccurredAt(text(data, 'date'), (await getSettings(db))?.timezone ?? 'UTC');
 		} catch (e) {
@@ -245,7 +246,7 @@ export const actions = {
 		// A write-off (a giveaway or a toss) is voided whole, so a wrong End of day can be repaired.
 		if (row?.writeOffId && row.productId === productId) {
 			try {
-				await voidWriteOff(db, row.writeOffId, text(data, 'reason'), Date.now());
+				await voidWriteOff(db, row.writeOffId, text(data, 'reason'), clock());
 			} catch (e) {
 				if (e instanceof ValidationError && e.fields.writeOff)
 					throw new ValidationError({ movement: e.fields.writeOff });
@@ -253,7 +254,7 @@ export const actions = {
 			}
 			return;
 		}
-		await voidProductMovement(db, id, text(data, 'reason'), Date.now(), { productId });
+		await voidProductMovement(db, id, text(data, 'reason'), clock(), { productId });
 	}),
 	/** A count: stock becomes what was counted, at no cost, and Needs a count clears. */
 	counted: stockAction(
@@ -263,7 +264,7 @@ export const actions = {
 				productId,
 				fresh: wholeNumber(text(data, 'fresh')),
 				frozen: wholeNumber(text(data, 'frozen')),
-				occurredAt: Date.now(),
+				occurredAt: clock(),
 				userId
 			})
 	)

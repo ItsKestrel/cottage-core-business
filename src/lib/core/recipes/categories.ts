@@ -5,6 +5,7 @@ import { recipeCategories, recipes } from '../db/schema';
 import { ValidationError } from '../errors';
 import { nameKey } from '../inventory/items';
 import { movePosition } from '../move-position';
+import { clock, newId } from '../action-scope';
 
 export type RecipeCategory = {
 	id: string;
@@ -79,7 +80,7 @@ export async function addRecipeCategory(db: CoreDb, name: string): Promise<Recip
 			.orderBy(asc(recipeCategories.sortOrder))
 			.all()
 	).at(-1);
-	const id = crypto.randomUUID();
+	const id = newId('recipe-category');
 	await db
 		.insert(recipeCategories)
 		.values({
@@ -87,7 +88,7 @@ export async function addRecipeCategory(db: CoreDb, name: string): Promise<Recip
 			name: clean,
 			nameKey: key,
 			sortOrder: (last?.sortOrder ?? 0) + 1,
-			createdAt: Date.now()
+			createdAt: clock()
 		})
 		.run();
 	return toCategory(await getRow(db, id));
@@ -137,7 +138,7 @@ export async function archiveRecipeCategory(db: CoreDb, id: string): Promise<voi
 	await getRow(db, id);
 	await db
 		.update(recipeCategories)
-		.set({ archivedAt: Date.now() })
+		.set({ archivedAt: clock() })
 		.where(eq(recipeCategories.id, id))
 		.run();
 }

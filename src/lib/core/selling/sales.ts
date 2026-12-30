@@ -16,6 +16,7 @@ import {
 import { priceSale, type Discount, type MathLine, type TaxSetup } from '../../sale-math';
 import { todayYmd } from '../../dates';
 import { mapSeq } from '../async';
+import { clock, newId } from '../action-scope';
 
 export type SaleLineInput =
 	| {
@@ -111,7 +112,7 @@ export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDeta
 				input.tax.rateBps <= 10000;
 			if (!ok) throw new ValidationError({ tax: 'Check the tax' });
 		}
-		const createdAt = Date.now();
+		const createdAt = clock();
 		const occurredAt = Math.min(input.occurredAt, createdAt);
 
 		type Prepared = MathLine & {
@@ -207,7 +208,7 @@ export async function recordSale(db: CoreDb, input: SaleInput): Promise<SaleDeta
 			.run();
 
 		for (const [i, l] of prepared.entries()) {
-			const lineId = crypto.randomUUID();
+			const lineId = newId('sale-line');
 			const d = discountCols(l.discount);
 			const pl = priced.lines[i];
 			await t
@@ -285,7 +286,7 @@ export async function insertProductWriteOff(
 			eventId: input.eventId,
 			reason: input.reason,
 			occurredAt: input.occurredAt,
-			createdAt: Date.now(),
+			createdAt: clock(),
 			createdBy: input.userId
 		})
 		.run();

@@ -13,6 +13,7 @@ import { getSettings } from '../../lib/core/settings';
 import { mapSeq } from '../../lib/core/async';
 import { enterSellingOnVisit } from '../../lib/backend/selling/visit';
 import type { BackendActions, BackendEvent } from '../../lib/backend/types';
+import { clock } from '../../lib/core/action-scope';
 
 /**
  * The selling screen. Nothing here carries a cost: helpers use this screen, and the
@@ -21,7 +22,7 @@ import type { BackendActions, BackendEvent } from '../../lib/backend/types';
 export const load = async (event: BackendEvent) => {
 	await enterSellingOnVisit(event);
 	const { db } = event;
-	const now = Date.now();
+	const now = clock();
 	const s = await getSettings(db);
 	const stock = await stockByProduct(db);
 	const held = await heldByProduct(db);
@@ -82,11 +83,7 @@ export const actions = {
 			return fail(400, { revealMessage: 'Wrong PIN', remaining: host.pinTriesLeft() });
 		const currency = (await getSettings(db))?.currency ?? 'USD';
 		return {
-			todayTotalText: formatMoney(
-				(await todaySummary(db, Date.now())).totalCents,
-				currency,
-				'en-US'
-			)
+			todayTotalText: formatMoney((await todaySummary(db, clock())).totalCents, currency, 'en-US')
 		};
 	}
 } satisfies BackendActions;

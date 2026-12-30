@@ -6,6 +6,7 @@ import { getSettings } from '../../../../lib/core/settings';
 import { formatUnitPrice } from '../../../../lib/money';
 import { UNITS, formatQty } from '../../../../lib/units';
 import type { BackendActions } from '../../../../lib/backend/types';
+import { clock } from '../../../../lib/core/action-scope';
 
 const SIZE_ERROR = 'File is too large (256 KB maximum)';
 const EMPTY_ERROR = 'Choose a CSV file or paste its contents';
@@ -67,7 +68,7 @@ export const actions = {
 			return fail(400, { action: 'preview', fields: { file: SIZE_ERROR } });
 		let result;
 		try {
-			result = await applyImport(db, csv, user?.id ?? null, Date.now());
+			result = await applyImport(db, csv, user?.id ?? null, clock());
 		} catch (e) {
 			if (!(e instanceof ValidationError)) throw e;
 			return fail(400, { action: 'confirm', message: Object.values(e.fields).join('; ') });

@@ -23,6 +23,7 @@ import { listProducts } from '../../lib/core/products/products';
 import { stockByProduct } from '../../lib/core/products/stock';
 import type { CoreDb } from '../../lib/core/db/types';
 import type { BackendEvent } from '../../lib/backend/types';
+import { clock } from '../../lib/core/action-scope';
 
 // Fixed locale for now so the server renders the exact strings the page shows.
 const LOCALE = 'en-US';
@@ -94,7 +95,7 @@ export const load = async ({ db, user, host }: BackendEvent) => {
 	const s = await getSettings(db);
 	const timezone = s?.timezone ?? 'UTC';
 	const currency = s?.currency ?? 'USD';
-	const today = businessDate(new Date(), timezone);
+	const today = businessDate(new Date(clock()), timezone);
 	const month = `${today.year}-${String(today.month).padStart(2, '0')}`;
 	const todayIso = `${month}-${String(today.day).padStart(2, '0')}`;
 	// The same functions Reports uses, for the month to date.
@@ -230,7 +231,7 @@ export const load = async ({ db, user, host }: BackendEvent) => {
 				href
 			};
 		}),
-		monthLabel: monthLabel(new Date(), timezone, LOCALE),
+		monthLabel: monthLabel(new Date(clock()), timezone, LOCALE),
 		currency,
 		salesCents,
 		grossProfitCents,

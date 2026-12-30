@@ -3,6 +3,7 @@ import type { CoreDb } from '../db/types';
 import { withTransaction } from '../db/transaction';
 import { productMovements, products, settings } from '../db/schema';
 import { ValidationError } from '../errors';
+import { clock, newId } from '../action-scope';
 
 /** `count` is a stock count: it moves stock to what was counted and never joins the average. */
 export type ProductMovementType =
@@ -157,12 +158,12 @@ async function insertRow(
 			.get()
 	)?.v;
 	// Strictly after the product's newest row, so same-millisecond writes keep insertion order.
-	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
+	const createdAt = Math.max(clock(), (latest ?? -Infinity) + 1);
 	const { userId, note, packId, saleLineId, orderLineId, writeOffId, expenseLineId, ...rest } = row;
 	await db
 		.insert(productMovements)
 		.values({
-			id: crypto.randomUUID(),
+			id: newId('product-movement'),
 			...rest,
 			packId: packId ?? null,
 			saleLineId: saleLineId ?? null,

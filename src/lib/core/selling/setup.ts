@@ -4,6 +4,7 @@ import { withTransaction } from '../db/transaction';
 import { paymentTypes, savedDiscounts } from '../db/schema';
 import { ValidationError } from '../errors';
 import { movePosition } from '../move-position';
+import { clock, newId } from '../action-scope';
 
 export type PaymentType = {
 	id: string;
@@ -84,7 +85,7 @@ export async function savePaymentType(
 			.run();
 		return toPay(await getPay(db, input.id));
 	}
-	const id = crypto.randomUUID();
+	const id = newId('payment-type');
 	const position = Math.max(-1, ...rows.map((r) => r.position)) + 1;
 	await db.insert(paymentTypes).values({ id, label, position, isCash: !!input.isCash }).run();
 	return toPay(await getPay(db, id));
@@ -92,11 +93,7 @@ export async function savePaymentType(
 
 export async function archivePaymentType(db: CoreDb, id: string): Promise<void> {
 	await getPay(db, id);
-	await db
-		.update(paymentTypes)
-		.set({ archivedAt: Date.now() })
-		.where(eq(paymentTypes.id, id))
-		.run();
+	await db.update(paymentTypes).set({ archivedAt: clock() }).where(eq(paymentTypes.id, id)).run();
 }
 
 export async function restorePaymentType(db: CoreDb, id: string): Promise<void> {
@@ -183,7 +180,7 @@ export async function saveSavedDiscount(
 			.run();
 		return toDisc(await getDisc(db, input.id));
 	}
-	const id = crypto.randomUUID();
+	const id = newId('saved-discount');
 	const position = Math.max(-1, ...rows.map((r) => r.position)) + 1;
 	await db.insert(savedDiscounts).values({ id, label, kind, value, position }).run();
 	return toDisc(await getDisc(db, id));
@@ -193,7 +190,7 @@ export async function archiveSavedDiscount(db: CoreDb, id: string): Promise<void
 	await getDisc(db, id);
 	await db
 		.update(savedDiscounts)
-		.set({ archivedAt: Date.now() })
+		.set({ archivedAt: clock() })
 		.where(eq(savedDiscounts.id, id))
 		.run();
 }

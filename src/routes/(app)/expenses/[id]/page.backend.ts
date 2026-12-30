@@ -14,6 +14,7 @@ import { getSettings } from '../../../../lib/core/settings';
 import { cascadeMessage } from '../../../../lib/cascade-message';
 import { formatMoney } from '../../../../lib/money';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
+import { clock } from '../../../../lib/core/action-scope';
 
 const LOCALE = 'en-US';
 const INLINE_IMAGES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -124,7 +125,7 @@ export const actions = {
 		const reason = str(data, 'reason');
 		let recosted: string | null;
 		try {
-			recosted = cascadeMessage((await voidExpense(db, params.id, reason, Date.now())).cascade);
+			recosted = cascadeMessage((await voidExpense(db, params.id, reason, clock())).cascade);
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void', fields: e.fields, values: { reason } });

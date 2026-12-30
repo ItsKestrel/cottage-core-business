@@ -8,6 +8,7 @@ import { unitsOf } from '../recipes/links';
 import type { ItemKind } from '../inventory/items';
 import { UNITS, formatQty, fromBase, toBase, unitsFor, type UnitId } from '../../units';
 import { mapSeq } from '../async';
+import { newId } from '../action-scope';
 
 // What an event takes along that isn't sold (toppings, napkins, sample cups). While planned they
 // count toward shopping and what to make; taken, they come out of stock; per container a quarter
@@ -195,7 +196,7 @@ export async function addSupply(
 					.where(eq(eventSupplies.eventId, eventId))
 					.get()
 			)?.m ?? 0;
-		const id = crypto.randomUUID();
+		const id = newId('event-supply');
 		await t
 			.insert(eventSupplies)
 			.values({

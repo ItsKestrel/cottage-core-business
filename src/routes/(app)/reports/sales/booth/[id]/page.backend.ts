@@ -9,6 +9,7 @@ import { formatMoney } from '../../../../../../lib/money';
 import { todayYmd } from '../../../../../../lib/dates';
 import { periodQuery, parsePeriod } from '../../../../../../lib/report-period';
 import type { BackendActions, BackendEvent } from '../../../../../../lib/backend/types';
+import { clock } from '../../../../../../lib/core/action-scope';
 
 const LOCALE = 'en-US';
 
@@ -126,7 +127,7 @@ export const actions = {
 		if (!(await getSale(db, params.id))) error(404, 'Sale not found');
 		const reason = str(data, 'reason');
 		try {
-			await voidSale(db, params.id, reason, Date.now());
+			await voidSale(db, params.id, reason, clock());
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void' as const, fields: e.fields, values: { reason } });

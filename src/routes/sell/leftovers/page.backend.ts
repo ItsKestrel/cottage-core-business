@@ -10,6 +10,7 @@ import {
 } from '../../../lib/core/selling/leftovers';
 import { enterSellingOnVisit } from '../../../lib/backend/selling/visit';
 import type { BackendActions, BackendEvent } from '../../../lib/backend/types';
+import { clock } from '../../../lib/core/action-scope';
 
 const OUTCOMES: LeftoverOutcome[] = ['stock', 'frozen', 'given_away', 'tossed'];
 
@@ -19,7 +20,7 @@ export const load = async (event: BackendEvent) => {
 	const { db } = event;
 	const stock = await stockByProduct(db);
 	// The page picks the event on the device, from these.
-	const { events, today, timezone } = await todayEvents(db, Date.now());
+	const { events, today, timezone } = await todayEvents(db, clock());
 	return {
 		events: events.map((e) => ({ id: e.id, name: e.name })),
 		today,
@@ -34,7 +35,7 @@ export const actions = {
 	/** Fields are `outcome-<productId>`, `qty-<productId>` and `reason-<productId>`. */
 	save: async ({ db, formData: form, user }) => {
 		if (!user) redirect(303, '/login');
-		const now = Date.now();
+		const now = clock();
 		const stock = await stockByProduct(db);
 		const entries: LeftoversInput['entries'] = [];
 		for (const p of await listProducts(db)) {

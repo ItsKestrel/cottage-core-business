@@ -74,6 +74,7 @@ import { ITEM_FLASH } from '../../../../lib/core/inventory/flash';
 import { creatorName, creatorNames } from '../../../../lib/core/users';
 import { withTransaction } from '../../../../lib/core/db/transaction';
 import { mapSeq } from '../../../../lib/core/async';
+import { clock } from '../../../../lib/core/action-scope';
 
 const LOCALE = 'en-US';
 const TYPE_LABELS: Record<MovementType, string> = {
@@ -421,7 +422,7 @@ export const actions = {
 			if (!(e instanceof ValidationError)) throw e;
 			Object.assign(errors, e.fields);
 		}
-		let occurredAt = Date.now();
+		let occurredAt = clock();
 		try {
 			occurredAt = await occurredAtFrom(db, str(data, 'date'));
 		} catch (e) {
@@ -446,7 +447,7 @@ export const actions = {
 		const { cascade } = await overrideAverageCost(db, {
 			itemId: params.id,
 			unitCostCents: centsPerBase(str(data, 'cost'), item.displayUnit, item),
-			occurredAt: Date.now(),
+			occurredAt: clock(),
 			userId: user?.id ?? null
 		});
 		return { action: 'setCost', ok: true, recosted: cascadeMessage(cascade) };
@@ -463,7 +464,7 @@ export const actions = {
 			if (!(e instanceof RangeError)) throw e;
 			errors.cost = 'Enter the cost like 4.99, or leave it blank';
 		}
-		let occurredAt = Date.now();
+		let occurredAt = clock();
 		try {
 			occurredAt = await occurredAtFrom(db, str(data, 'date'));
 		} catch (e) {
@@ -516,14 +517,14 @@ export const actions = {
 
 	undoClose: itemHandler('undoClose', async ({ db, params }, data) => {
 		const lot = await ownLot(db, params.id, str(data, 'lotId'));
-		await undoLotClose(db, lot, str(data, 'reason'), Date.now());
+		await undoLotClose(db, lot, str(data, 'reason'), clock());
 	}),
 
 	void: itemHandler('void', async ({ db, params }, data) => {
 		const id = str(data, 'id');
 		if (!(await listMovements(db, params.id, { includeVoided: true })).some((m) => m.id === id))
 			throw new ValidationError({ id: 'Not found' });
-		const cascade = await voidMovement(db, id, str(data, 'reason'), Date.now());
+		const cascade = await voidMovement(db, id, str(data, 'reason'), clock());
 		return { action: 'void', ok: true, recosted: cascadeMessage(cascade) };
 	})
 } satisfies BackendActions;

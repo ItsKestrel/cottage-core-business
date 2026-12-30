@@ -5,6 +5,7 @@ import { ValidationError } from '../errors';
 import { nameKey } from '../../name-key';
 import { toBase, UNITS, type UnitId } from '../../units';
 import { variantUnits } from '../../variants';
+import { clock, newId } from '../action-scope';
 
 export type Variant = {
 	id: string;
@@ -142,10 +143,10 @@ export async function createVariant(
 	input: VariantInput
 ): Promise<Variant> {
 	const values = await prepare(db, itemId, input, null);
-	const id = crypto.randomUUID();
+	const id = newId('item-variant');
 	await db
 		.insert(itemVariants)
-		.values({ id, itemId, ...values, createdAt: Date.now() })
+		.values({ id, itemId, ...values, createdAt: clock() })
 		.run();
 	return (await getVariant(db, id))!;
 }
@@ -166,7 +167,7 @@ export async function restoreVariant(db: CoreDb, id: string): Promise<void> {
 export async function archiveVariant(db: CoreDb, id: string): Promise<void> {
 	await db
 		.update(itemVariants)
-		.set({ archivedAt: Date.now() })
+		.set({ archivedAt: clock() })
 		.where(and(eq(itemVariants.id, id), isNull(itemVariants.archivedAt)))
 		.run();
 }

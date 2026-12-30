@@ -18,6 +18,7 @@ import { shownText, typedBase } from '../../../lib/lot-amount';
 import type { CoreDb } from '../../../lib/core/db/types';
 import type { BackendActions, BackendEvent } from '../../../lib/backend/types';
 import { mapSeq } from '../../../lib/core/async';
+import { clock } from '../../../lib/core/action-scope';
 
 // No money, ever: every field is built here, never spread from a lot or recipe.
 export const load = async ({ db, params, url, flash }: BackendEvent) => {
@@ -97,7 +98,7 @@ export const actions = {
 			const to = String(fd.get('to') ?? '') as LotLocation;
 			if (!LOCATIONS.includes(to))
 				throw new ValidationError({ location: 'Choose pantry, fridge or freezer' });
-			await moveLot(db, lotId, { to, occurredAt: Date.now(), userId: e.user?.id ?? null });
+			await moveLot(db, lotId, { to, occurredAt: clock(), userId: e.user?.id ?? null });
 		}),
 	count: (e) =>
 		lotAction(e, async (lotId, fd, db) => {
@@ -112,7 +113,7 @@ export const actions = {
 			if (remainingBase === null) throw new ValidationError({ qty: 'Enter how much is left' });
 			await countLot(db, lotId, {
 				remainingBase,
-				occurredAt: Date.now(),
+				occurredAt: clock(),
 				userId: e.user?.id ?? null
 			});
 		}),
@@ -121,7 +122,7 @@ export const actions = {
 			await writeOffLot(db, lotId, {
 				kind: 'tossed',
 				reason: String(fd.get('reason') ?? ''),
-				occurredAt: Date.now(),
+				occurredAt: clock(),
 				userId: e.user?.id ?? null
 			});
 		})

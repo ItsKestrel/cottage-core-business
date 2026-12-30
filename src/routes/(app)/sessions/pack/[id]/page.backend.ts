@@ -8,6 +8,7 @@ import { lotAmountText } from '../../../../../lib/lot-amount';
 import { UNITS, formatQty, type UnitId } from '../../../../../lib/units';
 import type { BackendActions, BackendEvent } from '../../../../../lib/backend/types';
 import { mapSeq } from '../../../../../lib/core/async';
+import { clock } from '../../../../../lib/core/action-scope';
 
 const LOCALE = 'en-US';
 
@@ -56,7 +57,7 @@ export const actions = {
 	void: async ({ db, params, formData: data }) => {
 		const reason = typeof data.get('reason') === 'string' ? (data.get('reason') as string) : '';
 		try {
-			await voidPack(db, params.id, reason, Date.now());
+			await voidPack(db, params.id, reason, clock());
 		} catch (e) {
 			if (e instanceof ValidationError)
 				return fail(400, { action: 'void', fields: e.fields, values: { reason } });

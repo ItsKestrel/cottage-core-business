@@ -15,6 +15,7 @@ import { recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { lotAmountText } from '../../lot-amount';
 import { UNITS, type Dimension } from '../../units';
 import { notBeforeDay } from './dates';
+import { clock, newId } from '../action-scope';
 
 export type LotLocation = 'pantry' | 'fridge' | 'freezer';
 export type LotStatus = 'open' | 'closed' | 'returned' | 'written_off';
@@ -146,7 +147,7 @@ export async function recomputeLot(db: CoreDb, lotId: string): Promise<void> {
 	let closedAt = row.closedAt;
 	if (remainingBase <= EPSILON && status === 'open') {
 		status = 'closed';
-		closedAt = moves.length ? Math.max(...moves.map((m) => m.at)) : (row.closedAt ?? Date.now());
+		closedAt = moves.length ? Math.max(...moves.map((m) => m.at)) : (row.closedAt ?? clock());
 	} else if (remainingBase > EPSILON && status !== 'open') {
 		// Stock came back to a used-up, tossed or returned lot: it holds that stock, so it is open.
 		status = 'open';
@@ -221,7 +222,7 @@ export async function createLot(
 	if (!item) throw new ValidationError({ item: 'Item not found' });
 	// A No cost made item's lots cost 0, whatever went into them.
 	const unitCostCents = item.noCost ? 0 : input.unitCostCents;
-	const id = crypto.randomUUID();
+	const id = newId('lot');
 	await t
 		.insert(lots)
 		.values({
@@ -238,7 +239,7 @@ export async function createLot(
 			unitCostCents,
 			kit: input.kit,
 			occurredAt: input.occurredAt,
-			createdAt: Date.now(),
+			createdAt: clock(),
 			createdBy: input.userId
 		})
 		.run();
@@ -351,12 +352,12 @@ export async function moveLot(
 		await t
 			.insert(lotMoves)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('lot-move'),
 				lotId: id,
 				fromLocation: row.location,
 				toLocation: input.to,
 				occurredAt: at,
-				createdAt: Date.now(),
+				createdAt: clock(),
 				createdBy: input.userId
 			})
 			.run();
@@ -427,7 +428,7 @@ export async function writeOffLot(
 		await t
 			.insert(writeOffs)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('lot-write-off'),
 				kind: input.kind,
 				subject: 'lot',
 				lotId: id,
@@ -436,7 +437,7 @@ export async function writeOffLot(
 				retailCents: null,
 				reason,
 				occurredAt: at,
-				createdAt: Date.now(),
+				createdAt: clock(),
 				createdBy: input.userId
 			})
 			.run();

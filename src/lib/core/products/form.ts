@@ -6,6 +6,7 @@ import { createProduct, setProductPhoto, updateProduct, type ProductInput } from
 import { checkProductLines, saveProductLines, type ProductLineDraft } from './contents';
 import type { CoreDb } from '../db/types';
 import { withTransaction } from '../db/transaction';
+import { newId } from '../action-scope';
 
 export type ProductFormValues = {
 	name: string;
@@ -49,7 +50,7 @@ function readLines(json: string): ProductLineDraft[] | null {
 	return v
 		.filter((l): l is Record<string, unknown> => typeof l === 'object' && l !== null)
 		.map((l) => ({
-			key: str(l.key) || crypto.randomUUID(),
+			key: str(l.key) || newId('line-key'),
 			kind: l.kind === 'packaging' ? 'packaging' : 'content',
 			itemId: str(l.itemId),
 			amount: str(l.amount),

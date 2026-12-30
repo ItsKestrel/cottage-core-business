@@ -6,11 +6,12 @@ import { orderFormValues, readOrderForm, toOrderInput } from '../../../../../lib
 import { getOrder, orderTitle, updateOrder } from '../../../../../lib/core/orders/orders';
 import { stepsData } from '../../../../../lib/core/orders/steps-data';
 import type { BackendActions, BackendEvent } from '../../../../../lib/backend/types';
+import { clock } from '../../../../../lib/core/action-scope';
 
 const STEPS = ['customer', 'items', 'when', 'review'] as const;
 
 export const load = async ({ db, params, url }: BackendEvent) => {
-	const steps = await stepsData(db, new Date(), params.id);
+	const steps = await stepsData(db, new Date(clock()), params.id);
 	const o = await getOrder(db, params.id, steps.today);
 	if (!o) error(404, 'Order not found');
 	if (o.status === 'cancelled') redirect(303, `/orders/${o.id}`);
@@ -40,7 +41,7 @@ export const actions = {
 	default: async ({ db, params, formData: form }) => {
 		const values = readOrderForm(form);
 		try {
-			await updateOrder(db, params.id, toOrderInput(values), Date.now());
+			await updateOrder(db, params.id, toOrderInput(values), clock());
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { fields: e.fields });
 			throw e;

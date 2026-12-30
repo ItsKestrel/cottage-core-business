@@ -9,6 +9,7 @@ import { parseAmount } from '../../amount';
 import { packCost, type CostLine } from '../../product-cost';
 import { UNITS, formatQty, unitsFor, type ItemUnits, type UnitId } from '../../units';
 import { mapSeq } from '../async';
+import { newId } from '../action-scope';
 
 export type ProductLineDraft = {
 	key: string;
@@ -88,7 +89,7 @@ export async function checkProductLines(
 		if ((itemId || newItem) && qty !== null && qty > 0 && unitOk) {
 			if (newItem) newItems.set(rows.length, newItem);
 			rows.push({
-				id: crypto.randomUUID(),
+				id: newId('product-line'),
 				productId,
 				position: i,
 				kind,

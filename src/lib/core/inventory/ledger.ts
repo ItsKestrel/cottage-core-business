@@ -13,6 +13,7 @@ import {
 import { ValidationError } from '../errors';
 import { cascadeCosts, type CascadeResult } from '../kitchen/cascade';
 import type { Dimension } from '../../units';
+import { clock, newId } from '../action-scope';
 
 export type MovementType =
 	| 'opening'
@@ -341,7 +342,7 @@ async function insertMovement(
 		orderExtraId?: string | null;
 	}
 ): Promise<Movement> {
-	const id = crypto.randomUUID();
+	const id = newId('stock-movement');
 	// Strictly after the item's newest row, so same-millisecond writes keep insertion order.
 	const latest = (
 		await db
@@ -350,7 +351,7 @@ async function insertMovement(
 			.where(eq(stockMovements.itemId, row.itemId))
 			.get()
 	)?.v;
-	const createdAt = Math.max(Date.now(), (latest ?? -Infinity) + 1);
+	const createdAt = Math.max(clock(), (latest ?? -Infinity) + 1);
 	await db
 		.insert(stockMovements)
 		.values({ id, ...row, note: row.note?.trim() || null, createdAt })

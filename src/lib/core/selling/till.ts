@@ -6,6 +6,7 @@ import { ValidationError } from '../errors';
 import { getEvent } from '../events/events';
 import { rangeWindow, ymdOf } from '../reports/rows';
 import { getSettings } from '../settings';
+import { newId } from '../action-scope';
 
 export type TillField = 'start' | 'counted';
 
@@ -66,7 +67,7 @@ export async function setTill(
 			await t
 				.insert(tills)
 				.values({
-					id: crypto.randomUUID(),
+					id: newId('till'),
 					key,
 					eventId,
 					day: eventId ? null : day,

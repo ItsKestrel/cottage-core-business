@@ -34,6 +34,7 @@ import {
 	type StartLot
 } from './make-plan';
 import { mapSeq } from '../async';
+import { clock, newId } from '../action-scope';
 
 export type LinkChoice =
 	| { kind: 'use'; lots: StartLot[] }
@@ -99,7 +100,7 @@ async function addLotUse(
 	qtyBase: number,
 	stage: OutlineStage | null
 ) {
-	const id = crypto.randomUUID();
+	const id = newId('make-line-lot');
 	const unitCost = row.unitCostCents;
 	const cost = unitCost === null ? 0 : qtyBase * unitCost;
 	if (unitCost === null) acc.incomplete = true;
@@ -155,7 +156,7 @@ async function addIngredient(
 		? ((await t.select({ name: items.name }).from(items).where(eq(items.id, line.itemId)).get())
 				?.name ?? line.itemName)
 		: line.itemName;
-	const id = crypto.randomUUID();
+	const id = newId('make-line-ingredient');
 	await t
 		.insert(makeSessionLines)
 		.values({
@@ -208,7 +209,7 @@ async function addExtras(ctx: Ctx, acc: Acc, stage: OutlineStage, batches: numbe
 		await ctx.t
 			.insert(makeSessionLines)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('make-line-extra'),
 				sessionId: acc.sessionId,
 				position: acc.position++,
 				kind: 'extra',
@@ -329,7 +330,7 @@ async function runRecipe(ctx: Ctx, run: Run): Promise<{ sessionId: string; lotId
 			: -1;
 
 	const stop = stages[stopIdx];
-	const sessionId = crypto.randomUUID();
+	const sessionId = newId('make-session');
 	await t
 		.insert(makeSessions)
 		.values({
@@ -345,7 +346,7 @@ async function runRecipe(ctx: Ctx, run: Run): Promise<{ sessionId: string; lotId
 			costCents: 0,
 			costIncomplete: false,
 			occurredAt: ctx.occurredAt,
-			createdAt: Date.now(),
+			createdAt: clock(),
 			createdBy: ctx.userId
 		})
 		.run();

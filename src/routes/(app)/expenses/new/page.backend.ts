@@ -37,12 +37,13 @@ import { UNITS, fromBase, unitsFor, type UnitId } from '../../../../lib/units';
 import type { LineDraft } from './lines';
 import type { BackendActions, BackendEvent } from '../../../../lib/backend/types';
 import { flatMapSeq } from '../../../../lib/core/async';
+import { clock } from '../../../../lib/core/action-scope';
 
 const PAYMENT_METHODS = ['Cash', 'Card', 'Check', 'Bank transfer'];
 const LINES_ERROR = 'Something went wrong with the items - try again';
 
 function todayIn(timeZone: string): string {
-	const d = businessDate(new Date(), timeZone);
+	const d = businessDate(new Date(clock()), timeZone);
 	return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
 }
 

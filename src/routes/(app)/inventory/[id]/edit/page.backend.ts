@@ -35,6 +35,7 @@ import {
 	type Dimension,
 	type UnitId
 } from '../../../../../lib/units';
+import { clock } from '../../../../../lib/core/action-scope';
 
 const DIMENSION_WORDS: Record<MeasureInput['dimension'], string> = {
 	mass: 'weight',
@@ -120,7 +121,7 @@ export const actions = {
 
 	changeMeasure: itemHandler('changeMeasure', async ({ db, params, user, flash }, data, item) => {
 		const input = measureInput(data);
-		const { converted } = await changeMeasure(db, params.id, input, user?.id ?? null, Date.now());
+		const { converted } = await changeMeasure(db, params.id, input, user?.id ?? null, clock());
 		const now = `${item.name} is now measured by ${DIMENSION_WORDS[input.dimension]}`;
 		flash.set(ITEM_FLASH, converted ? now : `${now}. Recount it when you can.`, '/inventory');
 		redirect(303, `/inventory/${params.id}`);

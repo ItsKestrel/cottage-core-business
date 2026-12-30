@@ -17,6 +17,7 @@ import { cascadeCosts } from '../kitchen/cascade';
 import { latestUnconvertedChange, measureDateText, recomputeItem } from './ledger';
 import { UNITS, formatQty, fromBase, unitsFor, type Dimension, type UnitId } from '../../units';
 import type { ItemKind } from './items';
+import { clock, newId } from '../action-scope';
 
 export { latestUnconvertedChange };
 
@@ -174,7 +175,7 @@ export async function changeMeasure(
 		await t
 			.insert(itemMeasureChanges)
 			.values({
-				id: crypto.randomUUID(),
+				id: newId('measure-change'),
 				itemId,
 				at: now,
 				fromDimension: item.dimension,
@@ -309,14 +310,14 @@ async function writeZeroCount(
 	await db
 		.insert(stockMovements)
 		.values({
-			id: crypto.randomUUID(),
+			id: newId('measure-movement'),
 			itemId,
 			type: 'adjustment',
 			qtyBase: 0,
 			unitCostCents: null,
 			countedBase: 0,
 			occurredAt: now,
-			createdAt: Math.max(Date.now(), (latest ?? -Infinity) + 1),
+			createdAt: Math.max(clock(), (latest ?? -Infinity) + 1),
 			createdBy: by,
 			note: `Measure changed to ${DIMENSION_WORDS[to]}; recount needed`
 		})
