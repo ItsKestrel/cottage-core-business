@@ -9,6 +9,7 @@ import {
 	productAvgAt,
 	recordCount,
 	recordPackStock,
+	recordSaleStock,
 	replayProduct,
 	takeStockAt,
 	thaw,
@@ -300,5 +301,102 @@ describe('takeStockAt', () => {
 			note: 'Counted after this'
 		});
 		expect((await takeStockAt(db, pid, 2, 3000)).note).toBeNull();
+	});
+});
+
+describe('a count entered out of order', () => {
+	const EIGHT = 8 * 3_600_000;
+	const TEN = 10 * 3_600_000;
+	const NOON = 12 * 3_600_000;
+	const TWO = 14 * 3_600_000;
+	const fresh = () => (columns() as { f: number }).f;
+	const add = (qty: number, occurredAt: number) =>
+		addStockByHand(db, {
+			productId: pid,
+			qty,
+			unitCostCents: 100,
+			frozen: false,
+			occurredAt,
+			userId: null
+		});
+	const count = (n: number, occurredAt: number) =>
+		recordCount(db, { productId: pid, fresh: n, frozen: 0, occurredAt, userId: null });
+	const sell = async (qty: number, occurredAt: number) =>
+		await recordSaleStock(db, {
+			productId: pid,
+			freshDelta: -qty,
+			frozenDelta: 0,
+			unitCostCents: null,
+			saleLineId: 'line',
+			occurredAt,
+			userId: null
+		});
+	const pack = async (qty: number, occurredAt: number) => {
+		await recordPackStock(db, {
+			productId: pid,
+			packId: await packRow('late-pack'),
+			fresh: qty,
+			frozen: 0,
+			unitCostCents: 100,
+			occurredAt,
+			userId: null
+		});
+	};
+
+	it('a late count leaves later sales standing', async () => {
+		await add(12, EIGHT);
+		await sell(3, TWO);
+		await count(12, TEN);
+		expect(fresh()).toBe(9);
+	});
+
+	it("a pack entered late, dated before a count, doesn't add to it", async () => {
+		await count(12, TWO);
+		await pack(12, TEN);
+		expect(fresh()).toBe(12);
+		// The count's row now shows no difference, so the history and reports still add up.
+		expect((await listProductMovements(db, pid))[0]).toMatchObject({
+			type: 'count',
+			freshDelta: 0
+		});
+	});
+
+	it('the later of two counts holds, in either order of entry', async () => {
+		await count(5, NOON);
+		await count(8, TEN);
+		expect(fresh()).toBe(5);
+		await count(4, TWO);
+		expect(fresh()).toBe(4);
+	});
+
+	it('a count equal to the stock still holds later', async () => {
+		await count(0, TWO);
+		await pack(12, TEN);
+		expect(fresh()).toBe(0);
+	});
+
+	it('voiding a count brings back what came before it', async () => {
+		await add(10, EIGHT);
+		await count(4, NOON);
+		await sell(1, TWO);
+		const row = (await listProductMovements(db, pid)).find((m) => m.type === 'count')!;
+		await voidProductMovement(db, row.id, 'Wrong', TWO);
+		expect(fresh()).toBe(9);
+	});
+
+	it('a count saved before counts kept their amount keeps its difference', async () => {
+		await add(10, EIGHT);
+		await count(4, NOON);
+		raw().prepare('update product_movements set counted_fresh = null, counted_frozen = null').run();
+		await add(2, TEN);
+		expect(fresh()).toBe(6);
+	});
+
+	it('an old count leaves stock that ran short since still needing a count', async () => {
+		await sell(3, TWO);
+		raw().prepare('update products set needs_count_at = 5').run();
+		await count(1, TEN);
+		expect(fresh()).toBe(-2);
+		expect(raw().prepare('select needs_count_at n from products').get()).toEqual({ n: 5 });
 	});
 });

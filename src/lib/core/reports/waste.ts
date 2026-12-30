@@ -184,7 +184,7 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 				)
 			)
 			.all()
-	).filter((m) => inRange(m.occurredAt));
+	).filter((m) => inRange(m.occurredAt) && (m.freshDelta !== 0 || m.frozenDelta !== 0));
 	for (const m of counts) {
 		adjustCost +=
 			(m.freshDelta + m.frozenDelta) * (await productAvgAt(db, m.productId, m.occurredAt));

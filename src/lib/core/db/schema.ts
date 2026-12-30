@@ -565,6 +565,9 @@ export const productMovements = sqliteTable(
 		}).notNull(),
 		freshDelta: integer('fresh_delta').notNull(),
 		frozenDelta: integer('frozen_delta').notNull(),
+		/** Set on a count: what was on the shelf. Its deltas follow from it and the rows before it. */
+		countedFresh: integer('counted_fresh'),
+		countedFrozen: integer('counted_frozen'),
 		unitCostCents: real('unit_cost_cents'),
 		packId: text('pack_id').references(() => packs.id),
 		saleLineId: text('sale_line_id'),

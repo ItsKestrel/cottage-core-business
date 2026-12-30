@@ -319,7 +319,7 @@ describe('product stock actions', () => {
 		expect(row.voidable).toBe(true);
 	});
 
-	it('Counted with nothing changed writes no entry and still clears the flag', async () => {
+	it('Counted with nothing changed is kept in the history and clears the flag', async () => {
 		const p = await make();
 		await db.update(products).set({ needsCountAt: 5 }).where(eq(products.id, p.id)).run();
 		await post(idActions.counted, { fresh: '0', frozen: '0' }, { id: p.id });
@@ -331,7 +331,7 @@ describe('product stock actions', () => {
 			stock: { history: { text: string; voidable: boolean }[] };
 		};
 		expect(loaded).toMatchObject({ needsCount: false });
-		expect(loaded.stock.history).toEqual([]);
+		expect(loaded.stock.history.map((h) => h.text)).toEqual([expect.stringContaining('no change')]);
 	});
 
 	it('Counted refuses a count that is not a whole number', async () => {

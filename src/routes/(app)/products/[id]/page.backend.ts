@@ -47,7 +47,7 @@ const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 const movementText = (fresh: number, frozen: number) =>
 	[fresh !== 0 ? `${signed(fresh)} fresh` : '', frozen !== 0 ? `${signed(frozen)} frozen` : '']
 		.filter(Boolean)
-		.join(', ');
+		.join(', ') || 'no change';
 
 const wholeNumber = (text: string) => (/^[0-9]+$/.test(text) ? Number(text) : NaN);
 

@@ -105,9 +105,38 @@ export async function productAvgAt(db: CoreDb, productId: string, at: number): P
 	return replayProduct(rows.map(toMovement), await costWindow(db)).avgCostCents;
 }
 
+/**
+ * A count is what was on the shelf at its time, so its difference changes when a row dated before
+ * it is entered, corrected or voided later. Counts saved without their amount keep theirs.
+ */
+async function settleCounts(db: CoreDb, rows: Row[]): Promise<Row[]> {
+	const out: Row[] = [];
+	let fresh = 0;
+	let frozen = 0;
+	for (const row of [...rows].sort(compareEntries)) {
+		let r = row;
+		if (r.countedFresh !== null && r.countedFrozen !== null) {
+			const freshDelta = r.countedFresh - fresh;
+			const frozenDelta = r.countedFrozen - frozen;
+			if (freshDelta !== r.freshDelta || frozenDelta !== r.frozenDelta) {
+				r = { ...r, freshDelta, frozenDelta };
+				await db
+					.update(productMovements)
+					.set({ freshDelta, frozenDelta })
+					.where(eq(productMovements.id, r.id))
+					.run();
+			}
+		}
+		fresh += r.freshDelta;
+		frozen += r.frozenDelta;
+		out.push(r);
+	}
+	return out;
+}
+
 export async function recomputeProduct(db: CoreDb, productId: string): Promise<ProductState> {
 	const state = replayProduct(
-		(await liveRows(db, productId)).map(toMovement),
+		(await settleCounts(db, await liveRows(db, productId))).map(toMovement),
 		await costWindow(db)
 	);
 	await db
@@ -130,6 +159,8 @@ async function insertRow(
 		type: ProductMovementType;
 		freshDelta: number;
 		frozenDelta: number;
+		countedFresh?: number;
+		countedFrozen?: number;
 		unitCostCents: number | null;
 		packId?: string | null;
 		saleLineId?: string | null;
@@ -140,7 +171,7 @@ async function insertRow(
 		userId: string | null;
 		note?: string | null;
 	}
-): Promise<void> {
+): Promise<ProductState> {
 	if (
 		!(await db
 			.select({ id: products.id })
@@ -175,7 +206,7 @@ async function insertRow(
 			createdAt
 		})
 		.run();
-	await recomputeProduct(db, row.productId);
+	return await recomputeProduct(db, row.productId);
 }
 
 export async function addStockByHand(
@@ -227,8 +258,10 @@ export async function flagIfShort(db: CoreDb, productId: string, at: number): Pr
 }
 
 /**
- * A stock count: fresh and frozen become what was counted, by a row holding the difference with
- * no cost, so the average is unchanged. Clears Needs a count. A count that matches writes no row.
+ * A stock count: fresh and frozen become what was counted at that time, by a row with no cost, so
+ * the average is unchanged. Rows dated after it still count. Clears Needs a count, unless stock
+ * dated after the count has run short. A count that matches is kept too: it holds against work
+ * dated before it but entered later.
  */
 export async function recordCount(
 	db: CoreDb,
@@ -247,23 +280,24 @@ export async function recordCount(
 	if (Object.keys(errors).length) throw new ValidationError(errors);
 	await withTransaction(db, async (t) => {
 		const p = await t
-			.select({ fresh: products.freshQty, frozen: products.frozenQty })
+			.select({ id: products.id })
 			.from(products)
 			.where(eq(products.id, input.productId))
 			.get();
 		if (!p) throw new ValidationError({ product: 'Product not found' });
-		const freshDelta = input.fresh - p.fresh;
-		const frozenDelta = input.frozen - p.frozen;
-		if (freshDelta !== 0 || frozenDelta !== 0)
-			await insertRow(t, {
-				productId: input.productId,
-				type: 'count',
-				freshDelta,
-				frozenDelta,
-				unitCostCents: null,
-				occurredAt: input.occurredAt,
-				userId: input.userId
-			});
+		const now = await insertRow(t, {
+			productId: input.productId,
+			type: 'count',
+			// Worked out from the amounts counted as the row goes in.
+			freshDelta: 0,
+			frozenDelta: 0,
+			countedFresh: input.fresh,
+			countedFrozen: input.frozen,
+			unitCostCents: null,
+			occurredAt: input.occurredAt,
+			userId: input.userId
+		});
+		if (now.fresh < 0 || now.frozen < 0) return;
 		await t
 			.update(products)
 			.set({ needsCountAt: null })
