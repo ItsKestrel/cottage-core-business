@@ -1,0 +1,1 @@
+ALTER TABLE `stock_movements` ADD `lot_counted_base` real;

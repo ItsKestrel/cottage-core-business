@@ -125,13 +125,19 @@ export async function openLots(db: CoreDb, opts: { itemIds?: string[] } = {}): P
 }
 
 /**
- * Re-derives what's left from the lot's live lot_* rows. An open lot closes at 0 and a closed one
+ * Re-derives what's left from the lot's live lot_* rows. A count is what was left at its time, so
+ * its difference follows from the rows dated before it, whenever they were entered. An open lot closes at 0 and a closed one
  * re-opens above it; a returned or written-off lot keeps its status.
  */
 export async function recomputeLot(db: CoreDb, lotId: string): Promise<void> {
 	const row = await lotRow(db, lotId);
 	const moves = await db
-		.select({ qty: stockMovements.qtyBase, at: stockMovements.occurredAt })
+		.select({
+			id: stockMovements.id,
+			qty: stockMovements.qtyBase,
+			at: stockMovements.occurredAt,
+			counted: stockMovements.lotCountedBase
+		})
 		.from(stockMovements)
 		.where(
 			and(
@@ -140,8 +146,23 @@ export async function recomputeLot(db: CoreDb, lotId: string): Promise<void> {
 				inArray(stockMovements.type, [...LOT_TYPES])
 			)
 		)
+		.orderBy(asc(stockMovements.occurredAt), asc(stockMovements.createdAt), asc(stockMovements.id))
 		.all();
-	const sum = moves.reduce((s, m) => s + m.qty, 0);
+	let sum = 0;
+	let moved = false;
+	for (const m of moves) {
+		if (m.counted !== null && Math.abs(m.counted - sum - m.qty) > EPSILON) {
+			m.qty = m.counted - sum;
+			moved = true;
+			await db
+				.update(stockMovements)
+				.set({ qtyBase: m.qty })
+				.where(eq(stockMovements.id, m.id))
+				.run();
+		}
+		sum += m.qty;
+	}
+	if (moved) await recomputeItem(db, row.itemId);
 	const remainingBase = Math.abs(sum) <= EPSILON ? 0 : sum;
 	let status = row.status;
 	let closedAt = row.closedAt;
@@ -365,7 +386,7 @@ export async function moveLot(
 	});
 }
 
-/** Corrects what's left in a lot. A count of 0 closes it. */
+/** Corrects what was left in a lot at a time. A count of 0 closes it, unless more came since. */
 export async function countLot(
 	db: CoreDb,
 	id: string,
@@ -376,12 +397,12 @@ export async function countLot(
 	await withTransaction(db, async (t) => {
 		const row = await openLot(t, id);
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
-		const diff = input.remainingBase - row.remainingBase;
-		if (Math.abs(diff) <= EPSILON) return;
 		await recordDerivedMovement(t, {
 			itemId: row.itemId,
 			type: 'lot_adjust',
-			qtyBase: diff,
+			// Worked out from the amount counted, below.
+			qtyBase: 0,
+			lotCountedBase: input.remainingBase,
 			unitCostCents: row.unitCostCents,
 			occurredAt: at,
 			createdBy: input.userId,

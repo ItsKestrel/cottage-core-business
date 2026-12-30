@@ -229,6 +229,7 @@ export async function changeMeasure(
 			.set({
 				qtyBase: sql`${stockMovements.qtyBase} * ${factor}`,
 				countedBase: sql`${stockMovements.countedBase} * ${factor}`,
+				lotCountedBase: sql`${stockMovements.lotCountedBase} * ${factor}`,
 				unitCostCents: sql`${stockMovements.unitCostCents} / ${factor}`
 			})
 			.where(inRange)

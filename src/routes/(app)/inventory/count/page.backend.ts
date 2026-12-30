@@ -4,7 +4,7 @@ import { getSettings } from '../../../../lib/core/settings';
 import { num, parseOccurredAt, str } from '../../../../lib/core/inventory/form';
 import { barcodeMap } from '../../../../lib/core/inventory/barcodes';
 import { listItems, type ItemKind } from '../../../../lib/core/inventory/items';
-import { recordCount } from '../../../../lib/core/inventory/ledger';
+import { onHandAt, recordCount } from '../../../../lib/core/inventory/ledger';
 import { itemView } from '../../../../lib/core/inventory/present';
 import { addStartingLot, NO_BATCH_SIZE, openLots } from '../../../../lib/core/kitchen/lots';
 import { madeItemCost } from '../../../../lib/core/recipes/links';
@@ -81,6 +81,13 @@ export const actions = {
 		/** Made items with no lots: what's counted becomes their starting lot. */
 		const starting: { itemId: string; amountBase: number; costCents: number | null }[] = [];
 		const reason = str(data, 'reason') || DEFAULT_REASON;
+		let occurredAt = clock();
+		try {
+			occurredAt = await occurredAtFrom(db, str(data, 'date'));
+		} catch (e) {
+			if (!(e instanceof ValidationError)) throw e;
+			Object.assign(fields, e.fields);
+		}
 		const byLot = await withOpenLots(db);
 		for (const item of await listItems(db, { untracked: 'hide' })) {
 			const raw = str(data, `count:${item.id}`);
@@ -110,19 +117,13 @@ export const actions = {
 				continue;
 			}
 			// Typing back the expected amount as shown (rounded) is not a change.
-			if (formatQty(n) === formatQty(fromBase(item.onHandBase, item.displayUnit, item))) continue;
+			const expected = await onHandAt(db, item.id, occurredAt);
+			const same = formatQty(n) === formatQty(fromBase(expected, item.displayUnit, item));
 			counts.push({
 				itemId: item.id,
-				actualBase: toBase(n, item.displayUnit, item),
+				actualBase: same ? expected : toBase(n, item.displayUnit, item),
 				reason
 			});
-		}
-		let occurredAt = clock();
-		try {
-			occurredAt = await occurredAtFrom(db, str(data, 'date'));
-		} catch (e) {
-			if (!(e instanceof ValidationError)) throw e;
-			Object.assign(fields, e.fields);
 		}
 		if (Object.keys(fields).length) return fail(400, { action: 'save', fields, values });
 		try {

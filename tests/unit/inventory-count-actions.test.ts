@@ -1,6 +1,11 @@
 import { createOwner } from '../../src/lib/server/users';
 import { addPackage, archiveItem, createItem, getItem } from '../../src/lib/core/inventory/items';
-import { recordOpening, listMovements } from '../../src/lib/core/inventory/ledger';
+import {
+	recordDerivedMovement,
+	recordOpening,
+	listMovements
+} from '../../src/lib/core/inventory/ledger';
+import { newScope, runInScope } from '../../src/lib/core/action-scope';
 import { toBase } from '../../src/lib/units';
 import { businessDate } from '../../src/lib/dates';
 import { sql } from 'drizzle-orm';
@@ -259,8 +264,48 @@ describe('count matches the shown expected amount', () => {
 		expect(shown).toBe('2');
 		expect(await save({ [`count:${id}`]: '2' })).toEqual({ adjusted: 0 });
 		expect(await save({ [`count:${id}`]: '2.00' })).toEqual({ adjusted: 0 });
-		expect(await listMovements(db, id)).toHaveLength(1);
+		expect((await getItem(db, id))!.onHandBase).toBeCloseTo(lb(2.004));
 		expect(await save({ [`count:${id}`]: '1.99' })).toEqual({ adjusted: 1 });
+	});
+});
+
+describe('a count performed after the fact', () => {
+	const HOUR = 3_600_000;
+	/** Flour: 10 lb, and 3 lb used an hour ago. The count was made three hours ago. */
+	const late = async (typed: string) => {
+		await recordDerivedMovement(db, {
+			itemId: flourId,
+			type: 'make',
+			qtyBase: -lb(3),
+			unitCostCents: null,
+			occurredAt: Date.now() - HOUR,
+			createdBy: null
+		});
+		const scope = newScope({ now: Date.now() - 3 * HOUR });
+		return await runInScope(scope, () => save({ [`count:${flourId}`]: typed }));
+	};
+	const onHand = async () => (await getItem(db, flourId))!.onHandBase;
+
+	it('"same as expected" is judged at the time counted', async () => {
+		expect(await late('10')).toEqual({ adjusted: 0 });
+		expect(await onHand()).toBeCloseTo(lb(7));
+	});
+
+	it('an amount that is what is left now was still a change then', async () => {
+		expect(await late('7')).toEqual({ adjusted: 1 });
+		expect(await onHand()).toBeCloseTo(lb(4));
+	});
+
+	it('typing back the expected amount holds against work entered late', async () => {
+		expect(await save({ [`count:${flourId}`]: '10' })).toEqual({ adjusted: 0 });
+		await recordOpening(db, {
+			itemId: flourId,
+			qtyBase: lb(5),
+			unitCostCents: 0.2,
+			occurredAt: Date.now() - HOUR,
+			userId: null
+		});
+		expect(await onHand()).toBeCloseTo(lb(10));
 	});
 });
 

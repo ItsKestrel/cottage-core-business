@@ -235,7 +235,7 @@ describe('ledger writes', () => {
 				userId: null
 			});
 
-		it('inserts nothing when actual equals expected', async () => {
+		it('keeps a count that equals what was expected, without an adjustment', async () => {
 			await seed(600);
 			const r = await recordCount(db, {
 				occurredAt: T + day,
@@ -243,7 +243,9 @@ describe('ledger writes', () => {
 				counts: [{ itemId: flourId, actualBase: 600, reason: 'count' }]
 			});
 			expect(r.adjusted).toBe(0);
-			expect(await listMovements(db, flourId)).toHaveLength(1);
+			expect(
+				(await listMovements(db, flourId)).map((m) => [m.qtyBase, m.countedBase])
+			).toContainEqual([0, 600]);
 		});
 
 		it('adjusts down to zero', async () => {

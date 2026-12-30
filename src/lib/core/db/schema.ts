@@ -177,6 +177,8 @@ export const stockMovements = sqliteTable(
 		unitCostCents: real('unit_cost_cents'),
 		/** Set on count adjustments: on hand becomes this amount at occurredAt. */
 		countedBase: real('counted_base'),
+		/** Set on a lot's count: what was left of it. Its quantity follows from it and the lot's rows before. */
+		lotCountedBase: real('lot_counted_base'),
 		occurredAt: integer('occurred_at').notNull(),
 		createdAt: integer('created_at').notNull(),
 		createdBy: text('created_by'),

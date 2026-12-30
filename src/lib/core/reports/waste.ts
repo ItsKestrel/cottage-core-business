@@ -166,7 +166,7 @@ export async function wasteSummary(db: CoreDb, r: Range): Promise<WasteSummary> 
 				)
 			)
 			.all()
-	).filter((m) => inRange(m.occurredAt));
+	).filter((m) => inRange(m.occurredAt) && m.qtyBase !== 0);
 	for (const m of adjusts) {
 		adjustCost += m.qtyBase * (await avgCostAt(db, m.itemId, m.occurredAt));
 		adjustRows++;

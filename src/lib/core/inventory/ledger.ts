@@ -330,6 +330,7 @@ async function insertMovement(
 		qtyBase: number;
 		unitCostCents: number | null;
 		countedBase?: number | null;
+		lotCountedBase?: number | null;
 		occurredAt: number;
 		createdBy: string | null;
 		note?: string | null;
@@ -404,6 +405,8 @@ export async function recordDerivedMovement(
 		makeLineId?: string | null;
 		packLineId?: string | null;
 		lotId?: string | null;
+		/** On a lot's count: what was left. Such a row may change nothing. */
+		lotCountedBase?: number | null;
 		orderLineId?: string | null;
 		eventSupplyId?: string | null;
 		orderExtraId?: string | null;
@@ -418,7 +421,7 @@ export async function recordDerivedMovement(
 			? row.qtyBase < 0
 			: rule === 'positive'
 				? row.qtyBase > 0
-				: row.qtyBase !== 0;
+				: row.qtyBase !== 0 || row.lotCountedBase != null;
 	if (!ok) throw new Error(`A ${row.type} movement ${SIGN_MESSAGE[rule]}`);
 	await requireItem(db, row.itemId);
 	await assertAfterMeasureChange(db, row.itemId, row.occurredAt);
@@ -527,6 +530,27 @@ export async function overrideAverageCost(
 	});
 }
 
+/** What was on hand at a time, by the rows dated up to it. */
+export async function onHandAt(db: CoreDb, itemId: string, at: number): Promise<number> {
+	const rows = await db
+		.select()
+		.from(stockMovements)
+		.where(
+			and(
+				eq(stockMovements.itemId, itemId),
+				isNull(stockMovements.voidedAt),
+				lte(stockMovements.occurredAt, at)
+			)
+		)
+		.all();
+	return replayLedger(rows.map(toEntry), 0).onHandBase;
+}
+
+/**
+ * On hand becomes what was counted at that time; rows dated after it still count. A count that
+ * matches is kept too, without being an adjustment: it holds against work entered later but dated
+ * before it.
+ */
 export async function recordCount(
 	db: CoreDb,
 	input: {
@@ -544,30 +568,21 @@ export async function recordCount(
 			await assertAfterMeasureChange(t, c.itemId, input.occurredAt);
 			// Counting clears the recount note an unconverted measure change left.
 			await t.update(items).set({ needsCountAt: null }).where(eq(items.id, c.itemId)).run();
-			const asOf = (
-				await t
-					.select()
-					.from(stockMovements)
-					.where(and(eq(stockMovements.itemId, c.itemId), isNull(stockMovements.voidedAt)))
-					.all()
-			)
-				.filter((r) => r.occurredAt <= input.occurredAt)
-				.map(toEntry);
-			const expected = replayLedger(asOf, 0).onHandBase;
-			const diff = c.actualBase - expected;
-			if (Math.abs(diff) <= EPSILON) continue;
-			if (!c.reason?.trim()) throw new ValidationError({ reason: 'Give a reason for the change' });
+			const diff = c.actualBase - (await onHandAt(t, c.itemId, input.occurredAt));
+			const changed = Math.abs(diff) > EPSILON;
+			if (changed && !c.reason?.trim())
+				throw new ValidationError({ reason: 'Give a reason for the change' });
 			await insertMovement(t, {
 				itemId: c.itemId,
 				type: 'adjustment',
-				qtyBase: diff,
+				qtyBase: changed ? diff : 0,
 				unitCostCents: null,
 				countedBase: c.actualBase,
 				occurredAt: input.occurredAt,
 				createdBy: input.userId,
 				note: c.reason
 			});
-			adjusted++;
+			if (changed) adjusted++;
 		}
 		return { adjusted };
 	});

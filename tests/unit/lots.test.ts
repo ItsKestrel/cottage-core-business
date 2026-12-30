@@ -239,6 +239,34 @@ describe('lots', () => {
 		expect(adjusts.map((a) => a.qtyBase)).toEqual([-0.5, -1]);
 	});
 
+	it('a count dated earlier leaves later use standing', async () => {
+		const HOUR = 3_600_000;
+		const id = await lot({ madeBase: 4 });
+		await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + 4 * HOUR, userId: null });
+		await countLot(db, id, { remainingBase: 3, occurredAt: T0 + HOUR, userId: null });
+		expect((await getLot(db, id))!.remainingBase).toBeCloseTo(2);
+		expect((await getItem(db, dough))!.onHandBase).toBeCloseTo(2);
+	});
+
+	it("use entered late, dated before a count, doesn't change it", async () => {
+		const HOUR = 3_600_000;
+		const id = await lot({ madeBase: 4 });
+		await countLot(db, id, { remainingBase: 2, occurredAt: T0 + 4 * HOUR, userId: null });
+		await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + HOUR, userId: null });
+		expect((await getLot(db, id))!.remainingBase).toBeCloseTo(2);
+		expect((await getItem(db, dough))!.onHandBase).toBeCloseTo(2);
+		const adjust = (await lotHistory(db, id)).filter((h) => h.kind === 'adjust');
+		expect(adjust.map((a) => a.qtyBase)).toEqual([-1]);
+	});
+
+	it('a count that matches holds against use entered late', async () => {
+		const HOUR = 3_600_000;
+		const id = await lot({ madeBase: 4 });
+		await countLot(db, id, { remainingBase: 4, occurredAt: T0 + 4 * HOUR, userId: null });
+		await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + HOUR, userId: null });
+		expect((await getLot(db, id))!.remainingBase).toBeCloseTo(4);
+	});
+
 	it('toss writes off the remaining amount at cost', async () => {
 		const id = await lot();
 		await useLot(db, { lotId: id, qtyBase: 1, occurredAt: T0 + DAY, userId: null });
