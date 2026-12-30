@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import type { CoreDb } from '../db/types';
 import { withTransaction } from '../db/transaction';
 import {
@@ -15,7 +15,7 @@ import { recomputeItem, recordDerivedMovement } from '../inventory/ledger';
 import { lotAmountText } from '../../lot-amount';
 import { UNITS, type Dimension } from '../../units';
 import { notBeforeDay } from './dates';
-import { clock, newId } from '../action-scope';
+import { clock, currentScope, newId, replaying } from '../action-scope';
 
 export type LotLocation = 'pantry' | 'fridge' | 'freezer';
 export type LotStatus = 'open' | 'closed' | 'returned' | 'written_off';
@@ -79,6 +79,20 @@ async function openLot(db: CoreDb, id: string): Promise<LotRow> {
 	return row;
 }
 
+/** A lot that was made, whatever became of it. */
+async function liveLot(db: CoreDb, id: string): Promise<LotRow> {
+	const row = await lotRow(db, id);
+	if (row.voidedAt !== null) throw new ValidationError({ lot: GONE });
+	return row;
+}
+
+/** An open lot that holds what it says: one below zero has to be counted first. */
+async function countedLot(db: CoreDb, id: string): Promise<LotRow> {
+	const row = await openLot(db, id);
+	if (row.remainingBase < 0) throw new ValidationError({ lot: 'Count this lot first' });
+	return row;
+}
+
 function toView(row: LotRow, recipeId: string | null): LotView {
 	return {
 		id: row.id,
@@ -112,10 +126,20 @@ export async function getLot(db: CoreDb, id: string): Promise<LotView | null> {
 	return r ? toView(r.lot, r.recipeId) : null;
 }
 
-/** Open lots, oldest first (the order they should be used in). */
-export async function openLots(db: CoreDb, opts: { itemIds?: string[] } = {}): Promise<LotView[]> {
+/**
+ * Open lots, oldest first (the order they should be used in). One below zero has nothing to use, so
+ * it's left out unless asked for with `short`.
+ */
+export async function openLots(
+	db: CoreDb,
+	opts: { itemIds?: string[]; short?: boolean } = {}
+): Promise<LotView[]> {
 	if (opts.itemIds && opts.itemIds.length === 0) return [];
-	const live = and(eq(lots.status, 'open'), isNull(lots.voidedAt));
+	const live = and(
+		eq(lots.status, 'open'),
+		isNull(lots.voidedAt),
+		opts.short ? undefined : gte(lots.remainingBase, 0)
+	);
 	return (
 		await viewQuery(db)
 			.where(opts.itemIds ? and(live, inArray(lots.itemId, opts.itemIds)) : live)
@@ -126,8 +150,9 @@ export async function openLots(db: CoreDb, opts: { itemIds?: string[] } = {}): P
 
 /**
  * Re-derives what's left from the lot's live lot_* rows. A count is what was left at its time, so
- * its difference follows from the rows dated before it, whenever they were entered. An open lot closes at 0 and a closed one
- * re-opens above it; a returned or written-off lot keeps its status.
+ * its difference follows from the rows dated before it, whenever they were entered. An open lot
+ * closes at 0 and a closed one re-opens above it; a returned or written-off lot keeps its status.
+ * One that work entered late took below zero is open and its item asks for a count.
  */
 export async function recomputeLot(db: CoreDb, lotId: string): Promise<void> {
 	const row = await lotRow(db, lotId);
@@ -166,7 +191,12 @@ export async function recomputeLot(db: CoreDb, lotId: string): Promise<void> {
 	const remainingBase = Math.abs(sum) <= EPSILON ? 0 : sum;
 	let status = row.status;
 	let closedAt = row.closedAt;
-	if (remainingBase <= EPSILON && status === 'open') {
+	if (remainingBase < -EPSILON) {
+		status = 'open';
+		closedAt = null;
+		if (row.remainingBase >= -EPSILON)
+			await db.update(items).set({ needsCountAt: clock() }).where(eq(items.id, row.itemId)).run();
+	} else if (remainingBase <= EPSILON && status === 'open') {
 		status = 'closed';
 		closedAt = moves.length ? Math.max(...moves.map((m) => m.at)) : (row.closedAt ?? clock());
 	} else if (remainingBase > EPSILON && status !== 'open') {
@@ -176,7 +206,7 @@ export async function recomputeLot(db: CoreDb, lotId: string): Promise<void> {
 	}
 	// Empty again while its toss or return still stands: it is written off or returned again, so
 	// its Undo still works.
-	if (remainingBase <= EPSILON && (status === 'open' || status === 'closed')) {
+	if (remainingBase === 0 && (status === 'open' || status === 'closed')) {
 		const tossed = await db
 			.select({ at: writeOffs.occurredAt })
 			.from(writeOffs)
@@ -335,16 +365,25 @@ export async function useLot(
 ): Promise<void> {
 	if (!(isNum(input.qtyBase) && input.qtyBase > 0))
 		throw new ValidationError({ qty: 'Enter how much you used' });
-	const row = await openLot(t, input.lotId);
-	if (input.qtyBase > row.remainingBase + EPSILON)
+	const replay = replaying();
+	const row = replay ? await liveLot(t, input.lotId) : await openLot(t, input.lotId);
+	const left = Math.max(0, row.remainingBase);
+	const over = input.qtyBase - left;
+	if (over > EPSILON && !replay)
 		throw new ValidationError({
-			lot: `Only ${lotAmountText(row.remainingBase, row.unitLabel)} left in this lot`
+			lot: `Only ${lotAmountText(left, row.unitLabel)} left in this lot`
+		});
+	if (over > EPSILON)
+		currentScope()?.short.push({
+			itemId: row.itemId,
+			name: row.itemName,
+			byText: lotAmountText(over, row.unitLabel)
 		});
 	const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 	await recordDerivedMovement(t, {
 		itemId: row.itemId,
 		type: 'lot_use',
-		qtyBase: -Math.min(input.qtyBase, row.remainingBase),
+		qtyBase: -(replay ? input.qtyBase : Math.min(input.qtyBase, left)),
 		unitCostCents: row.unitCostCents,
 		occurredAt: at,
 		createdBy: input.userId,
@@ -409,6 +448,15 @@ export async function countLot(
 			lotId: id
 		});
 		await recomputeLot(t, id);
+		const below = await t
+			.select({ id: lots.id })
+			.from(lots)
+			.where(
+				and(eq(lots.itemId, row.itemId), isNull(lots.voidedAt), lt(lots.remainingBase, -EPSILON))
+			)
+			.get();
+		if (!below)
+			await t.update(items).set({ needsCountAt: null }).where(eq(items.id, row.itemId)).run();
 	});
 }
 
@@ -442,7 +490,7 @@ export async function writeOffLot(
 	const reason = input.reason?.trim();
 	if (!reason) throw new ValidationError({ reason: 'Give a reason' });
 	await withTransaction(db, async (t) => {
-		const row = await openLot(t, id);
+		const row = await countedLot(t, id);
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		const qty = row.remainingBase;
 		await closeOut(t, row, at, input.userId);
@@ -474,7 +522,7 @@ export async function returnKitLot(
 	input: { occurredAt: number; userId: string | null }
 ): Promise<void> {
 	await withTransaction(db, async (t) => {
-		const row = await openLot(t, id);
+		const row = await countedLot(t, id);
 		if (!row.kit) throw new ValidationError({ lot: 'Only a prep kit can be returned' });
 		if (!row.sessionId) throw new ValidationError({ lot: 'This kit has no prep record to return' });
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);

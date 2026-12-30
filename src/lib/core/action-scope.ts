@@ -17,6 +17,8 @@ export type ActionScope = {
 	readonly made: MadeIds;
 	/** Ids given for a new record that is already here, under an id of its own. */
 	readonly reused: { from: string; to: string }[];
+	/** Made items it took more of than there was. */
+	readonly short: { itemId: string; name: string; byText: string }[];
 };
 
 // One variable is enough: actions run one at a time, under runExclusive.
@@ -27,7 +29,8 @@ export const newScope = (o: { now: number; replay?: boolean; given?: MadeIds }):
 	replay: o.replay ?? false,
 	given: o.given ?? {},
 	made: {},
-	reused: []
+	reused: [],
+	short: []
 });
 
 export const currentScope = (): ActionScope | null => current;
@@ -42,6 +45,9 @@ export async function runInScope<T>(scope: ActionScope, fn: () => Promise<T>): P
 		current = null;
 	}
 }
+
+/** Whether finished work is being recorded here again, so it can't be refused for lack of stock. */
+export const replaying = (): boolean => current?.replay ?? false;
 
 /** The time of the action that is running, or the time now. */
 export const clock = (): number => current?.now ?? Date.now();

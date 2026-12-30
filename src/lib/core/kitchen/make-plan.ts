@@ -11,6 +11,7 @@ import { UNITS, type Dimension, type UnitId } from '../../units';
 import { lotUnitLabel as labelOf, type LotLocation } from './lots';
 import { shownUnit } from './make-view';
 import { mapSeq } from '../async';
+import { replaying } from '../action-scope';
 
 // Shared by planning and saving a Make session: where a session starts, the order its stages
 // run in, and the setup a stored lot takes. No money here.
@@ -116,7 +117,9 @@ export async function resolveStart(
 		const row = await db.select().from(lots).where(eq(lots.id, l?.lotId)).get();
 		if (!row || row.itemId !== node.stage.output!.itemId)
 			throw new ValidationError({ lots: 'Pick lots from this stage' });
-		if (row.voidedAt !== null || row.status !== 'open')
+		// Finished work is recorded with what it used, even if that lot is gone or short here.
+		const replay = replaying();
+		if (row.voidedAt !== null || (row.status !== 'open' && !replay))
 			throw new ValidationError({ lots: 'This lot is no longer available' });
 		if (seen.has(row.id)) throw new ValidationError({ lots: 'Pick each lot once' });
 		seen.add(row.id);
@@ -124,6 +127,7 @@ export async function resolveStart(
 			throw new ValidationError({ lots: 'Enter how much you are using' });
 		// All of the lot as it's shown (1675 g reads "1.68" kg) is all of it.
 		const qtyBase = await useAllShown(db, row, l.qtyBase);
+		if (replay) return { row, qtyBase };
 		if (qtyBase > row.remainingBase + EPSILON)
 			throw new ValidationError({ lots: 'That is more than the lot holds' });
 		return { row, qtyBase: Math.min(qtyBase, row.remainingBase) };

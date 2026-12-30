@@ -22,8 +22,8 @@ import { qtyBaseOf } from '../../recipe-cost';
 import { UNITS, formatQty, type Dimension, type UnitId } from '../../units';
 import { listProducts } from './products';
 import { recordPackStock, voidProductMovementsForPack } from './stock';
-import { mapSeq } from '../async';
-import { clock, newId } from '../action-scope';
+import { filterSeq, mapSeq } from '../async';
+import { clock, newId, replaying } from '../action-scope';
 
 // Packing turns finished made-item lots (plus packaging) into product stock. packOptions and
 // packPreview are for the Package screen and carry no money; getPack and listPacks are owner reads.
@@ -306,9 +306,36 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 		db,
 		contents.map((c) => c.item.id)
 	);
+	// Packs already made are recorded even when that's more than is here: from what was made by
+	// then, and the rest from the newest of it, whatever became of it.
+	const replay = replaying();
+	const madeByThen = async (at: number) => {
+		try {
+			return !!(await notBeforeDay(db, at, input.occurredAt, DATE_MESSAGE));
+		} catch (e) {
+			if (e instanceof ValidationError) return false;
+			throw e;
+		}
+	};
+	const newest = async (itemId: string): Promise<{ id: string; occurredAt: number } | null> => {
+		if (!replay) return null;
+		const rows = await db
+			.select({ id: lots.id, occurredAt: lots.occurredAt })
+			.from(lots)
+			.where(and(eq(lots.itemId, itemId), isNull(lots.voidedAt)))
+			.orderBy(desc(lots.occurredAt), desc(lots.createdAt), desc(lots.id))
+			.all();
+		for (const r of rows) if (await madeByThen(r.occurredAt)) return r;
+		return null;
+	};
+	if (replay)
+		for (const h of have.values()) {
+			h.lots = await filterSeq(h.lots, (l) => madeByThen(l.occurredAt));
+			h.base = round9(h.lots.reduce((s, l) => s + l.remainingBase, 0));
+		}
 	for (const p of plan) {
 		const onHand = have.get(p.item.id)!.base;
-		if (p.take > onHand + EPSILON)
+		if (p.take > onHand + EPSILON && !(await newest(p.item.id)))
 			throw new ValidationError({
 				[`takes.${p.item.id}`]: `Only ${lotAmountText(onHand, labelOf(p.item))} ${p.item.name} on hand`
 			});
@@ -325,14 +352,25 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 	// Packed the same day as a lot it uses, the pack (its packaging and its stock too) is kept
 	// just after the latest such lot; a day before one was made is refused.
 	let occurredAt = input.occurredAt;
+	const uses = new Map<string, { id: string; qty: number }[]>();
 	for (const p of plan) {
+		const from: { id: string; qty: number }[] = [];
+		uses.set(p.item.id, from);
 		let left = p.take;
 		for (const lot of have.get(p.item.id)!.lots) {
 			if (left <= EPSILON) break;
 			const qty = round9(Math.min(left, lot.remainingBase));
 			if (qty <= EPSILON) continue;
 			occurredAt = await notBeforeDay(db, lot.occurredAt, occurredAt, DATE_MESSAGE);
+			from.push({ id: lot.id, qty });
 			left = round9(left - qty);
+		}
+		const rest = left > EPSILON ? await newest(p.item.id) : null;
+		if (rest) {
+			const same = from.find((u) => u.id === rest.id);
+			if (same) same.qty = round9(same.qty + left);
+			else from.push({ id: rest.id, qty: left });
+			occurredAt = await notBeforeDay(db, rest.occurredAt, occurredAt, DATE_MESSAGE);
 		}
 	}
 
@@ -360,12 +398,8 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 		const touched = new Set<string>();
 
 		for (const p of plan) {
-			let left = p.take;
-			for (const lot of have.get(p.item.id)!.lots) {
-				if (left <= EPSILON) break;
-				const qty = round9(Math.min(left, lot.remainingBase));
-				if (qty <= EPSILON) continue;
-				const unitCost = await lotUnitCost(t, lot.id);
+			for (const { id: lotId, qty } of uses.get(p.item.id)!) {
+				const unitCost = await lotUnitCost(t, lotId);
 				const lineCost = unitCost === null ? null : qty * unitCost;
 				if (lineCost === null) incomplete = true;
 				else cost += lineCost;
@@ -379,7 +413,7 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 						kind: 'content',
 						itemId: p.item.id,
 						itemName: p.item.name,
-						lotId: lot.id,
+						lotId,
 						qty,
 						unit: BASE_UNIT[p.item.dimension],
 						qtyBase: qty,
@@ -388,13 +422,12 @@ export async function recordPack(db: CoreDb, input: PackInput): Promise<PackResu
 					})
 					.run();
 				await useLot(t, {
-					lotId: lot.id,
+					lotId,
 					qtyBase: qty,
 					occurredAt: occurredAt,
 					userId: input.userId,
 					packLineId: lineId
 				});
-				left = round9(left - qty);
 			}
 			touched.add(p.item.id);
 		}

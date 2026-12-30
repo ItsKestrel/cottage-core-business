@@ -18,7 +18,8 @@ const KINDS: ItemKind[] = ['ingredient', 'packaging', 'supply', 'made'];
 const MADE_BY_LOT = 'Made items are counted by lot';
 
 /** Made items with an open lot: one number can't be split across lots. */
-const withOpenLots = async (db: CoreDb) => new Set((await openLots(db)).map((l) => l.itemId));
+const withOpenLots = async (db: CoreDb) =>
+	new Set((await openLots(db, { short: true })).map((l) => l.itemId));
 const KIND_LABELS: Record<ItemKind, string> = {
 	ingredient: 'Ingredients',
 	packaging: 'Packaging',

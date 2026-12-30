@@ -243,7 +243,9 @@ export const load = async ({ db, params, url, flash }: BackendEvent) => {
 			recipeId: producing?.recipeId ?? null,
 			recipeName: recipe?.name ?? null,
 			stageName: stage?.name ?? null,
-			lots: (await openLots(db, { itemIds: [item.id] })).map((l) => lotRow(l, timezone, names)),
+			lots: (await openLots(db, { itemIds: [item.id], short: true })).map((l) =>
+				lotRow(l, timezone, names)
+			),
 			// For Add what's on hand: the amount's unit, the cost of one (null when unknown) to
 			// prefill the cost, and where it goes.
 			amountLabel:
