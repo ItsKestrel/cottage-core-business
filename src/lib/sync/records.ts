@@ -34,6 +34,7 @@ import { getProduct } from '../core/products/products';
 import { getRecipe, toDraft } from '../core/recipes/recipes';
 import { getSettings } from '../core/settings';
 import { discountText } from '../discount-text';
+import { nameKey } from '../name-key';
 import { bpsToPercent } from '../tax-rate';
 import type { Fields, RecordForm, RecordKind, RecordRef } from './types';
 
@@ -429,13 +430,20 @@ export const recordForm = async (
 	ref: RecordRef
 ): Promise<RecordForm | null> => await FORMS[ref.kind](db, ref.id, files);
 
-/** Whether both say the same. Fields may come in any order between names; line ids don't count. */
+/** Line ids, and what an order's form shows of its customer: that changes with their other orders. */
+const NOT_ITS_OWN = new Set(['line.id', 'customerPhone', 'customerEmail', 'customerNotes']);
+
+/** Whether both say the same. Fields may come in any order between names. */
 export function sameForm(a: RecordForm | null, b: RecordForm | null): boolean {
 	if (!a || !b) return a === b;
 	const key = (f: RecordForm) => {
 		const values = new Map<string, string[]>();
 		for (const [name, value] of f.fields)
-			if (name !== 'line.id') values.set(name, [...(values.get(name) ?? []), value]);
+			if (!NOT_ITS_OWN.has(name))
+				values.set(name, [
+					...(values.get(name) ?? []),
+					name === 'customerName' ? nameKey(value) : value
+				]);
 		return JSON.stringify([
 			f.url,
 			[...values].sort(([x], [y]) => (x < y ? -1 : 1)),

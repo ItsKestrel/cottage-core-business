@@ -15,7 +15,7 @@ import {
 	type Around,
 	type LoadResult
 } from './run';
-import type { BackendEvent } from './types';
+import type { BackendAction, BackendEvent } from './types';
 
 /** The host's event for the page at `target`, whose route and params have been matched. */
 export type MakeEvent = (
@@ -63,6 +63,29 @@ export async function dispatchLoad(
 	}
 }
 
+/** The page a form's action URL is on, and what that page can do. */
+function actionPage(target: URL) {
+	const page = matchRoute(target.pathname, allPageRouteIds);
+	const actions =
+		page && Object.hasOwn(pageModules, page.routeId)
+			? pageModules[page.routeId].actions
+			: undefined;
+	return page && actions ? { ...page, actions } : null;
+}
+
+/** The action a form's action URL names; null when there's none. */
+export function resolveAction(target: URL): {
+	routeId: string;
+	params: Record<string, string>;
+	name: string;
+	action: BackendAction;
+} | null {
+	const page = actionPage(target);
+	const name = actionName(target);
+	if (!page || !Object.hasOwn(page.actions, name)) return null;
+	return { routeId: page.routeId, params: page.params, name, action: page.actions[name] };
+}
+
 /**
  * A page's form action, for the form's action URL `target` (`?/name`, or the default action).
  * Answers SvelteKit's own action-result JSON, so `deserialize` from `$app/forms` reads it.
@@ -74,12 +97,9 @@ export async function dispatchAction(
 	around: Around = (_e, _action, run) => run()
 ): Promise<Record<string, unknown>> {
 	const location = actionLocation(target);
-	const page = matchRoute(target.pathname, allPageRouteIds);
-	const actions =
-		page && Object.hasOwn(pageModules, page.routeId)
-			? pageModules[page.routeId].actions
-			: undefined;
-	if (!page || !actions) return { ...notFound(), location };
+	const page = actionPage(target);
+	if (!page) return { ...notFound(), location };
+	const { actions } = page;
 
 	// The body is read before the lock: a slow client must not hold up everyone else.
 	let formData: FormData;

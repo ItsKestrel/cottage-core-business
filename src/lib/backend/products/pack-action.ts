@@ -9,6 +9,7 @@ import { recordPack } from '../../core/products/packing';
 import { ORDER_FLASH_COOKIE, PACK_FLASH_COOKIE } from '../../core/products/pack-view';
 import { parseOccurredAt } from '../../core/inventory/form';
 import { timeZoneOf } from '../../core/kitchen/make-view';
+import { clock } from '../../core/action-scope';
 import { parseAmount } from '../../amount';
 import { addSetAside } from '../../core/orders/set-aside';
 import { typedBase } from '../../lot-amount';
@@ -77,7 +78,7 @@ export async function runPack(
 		String(fd.get('line') ?? '') || null
 	);
 	if (target) {
-		const { added } = await addSetAside(db, target.order.id, target.line.id, packs, Date.now());
+		const { added } = await addSetAside(db, target.order.id, target.line.id, packs, clock());
 		flash.set(
 			ORDER_FLASH_COOKIE,
 			JSON.stringify({

@@ -14,7 +14,12 @@ export const UNDO_WINDOW_MS = 5 * 60_000;
 
 const UNDONE = 'Undone';
 
-async function apply(db: CoreDb, op: SyncOp, ctx: { userId: string; now: number }): Promise<void> {
+/** Applies one op. Throws ValidationError when it can't be. The caller has a transaction open. */
+export async function applyOp(
+	db: CoreDb,
+	op: SyncOp,
+	ctx: { userId: string; now: number }
+): Promise<void> {
 	switch (op.kind) {
 		case 'sale':
 			await recordSale(db, { ...op, userId: ctx.userId, lines: op.lines });
@@ -110,7 +115,7 @@ export async function applyOps(
 			continue;
 		}
 		try {
-			await withTransaction(db, async (tx) => await apply(tx, op, ctx));
+			await withTransaction(db, async (tx) => await applyOp(tx, op, ctx));
 			results.push({ id, status: 'ok' });
 		} catch (e) {
 			if (e instanceof ValidationError) {

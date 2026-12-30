@@ -1,4 +1,6 @@
+import type { MadeIds } from '../core/action-scope';
 import type { FileArea } from '../core/files';
+import type { SyncOp } from '../sync-ops';
 
 /** A form as posted: names and values in order, files apart. */
 export type Fields = [name: string, value: string][];
@@ -57,3 +59,53 @@ export type BasisSpec = {
 };
 /** The rows themselves, by table. */
 export type Basis = { spec: BasisSpec; rows: Record<string, Record<string, unknown>[]> };
+
+type Common = {
+	id: string;
+	/** When it was done, by the device's clock. */
+	at: number;
+	/** SYNC_VERSION of the app that did it. */
+	version: number;
+	/** The ids it gave the records it made. */
+	made: MadeIds;
+};
+/** Something done on a device, to be done again on the server. */
+export type DeviceAction = Common &
+	(
+		| {
+				kind: 'form';
+				url: string;
+				fields: Fields;
+				/** Sent apart (see `upload`). */
+				files: { field: string; name: string; type: string }[];
+				/** What an edit, or a pickup, was looking at. */
+				before?: RecordForm | null;
+				basis?: Basis;
+		  }
+		| { kind: 'sell'; op: SyncOp }
+		| { kind: 'due-supplies'; today: string }
+	);
+
+export type NamedTable =
+	'items' | 'item_variants' | 'products' | 'recipes' | 'recipe_categories' | 'expense_categories';
+
+/** Recorded, with something to know: a made item is now short. */
+export type Notice = { kind: 'short'; name: string; byText: string };
+/** The other version of a record: what it says, when and by whom it was last edited. */
+export type Edited = { form: RecordForm | null; at: number | null; byName: string | null };
+export type Answer = { id: string } & (
+	| { outcome: 'applied'; notices: Notice[]; replaced?: Edited }
+	| {
+			outcome: 'turned-down';
+			reason: 'refused' | 'name-taken' | 'record-changed' | 'gone' | 'unexpected';
+			messages: string[];
+			/** The record that has the name already. */
+			match?: { table: NamedTable; id: string; name: string };
+			theirs?: Edited;
+	  }
+	| { outcome: 'newer-edit'; theirs: Edited }
+	/** It needs something that's waiting for the person to look at. */
+	| { outcome: 'held' }
+);
+/** What is waiting for the person to look at: records made only on the device, and lost edits. */
+export type Held = { ids: string[]; records: RecordRef[] };

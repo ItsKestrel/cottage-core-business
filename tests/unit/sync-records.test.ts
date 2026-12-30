@@ -163,3 +163,27 @@ it('fields in another order are the same form; a changed value or line order is 
 	expect(sameForm(a, null)).toBe(false);
 	expect(sameForm(null, null)).toBe(true);
 });
+
+it("a change to something else isn't an edit of what uses it", async () => {
+	const refs: RecordRef[] = [
+		{ kind: 'recipe', id: b.cookies },
+		{ kind: 'order', id: b.order },
+		{ kind: 'order-items', id: b.order },
+		{ kind: 'product', id: b.cookieBox },
+		{ kind: 'event', id: b.market },
+		{ kind: 'event-menu-line', id: `${b.market}/${b.cookieBox}` }
+	];
+	const all = async () => await Promise.all(refs.map((r) => recordForm(db, files, r)));
+	const before = await all();
+	const { $client } = db as unknown as { $client: { exec(sql: string): void } };
+	$client.exec(`update items set name = name || ' x', name_key = name_key || ' x' where kind != 'made';
+		update customers set phone = '1', email = 'a@example.com', notes = 'n';
+		update recipe_categories set name = 'Other';`);
+	const after = await all();
+	expect(refs.filter((_, i) => !sameForm(before[i], after[i]))).toEqual([]);
+	$client.exec("update products set name = 'Other', price_cents = 1");
+	const again = await all();
+	expect(refs.filter((_, i) => !sameForm(before[i], again[i])).map((r) => r.kind)).toEqual([
+		'product'
+	]);
+});

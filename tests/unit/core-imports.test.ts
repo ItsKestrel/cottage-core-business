@@ -65,6 +65,8 @@ describe('src/lib/core stays portable', () => {
 
 /** What a host calls to run a backend: these take the database lock around it. */
 const ENTRY_POINTS = ['src/lib/backend/dispatch.ts', 'src/lib/backend/endpoints.ts'];
+/** Performs devices' actions; only the server's endpoints use it. */
+const PERFORM = 'src/lib/sync/perform.ts';
 
 describe('backend code stays portable', () => {
 	const backendDir = join(root, 'src/lib/backend');
@@ -132,7 +134,8 @@ describe('the backend registry stays on the server', () => {
 			!rel.startsWith('src/lib/backend/server/') &&
 			!rel.endsWith('/+server.ts') &&
 			rel !== 'src/hooks.server.ts' &&
-			!ENTRY_POINTS.includes(rel)
+			!ENTRY_POINTS.includes(rel) &&
+			rel !== PERFORM
 		);
 	});
 
@@ -144,7 +147,10 @@ describe('the backend registry stays on the server', () => {
 					? posix(relative(root, resolve(dirname(file), spec)))
 					: spec.replace(/^\$lib\//, 'src/lib/');
 				if (
-					/(^|\/|#)lib\/backend\/(server(\/|$)|(registry|dispatch|endpoints)(\.ts)?$)/.test(target)
+					/(^|\/|#)lib\/backend\/(server(\/|$)|(registry|dispatch|endpoints)(\.ts)?$)/.test(
+						target
+					) ||
+					`${target.replace(/\.ts$/, '')}.ts` === PERFORM
 				)
 					problems.push(`${posix(relative(root, file))}: ${spec}`);
 			}

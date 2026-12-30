@@ -10,8 +10,8 @@ import * as schema from '../../../src/lib/core/db/schema';
 // An in-memory, fully migrated database. With CORE_DRIVER=proxy the handle is asynchronous (like
 // an asynchronous driver), and each call yields to the event loop, so a missing `await` shows up as a
 // Promise where rows were expected.
-export async function openTestDb(): Promise<CoreDb> {
-	const sqlite = new Database(':memory:');
+export async function openTestDb(copy?: Buffer): Promise<CoreDb> {
+	const sqlite = copy ? new Database(copy) : new Database(':memory:');
 	sqlite.pragma('foreign_keys = ON');
 	const syncDb = drizzle(sqlite, { schema });
 	migrate(syncDb, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
@@ -37,3 +37,9 @@ export async function openTestDb(): Promise<CoreDb> {
 	// Tests that read the tables directly use the same connection either way.
 	return Object.assign(db, { $client: sqlite });
 }
+
+export const clientOf = (db: CoreDb) => (db as unknown as { $client: Database.Database }).$client;
+
+/** Another database with the same records. */
+export const copyTestDb = async (db: CoreDb): Promise<CoreDb> =>
+	await openTestDb(clientOf(db).serialize());

@@ -1,10 +1,7 @@
 // What each page action does to the records, so one done on another device can be performed here.
-import type { BasisSpec, Fields, RecordKind, RecordRef } from './types';
+import type { BasisSpec, Fields, NamedTable, RecordKind, RecordRef } from './types';
 
 export type FormInfo = { params: Record<string, string>; fields: Fields };
-
-export type NamedTable =
-	'items' | 'item_variants' | 'products' | 'recipes' | 'recipe_categories' | 'expense_categories';
 
 export type ActionRule =
 	/** Changes no record. */
