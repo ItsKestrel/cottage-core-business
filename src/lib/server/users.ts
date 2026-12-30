@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { AREAS, NEEDS_ADMIN_ERROR, can, parseAreas, type Area } from '../areas';
 import { getUser, isValidPin, toUser, type User } from '../core/users';
 import {
@@ -10,7 +10,7 @@ import {
 	verifySecret
 } from './auth/password';
 import type { AppDb } from './db';
-import { sessions, users } from '../core/db/schema';
+import { sessions, syncDevices, syncState, users } from '../core/db/schema';
 import { ValidationError } from '../core/errors';
 import { checkSettings, updateSettings } from '../core/settings';
 import { withTransaction } from '../core/db/transaction';
@@ -148,7 +148,7 @@ export async function setPin(db: AppDb, userId: string, pin: string): Promise<vo
 	db.update(users).set({ pinHash }).where(eq(users.id, userId)).run();
 }
 
-/** Sets a new password and signs the user out everywhere, except `keepSessionId` (the caller's own). */
+/** Sets a new password and signs the user out everywhere, connected devices too, except `keepSessionId` (the caller's own). */
 export async function setPassword(
 	db: AppDb,
 	userId: string,
@@ -169,6 +169,9 @@ export async function setPassword(
 					: eq(sessions.userId, userId)
 			)
 			.run();
+		t.update(syncDevices).set({ tokenHash: null }).where(eq(syncDevices.userId, userId)).run();
+		const left = t.select().from(syncDevices).where(isNotNull(syncDevices.tokenHash)).get();
+		if (!left) t.update(syncState).set({ recording: false }).run();
 	});
 }
 

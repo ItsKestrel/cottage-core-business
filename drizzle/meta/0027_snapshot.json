@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cb653ce0-f56f-4189-9de6-bdb714a1a010",
+  "id": "ae979448-3322-4f7a-97a1-515b564b0c0b",
   "prevId": "99fe43b5-09fa-438e-b373-3a2c8bb1052d",
   "tables": {
     "changes": {
@@ -4995,6 +4995,20 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "last_action_at": {
+          "name": "last_action_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_action_time": {
+          "name": "last_action_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},

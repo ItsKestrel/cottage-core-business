@@ -14,6 +14,7 @@ import {
 	recipeSteps,
 	settings
 } from '../core/db/schema';
+import { ValidationError } from '../core/errors';
 import { producingStage } from '../core/recipes/links';
 import { unrecorded } from './tables';
 import type { Basis, BasisSpec } from './types';
@@ -74,6 +75,19 @@ export async function captureBasis(db: CoreDb, spec: BasisSpec): Promise<Basis> 
 			.orderBy(items.id)
 			.all();
 	}
+	if (spec.items)
+		rows.items = await db
+			.select({
+				id: items.id,
+				dimension: items.dimension,
+				displayUnit: items.displayUnit,
+				gramsPerMl: items.gramsPerMl,
+				gramsPerEach: items.gramsPerEach
+			})
+			.from(items)
+			.where(inArray(items.id, spec.items))
+			.orderBy(items.id)
+			.all();
 	if (spec.products)
 		rows.product_lines = await db
 			.select()
@@ -96,10 +110,13 @@ export async function captureBasis(db: CoreDb, spec: BasisSpec): Promise<Basis> 
 	return { spec, rows };
 }
 
-/** Columns put in and put back, by table: nothing the action itself writes. */
+/** Columns put in and put back, by table, when carried: nothing the action itself writes. */
 const COLUMNS = {
 	recipes: { table: recipes, names: ['yieldCount'] },
-	items: { table: items, names: ['basePerBatch'] },
+	items: {
+		table: items,
+		names: ['basePerBatch', 'dimension', 'displayUnit', 'gramsPerMl', 'gramsPerEach']
+	},
 	products: { table: products, names: ['priceCents', 'taxable'] },
 	settings: { table: settings, names: ['taxMode', 'taxRateBps'] }
 } as const;
@@ -109,7 +126,7 @@ async function setColumns(t: CoreDb, rows: Basis['rows']) {
 		for (const row of rows[name] ?? [])
 			await t
 				.update(table as SQLiteTable)
-				.set(Object.fromEntries(names.map((n) => [n, row[n]])))
+				.set(Object.fromEntries(names.filter((n) => n in row).map((n) => [n, row[n]])))
 				.where(eq((table as typeof items).id, row.id as string))
 				.run();
 }
@@ -123,9 +140,10 @@ async function columnsNow(t: CoreDb, rows: Basis['rows']): Promise<Basis['rows']
 			.from(table as typeof items)
 			.where(inArray((table as typeof items).id, rows[name].map((r) => r.id) as string[]))
 			.all();
+		const carried = names.filter((n) => n in rows[name][0]);
 		out[name] = now.map((r) => ({
 			id: r.id,
-			...Object.fromEntries(names.map((n) => [n, r[n]]))
+			...Object.fromEntries(carried.map((n) => [n, r[n]]))
 		}));
 	}
 	return out;
@@ -207,6 +225,11 @@ export async function withBasis<T>(t: CoreDb, basis: Basis, fn: () => Promise<T>
 	const rows = await rowsNow(t, basis.rows, basis.spec);
 	const columns = await columnsNow(t, basis.rows);
 	if (sameRows({ ...rows, ...columns }, basis.rows)) return await fn();
+	for (const now of basis.spec.items ? (columns.items ?? []) : [])
+		if (basis.rows.items.some((r) => r.id === now.id && r.dimension !== now.dimension))
+			throw new ValidationError({
+				item: 'How this item is measured was changed in the meantime. Enter the amount again'
+			});
 	// Rows elsewhere name these; they're checked when the transaction ends, with all of them back.
 	await t.run(sql.raw('PRAGMA defer_foreign_keys = ON'));
 	await unrecorded(t, async () => {

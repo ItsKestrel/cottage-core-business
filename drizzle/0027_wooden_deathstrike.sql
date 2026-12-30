@@ -24,6 +24,8 @@ CREATE TABLE `sync_devices` (
 	`created_at` integer NOT NULL,
 	`last_sync_at` integer,
 	`received_n` integer DEFAULT 0 NOT NULL,
+	`last_action_at` integer,
+	`last_action_time` integer,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint

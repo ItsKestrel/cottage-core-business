@@ -16,17 +16,17 @@ The types are in [`src/lib/sync/types.ts`](../src/lib/sync/types.ts), and [`test
 
 A refusal is `{ code, message }`. The message can be shown as it is.
 
-| Status | `code`         | Meaning                                                                               |
-| ------ | -------------- | ------------------------------------------------------------------------------------- |
-| 400    | `https`        | The address isn't `https://`                                                          |
-| 400    | `bad-request`  | Something is malformed or can't be done                                               |
-| 401    | `sign-in`      | Wrong username or password                                                            |
-| 401    | `disconnected` | The token was ended, or its account turned off or no longer has access to everything  |
-| 403    | `access`       | The account can't connect, or the device is connected with another account            |
-| 409    | `version`      | The versions differ; `older` is `server` or `device`                                  |
-| 409    | `restored`     | These are no longer the records the device copied (a restore or a replace): reconnect |
-| 429    | `wait`         | Too many attempts to sign in                                                          |
-| 503    |                | A backup is being restored. Try again in a moment                                     |
+| Status | `code`         | Meaning                                                                                                    |
+| ------ | -------------- | ---------------------------------------------------------------------------------------------------------- |
+| 400    | `https`        | The address isn't `https://`                                                                               |
+| 400    | `bad-request`  | Something is malformed or can't be done                                                                    |
+| 401    | `sign-in`      | Wrong username or password                                                                                 |
+| 401    | `disconnected` | The token was ended, its password changed, or its account turned off or no longer has access to everything |
+| 403    | `access`       | The account can't connect, or the device is connected with another account                                 |
+| 409    | `version`      | The versions differ; `older` is `server` or `device`                                                       |
+| 409    | `restored`     | These are no longer the records the device copied (a restore or a replace): reconnect                      |
+| 429    | `wait`         | Too many attempts to sign in                                                                               |
+| 503    |                | A backup is being restored. Try again in a moment                                                          |
 
 Anything else, such as no answer or a 500, means: try again later.
 
@@ -69,7 +69,7 @@ To keep the **device's**, send a backup file in pieces of up to 8 MB, in order: 
   - `form`: a page's form, with its `url`, `fields` and `files`. An edit also has `before`, the record's form as it was when it was opened. An action worked out from a recipe, a product's contents or prices has `basis`, a copy of those rows. [`rules.ts`](../src/lib/sync/rules.ts) says which need what.
   - `sell`: something done in Selling mode.
   - `due-supplies`: supplies taken because their event's day came.
-- `clock`: the device's time now. The server corrects each action's time by the difference.
+- `clock`: the device's time now. The server corrects each action's time by the difference. An action is never dated in the future, nor before the one sent ahead of it, so keep them in the order they were done, held ones in their place.
 - `held`: what is waiting for the person to look at. Actions that need any of it aren't done.
 - `matches`: `{ from, to }` pairs, when the person said that a new record on the device is the same as one on the server.
 

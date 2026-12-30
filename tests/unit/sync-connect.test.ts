@@ -15,7 +15,7 @@ import { setRestoring } from '../../src/lib/server/backup/flags';
 import { restoreBackup } from '../../src/lib/server/backup/restore';
 import { closeDb, getDb } from '../../src/lib/server/db';
 import { deviceRequest, ourVersion, syncEndpoint } from '../../src/lib/server/sync/http';
-import { createOwner, createUser } from '../../src/lib/server/users';
+import { createOwner, createUser, setPassword } from '../../src/lib/server/users';
 import { isRecording } from '../../src/lib/sync/tables';
 import { actions, load } from '../../src/routes/(app)/settings/devices/+page.server';
 import { handle } from '../../src/hooks.server';
@@ -219,6 +219,16 @@ describe('a connected device is refused', () => {
 		expect(await ask(token, ok(identity))).toMatchObject(gone);
 		set({ areas: JSON.stringify(AREAS) });
 		expect(await ask(token, ok(identity))).toMatchObject({ status: 200 });
+	});
+
+	it('once its password is changed, but not when someone else changes theirs', async () => {
+		const { token, identity } = await connect();
+		const robin = getDb().select().from(users).where(eq(users.username, 'robin')).get()!;
+		await setPassword(getDb(), robin.id, 'another password');
+		expect(await ask(token, ok(identity))).toMatchObject({ status: 200 });
+		await setPassword(getDb(), ownerId, 'another password');
+		expect(await ask(token, ok(identity))).toMatchObject(gone);
+		expect(await isRecording(getDb())).toBe(false);
 	});
 
 	it('when its records are not a copy of these', async () => {

@@ -434,7 +434,8 @@ export async function countLot(
 	if (!(isNum(input.remainingBase) && input.remainingBase >= 0))
 		throw new ValidationError({ qty: 'Enter how much is left' });
 	await withTransaction(db, async (t) => {
-		const row = await openLot(t, id);
+		// Counted on another device before it was closed here: what came later still holds.
+		const row = replaying() ? await liveLot(t, id) : await openLot(t, id);
 		const at = await notBeforeDay(t, row.occurredAt, input.occurredAt, DATE_MESSAGE);
 		await recordDerivedMovement(t, {
 			itemId: row.itemId,

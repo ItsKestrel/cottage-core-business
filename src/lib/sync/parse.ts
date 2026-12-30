@@ -38,11 +38,12 @@ function isForm(v: unknown): v is RecordForm {
 
 function isBasis(v: unknown): v is Basis {
 	if (!isObj(v) || !isObj(v.spec) || !isObj(v.rows)) return false;
-	const { recipes, products, order } = v.spec;
+	const { recipes, products, order, items } = v.spec;
 	const ids = (x: unknown) => x === undefined || list(x, 1000, isStr);
 	return (
 		ids(recipes) &&
 		ids(products) &&
+		ids(items) &&
 		(order === undefined || (isObj(order) && list(order.productIds, 1000, isStr))) &&
 		Object.values(v.rows).every((rows) =>
 			list(rows, 10_000, (r) => isObj(r) && (isStr(r.id) || r.id === 1))

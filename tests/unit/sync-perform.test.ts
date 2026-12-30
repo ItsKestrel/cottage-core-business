@@ -3,6 +3,8 @@ import {
 	customers,
 	eventSupplies,
 	items,
+	itemVariants,
+	lots,
 	orderLines,
 	orderPayments,
 	orders,
@@ -16,7 +18,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Files } from '../../src/lib/core/files';
 import { getItem } from '../../src/lib/core/inventory/items';
-import { addStartingLot } from '../../src/lib/core/kitchen/lots';
+import { addStartingLot, countLot } from '../../src/lib/core/kitchen/lots';
 import { getRecipe, toDraft } from '../../src/lib/core/recipes/recipes';
 import { newScope, runInScope } from '../../src/lib/core/action-scope';
 import { UploadMissing } from '../../src/lib/sync/perform';
@@ -394,6 +396,85 @@ it('a session made from a recipe edit that lost is recorded from its copy', asyn
 	const before = (await getItem(db, b.flour))!.onHandBase;
 	expect((await sendAll(db, files, d)).map((a) => a.outcome)).toEqual(['newer-edit', 'applied']);
 	expect((await getItem(db, b.flour))!.onHandBase).toBeCloseTo(before - 700);
+});
+
+describe("amounts typed in an item's own unit", () => {
+	const flour = async (o: CoreDb = db) =>
+		(await o.select().from(items).where(eq(items.id, b.flour)).get())!;
+	const inKg = async (o: CoreDb) =>
+		await o.update(items).set({ displayUnit: 'kg' }).where(eq(items.id, b.flour)).run();
+	const count = (qty: string) => d.act('/inventory/count?/save', [[`count:${b.flour}`, qty]]);
+
+	it('a count is in the unit the device showed, though it was switched here', async () => {
+		const a = await count('5000');
+		await inKg(db);
+		applied(await send(a));
+		expect(await flour()).toMatchObject({ onHandBase: 5000, displayUnit: 'kg' });
+	});
+
+	it("a count is in the unit the device showed, though the switch isn't here", async () => {
+		await inKg(d.db);
+		const a = await count('9');
+		applied(await send(a));
+		expect(await flour()).toMatchObject({ onHandBase: 9000, displayUnit: 'g' });
+	});
+
+	it('so are a cost, and what a variant gives', async () => {
+		const cost = await d.act(`/inventory/${b.flour}?/setCost`, [['cost', '0.50']]);
+		const variant = await d.act(`/inventory/${b.flour}?/addVariant`, [
+			['name', 'Sifted'],
+			['unit', 'g'],
+			['gives', '0.9']
+		]);
+		await inKg(db);
+		applied(await send(cost));
+		applied(await send(variant));
+		expect((await flour()).avgCostCentsPerBase).toBeCloseTo(
+			(await flour(d.db)).avgCostCentsPerBase
+		);
+		const yields = async (o: CoreDb) =>
+			(await o.select().from(itemVariants).where(eq(itemVariants.name, 'Sifted')).get())!.yieldBase;
+		expect(await yields(db)).toBeCloseTo((await yields(d.db))!);
+	});
+
+	it('one measured differently since is turned down', async () => {
+		const a = await count('5000');
+		await db
+			.update(items)
+			.set({ dimension: 'volume', displayUnit: 'ml' })
+			.where(eq(items.id, b.flour))
+			.run();
+		expect(await send(a)).toMatchObject({ outcome: 'turned-down', reason: 'refused' });
+		expect((await flour()).onHandBase).toBe(10_000);
+	});
+});
+
+it('a batch counted before it was closed here takes the count', async () => {
+	const lot = await runInScope(newScope({ now: Date.now() - 3 * HOUR }), () =>
+		addStartingLot(db, {
+			itemId: b.cookieItem,
+			amountBase: 24,
+			location: 'pantry',
+			occurredAt: Date.now() - 3 * HOUR,
+			costCents: 600,
+			userId: 'quinn'
+		})
+	);
+	const there = await testDevice(db, files);
+	const a = await there.act(
+		`/inventory/${b.cookieItem}?/countLot`,
+		[
+			['lotId', lot],
+			['qty', '1']
+		],
+		{ at: Date.now() - 2 * HOUR }
+	);
+	await countLot(db, lot, { remainingBase: 0, occurredAt: Date.now() - HOUR, userId: 'sam' });
+	applied(await send(a));
+	expect((await db.select().from(lots).where(eq(lots.id, lot)).get())!).toMatchObject({
+		remainingBase: 0,
+		status: 'closed'
+	});
 });
 
 describe("the device's clock", () => {

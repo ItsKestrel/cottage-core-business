@@ -12,6 +12,7 @@ import {
 	syncReceipts,
 	users
 } from '../../src/lib/core/db/schema';
+import { stockByProduct } from '../../src/lib/core/products/stock';
 import { setRestoring } from '../../src/lib/server/backup/flags';
 import { tick } from '../../src/lib/server/backup/schedule';
 import { closeDb, getDb } from '../../src/lib/server/db';
@@ -21,6 +22,7 @@ import { ourVersion } from '../../src/lib/server/sync/http';
 import type { DeviceAction, Fields, SendAnswer } from '../../src/lib/sync/types';
 import { DAY, jpg, seedBusiness, ymd, type Business } from './helpers/business';
 import { actOn, testDevice, type TestDevice } from './helpers/sync-device';
+import { saleOp } from './helpers/sync-scenarios';
 import { syncRequest } from './helpers/sync-http';
 
 let dir: string;
@@ -210,6 +212,56 @@ it("the device's clock is put right", async () => {
 	await pay(d, '1', now + DAY - HOUR);
 	await send(d.queue, { clock: now + DAY });
 	expect(Math.abs(payments()[0].createdAt - (now - HOUR))).toBeLessThan(5000);
+});
+
+describe('the order things were done in is kept', () => {
+	const now = () => Date.now();
+	const boxes = async () => (await stockByProduct(getDb())).get(b.cookieBox)!.fresh;
+	const count = (at: number) =>
+		d.act(
+			`/products/${b.cookieBox}?/counted`,
+			[
+				['fresh', '12'],
+				['frozen', '0']
+			],
+			{ at }
+		);
+	const sell = (at: number) => d.sell(saleOp(b, crypto.randomUUID(), at), at);
+
+	it('when a fast clock was put right in between', async () => {
+		await count(now() + 2 * HOUR);
+		await sell(now() - 60_000);
+		await send(d.queue);
+		expect(await boxes()).toBe(10);
+	});
+
+	it('across two sends, one of them slow to arrive', async () => {
+		const at = now() - 60_000;
+		await count(at);
+		await sell(at + 10_000);
+		await send(d.queue.slice(0, 1), { clock: now() - 20_000 });
+		await send(d.queue.slice(1));
+		expect(await boxes()).toBe(10);
+	});
+
+	it('and what waited for the person keeps its own time', async () => {
+		const at = now() - 5 * HOUR;
+		const early = await pay(d, '1', at);
+		await pay(d, '2', at + 2 * HOUR);
+		await send(d.queue.slice(1));
+		await send([early]);
+		const [, first] = payments();
+		expect(Math.abs(first.createdAt - at)).toBeLessThan(5000);
+	});
+
+	it('is never dated in the future', async () => {
+		for (const n of ['1', '2', '3']) await pay(d, n, now() + DAY);
+		await send(d.queue);
+		const times = payments().map((p) => p.createdAt);
+		expect([...times].sort()).toEqual(times);
+		expect(new Set(times).size).toBe(3);
+		expect(Math.max(...times)).toBeLessThanOrEqual(now());
+	});
 });
 
 describe('"same one"', () => {

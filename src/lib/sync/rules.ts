@@ -46,6 +46,8 @@ const named = (table: NamedTable, name: (f: FormInfo) => string = posted('name')
 	class: 'adds',
 	named: (f) => ({ table, name: name(f) })
 });
+/** An amount typed in the unit the item is shown in, which the form doesn't say. */
+const pageUnit = (f: FormInfo) => ({ items: [f.params.id] });
 const settingsCard = (card: string) => edits('settings', () => card);
 
 function recipeName(f: FormInfo): string {
@@ -86,7 +88,14 @@ export const RULES: Record<string, ActionRule> = {
 	'/(app)/expenses/new?/default': adds,
 	'/(app)/expenses/[id]?/void': adds,
 
-	'/(app)/inventory/count?/save': adds,
+	'/(app)/inventory/count?/save': {
+		class: 'adds',
+		basis: (f) => ({
+			items: f.fields.flatMap(([n, v]) =>
+				n.startsWith('count:') && v.trim() ? [n.slice('count:'.length)] : []
+			)
+		})
+	},
 	'/(app)/inventory/import?/preview': local,
 	'/(app)/inventory/import?/confirm': adds,
 	'/(app)/inventory/new?/default': named('items'),
@@ -96,9 +105,13 @@ export const RULES: Record<string, ActionRule> = {
 	'/(app)/inventory/[id]/edit?/archive': archived('items'),
 	'/(app)/inventory/[id]/edit?/restore': archived('items'),
 	// Only a package that lost its size takes one, once.
-	'/(app)/inventory/[id]?/packageSize': adds,
+	'/(app)/inventory/[id]?/packageSize': { class: 'adds', basis: pageUnit },
 	'/(app)/inventory/[id]?/addPackage': adds,
-	'/(app)/inventory/[id]?/addVariant': named('item_variants'),
+	'/(app)/inventory/[id]?/addVariant': {
+		class: 'adds',
+		basis: pageUnit,
+		named: (f) => ({ table: 'item_variants', name: field(f, 'name') })
+	},
 	'/(app)/inventory/[id]?/editVariant': edits('item-variant', posted('variantId')),
 	'/(app)/inventory/[id]?/archiveVariant': archived('item_variants', posted('variantId')),
 	'/(app)/inventory/[id]?/restoreVariant': archived('item_variants', posted('variantId')),
@@ -106,8 +119,8 @@ export const RULES: Record<string, ActionRule> = {
 	'/(app)/inventory/[id]?/addBarcode': adds,
 	'/(app)/inventory/[id]?/removeBarcode': adds,
 	'/(app)/inventory/[id]?/opening': adds,
-	'/(app)/inventory/[id]?/setCost': adds,
-	'/(app)/inventory/[id]?/onHand': adds,
+	'/(app)/inventory/[id]?/setCost': { class: 'adds', basis: pageUnit },
+	'/(app)/inventory/[id]?/onHand': { class: 'adds', basis: pageUnit },
 	'/(app)/inventory/[id]?/moveLot': adds,
 	'/(app)/inventory/[id]?/countLot': adds,
 	'/(app)/inventory/[id]?/toss': adds,

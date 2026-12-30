@@ -51,11 +51,15 @@ export type RecordForm = {
 	archived?: true;
 };
 
-/** What an add was worked out from: recipes with those they link to, products' contents, prices. */
+/**
+ * What an add was worked out from: recipes with those they link to, products' contents, prices, and
+ * the units of items whose amounts were typed in them.
+ */
 export type BasisSpec = {
 	recipes?: string[];
 	products?: string[];
 	order?: { productIds: string[] };
+	items?: string[];
 };
 /** The rows themselves, by table. */
 export type Basis = { spec: BasisSpec; rows: Record<string, Record<string, unknown>[]> };

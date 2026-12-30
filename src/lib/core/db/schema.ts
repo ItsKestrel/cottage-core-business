@@ -961,7 +961,10 @@ export const syncDevices = sqliteTable('sync_devices', {
 	createdAt: integer('created_at').notNull(),
 	lastSyncAt: integer('last_sync_at'),
 	/** The last change it has received. */
-	receivedN: integer('received_n').notNull().default(0)
+	receivedN: integer('received_n').notNull().default(0),
+	/** The newest action it has sent: when by its own clock, and when by ours. */
+	lastActionAt: integer('last_action_at'),
+	lastActionTime: integer('last_action_time')
 });
 
 /** What a device was told about each action it sent, so sending one again does nothing more. */
