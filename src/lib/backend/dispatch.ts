@@ -12,6 +12,7 @@ import {
 	notFound,
 	runAction,
 	runLoad,
+	type Around,
 	type LoadResult
 } from './run';
 import type { BackendEvent } from './types';
@@ -69,7 +70,8 @@ export async function dispatchLoad(
 export async function dispatchAction(
 	target: URL,
 	readForm: () => Promise<FormData>,
-	makeEvent: MakeEvent
+	makeEvent: MakeEvent,
+	around: Around = (_e, _action, run) => run()
 ): Promise<Record<string, unknown>> {
 	const location = actionLocation(target);
 	const page = matchRoute(target.pathname, allPageRouteIds);
@@ -92,7 +94,8 @@ export async function dispatchAction(
 		};
 	}
 	const e = { ...makeEvent(page.routeId, page.params, target, false), formData };
-	const result = await runExclusive(() => runAction(actions, actionName(target), e));
+	const name = actionName(target);
+	const result = await runExclusive(() => around(e, name, () => runAction(actions, name, e)));
 	return encode(result, location);
 }
 

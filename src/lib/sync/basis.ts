@@ -15,6 +15,7 @@ import {
 	settings
 } from '../core/db/schema';
 import { producingStage } from '../core/recipes/links';
+import { unrecorded } from './tables';
 import type { Basis, BasisSpec } from './types';
 
 type Row = Record<string, unknown>;
@@ -208,10 +209,14 @@ export async function withBasis<T>(t: CoreDb, basis: Basis, fn: () => Promise<T>
 	if (sameRows({ ...rows, ...columns }, basis.rows)) return await fn();
 	// Rows elsewhere name these; they're checked when the transaction ends, with all of them back.
 	await t.run(sql.raw('PRAGMA defer_foreign_keys = ON'));
-	await swap(t, rows, basis.rows);
-	await setColumns(t, basis.rows);
+	await unrecorded(t, async () => {
+		await swap(t, rows, basis.rows);
+		await setColumns(t, basis.rows);
+	});
 	const result = await fn();
-	await setColumns(t, columns);
-	await swap(t, basis.rows, rows);
+	await unrecorded(t, async () => {
+		await setColumns(t, columns);
+		await swap(t, basis.rows, rows);
+	});
 	return result;
 }

@@ -28,6 +28,10 @@ export type ActionRule =
 export const field = (f: FormInfo, name: string): string =>
 	f.fields.find(([n]) => n === name)?.[1].trim() ?? '';
 
+/** A posted form's fields, without its files. */
+export const fieldsOf = (data: FormData): Fields =>
+	[...data.entries()].filter((x): x is [string, string] => typeof x[1] === 'string');
+
 const adds: ActionRule = { class: 'adds' };
 const local: ActionRule = { class: 'local' };
 

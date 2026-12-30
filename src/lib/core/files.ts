@@ -1,4 +1,5 @@
-export type FileArea = 'photos' | 'receipts';
+/** `replaced` keeps the pictures edits replaced, for a while; it is in no backup. */
+export type FileArea = 'photos' | 'receipts' | 'replaced';
 
 // Binary file storage (photos, receipts). Names are plain file names, never paths.
 export interface Files {

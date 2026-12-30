@@ -52,6 +52,13 @@ export function actionName(url: URL): string {
 	return 'default';
 }
 
+/** Runs around an action while the lock is held, e.g. to keep what it replaces. */
+export type Around = (
+	e: BackendEvent & { formData: FormData },
+	action: string,
+	run: () => Promise<ActionResult>
+) => Promise<ActionResult>;
+
 export async function runAction(
 	actions: BackendActions,
 	name: string,

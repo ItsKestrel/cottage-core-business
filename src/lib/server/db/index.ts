@@ -6,9 +6,17 @@ import { join, resolve } from 'node:path';
 import { beforeUpdateBackup } from '../backup/create';
 import { hasPendingMigrations } from './migrations';
 import * as schema from '../../core/db/schema';
+import { LIST_TRIGGERS, triggersToMake } from '../../sync/tables';
 
 /** The server's database handle: better-sqlite3, synchronous. */
 export type AppDb = BetterSQLite3Database<typeof schema>;
+
+/** Notes for connected devices; written only while one is connected. */
+export function makeTriggers(sqlite: Database.Database): void {
+	const existing = sqlite.prepare(LIST_TRIGGERS).all() as { name: string; sql: string }[];
+	const statements = triggersToMake(existing);
+	if (statements.length) sqlite.transaction(() => statements.forEach((s) => sqlite.exec(s)))();
+}
 
 export function openDb(
 	file: string,
@@ -27,6 +35,7 @@ export function openDb(
 	const db = drizzle(sqlite, { schema });
 	try {
 		migrate(db, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
+		makeTriggers(sqlite);
 	} catch (e) {
 		// an open handle would keep the file locked on Windows, blocking a restore's rollback
 		sqlite.close();

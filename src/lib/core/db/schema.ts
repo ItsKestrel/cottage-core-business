@@ -926,3 +926,75 @@ export const orderPayments = sqliteTable(
 	},
 	(t) => [index('order_payments_order').on(t.orderId)]
 );
+
+/**
+ * Each record added, changed or removed while a device is connected, in order: what it has yet to
+ * receive. Written by triggers (see lib/sync/tables), never by hand.
+ */
+export const changes = sqliteTable('changes', {
+	n: integer('n').primaryKey({ autoIncrement: true }),
+	tableName: text('table_name').notNull(),
+	/** The row's key as a JSON array: `["<id>"]`. */
+	rowKey: text('row_key').notNull(),
+	at: integer('at').notNull()
+});
+
+/** One row: which copy of the business this is, and whether changes are being recorded. */
+export const syncState = sqliteTable('sync_state', {
+	id: integer('id').primaryKey(),
+	/** New after a restore, so a connected device knows its place in `changes` no longer holds. */
+	identity: text('identity').notNull(),
+	recording: integer('recording', { mode: 'boolean' }).notNull().default(false)
+});
+
+export const syncDevices = sqliteTable('sync_devices', {
+	/** Chosen by the device, the same each time it connects. */
+	id: text('id').primaryKey(),
+	userId: text('user_id')
+		.notNull()
+		.references(() => users.id),
+	label: text('label').notNull(),
+	/** SHA-256 of its token; null once disconnected. */
+	tokenHash: text('token_hash'),
+	createdAt: integer('created_at').notNull(),
+	lastSyncAt: integer('last_sync_at'),
+	/** The last change it has received. */
+	receivedN: integer('received_n').notNull().default(0)
+});
+
+/** What a device was told about each action it sent, so sending one again does nothing more. */
+export const syncReceipts = sqliteTable('sync_receipts', {
+	actionId: text('action_id').primaryKey(),
+	deviceId: text('device_id').notNull(),
+	/** JSON. */
+	answer: text('answer').notNull(),
+	at: integer('at').notNull()
+});
+
+/** A device's id for a record that is here under another. */
+export const syncIdMatches = sqliteTable(
+	'sync_id_matches',
+	{
+		deviceId: text('device_id').notNull(),
+		fromId: text('from_id').notNull(),
+		toId: text('to_id').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.deviceId, t.fromId] })]
+);
+
+/** What an edited record said before each edit, for 90 days. */
+export const editHistory = sqliteTable(
+	'edit_history',
+	{
+		id: text('id').primaryKey(),
+		kind: text('kind').notNull(),
+		recordId: text('record_id').notNull(),
+		/** JSON: the form that would save it as it was. */
+		before: text('before').notNull(),
+		/** The picture it had, kept in the `replaced` folder, when the edit replaced it. */
+		photo: text('photo'),
+		at: integer('at').notNull(),
+		userId: text('user_id')
+	},
+	(t) => [index('edit_history_record').on(t.kind, t.recordId, t.at)]
+);

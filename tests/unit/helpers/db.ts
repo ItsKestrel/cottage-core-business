@@ -4,6 +4,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { drizzle as drizzleProxy } from 'drizzle-orm/sqlite-proxy';
 import { resolve } from 'node:path';
 import type { CoreDb } from '../../../src/lib/core/db/types';
+import { makeTriggers } from '../../../src/lib/server/db';
 import * as schema from '../../../src/lib/core/db/schema';
 
 // An in-memory, fully migrated database. With CORE_DRIVER=proxy the handle is asynchronous (like
@@ -14,6 +15,7 @@ export async function openTestDb(): Promise<CoreDb> {
 	sqlite.pragma('foreign_keys = ON');
 	const syncDb = drizzle(sqlite, { schema });
 	migrate(syncDb, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
+	makeTriggers(sqlite);
 	if (process.env.CORE_DRIVER !== 'proxy') return syncDb;
 	const db = drizzleProxy(
 		async (query, params, method) => {

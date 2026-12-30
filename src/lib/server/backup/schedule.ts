@@ -9,7 +9,13 @@ import { BackupBusyError, createBackup, isBackupRunning } from './create';
 import { isRestoring } from './flags';
 import { backupsDir, readState } from './state';
 import { cleanStaleTemp } from './upload';
+import { pruneSync } from '../../sync/history';
+import { serverFiles } from '../files';
 import { runExclusive } from '../../core/db/lock';
+
+/** Edit history and what syncing no longer needs are tidied once a day. */
+const PRUNE_EVERY = 86_400_000;
+let prunedAt = 0;
 
 export type TickResult = 'made' | 'skipped' | 'busy' | 'no-owner' | 'failed';
 
@@ -58,6 +64,14 @@ export async function tick(now: number = Date.now()): Promise<TickResult> {
 				await takeDueSupplies(db, todayYmd(timeZone, new Date(now)), now);
 			} catch {
 				// tried again next minute
+			}
+			if (now - prunedAt >= PRUNE_EVERY || now < prunedAt) {
+				try {
+					await pruneSync(db, serverFiles(), now);
+					prunedAt = now;
+				} catch {
+					// tried again next minute
+				}
 			}
 			if (!isDailyDue(newestDailyAt(), now, timeZone)) return 'skipped';
 			await createBackup('daily', { now });
