@@ -41,5 +41,9 @@ export async function openTestDb(copy?: Buffer): Promise<CoreDb> {
 export const clientOf = (db: CoreDb) => (db as unknown as { $client: Database.Database }).$client;
 
 /** Another database with the same records. */
-export const copyTestDb = async (db: CoreDb): Promise<CoreDb> =>
-	await openTestDb(clientOf(db).serialize());
+export async function copyTestDb(db: CoreDb): Promise<CoreDb> {
+	const bytes = clientOf(db).serialize();
+	// A file's database says it has a write-ahead log, which one in memory can't have.
+	bytes[18] = bytes[19] = 1;
+	return await openTestDb(bytes);
+}

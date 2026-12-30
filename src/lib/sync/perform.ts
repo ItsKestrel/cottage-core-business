@@ -1,7 +1,7 @@
 // Does again, on the server, what was done on a connected device: once, as the person it belongs
 // to, with the ids and at the time it had there.
 import { isActionFailure, isHttpError, isRedirect } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { resolveAction } from '../backend/dispatch';
 import type { BackendEvent } from '../backend/types';
@@ -29,6 +29,7 @@ import { nameKey } from '../name-key';
 import type { SyncOp } from '../sync-ops';
 import { withBasis } from './basis';
 import { lastEdit, wholeOf, withHistory } from './history';
+import { saveMatches } from './matches';
 import { recordForm, sameForm } from './records';
 import { RULES, ruleKey, type ActionRule, type FormInfo } from './rules';
 import type {
@@ -452,16 +453,7 @@ export async function perform(ctx: PerformContext, sent: DeviceAction): Promise<
 			if (p?.rule.dueFirst)
 				await runInScope(newScope({ now: at, replay: true }), () => takeDueSupplies(t, today, at));
 			const replaced = await runInScope(scope, () => work(t, today));
-			for (const m of scope.reused) {
-				await t
-					.delete(syncIdMatches)
-					.where(and(eq(syncIdMatches.deviceId, ctx.deviceId), eq(syncIdMatches.fromId, m.from)))
-					.run();
-				await t
-					.insert(syncIdMatches)
-					.values({ deviceId: ctx.deviceId, fromId: m.from, toId: m.to })
-					.run();
-			}
+			await saveMatches(t, ctx.deviceId, scope.reused);
 			const answer: Answer = {
 				id,
 				outcome: 'applied',

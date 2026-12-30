@@ -11,6 +11,7 @@ import { backupsDir, readState } from './state';
 import { cleanStaleTemp } from './upload';
 import { pruneSync } from '../../sync/history';
 import { serverFiles } from '../files';
+import { cleanUploads } from '../sync/uploads';
 import { runExclusive } from '../../core/db/lock';
 
 /** Edit history and what syncing no longer needs are tidied once a day. */
@@ -68,6 +69,7 @@ export async function tick(now: number = Date.now()): Promise<TickResult> {
 			if (now - prunedAt >= PRUNE_EVERY || now < prunedAt) {
 				try {
 					await pruneSync(db, serverFiles(), now);
+					cleanUploads(now);
 					prunedAt = now;
 				} catch {
 					// tried again next minute

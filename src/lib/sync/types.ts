@@ -152,3 +152,24 @@ export type ConnectAnswer = {
 /** Why a sync request was refused. */
 export type RefusalCode =
 	'sign-in' | 'wait' | 'access' | 'https' | 'disconnected' | 'version' | 'restored' | 'bad-request';
+
+/** The most actions one request may send. */
+export const MAX_ACTIONS = 100;
+export type SendRequest = {
+	version: SyncVersion;
+	identity: string;
+	/** The device's clock now, to tell how far it's off. */
+	clock: number;
+	held: Held;
+	/** "Same one": the device's record `from` is the server's `to`. */
+	matches: { from: string; to: string }[];
+	actions: DeviceAction[];
+};
+export type SendAnswer = {
+	/** For the first actions, in order. */
+	answers: Answer[];
+	/** The rest weren't done: send them again later. */
+	stopped: boolean;
+	/** Stopped for a file that hasn't arrived. */
+	missing?: { action: string; field: string };
+};
